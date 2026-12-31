@@ -1,5 +1,5 @@
 'use strict';
-// node hostchat-out-walk.js: the REAL presenter page in headless Chrome, sharing a drawn screen that shows the page and its chat panel.
+// node hostchat-out-walk.js (WALK_COVER=page: the cover on the page, not in its worker): the REAL presenter page in headless Chrome, sharing a drawn screen that shows the page and its chat panel.
 // Everything that leaves the page is opened and looked at: the data video (decoded), the media track, the sharp stills (their
 // pictures), and the track the audience window shows. None may hold a word of the chat, over open, slide change, move, the page
 // hidden, reconnect and close. At the end words are put on the screen with the chat shut, to show each way out is checked.
@@ -87,7 +87,7 @@ async function run(videoData) {
   const walk = await start(api);
   const where = videoData ? 'data video' : 'media track';
   try {
-    const p = await walk.open('present', '/present/#483920', { w: 1280, h: 800, after: fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8') + WIRE });
+    const p = await walk.open('present', '/present/#483920', { w: 1280, h: 800, after: (process.env.WALK_COVER === 'page' ? '' : 'window.__walkWorker = true;') + fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8') + WIRE });
     const state = () => p.ev('JSON.stringify({ seen: __t.seen, bad: __t.bad, written: __t.leaks, stills: __t.stills.length, decode: __t.decodeError })');
     const until = async (code, sec, what) => assert.ok(await p.until(code, sec), where + ': ' + what + ' ' + await state());
     let seq = 1;
@@ -117,6 +117,7 @@ async function run(videoData) {
     await caps();
     await until(`!document.getElementById('chatWrap').hidden && !document.getElementById('chatBtn').hidden && !!document.getElementById('chatBtn').offsetParent`, 10, 'the chat button is on the sharing screen');
     assert.ok(await p.ev(`__t.sent !== undefined && window.__sent.some((s) => s.includes('chat-can'))`), where + ': chat-can was said');
+    if (process.env.WALK_COVER !== 'page') assert.ok(await p.ev('__t.inWorker > 0'), where + ': the cover went to its worker');
     await flowing('before');
 
     // a still half on its way when the chat opens is never finished

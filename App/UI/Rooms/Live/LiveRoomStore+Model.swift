@@ -17,6 +17,15 @@ extension LiveRoomStore {
         // Only of the room that is there: nothing of one that has gone opens a window again.
         guard openID == made.room.id else { return }
         var next = shareKept.shown(made)
+        let asked = RoomConfirmRules.kind(next.sheet)
+        let fromBack = asked == .endRoom && next.closeFromBack
+        // Back\u{2019}s question goes once there is nothing left to lose.
+        if asked == .endRoom && !RoomConfirmRules.stillAsks(fromBack: fromBack, recording: next.isRecording || next.countdown != nil,
+                                                            people: next.disconnectsRemote, meeting: next.meetingOpen,
+                                                            unsaved: next.unsaved) {
+            DispatchQueue.main.async { [weak self] in self?.actions.cancelSheet() }
+        }
+        next.confirm = confirms.follow(asked, fromBack: fromBack)
         if next.sheet?.asksOnTheBar == true && current?.sheet?.asksOnTheBar != true && !sharingBar.isBar { page = RoomStopArrival.page(from: page, coordinator: coordinator) }
         // A question to answer, or another page, is shown by the room. Stop is asked beside the bar.
         let share = sharingBar.follow(&next, asked: next.iAmSharing && isUp && !ending.holdsPage,
@@ -36,16 +45,12 @@ extension LiveRoomStore {
         // By who can really see it, now the share has been followed.
         next.screenUnseen = next.iAmSharing && !screenViewers(next).any
         if next.screenUnseen, next.problem?.kind == .shareRefused { next.problem?.button = RoomShareStopWords.remove }
-        if news.drops(next.toast, waits: RoomNotice.newsWaits(next, onBar: sharingBar.isBar),
-                      at: ProcessInfo.processInfo.systemUptime) {
-            toast = nil
-            next.toast = nil
-        }
         // Over the screen's own place in your view; the whole of it when the program has not said where.
         next.screenFilled = sharingBar.cover.covered ? RoomScreenBox.shared.box ?? CGRect(x: 0, y: 0, width: 1, height: 1) : nil
         // The helpers\u{2019} pages are told when the room changes, not on the next beat.
         if next != current { current = next; coordinator.roomShownChanged() }
         sharingBar.present(next, actions: actions, coordinator: coordinator, used: audience.audienceScreens)
+        island.present(next, store: self)
         sharingBar.keepAwake(RoomAwake.wanted(open: openID != nil, someoneHere: coordinator.roomHasRemotePeople,
                                               sharing: next.iAmSharing || laptops.isShared,
                                               pictureOnAScreen: !audience.usedScreens.isEmpty))
@@ -194,7 +199,6 @@ extension LiveRoomStore {
         m.hasPastQuestions = !past.past(room.id).isEmpty
         peopleWindow.write(into: &m)
         panelWindows.write(into: &m)
-        m.doorSeen = visit.state.doorSeen
         recordingView.write(into: &m)
         let up = facts.isUp
         audience.write(into: &m, roomID: room.id, up: up)

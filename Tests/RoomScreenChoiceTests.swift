@@ -122,6 +122,7 @@ final class RoomScreenChoiceTests: XCTestCase {
 
     func testTheServiceHearsTheMode() {
         XCTAssertEqual(String(data: StageSignalRules.modeBody(.share), encoding: .utf8), #"{"mode":"share"}"#)
+        XCTAssertEqual(String(data: StageSignalRules.modeBody(.share, laptop: true), encoding: .utf8), #"{"laptop":true,"mode":"share"}"#)
         let admit = String(data: StageSignalRules.admitBody(id: "k", allow: true, mode: .share), encoding: .utf8) ?? ""
         XCTAssertTrue(admit.contains(#""mode":"share""#))
         XCTAssertFalse((String(data: StageSignalRules.admitBody(id: "k", allow: true), encoding: .utf8) ?? "").contains("mode"))

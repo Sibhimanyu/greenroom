@@ -41,7 +41,7 @@ MainActor.assumeIsolated {
         bar.drawing = nil
         RoomsRender.write(AnyView(VStack {
             Spacer()
-            SharingBar(model: bar, actions: RoomActions(), picture: SamplePicture(model: bar)).padding(.bottom, 26)
+            SharingBar(model: bar, actions: RoomActions()).padding(.bottom, 26)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)), size: CGSize(width: 920, height: 320), dark: false,
                           to: out.appendingPathComponent("bar-\(name).png"))
     }

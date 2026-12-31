@@ -159,8 +159,9 @@ extension RoomModel {
             lines.woke = RoomProblem(kind: .recordFailed, text: words, button: "OK", away: words)
         }
         if let words = facts.guestsCannotHear ? "Participants can\u{2019}t hear you. Trying again."
-            : facts.sharedSoundOut ? "Participants can\u{2019}t hear what you\u{2019}re sharing." : nil {
-            lines.unheard = RoomProblem(kind: .remoteLost, text: words, button: "", away: words)
+            : facts.sharedSoundOut ? RoomPeopleRules.sharedSoundUnheard : nil {
+            let retry = words == RoomPeopleRules.sharedSoundUnheard && facts.sharedSoundStopped
+            lines.unheard = RoomProblem(kind: .remoteLost, text: words, button: retry ? "Try again" : "", away: words)
         }
         // It stays while the recording runs: there is nothing to press.
         if facts.guestSoundRefused && recording {

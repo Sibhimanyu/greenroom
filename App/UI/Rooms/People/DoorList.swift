@@ -90,23 +90,6 @@ struct RoomKnockRow: View {
     }
 }
 
-/// Those a list of guests leaves out: someone who wants to help, or was turned away before. Each answered by name.
-struct RoomDoorOthers: View {
-    let knocks: [RoomKnock]
-    let actions: RoomActions
-
-    var body: some View {
-        ForEach(RoomLetAll.others(knocks)) { knock in
-            if let helper = knock.helper {
-                HelperAskRow(knock: knock, helper: helper, actions: actions)
-            } else {
-                RoomKnockRow(name: knock.name, font: .rooms(.body),
-                             letIn: { actions.letIn(knock.id) }, notNow: { actions.notNow(knock.id) })
-            }
-        }
-    }
-}
-
 extension RoomActions {
     /// The door card\u{2019}s "from now on": nil once the room lets people in by itself.
     func fromNowOn(_ model: RoomModel) -> (() -> Void)? {

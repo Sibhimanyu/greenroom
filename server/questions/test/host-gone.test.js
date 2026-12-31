@@ -130,3 +130,19 @@ test('a ticket that was revoked, or is ten minutes old, is refused', async () =>
   for (let i = 0; i < 61; i++) { c.clock.t += 10000; await c.beat(); }
   assert.strictEqual((await take(old)).status, 410);
 });
+
+// Day 31: the Mac says whether a presenter joining now would get the audience screen, and a page not yet in can read it.
+test('laptop: said back by /mode and the knock once the Mac says it; absent until then, and for an older Mac', async () => {
+  const c = await setup();
+  const k = (await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Pat', canPresent: true } })).body;
+  const knock = async () => (await c.call('GET', `/${c.code}/knock`, { query: { t: k.presenterToken } })).body;
+  const post = (body) => c.call('POST', `/${c.code}/mode`, { headers: c.host, body });
+  await post({ mode: 'share' });
+  assert.ok(!('laptop' in (await c.mode()).body) && !('laptop' in await knock()));
+  await post({ mode: 'share', laptop: true });
+  assert.deepStrictEqual([(await c.mode()).body.laptop, (await knock()).laptop], [true, true]);
+  await post({ mode: 'share' });
+  assert.strictEqual((await c.mode()).body.laptop, true, 'a post without it changes nothing');
+  await post({ mode: 'share', laptop: false });
+  assert.deepStrictEqual([(await c.mode()).body.laptop, (await knock()).laptop], [false, false]);
+});

@@ -136,6 +136,12 @@ struct RoomLaptopCable: Equatable {
         return say
     }
 
+    /// Day 31: a presenter joining now would be given the audience screen (`step`'s remembered wish), so their page may
+    /// open it ahead. Also while the one that has it reloads.
+    func offersNext(remembered: String?, showing: Bool) -> Bool {
+        remembered != nil && !showing && (chosen != nil ? holding : goneName == nil && !heldBack)
+    }
+
     /// A card was pressed, or the question answered. nil: My Mac, which also is Cancel. One whose browser can\u{2019}t do
     /// it is chosen too: it is waited for, and their page says what to open.
     mutating func choose(_ slot: Int?) {

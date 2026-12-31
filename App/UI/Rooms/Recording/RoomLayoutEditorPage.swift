@@ -126,11 +126,9 @@ struct RoomLayoutEditorPage: View {
             HStack(spacing: RoomsSpace.x2) {
                 QuietButton(RoomPrompt.cancel, size: .small, action: cancel)
                 // The two editors are one page: this one says whose layout it is.
-                if let heading = editor.request.heading {
-                    Text(heading).font(.rooms(.small, .semibold)).foregroundStyle(Brand.muted)
-                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                }
+                Text(editor.request.heading).font(.rooms(.small, .semibold)).foregroundStyle(Brand.muted)
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
             }
             .padding(.leading, 12)
         } center: {
@@ -212,13 +210,7 @@ struct RoomLayoutEditorPage: View {
         .accessibilityLabel("Parts, the one on top first")
     }
 
-    private var addable: [RoomLayoutRole] {
-        editing.draft.addable(secondCamera: editor.request.secondCamera, audience: editor.request.forAudience)
-            .filter { $0 != .picture || !editor.request.pictures.isEmpty }
-            .filter { !editor.request.forMine || RoomMineLayouts.roles.contains($0) }
-            .filter { !editor.request.forPicture || RoomPictureLayout.roles.contains($0) }
-            .sorted { editor.request.forPicture && (RoomPictureLayout.roles.firstIndex(of: $0) ?? 0) < (RoomPictureLayout.roles.firstIndex(of: $1) ?? 0) }
-    }
+    private var addable: [RoomLayoutRole] { editor.request.addable(editing.draft) }
 
     /// Not there once everything is in.
     @ViewBuilder private func addButton(padding: CGFloat) -> some View {
@@ -397,37 +389,7 @@ struct RoomLayoutEditorPage: View {
             return
         }
         own.save(made)
-        if editor.request.forPicture {
-            // A new one is what One picture shows from now.
-            if editor.request.isNew {
-                let choose = live == nil && editor.request.fromSettings ? actions.setup.pictureLayout : actions.choosePictureLayout
-                choose(RoomPictureLayout.word(own: made.id))
-            }
-            close()
-            return
-        }
-        if editor.request.forMine, let screen = editor.request.screen {
-            actions.audience.editScreen(.layout(screen, RoomMineLayouts.pieces(made), own: made.id))
-            close()
-            return
-        }
-        if editor.request.forMine {
-            let use = editor.request.fromSettings ? actions.setup.pieces : actions.audience.pieces
-            use(RoomMineLayouts.pieces(made), made.id)
-            close()
-            return
-        }
-        // A new one is what its screen uses from now; one that was changed stays chosen or not, as it was.
-        if editor.request.isNew {
-            let settings = live == nil && editor.request.fromSettings
-            if editor.request.forAudience {
-                if settings { actions.setup.audienceLayout(.own(made.id)) }
-                else { actions.audience.choose(.own(made.id)) }
-            } else if settings { actions.setup.layout(made.mode) }
-            else { actions.chooseRecordingMode(made.mode) }
-            // "Saved: \u{2026}" with its one button for the other side, over the room it is about.
-            if !settings { actions.audience.savedLayout(made, editor.request.forAudience) }
-        }
+        editor.request.put(made, actions, settings: live == nil && editor.request.fromSettings)
         close()
     }
 

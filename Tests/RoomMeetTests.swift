@@ -15,7 +15,6 @@ import XCTest
         return m
     }
 
-    private func bar(_ m: RoomModel) -> RoomBarCard? { RoomBarCard.current(m, seenQuestions: Set(m.questions.map(\.id))) }
 
     // MARK: 5, one question at a time
 
@@ -35,26 +34,6 @@ import XCTest
         screens.write(into: &audience)
         m.audience = audience
         XCTAssertEqual(m.card, .audience, "a press that does nothing")
-    }
-
-    func testTheDoorComesBeforeTheShareCardAndTheShareCardBeforeAScreen() throws {
-        var m = try room(share: true, knock: true, screen: true)
-        XCTAssertEqual(bar(m), .door(m.knocks[0]))
-        XCTAssertEqual(m.card, .knock)
-        m.knocks = []
-        XCTAssertEqual(bar(m), m.shareAsk.map(RoomBarCard.shareAsk))
-        m.shareAsk = nil
-        XCTAssertEqual(bar(m), .screen(lg))
-    }
-
-    func testNothingLandsOnTheCountDown() throws {
-        for (share, knock, screen) in [(true, false, false), (false, true, false), (false, false, true)] {
-            var m = try room(share: share, knock: knock, screen: screen)
-            m.countdown = 3
-            XCTAssertNil(bar(m))
-            XCTAssertNotEqual(m.card, .knock)
-            XCTAssertNil(m.doorNotice(on: .settings))
-        }
     }
 
     // MARK: 4, your own web console
@@ -95,29 +74,10 @@ import XCTest
 
     // MARK: The order itself
 
-    func testTheOrder() {
-        XCTAssertEqual(RoomAsking.front(door: true, share: true, screen: true, countingDown: false), .door)
-        XCTAssertEqual(RoomAsking.front(door: false, share: true, screen: true, countingDown: false), .share)
-        XCTAssertEqual(RoomAsking.front(door: false, share: false, screen: true, countingDown: false), .screen)
-        XCTAssertNil(RoomAsking.front(door: true, share: true, screen: true, countingDown: true))
-        XCTAssertNil(RoomAsking.front(door: false, share: false, screen: false, countingDown: false))
-    }
-
-    func testADisplaysQuestionWaitsOnEveryPageBehindTheShareAndTheCountDown() throws {
-        for page: RoomsPage in [.room, .roomSettings, .watch, .settings, .recordings] {
-            var m = try room(share: true, screen: true)
-            XCTAssertFalse(m.showsScreenQuestion(on: page), "\(page)")
-            m.shareAsk = nil
-            XCTAssertTrue(m.showsScreenQuestion(on: page), "\(page)")
-            m.countdown = 2
-            XCTAssertFalse(m.showsScreenQuestion(on: page), "\(page)")
-        }
-    }
-
-    func testADoorClosedWithItsCardNoLongerHoldsTheOthersInTheRoom() throws {
-        var m = try room(share: true, knock: true)
-        m.doorSeen = ["maya"]
-        XCTAssertEqual(m.asking, .share)
-        XCTAssertEqual(m.asking(on: .settings), .door, "its small card there cannot be closed")
+    func testTheShareQuestionWaitsBehindTheCountDownOnly() throws {
+        var m = try room(share: true, knock: true, screen: true)
+        XCTAssertEqual(m.asking, .share, "the door and a display are the island\u{2019}s")
+        m.countdown = 3
+        XCTAssertNil(m.asking)
     }
 }

@@ -54,7 +54,7 @@ enum RoomClipRules {
     }
     /// What the press says once such a clip is saved: its real length.
     static func kept(seconds: Int) -> String {
-        "Saved the last \(amount(seconds: max(seconds, 1))). You\u{2019}ll find the clip in Recordings."
+        "Saved the last \(amount(seconds: max(seconds, 1)))"
     }
     /// The room\u{2019}s switch, its line, and the heading of the clip menu while it is on.
     static let keepSwitch = "Keep the last 5 minutes"
@@ -76,11 +76,9 @@ enum RoomClipRules {
     }
 
     /// What the press says once the clip is marked.
-    static func saved(seconds: Int) -> String {
-        let one = max(seconds, 1)
-        let said = one == 1 ? "The last second is" : one == 60 ? "The last minute is" : "The last \(length(seconds: one)) are"
-        return said + " saved. You\u{2019}ll find the clip under this recording."
-    }
+    static func saved(seconds: Int) -> String { kept(seconds: seconds) }
+    /// Its button: the clip in Recordings.
+    static let showButton = "Show"
 
     /// Seconds out of the app's own short label: "35s", "2 min", "1m 35s" (`SessionClip.durationLabel`).
     static func seconds(label: String) -> Int {

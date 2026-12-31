@@ -75,8 +75,7 @@ extension LiveRoomStore {
         made.layoutWantsForward = { [weak self] onRoom in
             self.map { $0.recordingView.wantsForward($0.current, onRoom: onRoom) } ?? false
         }
-        made.bringLayoutForward = { [weak self] in self?.recordingView.bringForward(self?.current) }
-        made.layoutSawDoor = { [weak self] in self?.recordingView.sawDoor(self?.current) }
+        made.bringLayoutForward = { [weak self] in self?.recordingView.bringForward() }
         return made
     }
 
@@ -159,21 +158,15 @@ extension LiveRoomStore {
                 case .marked: return  // said by `clipSaid`, which the shortcuts reach too
                 case .notReady: self?.saying.sayBriefly(RoomClipRules.notReady)
                 case .noSession, .bufferOff: self?.saying.sayBriefly(RoomClipRules.nothingKept)
-                case .keptLast(let seconds): self?.saying.sayBriefly(RoomClipRules.kept(seconds: seconds))
-                case .cutFromBuffer(let label): self?.saying.sayBriefly(RoomClipRules.saved(seconds: RoomClipRules.seconds(label: label)))
+                case .keptLast(let seconds): self?.saying.sayClip(RoomClipRules.kept(seconds: seconds))
+                case .cutFromBuffer(let label): self?.saying.sayClip(RoomClipRules.saved(seconds: RoomClipRules.seconds(label: label)))
                 case .failed, .keptWholeBuffer: self?.saying.sayBriefly(RoomClipRules.notSaved)
                 }
                 self?.sync()
             }
         }
-        RoomQuiet.onScreen = { [weak self] in
-            guard let self else { return false }
-            return RoomQuiet.seen(open: self.openID != nil,
-                                  barCards: self.sharingBar.isBar ? self.sharingBar.showsCards : nil,
-                                  windowLooked: NSApp.isActive && MainWindow.current.map { $0.isVisible && !$0.isMiniaturized } == true)
-        }
         coordinator.clipSaid = { [weak self] label in
-            self?.saying.sayBriefly(RoomClipRules.saved(seconds: RoomClipRules.seconds(label: label)))
+            self?.saying.sayClip(RoomClipRules.saved(seconds: RoomClipRules.seconds(label: label)))
             self?.sync()
         }
         made.screenAllowed = { StageCompositor.screenRecordingGranted }
@@ -218,11 +211,6 @@ extension LiveRoomStore {
         }
         made.changed = { [weak self] in self?.sync() }
         made.say = { [weak self] in self?.toast = RoomToast(text: $0, button: "OK") }
-        made.shownSecond = { [weak self] pieces in
-            guard let actions = self?.actions else { return }
-            if pieces.contains(.chat) && self?.current?.chatPanel.isOut == true { actions.chatBringBack() }
-            if pieces.contains(.recording) && self?.current?.isOut(.recording) == true { actions.recordingPanelBringBack() }
-        }
         return made
     }
 

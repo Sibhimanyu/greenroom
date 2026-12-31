@@ -30,7 +30,8 @@ struct RoomsScreen<Store: RoomStore>: View {
     /// Asked on Recordings alone.
     private var adopting: RoomAdoption? { store.page == .recordings ? store.adoption : nil }
     /// The room's own sheet. The laptop's card is beside the picture and blocks nothing.
-    private var sheetUp: Bool { store.current.map { $0.sheet != nil } ?? false }
+    /// A question asked in a row leaves the room as it is: a press anywhere outside the row puts it back.
+    private var sheetUp: Bool { store.current.map { $0.sheet != nil && RoomConfirmRules.kind($0.sheet) == nil } ?? false }
 
     var body: some View {
         page
@@ -42,17 +43,14 @@ struct RoomsScreen<Store: RoomStore>: View {
                                       open: store.current?.room.id, actions: actions,
                                       door: store.layoutDoor, covered: sheetUp))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .doorCorner(store.current?.doorNotice(on: store.page), actions: actions,
-                        several: RoomLetAll.list(store.current?.knocks ?? []), all: store.current?.knocks ?? [],
-                        scrolls: store.page != .watch, behind: cardUp || sheetUp)
             .roomsGround()
             .roomsBase()
             // Night 1: under a question or a sheet, nothing presses, types or speaks.
             .roomsBehind(cardUp || store.pastQuestions != nil)
-            // Step 20 C: a message came, wherever in the room you are. In the room one line at a time: the pill waits.
+            // Step 20 C: a message came, wherever in the room you are.
             .overlay(alignment: .top) {
                 if let model = store.current, [.room, .roomSettings].contains(store.page),
-                   model.showsChatPill(inRoom: store.page == .room), RoomNotice.current(model) == nil {
+                   model.showsChatPill(inRoom: store.page == .room) {
                     RoomChatPill(panel: model.chatPanel) { actions.chatOpenNews(); actions.chooseTab(.chat) }
                         .padding(.top, 80)
                         .roomsBehind(cardUp || sheetUp)
@@ -117,10 +115,6 @@ struct RoomsScreen<Store: RoomStore>: View {
             // A new screen's question, on every page and over every card. The folded bar has its own.
             // Night 5, hands: under a delete question, Send or a sheet the screen's question waits, and comes after.
             // Behind the door, "Share your screen?" and the count down too (`RoomAskingRules`).
-            .screenQuestion(RoomScreenFeed.pageAsks(store.page.rawValue) && !cardUp && !sheetUp && store.pastQuestions == nil
-                                && store.current?.showsScreenQuestion(on: store.page) == true
-                                ? store.current : nil,
-                            actions: actions, inRoom: store.page == .room || store.page == .roomSettings, escapes: true)
             .roomsMenuHost()
             .onChange(of: store.page) { _, _ in RoomsMenus.shared.close() }
             .onChange(of: cardUp || sheetUp) { _, up in if up { RoomsMenus.shared.close() } }
@@ -155,7 +149,7 @@ struct RoomsScreen<Store: RoomStore>: View {
             ZStack(alignment: .bottom) {
                 // What others see behind the folded bar.
                 SampleSlide()
-                SharingBar(model: model, actions: actions, picture: picture(model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: actions).padding(.bottom, 26)
             }
         default:
             RoomsListView(list: store.list, actions: actions)
@@ -200,18 +194,8 @@ struct RoomsScreen<Store: RoomStore>: View {
 
     private func room(_ model: RoomModel, settingsCard: Bool = false) -> some View {
         let shown = settingsCard ? model.withSettingsCard : model
-        // The count down that shows the take (day 22): a guest\u{2019}s late video does not lie over it.
-        var live = model
-        var recorded = model
-        if model.countsDownToAnotherPicture {
-            live.callVideo = false
-            recorded.separate = nil
-            recorded.callVideo = false
-            recorded.recordedPicture = true
-        }
-        let willRecord = model.countsDownToAnotherPicture ? AnyView(picture(recorded)) : nil
         return RoomView(model: shown, actions: actions,
-                 picture: { picture(live) },
+                 picture: { picture(model) },
                  card: {
                      if settingsCard && (shown.card == .people || shown.card == .questions) {
                          RoomSettingsView(page: model.settingsPage, actions: actions, asked: model.setupAsk,
@@ -223,7 +207,6 @@ struct RoomsScreen<Store: RoomStore>: View {
                  bar: {
                      RoomControls(model: model, actions: actions,
                                   startMenu: [RoomBarControl.mic, .camera, .share, .record].first { "\($0)" == model.sample.openBarMenu })
-                 },
-                 willRecord: willRecord)
+                 })
     }
 }

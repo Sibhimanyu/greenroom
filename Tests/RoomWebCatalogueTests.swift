@@ -46,11 +46,10 @@ final class RoomWebCatalogueTests: XCTestCase {
         .object(["id": .string(id), "title": .string(title), "rows": .list(rows)])
     }
 
-    /// Room settings\u{2019} audience tiles, "the room" first, as its "Use the room".
+    /// Room settings\u{2019} audience tiles, "Same as the room" first.
     private var audienceChoices: [RoomJSON] {
         let cards = RoomAudienceLayouts.cards(nil, chosen: .room, own: [])
-        return [choice(.string("room"), RoomAudiencePart.room.title, ["parts": parts(RoomAudienceLayouts.tiles(parts: [.room]))])]
-            + cards.map { card in
+        return cards.map { card in
                 var extra: O = ["parts": parts(card.tiles)]
                 if card.layout == .recording { extra["only"] = only(.separateRecording) }
                 if card.layout == .parts([.questions]) { extra["only"] = only(.questions) }

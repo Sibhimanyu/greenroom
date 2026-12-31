@@ -176,11 +176,9 @@ extension RoomActions {
             if !model.isOut(.recording) { full.openRecordingLayout() }
             full.popOut(.recording)
         }
-        // A screen still waiting is asked about on the bar itself; else the audience screen's window.
         func audience(_ open: () -> Void) {
-            let asks = model.audience?.asksOnTheBar ?? false
             if !model.isOut(.audience) { open() }
-            if !asks { full.popOut(.audience) }
+            full.popOut(.audience)
         }
         a.toggleAudienceScreen = { audience(full.toggleAudienceScreen) }
         a.audience.openCard = { audience(full.audience.openCard) }

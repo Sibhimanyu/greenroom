@@ -40,10 +40,9 @@ struct RoomViews {
     var heard: RoomAuto { mine.auto }
 
     /// `inputs` carries the panel's pick; my view takes no notice of it. `place` gives a picture its places.
-    /// `peek`: the host\u{2019}s window moves into the recording\u{2019}s layout; without it, back. Nothing else is touched.
     /// `tile`: the host\u{2019}s window moves to this instead of my view, which has the tile of what participants get
-    /// (`RoomPictureTile`); the count down\u{2019}s picture comes first.
-    mutating func step(_ inputs: RoomAuto.Inputs, separate: Bool, peek: Bool = false, now: TimeInterval,
+    /// (`RoomPictureTile`).
+    mutating func step(_ inputs: RoomAuto.Inputs, separate: Bool, now: TimeInterval,
                        tile: ((RoomShowing) -> (showing: RoomShowing, shot: ResolvedShot))? = nil,
                        place: (RoomShowing) -> ResolvedShot) -> (mine: Picture, recording: Picture) {
         let before = mine
@@ -63,17 +62,15 @@ struct RoomViews {
             shownInWindow = made.shot == my.shot ? nil : shown
             window = shownInWindow == nil ? nil : made
         }
-        if !(separate && peek) {
-            if let tile {
-                let made = tile(result.picture)
-                var tiled = result
-                tiled.picture = made.showing
-                var shown = shownInWindow ?? before
-                window = shown.draw(made.shot, tiled, now: now)
-                shownInWindow = shown
-            } else {
-                back()
-            }
+        if let tile {
+            let made = tile(result.picture)
+            var tiled = result
+            tiled.picture = made.showing
+            var shown = shownInWindow ?? before
+            window = shown.draw(made.shot, tiled, now: now)
+            shownInWindow = shown
+        } else {
+            back()
         }
         guard separate || other != nil else { return (my, my) }
         var recording = other ?? before
@@ -81,11 +78,6 @@ struct RoomViews {
             let picked = recording.auto.step(inputs, now: now)
             let made = recording.draw(place(picked.picture), picked, now: now)
             other = recording
-            if peek {
-                var shown = shownInWindow ?? before
-                window = shown.draw(place(picked.picture), picked, now: now)
-                shownInWindow = shown
-            }
             return (my, made)
         }
         // "Same as my view": the recording takes Auto and glides there; then they are one again.

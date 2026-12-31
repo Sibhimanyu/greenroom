@@ -110,8 +110,7 @@ final class RoomBarTests: XCTestCase {
         RoomShareWatch.sayRefused(&m)
         XCTAssertEqual(m.problem?.text, "Participants can\u{2019}t see your screen.")
         XCTAssertEqual(m.problem?.button, "Stop sharing")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []),
-                       .problem("Participants can\u{2019}t see your screen.", button: "Stop sharing"))
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.buttons.map(\.label), ["Stop sharing"])
         m.problem = nil
         m.recording = RoomTake(seconds: 5)
         RoomShareWatch.sayRefused(&m)
@@ -622,23 +621,12 @@ final class RoomPanelTests: XCTestCase {
         XCTAssertEqual(pressed { $0.closeWindow(.recording, in: m) }, ["hideRecording", "recordingBack"])
     }
 
-    func testTheDoorsCardClosesAndComesBackForSomeoneNew() {
-        var m = model()
-        m.knocks = [RoomKnock(id: "a", name: "Sam", detail: "")]
-        XCTAssertEqual(m.card, .knock)
-        m.doorSeen = ["a"]
-        XCTAssertNil(m.card)
-        XCTAssertTrue(m.hasSomeoneAtTheDoor, "still waiting")
-        m.knocks.append(RoomKnock(id: "b", name: "Omar", detail: ""))
-        XCTAssertEqual(m.card, .knock)
-    }
-
     func testTheSampleStoreClosesEveryPanel() async {
         await MainActor.run {
             let cases: [(String, (RoomActions) -> Void)] = [
                 ("room-add-people", { $0.closeAdd() }), ("room-chat", { $0.closeCard() }),
                 ("room-feedback", { $0.closeCard() }), ("room-hall-with-questions", { $0.closeCard() }),
-                ("room-remote-people", { $0.closeDoor() }), ("after-past-sessions", { $0.closeRecordings() }),
+                ("after-past-sessions", { $0.closeRecordings() }),
                 ("room-just-stopped", { $0.dismissSaved() }), ("room-recording-what", { $0.toggleRecordingCard() }),
                 ("room-laptop-screen", { $0.closeAdd() }),
             ]
@@ -789,35 +777,6 @@ final class RoomLeavingTests: XCTestCase {
     private func model() -> RoomModel { RoomModel(room: SavedRoom(name: "Room")) }
     private func question(_ id: String) -> RoomQuestionLine { RoomQuestionLine(id: id, text: id, asker: "Ravi", votes: 0) }
 
-    func testARecordingProblemComesBeforeTheDoor() {
-        var m = model()
-        m.knocks = [RoomKnock(id: "1", name: "Sam", detail: "Waiting")]
-        m.laptopAsking = "Maya"
-        for problem in [RoomProblem(kind: .recordFailed, text: "Recording stopped", button: "OK"),
-                        RoomProblem(kind: .recordFailed, text: "Recording didn\u{2019}t start.", button: "Try again", second: "OK"),
-                        RoomProblem(kind: .diskNearlyFull, text: RoomRecordingRules.nearlyFullWords(12),
-                                    button: "Free up space", second: "Later")] {
-            m.problem = problem
-            XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []),
-                           .problem(problem.text, button: problem.button, second: problem.second))
-        }
-        // With nothing to press it would never leave.
-        m.problem = RoomProblem(kind: .recordFailed, text: "Participants aren\u{2019}t in it", button: "")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .door(m.knocks[0]))
-        m.problem = RoomProblem(kind: .offline, text: "Offline", button: "OK")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .door(m.knocks[0]))
-    }
-
-    func testANewQuestionIsNewHoweverManyHaveGone() {
-        var m = model()
-        m.room.questionsOn = true
-        m.questions = [question("a"), question("b")]
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .questions(2))
-        m.questions = [question("c")]
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: ["a", "b"]), .questions(1))
-        XCTAssertNil(RoomBarCard.current(m, seenQuestions: ["a", "b", "c"]))
-    }
-
     func testPutBackOpensTheRoomFirst() {
         var did: [String] = []
         var actions = RoomActions()
@@ -831,67 +790,6 @@ final class RoomLeavingTests: XCTestCase {
             actions.putBack(panel)
             XCTAssertEqual(did, ["unfold", then], "\(panel)")
         }
-    }
-
-    func testOneLineAtATimeTheMostImportantFirst() {
-        var m = model()
-        m.toast = RoomToast(text: "Screen sharing stopped.", button: "OK", passes: true)
-        m.slideShowOffer = true
-        m.justSaved = RoomSavedTake(seconds: 12, line: "0:12", id: "1")
-        m.add = RoomAddState(panel: .choose)
-        m.cableAsking = "Maya"
-        m.laptopAsking = "Maya"
-        let disk = RoomProblem(kind: .diskNearlyFull, text: "Disk", button: "Free up space")
-        m.problem = disk
-        // Answering the first brings the next: none is lost by waiting.
-        var said: [RoomNotice?] = []
-        for answer: (inout RoomModel) -> Void in [{ $0.problem = nil }, { $0.laptopAsking = nil }, { $0.cableAsking = nil },
-                                                  { $0.justSaved = nil }, { $0.slideShowOffer = false },
-                                                  { $0.toast = nil }] {
-            said.append(RoomNotice.current(m))
-            answer(&m)
-        }
-        XCTAssertEqual(said, [.problem(disk), .laptop("Maya"), .cable("Maya"), .saved, .slideShow,
-                              .news(RoomToast(text: "Screen sharing stopped.", button: "OK", passes: true))])
-        XCTAssertNil(RoomNotice.current(m))
-    }
-
-    func testTheBarAndTheRoomKeepOneOrder() {
-        var m = model()
-        m.laptopAsking = "Maya"
-        m.problem = RoomProblem(kind: .offline, text: "Offline", button: "OK")
-        XCTAssertEqual(RoomNotice.current(m), .laptop("Maya"))
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .laptop("Maya"))
-        m.laptopAsking = nil
-        m.problem = RoomProblem(kind: .recordFailed, text: "Participants aren\u{2019}t in it", button: "")
-        m.toast = RoomToast(text: "News", button: "OK")
-        XCTAssertEqual(RoomNotice.current(m), .news(m.toast!))
-        m.slideShowOffer = true
-        XCTAssertEqual(RoomNotice.current(m), .slideShow)
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .slideShow)
-    }
-
-    func testOnlyPassingNewsIsDroppedForWaiting() {
-        let passing = RoomToast(text: "Screen sharing stopped.", button: "OK", passes: true)
-        var wait = RoomNewsWait()
-        XCTAssertFalse(wait.drops(passing, waits: true, at: 0))
-        XCTAssertFalse(wait.drops(passing, waits: true, at: 9))
-        XCTAssertFalse(wait.drops(passing, waits: false, at: 9.5), "its turn came in time")
-        XCTAssertFalse(wait.drops(passing, waits: false, at: 60), "what is being read stays")
-        XCTAssertFalse(wait.drops(passing, waits: true, at: 61))
-        XCTAssertTrue(wait.drops(passing, waits: false, at: 72), "too late to say")
-        let kept = RoomToast(text: "Your note wasn\u{2019}t saved.", button: "OK")
-        XCTAssertFalse(wait.drops(kept, waits: true, at: 0))
-        XCTAssertFalse(wait.drops(kept, waits: true, at: 600))
-    }
-
-    func testNewsWaitsBehindTheDoorOnTheBar() {
-        var m = model()
-        m.toast = RoomToast(text: "News", button: "OK")
-        XCTAssertFalse(RoomNotice.newsWaits(m, onBar: false))
-        m.knocks = [RoomKnock(id: "1", name: "Sam", detail: "Waiting")]
-        XCTAssertFalse(RoomNotice.newsWaits(m, onBar: false))
-        XCTAssertTrue(RoomNotice.newsWaits(m, onBar: true))
     }
 
     func testTheTakeAndItsTroubleAreOnePill() {
@@ -926,16 +824,6 @@ final class RoomLeavingTests: XCTestCase {
         // Shown while recording, and put back: the take has it.
         kept.follow([("before", false)], recording: true)
         XCTAssertFalse(kept.loses(["before", "during"]))
-    }
-
-    func testSavedIsSaidAboveAnOpenPanel() {
-        var m = model()
-        m.justSaved = RoomSavedTake(seconds: 12, title: "Take", line: "0:12", id: "1")
-        XCTAssertFalse(m.saysSavedAbove, "its own card says it")
-        m.cardOpen = true
-        XCTAssertTrue(m.saysSavedAbove)
-        m.recording = RoomTake(seconds: 1)
-        XCTAssertFalse(m.saysSavedAbove)
     }
 
     func testOtherPagesSayOnlyTheTakesProblems() {

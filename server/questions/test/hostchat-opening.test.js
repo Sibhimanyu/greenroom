@@ -30,7 +30,7 @@ function page(without) {
   };
   if (without) delete window[without];
   const context = vm.createContext({ window, performance, setTimeout, clearTimeout, setInterval: (f, ms) => setInterval(f, ms).unref(), clearInterval, console: { info() {} }, URL, Blob });
-  for (const file of ["hostchat-rules.js", "hostchat-files.js", "hostchat-media.js", "hostchat-find.js", "hostchat-panel.js", "hostchat-look.js", "hostchat.js"]) vm.runInContext(fs.readFileSync(path.join(PRESENT, file), "utf8"), context);
+  for (const file of ["hostchat-rules.js", "hostchat-files.js", "hostchat-media.js", "hostchat-find.js", "hostchat-core.js", "hostchat-panel.js", "hostchat-look.js", "hostchat.js"]) vm.runInContext(fs.readFileSync(path.join(PRESENT, file), "utf8"), context);
   const button = element();
   let shared = null, sent = null;
   const chat = window.GreenroomHostChat.create({ button, send: () => true, onChange: () => { if (shared) sent = chat.cover(shared); return Promise.resolve(); } });

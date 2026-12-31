@@ -221,6 +221,8 @@ import XCTest
     var presenterCode: String? = "ABCD"
     var removed: [Int] = []
     var told: (chosen: Int?, ask: Int, chat: [String])?
+    var next: Bool?
+    func laptopNext(_ wanted: Bool) { next = wanted }
 
     /// Somebody new, let in by a knock.
     func join(_ slot: Int, _ name: String, sharing: Bool = false) {

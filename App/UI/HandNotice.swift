@@ -24,6 +24,8 @@ final class HandNotice {
     }
 
     func sync(raised: [RaisedHand], canLower: Bool) {
+        // An open room says a raised hand itself (`RoomIslandRules.events`).
+        if RoomQuiet.roomIsOpen { return hide() }
         switch state.update(raised: raised) {
         case .none: break
         case .hide: takeAway()

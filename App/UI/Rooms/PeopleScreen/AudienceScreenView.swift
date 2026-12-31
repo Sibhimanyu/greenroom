@@ -265,7 +265,7 @@ struct AudienceScreenView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    /// Newest at the bottom, each card as tall as its words; `content.chat` already holds only those that fit.
+    /// Newest at the bottom, whole messages; the bubbles leave out the oldest that do not fit.
     @ViewBuilder private func chatRows(_ plain: AudienceText.Box, onItsOwn: Bool) -> some View {
         let box = AudienceText.rooms.chat(plain, full: onItsOwn)
         if content.chat.isEmpty {
@@ -283,15 +283,16 @@ struct AudienceScreenView: View {
     /// The messages as the app\u{2019}s chat has them, drawn by `RoomPanelArt` as an own layout\u{2019}s are.
     private func bubbles(_ box: AudienceText.Box, in area: CGSize, onItsOwn: Bool) -> RoomPanelArt.ChatPieces? {
         func tint(_ name: String) -> RoomTint { content.tints[name] ?? .wheat }
-        let lines = AudienceText.rooms.newest(content.chat, in: box).map { line in
+        let lines = content.chat.suffix(AudienceText.chatMost).map { line in
             RoomPanelLine(id: line.id, name: line.name, text: line.text, tint: tint(line.name),
                           circle: line.name.isEmpty ? nil : RoomPanelCircle(initials: FaceTile.initials(line.name),
                                                                             picture: RoomFaceShelf.shared.image(line.face)),
                           mine: line.mine, at: line.at, quote: line.quote,
-                          quoteTint: line.quote.flatMap { RoomChatQuoted($0).name }.map(tint) ?? .oat)
+                          quoteTint: line.quote.flatMap { RoomChatQuoted($0).name }.map(tint) ?? .oat,
+                          picture: line.picture)
         }
         return RoomPanelArt.bubbles(lines, area: area, text: box.size, name: box.name, quote: box.name,
-                                    most: AudienceText.chatLines, grow: onItsOwn ? AudienceText.growth : 1)
+                                    grow: onItsOwn ? min(AudienceText.growth, AudienceText.chatBiggest / box.size) : 1)
     }
 
     /// The pieces where they rest, for a page drawn whole.

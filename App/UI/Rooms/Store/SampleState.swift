@@ -61,7 +61,6 @@ struct SampleState: Equatable {
     var chatOut = 0         // chat in its own window
     var peopleOut = 0       // people in their own window
     var windows = ""        // other panels in windows of their own, "questions audience"
-    var doorClosed = 0      // the door's card was closed with its X
 
     /// Every named state of the mockups but the case studies and the general Settings page.
     static let names: [String] = Array(all.keys).sorted()

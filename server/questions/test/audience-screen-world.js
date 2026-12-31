@@ -13,10 +13,13 @@ async function ready(opts = {}) {
   // `autoFs`: its owner also lets this site fill a screen with no press.
   const permissions = opts.granted ? { query: async (q) => ({ state: q.name === 'window-management' || opts.autoFs ? 'granted' : 'prompt' }) } : undefined;
   if (opts.screens) { details.screens = opts.screens; details.currentScreen = opts.screens.find((s) => s.tab) || opts.screens[0]; }
-  const p = await page(7, { permissions, ua: opts.ua, globals: Object.assign({ getScreenDetails: async () => details }, opts.globals) });
+  // `laptop`: what the room's code says before the knock (undefined here: yes; null: an older Mac, not said).
+  const p = await page(7, { laptop: opts.laptop === null ? undefined : opts.laptop !== false, permissions, ua: opts.ua, globals: Object.assign({ getScreenDetails: async () => details }, opts.globals) });
   const tab = { screen: details.currentScreen, full: [] };
   const sent = [], made = [], said = [], told = [], win = p.window;
-  const state = { blocked: !!opts.blocked, pop: null, ignoresScreen: !!opts.ignoresScreen };
+  const state = { blocked: !!opts.blocked, pop: null, ignoresScreen: !!opts.ignoresScreen, refuses: !!opts.refuses };
+  // `activation`: what the browser says of a press (navigator.userActivation), there from the start: Chrome's screen list gives one.
+  if (opts.activation) win.navigator.userActivation = opts.activation;
   // `early`: the second display is known at the name screen's Share. Else it is learnt just after (the window is not opened by
   // that press), which is what most of these tests are about.
   win.screen.isExtended = !!opts.early && opts.extended !== false;
@@ -50,8 +53,9 @@ async function ready(opts = {}) {
   const doc = p.document; doc.adoptNode = (n) => n; const fs = (e) => { doc.fullscreenElement = e; doc.fire('fullscreenchange'); };
   p.el('stage').requestFullscreen = async (o) => { tab.full.push(o.screen); details.currentScreen = o.screen; fs(p.el('stage')); };
   doc.exitFullscreen = async () => { details.currentScreen = tab.screen; fs(null); };
-  for (const op of WAY_IN) await p.run(op);
+  for (const op of opts.way || WAY_IN) await p.run(op);
   win.screen.isExtended = opts.extended !== false;
+  if (opts.way) return { p, state, made, open: () => made.filter((w) => !w.closed) };
   const c = p.w.peer().channels.control, plain = c.send;
   c.send = (m) => { try { const x = JSON.parse(m); if (x.type === 'big') sent.push(x.state); if (x.type === 'timing') told.push(x.path); if (x.type === 'timing' && /audience/.test(x.path) && !/^audience: /.test(x.path)) said.push(x.path.replace('audience full screen with no press, ', '')); } catch (_) {} return plain && plain.call(c, m); };
   let seq = 100;

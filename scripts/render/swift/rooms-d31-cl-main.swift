@@ -50,12 +50,6 @@ import SwiftUI
     straight.room.autoAdmit = true
     people("people-come-straight-in", straight)
 
-    let hand = IslandPrompt(title: "Maya raised a hand", detail: HandNoticeWords.detail, help: "",
-                            uploadTitle: HandNoticeWords.lower(count: 1), timeout: 10, style: .hand, dismissTitle: "Dismiss")
-    let words = RoomsIslandWords.from(.prompt(hand))!
-    write("hand", CGSize(width: 500, height: 200),
-          RoomsNoticeCard(title: words.title, detail: words.detail, symbol: words.symbol, buttons: words.choices.map(\.label))
-            .frame(width: 500, height: 200).roomsGround())
 }
 
 MainActor.assumeIsolated { draw() }

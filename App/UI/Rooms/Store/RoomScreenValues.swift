@@ -4,6 +4,7 @@
 //
 //  What else the open room draws: lines of chat and questions, the problem line, notices, Add people, sheets.
 //
+import CoreGraphics
 import Foundation
 
 struct RoomQuestionLine: Identifiable, Equatable {
@@ -47,6 +48,13 @@ struct RoomFeedbackLine: Identifiable, Equatable {
     }
 }
 
+/// A picture drawn in the chat on the audience screen: its still, and the words sent with it.
+struct RoomChatPicture: Equatable {
+    var image: CGImage
+    var words = ""
+    static func == (a: Self, b: Self) -> Bool { a.image === b.image && a.words == b.words }
+}
+
 struct RoomChatLine: Identifiable, Equatable {
     var id: String
     var name: String
@@ -67,6 +75,8 @@ struct RoomChatLine: Identifiable, Equatable {
     /// Known to have gone to everyone, said by where it came from. Unknown counts as private: a panelist-only or
     /// waiting-room message has nobody in `privateWith` either.
     var toEveryone = false
+    /// Set only on a line that goes to the audience screen (`RoomChatRules.onScreen`).
+    var picture: RoomChatPicture? = nil
     /// The line it answers, "Maya: Can you see them?".
     var quote: String? = nil
     /// And that line, when it is here: a press on the quote goes to it.
@@ -246,4 +256,6 @@ struct RoomToast: Equatable {
     var second: String? = nil
     /// News with nothing to do about it: not worth saying late.
     var passes = false
+    /// Said beside the recorded picture (a clip).
+    var still = false
 }

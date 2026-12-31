@@ -129,9 +129,10 @@ enum RoomPeopleWindowRules {
 
 /// My second display (day 6): which pieces are on it. Where they go is `SecondDisplayLayout`. Nobody arranges them.
 enum SecondDisplayRules {
-    /// What the screen itself shows: what was ticked, less what is out in a window of its own.
-    static func shown(_ ticked: [SecondPiece], out: Set<SecondPiece>) -> [SecondPiece] {
-        SecondPiece.allCases.filter { ticked.contains($0) && !out.contains($0) }
+    /// What was chosen for it, and nothing takes a piece away: one that also has a window of its own is in both
+    /// (day 31: popped out on the main screen, the Recording panel went from here).
+    static func shown(_ ticked: [SecondPiece]) -> [SecondPiece] {
+        SecondPiece.allCases.filter(ticked.contains)
     }
 
     static func title(_ piece: SecondPiece) -> String {

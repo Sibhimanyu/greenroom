@@ -81,6 +81,9 @@ enum VisibilitySymbol: Equatable {
         }
     }
 
+    /// The outline camera Rooms draws for a camera that is on (`RoomsSymbol.camera`).
+    static let outlineCamera = "video"
+
     /// A plain string for views that take a symbol name (empty for `startsHidden`, which has none).
     var name: String { symbol ?? "" }
 

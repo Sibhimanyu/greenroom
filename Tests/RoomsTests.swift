@@ -184,9 +184,9 @@ import XCTest
         XCTAssertEqual(store("room-hall-with-questions").current?.card, .questions)
         var model = store("room-add-guest").current!
         model.knocks = [RoomKnock(id: "maya", name: "Maya", detail: "From your invite link")]
-        XCTAssertEqual(model.card, .add, "what was asked for stays; the door waits as a pill")
+        XCTAssertEqual(model.card, .add, "what was asked for stays")
         model.add = nil
-        XCTAssertEqual(model.card, .knock)
+        XCTAssertNil(model.card, "the island asks; no card comes up")
         let shown = store("room-on-your-own")
         shown.actions.chooseTab(.people)
         XCTAssertEqual(shown.current?.card, .people)
@@ -255,16 +255,6 @@ final class RoomSharingTests: XCTestCase {
         _ = s.follow(sharing: true, roomOpen: true)
         XCTAssertTrue(s.follow(sharing: false, roomOpen: true))
         XCTAssertFalse(s.follow(sharing: false, roomOpen: true))
-    }
-
-    func testOneCardAtATimeTheDoorFirst() {
-        var m = RoomModel(room: SavedRoom(name: "A"))
-        XCTAssertNil(RoomBarCard.current(m, seenQuestions: []))
-        m.problem = RoomProblem(kind: .offline, text: "Offline", button: "OK")
-        m.knocks = [RoomKnock(id: "1", name: "Sam", detail: "Waiting")]
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .door(m.knocks[0]))
-        m.knocks = []
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .problem("Offline", button: "OK"))
     }
 
     func testCardsOpenDownwardWhenThereIsNoRoomAbove() {

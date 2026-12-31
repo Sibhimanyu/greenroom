@@ -70,7 +70,7 @@ private struct RoomsWindow: View, Equatable {
             // A followed value changed: the lists the store reads from the engine as they are drawn are drawn again.
             .onChange(of: engine.value) { _, _ in store.objectWillChange.send() }
             .frame(minWidth: RoomsLayout.smallestWindow.width, minHeight: RoomsLayout.smallestWindow.height)
-            .background(RoomsWindowChrome())
+            .background(RoomsWindowChrome(startsOnMain: true))
             // Frost while you share your screen.
             .background(RoomFrostAnchor())
             .environment(\.roomsFrostable, true)

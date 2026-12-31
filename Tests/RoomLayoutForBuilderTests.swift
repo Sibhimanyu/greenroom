@@ -19,7 +19,7 @@ import XCTest
         new.keep?(new.layout)
         XCTAssertEqual(saved, [new.layout])
         XCTAssertEqual(new.unsavedPlace, .builderLayout)
-        let own = RoomLayoutEditRequest.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1)
+        let own = RoomLayoutEditRequest.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1, place: .recording)
         XCTAssertNil(own.keep)
         XCTAssertEqual(own.unsavedPlace, .layout)
     }
@@ -29,7 +29,7 @@ import XCTest
         door.open(request(.make(.auto)))
         door.leaveBuilder()
         XCTAssertNil(door.editor)
-        door.open(.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1))
+        door.open(.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1, place: .recording))
         door.leaveBuilder()
         XCTAssertNotNil(door.editor)
     }

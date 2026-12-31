@@ -159,7 +159,7 @@ final class RoomShareWalkTests: XCTestCase {
         XCTAssertEqual(w.stand, .bar)
         var m = w.model
         m.toast = RoomToast(text: RoomWindowWords.outOfSight, button: RoomWindowWords.another)
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .message(m.toast!))
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.title, RoomWindowWords.outOfSight)
     }
 
     func testSleepAndWake() {

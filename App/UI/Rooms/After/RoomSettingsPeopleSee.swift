@@ -37,19 +37,10 @@ extension RoomSettingsView {
         }
         if see.onePicture {
             heading(RoomPictureLayout.layoutHeading)
-            RoomsTileGrid(tiles: pictureTiles(see))
-            if let layout = see.made.first(where: { $0.id == renamingLayout }) {
-                RoomLayoutNameField(layout: layout, save: { actions.setup.own.rename(layout.id, $0) },
-                                    done: { renamingLayout = nil })
-                    .id(layout.id)
-            }
-            RoomMakeYourOwn { askPicture(.picture(see.chosen), see) }
-            if let chosen = see.chosen {
-                QuietButton(RoomBarMenus.editLayout, size: .small) {
-                    let own = see.own.first { RoomPictureLayout.word(own: $0.id) == chosen }
-                    askPicture(own.map(RoomLayoutAsk.edit) ?? .picture(chosen), see)
-                }
-            }
+            RoomLayoutChoices(tiles: pictureTiles(see), own: see.made, renaming: $renamingLayout,
+                              save: actions.setup.own.rename)
+            RoomLayoutFoot(tiles: pictureTiles(see), make: { askPicture(.picture(see.chosen), see) },
+                           resets: false)
         }
     }
 
@@ -68,7 +59,14 @@ extension RoomSettingsView {
                       press: { actions.setup.pictureLayout(word) })
         }
         var tiles = [tile(nil, RoomPictureLayout.same)]
-        tiles += RoomPictureLayout.Preset.listed(chosen: see.chosen).map { tile($0.rawValue, $0.title) }
+        tiles += RoomPictureLayout.Preset.listed(chosen: see.chosen).map { preset in
+            var made = tile(preset.rawValue, preset.title)
+            made.context = {
+                [RoomsMenuRow(title: RoomRecordingViewRules.editCopy,
+                              action: { askPicture(.picture(preset.rawValue), see) })]
+            }
+            return made
+        }
         tiles += see.made.map { layout in
             var made = tile(RoomPictureLayout.word(own: layout.id), layout.name)
             made.context = {
@@ -82,7 +80,8 @@ extension RoomSettingsView {
     }
 
     private func askPicture(_ ask: RoomLayoutAsk, _ see: RoomPeopleSeeShown) {
-        actions.editLayout(.make(ask, room: page.room.id, own: see.own, screen: true, others: 1, fromSettings: true,
+        actions.editLayout(.make(ask, room: page.room.id, own: see.own, screen: true, others: 1, place: .participants,
+                                 fromSettings: true,
                                  secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures))
     }
 }

@@ -26,12 +26,12 @@ final class RoomGroundTests: XCTestCase {
     func testItStaysWithTheLayout() {
         var list = [layout([me], ground: "black")]
         XCTAssertEqual(RoomOwnRules.duplicate("one", in: &list)?.ground, "black")
-        let copy = RoomLayoutEditRequest.make(.make(.own("one")), room: UUID(), own: list, screen: true, others: 1)
+        let copy = RoomLayoutEditRequest.make(.make(.own("one")), room: UUID(), own: list, screen: true, others: 1, place: .recording)
         XCTAssertEqual(copy.layout.ground, "black")
         var made = list[0]
         made.forPicture = true
         let picture = RoomLayoutEditRequest.make(.picture(RoomPictureLayout.word(own: "one")), room: UUID(), own: [made],
-                                                 screen: true, others: 1)
+                                                 screen: true, others: 1, place: .participants)
         XCTAssertEqual(picture.layout.ground, "black")
         XCTAssertEqual(RoomRecordingViewRules.card(list[0]).tiles.map(\.ground), ["black"])
         // The audience screen does not borrow the recording's picture across two colours.

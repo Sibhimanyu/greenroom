@@ -75,6 +75,7 @@ struct RoomNameAndCall: View {
         // Its own padding and the mark's are the gap.
         HStack(spacing: 0) {
             RoomsBackButton(title: model.room.name, action: actions.showRooms)
+                .roomConfirmSpot(.endRoom)
             if let status = model.callStatus {
                 RoomCallChip(status: status, actions: actions).transition(.opacity)
             }

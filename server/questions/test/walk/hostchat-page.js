@@ -18,12 +18,17 @@
     const n = T.magenta(f);
     if (n > 3) { T.leaks++; if (T.dbg) T.dbg.push([T.chat.state().stats.action, T.chat.state().stats.rect, T.chat.state().stats.marks, T.view.x|0, T.view.y|0, T.view.z, T.isHidden, n]); if (!T.leakShot) T.leakShot = scratch.width + 'x' + scratch.height + ' ' + n; }
   };
-  window.MediaStreamTrackGenerator = function (o) {
+  // `__walkWorker` (set before this file): the generator is left alone, so the cover can hand it to its worker. What is written
+  // is then looked at on the tracks alone.
+  if (!window.__walkWorker) window.MediaStreamTrackGenerator = function (o) {
     const g = new G(o), real = g.writable.getWriter();
     const w = { get desiredSize() { return real.desiredSize; }, close: () => real.close(), write(f) { T.written++; T.sends = (T.sends || 0) + 1; if (T.check) { look(f); if (T.last) T.last.close(); T.last = f.clone(); } return real.write(f); } };
     Object.defineProperty(g, 'writable', { value: { getWriter: () => w } });
     return g;
   };
+
+  // in the worker: `inWorker` counts the covers that really went there
+  if (window.__walkWorker) { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, t) { post.call(this, m, t); if (m && m.start) T.inWorker = (T.inWorker || 0) + 1; }; }
 
   // ---------- the screen: a slide, and over it (when the page is in view) the page with the chat panel as the DOM has it, a moment
   // late as a capture is. Anything magenta is words from the chat: none may ever go out.
@@ -120,7 +125,7 @@
     if (input) input.stop();
     current = t; T.onSource = t === T.track; input = T.onSource ? t.clone() : null;
     const r = reader = new MediaStreamTrackProcessor({ track: input || t, maxBufferSize: 60 }).readable.getReader();
-    (async () => { for (;;) { const got = await r.read().catch(() => ({ done: true })); if (got.done || !got.value) break; T.read++; if (T.check) look(got.value); got.value.close(); } })();
+    (async () => { for (;;) { const got = await r.read().catch(() => ({ done: true })); if (got.done || !got.value) break; T.read++; if (window.__walkWorker && !T.onSource) { T.written++; T.sends = (T.sends || 0) + 1; if (T.check) { if (T.last) T.last.close(); T.last = got.value.clone(); } } if (T.check) look(got.value); got.value.close(); } })();
     return Promise.resolve();
   };
 

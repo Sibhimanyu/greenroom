@@ -70,18 +70,13 @@ import XCTest
         return m
     }
 
-    func testTheLineIsInTheRoomAndOnTheSlimBar() {
+    func testTheNoteIsOnTheIslandBehindOnlyWhatIsUrgent() {
         let first = model().helperNotes[0]
-        for onBar in [false, true] {
-            XCTAssertEqual(RoomNotice.current(model(), onBar: onBar), .helper(first, more: 1))
-        }
-        XCTAssertEqual(RoomBarCard.current(model(), seenQuestions: []), .helper(first, more: 1))
-        // Passing news waits behind it, and so does what only informs.
-        XCTAssertEqual(RoomNotice.current(model { $0.toast = RoomToast(text: "Link copied", button: "OK") }), .helper(first, more: 1))
+        XCTAssertEqual(RoomIslandRules.standing(model()).first?.buttons.map(\.press), [.helperOK(first.id)])
+        XCTAssertEqual(RoomIslandRules.standing(model { $0.toast = RoomToast(text: "Link copied", button: "OK") }).first?.title, first.line)
         let urgent = RoomProblem(kind: .stillHeard, text: "Guests may still hear you.", button: "OK")
         XCTAssertTrue(urgent.isUrgent)
-        XCTAssertEqual(RoomNotice.current(model { $0.problem = urgent }), .problem(urgent))
-        XCTAssertTrue(RoomBarG(model()).needsYou, "the small G says there is something")
+        XCTAssertEqual(RoomIslandRules.standing(model { $0.problem = urgent }).first?.title, urgent.text)
     }
 
     func testVoiceOverSaysEachAsItArrives() {

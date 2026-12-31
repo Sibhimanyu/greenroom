@@ -90,14 +90,12 @@ enum RoomAudienceLayouts {
     static let sameAsRecording = "Same as recording"
     /// The recording\u{2019}s tile that follows this screen.
     static let sameAsAudience = "Same as audience screen"
-    static let choose = "Choose a layout"
-    static let useRoom = "Use the room"
     static let sameSentence = "The audience sees what you see."
     static let alsoAudience = "Use on the audience screen too"
     static let alsoRecording = "Record it too"
     static func saved(_ name: String) -> String { "Saved: \(name)" }
 
-    /// The ready-made sets, in the order they are offered, after Auto, "Same as recording" and the room\u{2019}s own.
+    /// The ready-made sets, in the order they are offered, after "Same as the room", Auto and "Same as recording".
     static let presets: [(title: String, parts: Set<RoomAudiencePart>)] = [
         ("Screen", [.sharedScreen]), ("Screen + chat", [.sharedScreen, .chat]),
         ("Screen + people", [.sharedScreen, .people]), ("People", [.people]), ("Chat", [.chat]),
@@ -123,14 +121,14 @@ enum RoomAudienceLayouts {
             if layout == chosen { return true }
             return there == nil ? parts.isDisjoint(with: never) : can()
         }
-        var out: [Card] = []
+        // Always first: it is what a new room has, and the way back to it.
+        var out = [Card(layout: .room, title: title(.room, own: own), tiles: tiles(parts: [.room]))]
         if offered(.auto, facts.map { $0.sharing || $0.remote || $0.questionUp } ?? false, []) {
             out.append(Card(layout: .auto, title: "Auto", tiles: autoDrawing))
         }
         if offered(.recording, facts?.separateRecording == true, [.recording]) {
             out.append(Card(layout: .recording, title: sameAsRecording, tiles: recording ?? tiles(parts: [.recording])))
         }
-        out += own.map { Card(layout: .own($0.id), title: $0.name, tiles: RoomRecordingViewRules.card($0).tiles) }
         for preset in presets {
             let layout = RoomAudienceLayout.parts(preset.parts)
             // Picture is offered with none kept: its press asks for one.
@@ -142,7 +140,8 @@ enum RoomAudienceLayouts {
         if case .parts(let parts) = chosen, !presets.contains(where: { $0.parts == parts }) {
             out.append(Card(layout: chosen, title: title(chosen, own: own), tiles: tiles(parts: parts)))
         }
-        return out
+        // The room\u{2019}s own after the ready-made ones, as everywhere.
+        return out + own.map { Card(layout: .own($0.id), title: $0.name, tiles: RoomRecordingViewRules.card($0).tiles) }
     }
 
     private static let autoDrawing = [RoomRecordingViewRules.Tile(rect: CGRect(x: 0, y: 0, width: 1, height: 1),
@@ -197,6 +196,26 @@ enum RoomAudienceLayouts {
             let words = RoomAudiencePart.allCases.filter(parts.contains).map(\.title)
             guard let first = words.first else { return "Your room\u{2019}s name" }
             return ([first] + words.dropFirst().map { $0.lowercased() }).joined(separator: " + ")
+        }
+    }
+
+    /// The name before the sentence. An own layout\u{2019}s sentence names it, and "Same as the room" is said by the
+    /// sentence alone.
+    static func titled(_ layout: RoomAudienceLayout, own: [RoomOwnLayout]) -> String {
+        switch layout {
+        case .room, .own: return ""
+        default: return title(layout, own: own)
+        }
+    }
+
+    /// Under the picture where nothing is showing to speak of: Room settings, and the screen\u{2019}s card in Displays. A
+    /// set of parts and Auto are said by their name alone.
+    static func kept(_ layout: RoomAudienceLayout, own: [RoomOwnLayout], separate: Bool)
+        -> (title: String, sentence: String) {
+        switch layout {
+        case .auto, .parts: return (titled(layout, own: own), "")
+        case .room, .recording, .own:
+            return (titled(layout, own: own), sentence(layout, lit: [], own: own, separate: separate))
         }
     }
 

@@ -68,7 +68,7 @@ struct RoomRecordingPanel<Live: View>: View {
             }
     }
 
-    private var title: String { onPeople ? RoomRecordingNext.onePerson : "Recording" }
+    private var title: String { onPeople ? RoomRecordingNext.onePerson : RoomRecordingViewRules.panelTitle }
     private var back: (() -> Void)? { onPeople ? { page = false } : nil }
 
     @ViewBuilder private var shell: some View {
@@ -99,9 +99,9 @@ struct RoomRecordingPanel<Live: View>: View {
     private var layouts: some View {
         let offer = offer
         // "One person" is a row of its own, not a tile (rule 11).
-        let tiles = offer.cards.count + offer.own.count
+        let cells = offer.cards.count + offer.own.count
         // While recording, the room kept under the picture in a wide window is the same with Next and without.
-        return RoomLayoutChooser(cells: tiles, longer: true, reserve: next.recording ? 130 : 0) { width in
+        return RoomLayoutChooser(cells: cells, longer: true, reserve: next.recording ? 130 : 0) { width in
             VStack(alignment: .leading, spacing: RecordingFit.spacing) {
                 top(offer)
                 // Two lines, said or not: a switch changes the words and nothing under them may move.
@@ -114,14 +114,15 @@ struct RoomRecordingPanel<Live: View>: View {
         } under: { columns in
             under(offer, columns: columns)
         } foot: {
-            // Its place is kept while your view is recorded: a switch turns the layout on, and the page must not move.
-            RoomLayoutFoot(back: RoomRecordingViewRules.backToSame, spoken: "Record my view instead",
-                           make: { ask(copyOfNow) }, goBack: { actions.recordSeparately(false) })
-                .padding(.top, RoomsSpace.x3)
-                .opacity(separate ? 1 : 0)
-                .allowsHitTesting(separate)
-                .disabled(!separate)
-                .accessibilityHidden(!separate)
+            VStack(spacing: RoomsSpace.x2) {
+                RoomLayoutFoot(tiles: tiles(offer), make: { ask(copyOfNow) },
+                               reset: actions.layoutReset(model.room.setup))
+                // Its place is kept while your view is recorded: a switch turns the layout on, and nothing may move.
+                QuietButton(RoomRecordingViewRules.backToSame, icon: "arrow.uturn.backward", size: .small,
+                            spoken: "Record my view instead") { actions.recordSeparately(false) }
+                    .modifier(RoomLayoutFootPlace(shown: separate))
+            }
+            .padding(.top, RoomsSpace.x3)
         }
     }
 
@@ -153,12 +154,9 @@ struct RoomRecordingPanel<Live: View>: View {
             VStack(alignment: .leading, spacing: RoomsSpace.x2) {
                 section("Layouts", next.recording ? "Press one to get it ready. Press twice to switch at once."
                             : "Press one to start on it.")
-                RoomsTileGrid(tiles: tiles(offer), columns: max(columns, 1))
+                RoomLayoutChoices(tiles: tiles(offer), columns: max(columns, 1), own: own, renaming: $renaming,
+                                  save: actions.own.rename)
             }
-        }
-        if let layout = own.first(where: { $0.id == renaming }) {
-            RoomLayoutNameField(layout: layout, save: { actions.own.rename(layout.id, $0) }, done: { renaming = nil })
-                .id(layout.id)
         }
         if let line = RoomRecordingNext.moreLine(next.more) {
             Text(line).font(.rooms(.small)).roomsQuietWords().frame(maxWidth: .infinity, alignment: .leading)
@@ -257,7 +255,11 @@ struct RoomRecordingPanel<Live: View>: View {
     private func ask(_ ask: RoomLayoutAsk) {
         let now = facts
         if case .edit(let layout) = ask, layout.id == renaming { renaming = nil }
-        actions.editLayout(.make(ask, room: model.room.id, own: own, screen: now.screen, others: now.others,
-                                 secondCamera: model.secondCamera.isThere, pictures: model.settingsPage.pictures))
+        var request = RoomLayoutEditRequest.make(ask, room: model.room.id, own: own, screen: now.screen,
+                                                 others: now.others, place: .recording,
+                                                 secondCamera: model.secondCamera.isThere,
+                                                 pictures: model.settingsPage.pictures)
+        if case .edit(let layout) = ask, next.recording, !(separate && view.mode == layout.mode) { request.staysOff = true }
+        actions.editLayout(request)
     }
 }

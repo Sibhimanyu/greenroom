@@ -891,7 +891,7 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
     }
 
     /// What a room\u{2019}s pictures are chosen from (render queue). Nil: not a room\u{2019}s choice, the shot decides.
-    private func roomInputs(_ sources: DirectorSources, now: TimeInterval) -> (RoomAuto.Inputs, separate: Bool, peek: Bool)? {
+    private func roomInputs(_ sources: DirectorSources, now: TimeInterval) -> (RoomAuto.Inputs, separate: Bool)? {
         lock.lock(); let readMic = hostMic; lock.unlock()
         let mic = readMic?()
         lock.lock()
@@ -918,7 +918,7 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         inputs.alwaysIncludeMe = view.alwaysIncludeMe
         inputs.names = drawnNames.merging(room.others.map { ($0.id, $0.name) }) { _, new in new }
         lock.unlock()
-        return (inputs, view.separate, view.peek)
+        return (inputs, view.separate)
     }
 
     /// Keeps who each picture shows, and tells the panel about the recording\u{2019}s. Render queue.
@@ -1045,21 +1045,21 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         if inRoom {
             let sources = snap.inputs.sources
             var target = ShotDesignRules.resolve(snap.shot, sources)
-            if let (inputs, separate, peek) = roomInputs(sources, now: snap.now) {
+            if let (inputs, separate) = roomInputs(sources, now: snap.now) {
                 let base = target
                 live = inputs
                 third = one.flatMap { pictureSinks.isEmpty ? nil : pictureDraw.step($0, inputs, snap.inputs.sources, now: snap.now) }
                 // The picture participants get, while it goes to anybody, is a tile of your own view. Not over a
                 // screen somebody else shares.
                 var tile: ((RoomShowing) -> (showing: RoomShowing, shot: ResolvedShot))?
-                if one != nil, !pictureSinks.isEmpty, !windowSinks.isEmpty, !sources.shareOn, !(separate && peek) {
+                if one != nil, !pictureSinks.isEmpty, !windowSinks.isEmpty, !sources.shareOn {
                     let inIt = Set((third?.picture ?? roomPicture)?.shown ?? []).intersection([RoomSecondTile.id])
                     tile = { mine in
                         let showing = RoomPictureTile.showing(mine, others: inputs.others, inIt: inIt)
                         return (showing, RoomPictureTile.shot(RoomStageLook.place(showing, sources, over: base)))
                     }
                 }
-                let both = roomViews.step(inputs, separate: separate, peek: peek, now: snap.now, tile: tile) {
+                let both = roomViews.step(inputs, separate: separate, now: snap.now, tile: tile) {
                     RoomStageLook.place($0, sources, over: base)
                 }
                 chosen = both.recording.result.picture

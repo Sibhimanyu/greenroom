@@ -93,6 +93,8 @@ struct RoomVisitState {
     /// The engine was asked to open and has not been let go of.
     var engineAsked = false
     var closeAsked = false
+    /// Back in the header asked it: that row is the question.
+    var closeFromBack = false
     /// Changes waiting for a Save: in the layout editor, and in "Describe changes" of this room.
     var unsavedLayout = false, unsavedBuilder = false
     /// The small-video line was said for One picture as it is on now.
@@ -161,8 +163,6 @@ struct RoomVisitState {
     var reactCardOpen = false
     /// The close question was answered before the window went.
     var closeAnswered = false
-    /// Who was at the door when its card was closed.
-    var doorSeen: Set<String> = []
     /// The laptop whose screen is shared, and the one lost while it was.
     var sharedLaptop: String?
     /// Who that is (`HotSwitchRules.Presenter.who`), the presenters as last looked at, and words held while one may be back.

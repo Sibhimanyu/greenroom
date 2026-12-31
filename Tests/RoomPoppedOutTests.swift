@@ -168,7 +168,7 @@ final class RoomPoppedOutTests: XCTestCase {
         }
         var m = model()
         m.knocks = [RoomKnock(id: "a", name: "Noor", detail: "")]
-        XCTAssertEqual(m.card, .knock)
+        XCTAssertNil(m.card, "the island asks")
         m.peopleIsOut = true
         XCTAssertNil(m.card)
     }
@@ -206,10 +206,6 @@ final class RoomPoppedOutTests: XCTestCase {
         XCTAssertEqual(press(m) { $0.openRecordingLayout() }, ["open recording", "front recording"])
         XCTAssertEqual(press(m) { $0.toggleAudienceScreen() }, ["open audience", "front audience"])
         XCTAssertEqual(press(m) { $0.audience.openCard() }, ["open audience", "front audience"])
-        var audience = RoomAudience()
-        audience.hasNewScreen = true
-        m.audience = audience
-        XCTAssertEqual(press(m) { $0.audience.openCard() }, ["open audience"], "the bar asks about the new screen")
         // The room is the only place for these.
         XCTAssertEqual(press(m) { $0.showPastSessions() }, ["unfold", "past"])
         XCTAssertEqual(press(m) { $0.showRoomSettings() }, ["unfold", "settings"])

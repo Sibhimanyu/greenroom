@@ -153,3 +153,27 @@ struct RoomRetry: Equatable {
         if workedAt == nil { workedAt = now }
     }
 }
+
+/// A room's tries at getting your voice into the call through our microphone, within one share. While ours is in and the
+/// call has not asked for it, you are not heard: so the tries are few, and a second or third is given up sooner.
+struct RoomSoundTries: Equatable {
+    static let limit = 3
+    static let retrySilence: TimeInterval = 1.5
+    /// Tries after which no voice reached the call.
+    private(set) var failed = 0
+    /// The call has asked for ours since the last of them.
+    private(set) var back = false
+
+    var number: Int { min(failed + 1, Self.limit) }
+    var usedUp: Bool { failed >= Self.limit }
+    /// The room says the sound is out: a second try has failed too, and it has not come back.
+    var out: Bool { failed >= 2 && !back }
+    var terms: OwnSoundMicWatch.Terms {
+        OwnSoundMicWatch.Terms(settle: OwnSoundMicWatch.roomSettle,
+                               unaskedLimit: failed == 0 ? OwnSoundMicWatch.silenceLimit : Self.retrySilence,
+                               tryNumber: number)
+    }
+
+    mutating func noVoice() { failed = min(failed + 1, Self.limit); back = false }
+    mutating func asked() { back = true }
+}

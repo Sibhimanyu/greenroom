@@ -17,6 +17,9 @@ struct RoomSettingsView: View {
 
     /// Counted up each time Background is asked for: the page scrolls there.
     @State private var toBackground = 0
+    /// The page\u{2019}s height and the room it has: Displays says when there is more below.
+    @State private var wanted: CGFloat = 0
+    @State private var given: CGFloat = 0
     @State var part: RoomSetupPart
     @State private var renaming = false
     @State private var name = ""
@@ -54,7 +57,11 @@ struct RoomSettingsView: View {
                         }
                     }
                     .padding(.bottom, RoomsSpace.x1)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { wanted = $0 }
+                    .environment(\.roomsScrollTop) { scroll.scrollTo($0, anchor: .top) }
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { given = $0 }
+                .modifier(RoomsMoreBelow(more: part == .displays && wanted > given + 1))
                 .scrollBounceBehavior(.basedOnSize)
                 .task(id: toBackground) {
                     guard toBackground > 0 else { return }
@@ -135,6 +142,9 @@ struct RoomSettingsView: View {
                       action: actions.setup.keepsLastFive)
         }
         peopleSeeSection
+        if let reset = actions.layoutReset(setup, kept: true) {
+            RoomsLinkButton(RoomLayoutReset.title, action: reset).frame(maxWidth: .infinity)
+        }
         heading("You")
         white { more(RoomSetupPart.you.title, RoomSetupRules.youLine(page), .you) }
         QuietButton(RoomShareSheet.press, fillsWidth: true, spoken: "Share this room") { actions.shareRoom(page.room.id) }
@@ -253,7 +263,6 @@ struct RoomSettingsView: View {
         }
         if used {
             audienceDrawing
-            heading("What the audience sees")
             audienceLayouts
             if !page.pictures.isEmpty && RoomSetupRules.wanted(setup).contains(.picture) || pictureNote != nil {
                 shelf(.audience, chosen: RoomPictureRules.forScreen(setup, page.pictures))
@@ -286,9 +295,12 @@ struct RoomSettingsView: View {
         if used {
             RoomDisplayDrawing(use: .people, setup: setup)
                 .frame(maxHeight: Self.drawingHeight)
-            RoomMineTiles(room: page.room.id, setup: setup, questions: page.room.questionsOn, fromSettings: true,
-                          pick: actions.setup.pieces, own: actions.setup.own, edit: actions.editLayout,
-                          editing: actions.editedLayout())
+            if let screen = setup.myScreens.first {
+                RoomLayoutWhy(title: RoomDisplaysRules.layoutName(screen.show, own: setup.ownLayouts),
+                              sentence: RoomDisplaysRules.privateUse)
+                    .padding(.horizontal, 14)
+                RoomMineLayoutChoices(screen: screen, page: page, actions: actions, openRoom: false)
+            }
             foot(RoomSetupRules.secondFoot)
             swapRow
         }
@@ -317,19 +329,19 @@ struct RoomSettingsView: View {
             switchRow(RoomRecordingViewRules.menuRow, offDetail: RoomRecordingViewRules.sameSentence,
                       isOn: setup.separateRecording) { actions.setup.separate(!setup.separateRecording) }
         }
+        recordingDrawing
         if setup.separateRecording {
-            RoomsTileGrid(tiles: layoutTiles)
-            if let layout = setup.ownLayouts.first(where: { $0.id == renamingLayout }) {
-                RoomLayoutNameField(layout: layout, save: { actions.setup.own.rename(layout.id, $0) },
-                                    done: { renamingLayout = nil })
-                    .id(layout.id)
-            }
+            RoomLayoutChoices(tiles: layoutTiles, own: setup.ownLayouts, renaming: $renamingLayout,
+                              save: actions.setup.own.rename)
+            RoomLayoutFoot(tiles: layoutTiles, make: { askLayout(.make(setup.recordingLayout)) },
+                           reset: actions.layoutReset(setup, kept: true))
             if includesMe {
                 white {
                     switchRow(RoomRecordingViewRules.includeMe, isOn: setup.alwaysIncludeMe, action: actions.setup.includeMe)
                 }
             }
-            RoomMakeYourOwn { askLayout(.make(setup.recordingLayout)) }
+        } else if let reset = actions.layoutReset(setup, kept: true) {
+            RoomsLinkButton(RoomLayoutReset.title, action: reset).frame(maxWidth: .infinity)
         }
         white {
             switchRow(RoomSetupRules.reactions, detail: RoomSetupRules.reactionsInRecording, isOn: setup.recordingReactions) {
@@ -346,6 +358,18 @@ struct RoomSettingsView: View {
                 }
             }, fills: true)
             .padding(.horizontal, RoomsSpace.x1)
+        }
+    }
+
+    /// The picture and its sentence, as the Recording panel has them, with nothing to film yet.
+    @ViewBuilder private var recordingDrawing: some View {
+        if setup.separateRecording, let chosen = layoutTiles.first(where: \.chosen) {
+            chosen.drawing
+                .aspectRatio(16.0 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: RoomsCorner.tag, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: Self.drawingHeight)
+                .accessibilityHidden(true)
+            RoomLayoutWhy(title: chosen.title).padding(.horizontal, 14)
         }
     }
 
@@ -376,7 +400,7 @@ struct RoomSettingsView: View {
     /// With no room open there is no telling what will be there: a screen and one other stand in.
     private func askLayout(_ ask: RoomLayoutAsk) {
         actions.editLayout(.make(ask, room: page.room.id, own: setup.ownLayouts, screen: true,
-                                 others: page.recording?.people.count ?? 1, fromSettings: true,
+                                 others: page.recording?.people.count ?? 1, place: .recording, fromSettings: true,
                                  secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures))
     }
 

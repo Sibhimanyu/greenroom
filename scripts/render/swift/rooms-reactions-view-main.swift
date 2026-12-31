@@ -29,7 +29,7 @@ import SwiftUI
     // As its window holds it, and with 120 of that window off the right of the screen.
     for (name, off) in [("card-sharing", CGFloat(0)), ("card-sharing-edge", 160)] {
         write(name, CGSize(width: 920, height: 300),
-              SharingBar(model: bar, actions: actions, picture: Color.gray)
+              SharingBar(model: bar, actions: actions)
                 .frame(width: 920, height: 284, alignment: .bottom)
                 .environment(\.roomBarOverhang, RoomBarOverhang(width: 920, trailing: off)))
     }

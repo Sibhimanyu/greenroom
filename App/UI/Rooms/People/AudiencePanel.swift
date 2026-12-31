@@ -26,8 +26,6 @@ struct AudiencePanel: View {
     private var audience: RoomAudience { model.audience ?? RoomAudience() }
     private var own: [RoomOwnLayout] { model.room.setup?.ownLayouts ?? [] }
     private var layout: RoomAudienceLayout { audience.show.layout }
-    /// "Same as the room": nothing to pick from until "Choose a layout".
-    private var same: Bool { layout == .room }
     /// The displays that are here, and the one the audience sees.
     private var here: [DisplayKnown] { audience.known.filter(\.isHere) }
     private var onDisplay: DisplayKnown? { here.first { $0.show.use == .audience } }
@@ -76,7 +74,6 @@ struct AudiencePanel: View {
     // MARK: The layouts
 
     private var cards: [RoomAudienceLayouts.Card] {
-        guard !same else { return [] }
         let separate = model.separate
         return RoomAudienceLayouts.cards(held ?? audience.facts, chosen: layout, own: own,
                                          recording: RoomLayoutTiles.recordingDrawing(separate?.mode, own: own))
@@ -89,19 +86,11 @@ struct AudiencePanel: View {
         RoomLayoutChooser(cells: cards.count, longer: true, fitsWindow: inWindow) { width in
             shown(width)
         } under: { columns in
-            if same {
-                QuietButton(RoomAudienceLayouts.choose, icon: "rectangle.3.group") { actions.audience.choose(.auto) }
-                    .padding(.top, RoomsSpace.x2)
-            } else {
-                RoomsTileGrid(tiles: cards.map(tile), columns: columns)
-            }
-            if let renamed = own.first(where: { $0.id == renaming }) {
-                RoomLayoutNameField(layout: renamed, save: { actions.own.rename(renamed.id, $0) }, done: { renaming = nil })
-                    .id(renamed.id)
-            }
+            RoomLayoutChoices(tiles: cards.map(tile), columns: columns, own: own, renaming: $renaming,
+                              save: actions.own.rename)
             extras()
         } foot: {
-            foot
+            foot(cards)
         }
     }
 
@@ -112,6 +101,7 @@ struct AudiencePanel: View {
             if asks { actions.pictures.add(.audience, noScreen) { pictureNote = $0 } }
             else { actions.audience.choose(card.layout) }
         }
+        made.card = true
         made.context = {
             RoomLayoutTiles.menu(card, lit: audience.lit, own: own, actions: actions.own,
                                  editing: actions.editedLayout(), ask: ask, rename: { renaming = $0 })
@@ -123,8 +113,8 @@ struct AudiencePanel: View {
         if case .edit(let edited) = ask, edited.id == renaming { renaming = nil }
         let others = model.recordingLayoutPanel?.people.count ?? model.onStage.filter { !$0.isYou }.count
         actions.editLayout(.make(ask, room: model.room.id, own: own, screen: audience.facts?.sharing == true,
-                                 others: others, secondCamera: model.secondCamera.isThere,
-                                 pictures: audience.pictures, forAudience: true, shape: audience.pageShape))
+                                 others: others, place: .audience, secondCamera: model.secondCamera.isThere,
+                                 pictures: audience.pictures, shape: audience.pageShape))
     }
 
     /// "Make your own" starts from what is on.
@@ -133,13 +123,11 @@ struct AudiencePanel: View {
         return .audience(audience.lit)
     }
 
-    /// Always in reach: make one or go back to the room, then Blank and Turn it off.
-    @ViewBuilder private var foot: some View {
+    /// Always in reach: the foot every screen has, then Blank and Turn it off.
+    private func foot(_ cards: [RoomAudienceLayouts.Card]) -> some View {
         VStack(spacing: RoomsSpace.x2) {
-            if !same {
-                RoomLayoutFoot(back: RoomAudienceLayouts.useRoom, spoken: "Show the room to the audience",
-                               make: { ask(copyOfNow) }, goBack: { actions.audience.choose(.room) })
-            }
+            RoomLayoutFoot(tiles: cards.map(tile), make: { ask(copyOfNow) },
+                           reset: actions.layoutReset(model.room.setup))
             if audience.isOn {
                 HStack(spacing: RoomsSpace.x2) {
                     if !audience.offered.isEmpty {
@@ -181,16 +169,9 @@ struct AudiencePanel: View {
     }
 
     private var why: some View {
-        RoomLayoutWhy(title: titled, sentence: RoomAudienceLayouts.sentence(layout, lit: audience.lit, own: own,
-                                                                             separate: model.separate != nil))
-    }
-
-    /// An own layout\u{2019}s sentence names it, and "Same as the room" is said by the sentence alone.
-    private var titled: String {
-        switch layout {
-        case .room, .own: return ""
-        default: return RoomAudienceLayouts.title(layout, own: own)
-        }
+        RoomLayoutWhy(title: RoomAudienceLayouts.titled(layout, own: own),
+                      sentence: RoomAudienceLayouts.sentence(layout, lit: audience.lit, own: own,
+                                                             separate: model.separate != nil))
     }
 
     // MARK: Under the tiles
@@ -247,7 +228,7 @@ struct AudiencePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             if let note = audience.note { words(note) }
             words(RoomAudienceRules.noDisplay)
-            if !same { why }
+            why
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

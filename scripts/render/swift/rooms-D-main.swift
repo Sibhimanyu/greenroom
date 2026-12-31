@@ -11,7 +11,7 @@ MainActor.assumeIsolated {
         if store.page == .folded {
             return AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
         }
         return AnyView(VStack(spacing: 0) {
@@ -50,7 +50,7 @@ MainActor.assumeIsolated {
         RoomShareWatch.sayRefused(&model)
         let view = AnyView(ZStack(alignment: .bottom) {
             SampleSlide()
-            SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+            SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
         })
         RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                           to: out.appendingPathComponent("extra-share-refused\(recording ? "-recording" : "").png"))
@@ -85,7 +85,7 @@ MainActor.assumeIsolated {
         }
         let view = AnyView(ZStack(alignment: .bottom) {
             SampleSlide()
-            SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+            SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
         })
         RoomsRender.write(view, size: RoomsLayout.smallestWindow, dark: false, to: out.appendingPathComponent("extra-\(name).png"))
     }
@@ -96,7 +96,7 @@ MainActor.assumeIsolated {
             model.problem = RoomProblem(kind: .batteryLow, text: "Battery at 9%. Plug in to keep recording.", button: "OK")
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-battery.png"))
@@ -109,13 +109,11 @@ MainActor.assumeIsolated {
             model.slideShowOffer = true
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-slide-show-bar.png"))
         }
-        RoomsRender.write(AnyView(SlideShowOffer(actions: store.actions)), size: RoomsLayout.smallestWindow, dark: false,
-                          to: out.appendingPathComponent("extra-slide-show-room.png"))
     }
     // A laptop shares while you do: asked once, in the bar and in the room.
     do {
@@ -124,13 +122,11 @@ MainActor.assumeIsolated {
             model.laptopAsking = "Maya"
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-laptop-asks-bar.png"))
         }
-        RoomsRender.write(AnyView(LaptopOffer(name: "Maya", actions: store.actions)), size: RoomsLayout.smallestWindow, dark: false,
-                          to: out.appendingPathComponent("extra-laptop-asks-room.png"))
     }
     // A laptop that was in the picture is gone (day 18): one line, which goes by itself.
     do {
@@ -139,7 +135,7 @@ MainActor.assumeIsolated {
             model.toast = RoomToast(text: "Maya\u{2019}s screen is no longer shown or recorded.", button: "OK")
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-laptop-gone-bar.png"))
@@ -181,13 +177,11 @@ MainActor.assumeIsolated {
             model.cableAsking = "Maya"
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-screen-asks-bar.png"))
         }
-        RoomsRender.write(AnyView(CableOffer(name: "Maya", actions: store.actions)), size: RoomsLayout.smallestWindow, dark: false,
-                          to: out.appendingPathComponent("extra-screen-asks-room.png"))
     }
     // "Same as recording" (day 16): the seven tiles, and the page it makes.
     do {
@@ -242,7 +236,7 @@ MainActor.assumeIsolated {
             model.problem = RoomProblem(kind: .stillHeard, text: "Guests may still hear you.", button: "Try again")
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-still-heard-bar.png"))
@@ -254,7 +248,7 @@ MainActor.assumeIsolated {
             model.problem = RoomProblem(kind: .recordFailed, text: "Recording didn\u{2019}t start.", button: "Try again", second: "OK")
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-record-failed-bar.png"))
@@ -268,7 +262,7 @@ MainActor.assumeIsolated {
             model.knocks = names.map { RoomKnock(id: $0, name: $0, detail: "Waiting to come in") }
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false, to: out.appendingPathComponent("extra-let-all-bar.png"))
             RoomsRender.write(AnyView(PeoplePanel(model: model, actions: store.actions).frame(width: 340, height: 640)),
@@ -282,8 +276,6 @@ MainActor.assumeIsolated {
             }.frame(height: 600)), size: RoomsLayout.window, dark: false, to: out.appendingPathComponent("extra-let-all-beside-one.png"))
             let forty = (1...40).map { RoomKnock(id: "g\($0)", name: "Guest \($0)", detail: "") }
             RoomsRender.write(AnyView(VStack(spacing: RoomsSpace.x6) {
-                DoorNotice(knock: model.knocks[0], actions: store.actions, several: model.knocks)
-                DoorNotice(knock: forty[0], actions: store.actions, several: forty)
                 DoorList(knocks: forty, letIn: { _ in }, notNow: { _ in }, letAll: { _ in }, startsOpen: true).frame(width: 340)
             }), size: RoomsLayout.window, dark: false, to: out.appendingPathComponent("extra-let-all-forty.png"))
         }
@@ -295,7 +287,7 @@ MainActor.assumeIsolated {
             model.problem = RoomProblem(kind: .guestStopped, text: "Omar\u{2019}s sound has stopped.", button: "")
             let view = AnyView(ZStack(alignment: .bottom) {
                 SampleSlide()
-                SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: store.actions).padding(.bottom, 26)
             })
             RoomsRender.write(view, size: RoomsLayout.window, dark: false,
                               to: out.appendingPathComponent("extra-guest-stopped-bar.png"))
@@ -337,8 +329,8 @@ MainActor.assumeIsolated {
                               $0.drawing = drawing.drawing
                           }]
             let view = AnyView(VStack(spacing: RoomsSpace.x8) {
-                SharingBar(model: full, actions: store.actions, picture: SamplePicture(model: full), setSmall: { _ in })
-                SharingBar(model: drawing, actions: store.actions, picture: SamplePicture(model: drawing), setSmall: { _ in })
+                SharingBar(model: full, actions: store.actions, setSmall: { _ in })
+                SharingBar(model: drawing, actions: store.actions, setSmall: { _ in })
                 HStack(alignment: .top, spacing: RoomsSpace.x8) { ForEach(states.indices, id: \.self) { states[$0] } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -507,7 +499,7 @@ MainActor.assumeIsolated {
         let store = SampleRoomStore(state: "room-remote-people")
         guard var model = store.current else { return }
         change(&model)
-        RoomsRender.write(AnyView(SharingBar(model: model, actions: store.actions, picture: SamplePicture(model: model))
+        RoomsRender.write(AnyView(SharingBar(model: model, actions: store.actions)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, RoomsSpace.x5)
             .background(SampleSlide())), size: CGSize(width: 920, height: 240), dark: false,
                           to: out.appendingPathComponent("bar-tools-" + name + ".png"))
@@ -523,7 +515,6 @@ MainActor.assumeIsolated {
     bar("at-the-door") {
         alone(&$0)
         $0.knocks = [RoomKnock(id: "a", name: "Noor", detail: "From your guest link")]
-        $0.doorSeen = ["a"]
     }
     // The widest it gets: sharing, drawing, recording and everyone.
     bar("widest") {
@@ -533,7 +524,6 @@ MainActor.assumeIsolated {
     bar("everything") {
         $0.room.questionsOn = true; $0.cardOpen = false
         $0.knocks = [RoomKnock(id: "a", name: "Noor", detail: "From your guest link")]
-        $0.doorSeen = ["a"]
     }
 }
 

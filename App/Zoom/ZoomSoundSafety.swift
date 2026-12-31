@@ -237,31 +237,57 @@ final class OwnSoundMicCore {
 
 /// When Zoom's microphone may be replaced by ours, looked at about twice a second while the shared sound belongs in it.
 /// Put in before the join, Zoom never asks for its sound and nobody hears the owner (2026-12-24: 8 of 8), so it goes in only
-/// once the owner is in the meeting's audio. If the owner is unmuted and nothing reaches Zoom, Zoom's own microphone comes
-/// back: the voice matters more than the shared sound.
+/// once the owner is in the meeting's audio, in a room only once it has been for `settle` (2026-12-31: put in the moment of
+/// joining, Zoom never asked). If the owner is unmuted and nothing reaches Zoom, Zoom's own microphone comes back: the voice
+/// matters more than the shared sound.
 // Spec: studio-recording R105.6
 struct OwnSoundMicWatch: Equatable {
     enum Route: Equatable { case off, starting, on }
     enum Action: Equatable {
         case none, install
+        /// In the audio, not for long enough yet. Said once for each wait.
+        case waitToSettle
+        /// Zoom is asking for our microphone's sound. Said once for each time ours is in.
+        case heard
         /// Out of the meeting's audio (a reconnect): take ours out, and put it in again after the next join.
         case takeOut
-        /// No voice reaches Zoom: Zoom's own microphone back, and no second try until the choice or the microphone changes.
+        /// No voice reaches Zoom: Zoom's own microphone back. This watch tries nothing more; a room makes another
+        /// (`RoomSoundTries`), everyday Greenroom waits for the choice or the microphone to change.
         case giveUp
     }
 
     static let silenceLimit: TimeInterval = 3
     static let outLimit: TimeInterval = 2
+    /// A room: how long in the meeting's audio, without a break, before ours goes in.
+    static let roomSettle: TimeInterval = 1.5
+
+    /// How this watch goes about it. The plain ones are everyday Greenroom's.
+    struct Terms: Equatable {
+        var settle: TimeInterval = 0
+        /// How long no voice may reach Zoom while it has not asked for ours. Once it has asked, `silenceLimit`.
+        var unaskedLimit: TimeInterval = OwnSoundMicWatch.silenceLimit
+        /// A room's "try n of 3", for the log.
+        var tryNumber: Int?
+    }
+    var terms = Terms()
 
     private(set) var gaveUp = false
     private var silentSince: TimeInterval?
     private var outSince: TimeInterval?
+    private var inSince: TimeInterval?
+    private var saidWaiting = false
+    private var saidHeard = false
 
+    /// `inAudio`: the meeting is InMeeting and the owner is in its audio. `asked`: Zoom is asking for our microphone's sound.
     /// `sentRecently`: a block of our microphone was taken by Zoom within the last second or so.
-    mutating func step(now: TimeInterval, inAudio: Bool, muted: Bool, route: Route, sentRecently: Bool) -> Action {
+    mutating func step(now: TimeInterval, inAudio: Bool, muted: Bool, route: Route, sentRecently: Bool,
+                       asked: Bool = false) -> Action {
         guard !gaveUp else { return .none }
+        if route != .on { saidHeard = false }
         guard inAudio else {
             silentSince = nil
+            inSince = nil
+            saidWaiting = false
             guard route == .on else { outSince = nil; return .none }
             let since = outSince ?? now
             outSince = since
@@ -270,14 +296,28 @@ struct OwnSoundMicWatch: Equatable {
             return .takeOut
         }
         outSince = nil
+        let since = inSince ?? now
+        inSince = since
         switch route {
-        case .off: silentSince = nil; return .install
+        case .off:
+            silentSince = nil
+            guard now - since >= terms.settle else {
+                guard !saidWaiting else { return .none }
+                saidWaiting = true
+                return .waitToSettle
+            }
+            return .install
         case .starting: silentSince = nil; return .none
         case .on:
+            if asked && !saidHeard {
+                saidHeard = true
+                silentSince = nil
+                return .heard
+            }
             guard !muted, !sentRecently else { silentSince = nil; return .none }
             let since = silentSince ?? now
             silentSince = since
-            guard now - since >= Self.silenceLimit else { return .none }
+            guard now - since >= (asked ? Self.silenceLimit : terms.unaskedLimit) else { return .none }
             gaveUp = true
             return .giveUp
         }

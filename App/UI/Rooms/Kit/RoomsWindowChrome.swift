@@ -30,16 +30,20 @@ extension View {
 struct RoomsWindowChrome: NSViewRepresentable {
     /// The bar the window\u{2019}s buttons are centred in.
     var height: CGFloat = RoomsLayout.titleBar
+    /// The app\u{2019}s own window: it first comes up on the main display (`RoomsFirstPlace`).
+    var startsOnMain = false
 
     func makeNSView(context: Context) -> NSView {
         let probe = Probe(frame: .zero)
         probe.height = height
+        probe.startsOnMain = startsOnMain
         return probe
     }
     func updateNSView(_ view: NSView, context: Context) { (view as? Probe)?.keep() }
 
     private final class Probe: NSView {
         var height = RoomsLayout.titleBar
+        var startsOnMain = false
         private var watching: [NSObjectProtocol] = []
         private var observed: [NSKeyValueObservation] = []
         #if DEBUG
@@ -57,6 +61,7 @@ struct RoomsWindowChrome: NSViewRepresentable {
             check = nil
             #endif
             guard let window else { return }
+            if startsOnMain { RoomsFirstPlace.settle(window) }
             keep()
             // An inactive window processes no events, so what SwiftUI sets after this is seen as it is set.
             let again: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.keep() } } }

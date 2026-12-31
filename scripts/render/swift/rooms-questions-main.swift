@@ -20,19 +20,7 @@ MainActor.assumeIsolated {
     }
 
     let actions = room.actions
-    let knock = RoomKnock(id: "door:1", name: "Asha Rao", detail: "asha@example.com")
-    let helper = RoomKnock(id: "door:2", name: "Asha Rao", detail: RoomHelperCodeRules.couldNotLetIn,
-                           helper: RoomKnockHelper(want: .operatorRole, failed: true))
     let wide = CGSize(width: 900, height: 90)
-    write("i-slide-show", AnyView(SlideShowOffer(actions: actions)), wide)
-    write("i-laptop", AnyView(LaptopOffer(name: "Maya", actions: actions)), wide)
-    write("i-cable", AnyView(CableOffer(name: "Maya", actions: actions)), wide)
-    write("i-door", AnyView(DoorNotice(knock: knock, actions: actions)), CGSize(width: 420, height: 100))
-    write("i-door-helper", AnyView(DoorNotice(knock: helper, actions: actions)), CGSize(width: 420, height: 150))
-    write("i-door-card", AnyView(KnockCard(knock: knock, actions: actions).padding(20).background(Brand.honey)),
-          CGSize(width: 340, height: 420))
-    write("i-door-card-helper", AnyView(KnockCard(knock: helper, others: 2, actions: actions).padding(20)
-        .background(Brand.honey)), CGSize(width: 340, height: 480))
     let cards = [("i-share", RoomShareCard(title: RoomShareAsk.question, what: "Keynote", main: .share, others: [.notNow])),
                  ("i-share-record", RoomShareCard(title: RoomShareAsk.withRecording, what: "Keynote", main: .start,
                                                   others: [.recordWithout, .notNow])),
@@ -48,7 +36,7 @@ MainActor.assumeIsolated {
             change(&model)
             write(name, AnyView(ZStack(alignment: .bottom) {
                 Brand.stageDark
-                SharingBar(model: model, actions: folded.actions, picture: SamplePicture(model: model)).padding(.bottom, 26)
+                SharingBar(model: model, actions: folded.actions).padding(.bottom, 26)
             }))
         }
         bar("i-bar-stop") { $0.sheet = .stopRecording(title: RoomSheet.stopTitle, text: RoomSheet.stopWords(seconds: 724)) }
@@ -61,12 +49,5 @@ MainActor.assumeIsolated {
             $0.audience = audience
         }
     }
-    var asking = room.current
-    var audience = RoomAudience()
-    audience.ask = DisplayAsk(id: "1", name: "LG TV")
-    asking?.audience = audience
-    if let asking {
-        write("i-screen-card", AnyView(Color.clear.screenQuestion(asking, actions: actions, inRoom: true)),
-              CGSize(width: 520, height: 420))
-    }
+
 }

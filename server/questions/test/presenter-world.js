@@ -11,19 +11,19 @@ const BUTTONS = ['roomShare', 'roomAgain', 'roomLeave', 'stepBtn', 'roomStopLeav
 
 async function page(seed, opts = {}) {
   const w = opts.keep ? opts.keep.w : world(seed);
-  const desk = opts.keep ? opts.keep.desk : { knock: 'pending', token: '', n: 0, over: false, taken: false, vanished: false, host: 'live', offline: false, fail: [], seq: 0, signals: [], log: [] };
+  const desk = opts.keep ? opts.keep.desk : { knock: 'pending', token: '', n: 0, over: false, taken: false, vanished: false, host: 'live', offline: false, fail: [], seq: 0, signals: [], log: [], laptop: opts.laptop };
   const session = opts.keep ? opts.keep.session : storage(opts.session), local = opts.keep ? opts.keep.local : storage();
   const streams = [];
   function answer(method, at, query, body) {
     if (at.startsWith('/api/questions/code/')) return desk.over ? [404, { ended: true }] : [200, { kind: 'presenter' }];
-    if (/\/mode$/.test(at)) return desk.over ? [404, {}] : [200, opts.everyday ? { mode: 'share' } : { room: true, mode: 'share', host: desk.host }];
+    if (/\/mode$/.test(at)) return desk.over ? [404, {}] : [200, opts.everyday ? { mode: 'share' } : { room: true, mode: 'share', host: desk.host, ...(desk.laptop === undefined ? {} : { laptop: desk.laptop }) }];
     if (at === '/api/stage/join') {
       if (desk.over) return [404, {}];
       if (body.presenterToken && body.presenterToken === desk.token && desk.knock === 'allowed' && !desk.taken) return [200, { presenterToken: desk.token, mode: 'share' }];
       desk.token = 'k' + ++desk.n; desk.knock = 'pending'; desk.taken = false; desk.signals = [];
       return [200, { knockId: desk.token, presenterToken: desk.token }];
     }
-    if (/\/knock$/.test(at)) return query.get('t') === desk.token ? [200, { state: desk.knock, mode: 'share' }] : [403, {}];
+    if (/\/knock$/.test(at)) return query.get('t') === desk.token ? [200, { state: desk.knock, mode: 'share', ...(desk.laptop === undefined ? {} : { laptop: desk.laptop }) }] : [403, {}];
     if (/\/state$/.test(at)) return [200, { host: desk.host, ended: desk.over, recording: 'off' }];
     if (/\/signals$/.test(at)) return desk.vanished ? [404, {}] : desk.taken ? [403, {}] : [200, { signals: desk.signals.filter((s) => s.seq > +query.get('after')) }];
     if (at === '/api/account/me') return [200, { signedIn: false }];

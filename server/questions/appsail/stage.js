@@ -12,7 +12,8 @@
 //   GET  /api/stage/<pc>/state                                         -> the room state {host, ended, endedBy?, recording, takeNo, takes, pausedTotalMs, startedAt, pausedAt, now} (live-truth.md; 404 for a code never known; ended:true for a day after the end)
 //   (presenter and hop streams also carry SSE event `room` with that object, on connect and on every change, and a named `ping` every 5 s)
 //   GET  /api/stage/<pc>/mode                                          -> {mode: 'share'|'room'|null, room?: true (a Rooms room)}   (no token: the present page asks before its first click)
-//   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room'} -> {ok}   (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
+//   POST /api/stage/<pc>/mode          X-Host-Key {mode:'share'|'room', laptop?: bool} -> {ok}   (laptop, day 31: the audience screen would
+//                                      go on the next presenter's laptop; a room's GET mode and GET knock say it back)  (S29: the Mac's Room screen mode; the knock answer carries it so the page knows
 //                                      which flow to guide before it shows any step. Also taken by session {mode} and admit {mode}. Unknown/missing = null)
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow, slot?:1..4, mode?} -> {ok}   (a presenter knock is let into slot `slot`, default 1; whoever held that slot hears `bye` `replaced`, the other slots are left alone; a bad slot is 400)
 //   POST /api/stage/<pc>/kick          X-Host-Key {role?:'hop'|'presenter'|'presenter2'..'presenter4', reason?:'removed'|'ended'|'room-screen'} -> {ok, removed}
@@ -262,9 +263,11 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
   const smKey = (sk) => 'sm:' + sk;
   const SM_HOURS = 12;
   const hint = (st) => { if (fanout && st && st.key) fanout.publish(st.key, { type: 'hint', part: 'stage', at: clock() }); };
+  // The one thing a page not yet let in is told of the Mac's choice, and only once the Mac has said it.
+  const laptopSaid = (st) => (typeof st.roomLaptop === 'boolean' ? { laptop: st.roomLaptop } : {});
   const recordOf = (st) => ({
     rev: st.rev, epoch: st.epoch, since: st.since || 0, sessionCode: st.sessionCode, presenterCode: st.presenterCode, codes: [...st.codes], hostHash: st.hostHash, expiresAt: st.expiresAt, key: st.key,
-    slots: { ...st.slots }, hopHash: st.hopHash || null, roomMode: st.roomMode || null, slotUser: { ...(st.slotUser || {}) }, knocks: Object.fromEntries(st.knocks), floors: { ...(st.floors || {}) }, drops: { ...(st.drops || {}) }, handoffs: { ...(st.handoffs || {}) }, w: randomBytes(6).toString('hex'),
+    slots: { ...st.slots }, hopHash: st.hopHash || null, roomMode: st.roomMode || null, roomLaptop: st.roomLaptop ?? null, slotUser: { ...(st.slotUser || {}) }, knocks: Object.fromEntries(st.knocks), floors: { ...(st.floors || {}) }, drops: { ...(st.drops || {}) }, handoffs: { ...(st.handoffs || {}) }, w: randomBytes(6).toString('hex'),
   });
   // A seq just below everything made from now on (seq = ms * 1000 + a slot: the slots of other instances must not fall under it in the same millisecond).
   const mark = () => Math.floor(clock()) * 1000 - 1;
@@ -282,7 +285,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
     st.rev = rec.rev; st.presenterCode = rec.presenterCode; st.hostHash = rec.hostHash; st.savedExp = rec.expiresAt; st.expiresAt = Math.max(st.expiresAt || 0, rec.expiresAt);
     for (const c of rec.codes || []) { st.codes.add(c); sessions.set(c, st); }
     for (const r of S.PRESENTER_ROLES) st.slots[r] = (rec.slots && rec.slots[r]) || null;
-    st.hopHash = rec.hopHash || null; st.roomMode = rec.roomMode || null; st.slotUser = { ...(rec.slotUser || {}) };
+    st.hopHash = rec.hopHash || null; st.roomMode = rec.roomMode || null; st.roomLaptop = rec.roomLaptop ?? null; st.slotUser = { ...(rec.slotUser || {}) };
     st.knocks = new Map(Object.entries(rec.knocks || {})); st.floors = { ...(rec.floors || {}) }; st.drops = { ...(rec.drops || {}) }; st.handoffs = { ...(rec.handoffs || {}) }; st.since = rec.since || 0;
     st.hydratedAt = Date.now();
     reconcileStreams(st);
@@ -619,7 +622,7 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         // An allowed knock is only "allowed" while its token is THE presenter token; a replaced presenter is out.
         const current = k.kind === 'hop' ? st.hopHash : st.slots[k.role || 'presenter'];
         const state = k.state === 'allowed' && current !== k.tokenHash ? 'expired' : k.state === 'pending' && shared && now - k.at >= S.KNOCK_TTL_MS ? 'expired' : k.state;
-        return out(200, { state, mode: st.roomMode || null });
+        return out(200, { state, mode: st.roomMode || null, ...laptopSaid(st) });
       }
 
       // The Room screen mode before any knock (the present page decides whether it needs a window of its own). Only "share" or "room".
@@ -628,14 +631,15 @@ function makeStage({ randomBytes = crypto.randomBytes, setInterval: setIv = setI
         // `room: true` for a Rooms room (its questions session carries `anytime`): the page asks for the screen before it knocks.
         // Additive: an everyday session's answer is as before, and a store that cannot say leaves the field out. A room also says
         // whether its Mac is there, so a reload never asks to share with nobody to see it.
-        return out(200, { mode: st.roomMode || null, ...(st.anytime ? { room: true, host: st.phase === 'lost' ? 'lost' : 'live' } : {}) });
+        return out(200, { mode: st.roomMode || null, ...(st.anytime ? { room: true, host: st.phase === 'lost' ? 'lost' : 'live', ...laptopSaid(st) } : {}) });
       }
 
       if (b === 'mode' && method === 'POST') {
         if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
         const m = S.cleanMode(body && body.mode);
         if (!m) return err(400, 'mode must be share or room');
-        if (shared) await mutate(st, () => { st.roomMode = m; }); else st.roomMode = m;
+        const set = () => { st.roomMode = m; if (typeof body.laptop === 'boolean') st.roomLaptop = body.laptop; };
+        if (shared) await mutate(st, set); else set();
         return out(200, { ok: true });
       }
 

@@ -173,9 +173,9 @@ final class RoomDisplaysPageTests: XCTestCase {
         XCTAssertEqual(made.heading, "DELL")
         XCTAssertEqual(made.nothingYet, "Add something to see.")
         var other = made
-        other.forMine = false
+        other.place = .recording
         XCTAssertEqual(other.nothingYet, "Add something to record.")
-        other.forAudience = true
+        other.place = .audience
         XCTAssertEqual(other.nothingYet, "Add something to show.", "an audience screen is not a recording")
         XCTAssertEqual(made.canvasShape, 9.0 / 16, accuracy: 0.001)
         XCTAssertEqual(Set(RoomMineLayouts.pieces(made.layout)), [.speaker, .chat])
@@ -215,11 +215,28 @@ final class RoomDisplaysPageTests: XCTestCase {
         XCTAssertEqual(out.map(\.show), [.audience(layout: "own:x"), gallery])
     }
 
+    /// A closed card says where its screen is, in one line.
+    func testAClosedCardSaysWhereItsScreenIs() {
+        func on(_ id: String, _ name: String, here: Bool) -> DisplayKnown {
+            DisplayKnown(id: id, name: name, show: gallery, isHere: here, role: "mine")
+        }
+        func line(_ known: [DisplayKnown], open: Bool = true, window: Bool? = nil) -> String? {
+            RoomDisplaysRules.whereShown(.mine("mine"), known: known, knowsPlugged: open, window: window)
+        }
+        XCTAssertEqual(line([on("a", "DELL", here: true)]), "On DELL")
+        XCTAssertEqual(line([on("a", "DELL", here: true), on("b", "LG TV", here: true)]), "On 2 displays")
+        XCTAssertEqual(line([on("a", "DELL", here: false)]), "Not plugged in")
+        XCTAssertEqual(line([]), "Not plugged in")
+        XCTAssertNil(line([], window: true), "it is a window on this Mac")
+        XCTAssertEqual(line([on("a", "DELL", here: false)], open: false), "On DELL", "a closed room says where it was")
+        XCTAssertNil(line([], open: false))
+    }
+
     func testEachScreenSaysWhetherItCanBeUsed() {
         XCTAssertEqual(RoomDisplaysRules.useLine(gallery), "Only you see this. You can click and type in it.")
         XCTAssertEqual(RoomDisplaysRules.useLine(room), "Everyone sees this. It only shows, nothing can be clicked.")
         XCTAssertNil(RoomDisplaysRules.useLine(.nothing))
-        let mine = RoomLayoutEditRequest(room: room2, layout: owned("o", [.chat], name: "M"), isNew: false)
+        let mine = RoomLayoutEditRequest(room: room2, layout: owned("o", [.chat], name: "M"), isNew: false, place: .recording)
         XCTAssertNil(mine.useLine)
     }
 }

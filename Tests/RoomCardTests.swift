@@ -70,7 +70,8 @@ import XCTest
     }
 }
 
-@MainActor private final class Mac {
+/// Not private: `RoomChangerTests` has a sync of its own to prove.
+@MainActor final class CardMac {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("room-cards-\(UUID().uuidString)")
     let engine = CardEngine()
     let service: FakeCards
@@ -210,7 +211,7 @@ import XCTest
     // MARK: The first sync, and both sides
 
     func testFirstSyncSendsEveryRoomOnce() async {
-        let mac = Mac()
+        let mac = CardMac()
         mac.visit.library.add(name: "Second")
         await mac.link.run()
         XCTAssertEqual(mac.service.rows["a"]?.count, 2)
@@ -224,7 +225,7 @@ import XCTest
     }
 
     func testTheRoomsAreCopiedOnceBeforeTheFirstSync() async throws {
-        let mac = Mac()
+        let mac = CardMac()
         let folder = mac.visit.library.folder
         let file = folder.appendingPathComponent(RoomLibrary.fileName), copy = folder.appendingPathComponent(RoomCardLink.beforeName)
         let was = try Data(contentsOf: file)
@@ -236,7 +237,7 @@ import XCTest
     }
 
     func testEachSidesChangesMeetFieldByField() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.edit { $0.questionsOn = true }
         mac.service.web("a", mac.id) { $0.fields["countdown"] = .int(10); $0.name = "From the web" }
@@ -251,7 +252,7 @@ import XCTest
     }
 
     func testBothChangedTheSameTheLaterStands() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.edit { $0.setup?.countdown = 5 }
         mac.time = 2_000
@@ -267,7 +268,7 @@ import XCTest
     }
 
     func testAnOpenRoomIsNotChangedUntilItCloses() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         XCTAssertTrue(mac.visit.open(mac.id))
         let before = mac.room
@@ -288,7 +289,7 @@ import XCTest
     }
 
     func testARoomMadeOnTheWebIsAdded() async {
-        let mac = Mac()
+        let mac = CardMac()
         let id = UUID()
         mac.service.web("a", id) { $0.name = "On the go"; $0.fields = ["guests": .bool(true), "newThing": .int(1), "picture": .string("planner")] }
         await mac.link.run()
@@ -301,7 +302,7 @@ import XCTest
     // MARK: Nothing is lost
 
     func testAnEmptyOrDamagedAnswerChangesNothing() async {
-        let mac = Mac()
+        let mac = CardMac()
         mac.visit.library.add(name: "Second")
         await mac.link.run()
         let before = mac.visit.library.rooms
@@ -314,7 +315,7 @@ import XCTest
     }
 
     func testBusyWaitsAndLosesNothing() async {
-        let mac = Mac()
+        let mac = CardMac()
         mac.service.fail = (503, Data(#"{"retryMs":20000}"#.utf8))
         await mac.link.run()
         let calls = mac.service.calls.count
@@ -328,7 +329,7 @@ import XCTest
     }
 
     func testDeletedOnAnotherMacGoesToDeletedOnceAndCanComeBack() async {
-        let mac = Mac()
+        let mac = CardMac()
         let second = mac.visit.library.add(name: "Second").id
         await mac.link.run()
         let id = second
@@ -342,7 +343,7 @@ import XCTest
     }
 
     func testDeletingHereTellsTheWebAndNeverComesBack() async {
-        let mac = Mac()
+        let mac = CardMac()
         let second = mac.visit.library.add(name: "Second").id
         await mac.link.run()
         let id = second
@@ -361,7 +362,7 @@ import XCTest
     }
 
     func testAnotherAccountsRoomsAreNeverMixed() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         let mine = mac.id
         let theirs = UUID()
@@ -380,7 +381,7 @@ import XCTest
     }
 
     func testSigningOutMidwayAppliesNothing() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.service.web("a", mac.id) { $0.name = "Late" }
         mac.service.during = { mac.who = nil }
@@ -394,7 +395,7 @@ import XCTest
     // MARK: Off the web
 
     func testControlFromTheWebOffTakesItOffAndOnMakesItAgain() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.edit { $0.webControl = false }
         await mac.link.run()
@@ -406,7 +407,7 @@ import XCTest
     }
 
     func testTakenOffByAnotherMacIsNotMadeAgainByItself() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.service.rows["a"] = [:]
         await mac.link.run()
@@ -426,7 +427,7 @@ import XCTest
     }
 
     func testTakenOffThenSwitchedOnHereMakesItAgain() async {
-        let mac = Mac()
+        let mac = CardMac()
         await mac.link.run()
         mac.service.rows["a"] = [:]
         mac.edit { $0.questionsOn = true }
@@ -439,7 +440,7 @@ import XCTest
     }
 
     func testATooLongCardIsNotAskedForAgain() async {
-        let mac = Mac()
+        let mac = CardMac()
         mac.service.fail = nil
         await mac.link.run()
         mac.edit { $0.questionsOn = true }
@@ -453,7 +454,7 @@ import XCTest
     }
 
     func testWithItsMemoryLostWhatIsHereStays() async {
-        let mac = Mac()
+        let mac = CardMac()
         mac.edit { $0.questionsOn = true }
         await mac.link.run()
         try? FileManager.default.removeItem(at: mac.folder.appendingPathComponent(RoomCardLink.fileName))
@@ -470,7 +471,7 @@ import XCTest
     // MARK: Sharing
 
     func testSharingAndStopping() async {
-        let mac = Mac()
+        let mac = CardMac()
         guard case .link(let link) = await mac.link.share(mac.id) else { return XCTFail("no link") }
         XCTAssertEqual(mac.link.link(for: mac.id), link)
         let stopped = await mac.link.stopSharing(mac.id)

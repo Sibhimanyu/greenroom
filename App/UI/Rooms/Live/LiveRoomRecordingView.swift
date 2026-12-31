@@ -55,7 +55,6 @@ extension LiveRoomStore {
     /// The room's setup, and how a change of it is kept.
     var setup: (UUID) -> RoomSetup = { _ in RoomSetup() }
     var keep: (UUID, (inout RoomSetup) -> Void) -> Void = { _, _ in }
-    private var seenAtDoor: Set<String> = []
     var say: (String) -> Void = { _ in }
     /// Who is talking now, by their row\u{2019}s id.
     var talking: () -> Set<String> = { [] }
@@ -154,8 +153,6 @@ extension LiveRoomStore {
         }
     }
 
-    /// The panel was asked for over the people at the door now: their card does not hide it.
-    func sawDoor(_ now: RoomModel?) { seenAtDoor = Set(now?.knocks.map(\.id) ?? []) }
 
     /// Another panel was asked for: nothing of this one waits behind it.
     func putAway() { panel.putAway() }
@@ -168,10 +165,7 @@ extension LiveRoomStore {
     }
 
     /// It takes its place again.
-    func bringForward(_ now: RoomModel?) {
-        panel.ask()
-        sawDoor(now)
-    }
+    func bringForward() { panel.ask() }
 
     /// "Record only them" from a person's menu: the recording alone changes.
     func showOnly(_ id: UInt32) {
@@ -248,7 +242,7 @@ extension LiveRoomStore {
         }
         guard panel.exists else { return }
         var view = RoomRecordingView(
-            seenAtDoor: seenAtDoor, isOut: panel.isOut, isHidden: panel.hidden, mode: coordinator.roomRecordingMode,
+            isOut: panel.isOut, isHidden: panel.hidden, mode: coordinator.roomRecordingMode,
             alwaysIncludeMe: coordinator.roomAlwaysIncludeMe, sentence: sentence,
             screen: model.sharer != nil || model.iAmSharing,
             people: people,
@@ -282,10 +276,8 @@ extension LiveRoomStore {
     }
 
     func present(_ m: RoomModel, actions: RoomActions) {
-        // With Reduce Motion nothing glides: the room picture fades to the recorded one (`RoomPicture`).
         // Known only while the audience screen is on; else the page\u{2019}s shape is 16:9.
         audienceShape = m.audience.map { (m.room.id, $0.pageShape) }
-        coordinator.roomRecordingPeek = m.countdown != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Whatever changed the room\u{2019}s layouts (a removed picture too), the program draws them as they are.
         // Only with the room open: the engine drops it otherwise, and each try would draw the room again.
         if coordinator.roomIsOpen { coordinator.roomOwnLayouts = m.room.setup?.ownLayouts ?? [] }
@@ -311,7 +303,6 @@ extension LiveRoomStore {
         next = RoomRecordingNext()
         recording = false
         people = []
-        seenAtDoor = []
         roomID = nil
         restoring = RoomLayoutRestore()
         restored = false

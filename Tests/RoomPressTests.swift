@@ -150,7 +150,7 @@ final class RoomPressTests: XCTestCase {
 
     func testSomeoneAtTheDoorWaitsBehindWhatWasAskedFor() {
         var model = room()
-        XCTAssertEqual(model.card, .knock)
+        XCTAssertNil(model.card, "the island asks; no card comes up")
         model.recordingsOpen = true
         XCTAssertEqual(model.card, .recordings)
         model.cardOpen = true
@@ -181,25 +181,7 @@ final class RoomPressTests: XCTestCase {
         XCTAssertTrue(RoomSharing.needsRoom(sheet: false, page: .settings, phonePairing: false))
     }
 
-    func testANewScreenIsAskedAboutFromTheBar() {
-        var model = RoomModel(room: SavedRoom(name: "Hall"))
-        var audience = RoomAudience()
-        audience.ask = DisplayAsk(id: "lg", name: "LG TV")
-        audience.hasNewScreen = true
-        model.audience = audience
-        XCTAssertEqual(RoomBarCard.current(model, seenQuestions: []), .screen(DisplayAsk(id: "lg", name: "LG TV")))
-        model.audience?.ask = nil
-        XCTAssertEqual(RoomBarCard.current(model, seenQuestions: []), .newScreen)
-        model.toast = RoomToast(text: "Saved", button: "OK")
-        XCTAssertEqual(RoomBarCard.current(model, seenQuestions: []), .message(RoomToast(text: "Saved", button: "OK")))
-    }
-
     // MARK: Other pages, and feedback
-
-    func testTheDoorShowsOnPagesWithoutTheRoom() {
-        for page in [RoomsPage.watch, .settings, .recordings] { XCTAssertEqual(room().doorNotice(on: page)?.id, "maya") }
-        for page in [RoomsPage.room, .roomSettings, .rooms] { XCTAssertNil(room().doorNotice(on: page)) }
-    }
 
     func testAFeedbackLineSaysWhoAndWhen() {
         XCTAssertEqual(RoomFeedbackLine.byline("Ana", take: 760, at: Date()), "Ana, at 12:40")

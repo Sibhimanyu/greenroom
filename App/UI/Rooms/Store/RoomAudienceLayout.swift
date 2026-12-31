@@ -330,7 +330,10 @@ struct AudienceText {
     }
     static let spacing: CGFloat = 20
     static let rowPadding: CGFloat = 18
-    static let chatLines = 4
+    /// No chat on the page holds more messages than this.
+    static let chatMost = 40
+    /// The largest the chat\u{2019}s words grow on a page of their own.
+    static let chatBiggest: CGFloat = 48
     static let questionLines = 3
     /// How much larger the words get when there are few of them.
     static let growth: CGFloat = 1.6
@@ -358,7 +361,8 @@ struct AudienceText {
     /// A chat row has its name above the words, large enough to read, beside its dot.
     func chat(_ box: Box, full: Bool) -> Box {
         var out = box
-        out.name = full ? 40 : 30
+        out.size = full ? 36 : 26
+        out.name = full ? 30 : 22
         return out
     }
 
@@ -397,50 +401,21 @@ struct AudienceText {
         return rest + "\u{2026}"
     }
 
-    /// What a reply answers, in its block over the words: two lines at most, the name\u{2019}s size.
-    static let quoteLines = 2
-    static let quotePadding: CGFloat = 8
-
-    func quoteWords(_ words: String, _ box: Box) -> String {
-        cut(words, in: Box(size: box.name, width: box.width - 36, height: box.height), lines: Self.quoteLines)
-    }
-
-    /// The block and the gap under it; 0 for a line that answers nothing.
-    func quoteHeight(_ quote: String?, _ box: Box) -> CGFloat {
-        guard let quote else { return 0 }
-        let quoted = RoomChatQuoted(quote)
-        let inner = Box(size: box.name, width: box.width - 36, height: box.height)
-        let count = min(lines(quoteWords(quoted.words, box), inner), Self.quoteLines)
-        return (quoted.name == nil ? 0 : lineHeight(box.name, 700)) + CGFloat(count) * lineHeight(box.name)
-            + Self.quotePadding * 2 + 8
-    }
-
-    /// The lines a row may have once its quote has its room.
-    func most(_ most: Int, in box: Box, under quote: String?) -> Int {
-        var left = box
-        left.height -= quoteHeight(quote, box)
-        return quote == nil ? most : self.most(most, in: left)
-    }
-
-    func rowHeight(_ text: String, _ box: Box, lines most: Int, quote: String? = nil) -> CGFloat {
-        let most = self.most(most, in: box, under: quote)
-        return CGFloat(min(lines(cut(text, in: box, lines: most), box), most)) * lineHeight(box.size)
-            + Self.rowPadding * 2 + 8 + lineHeight(box.name, 500) + quoteHeight(quote, box)
+    func rowHeight(_ text: String, _ box: Box, lines most: Int) -> CGFloat {
+        CGFloat(min(lines(cut(text, in: box, lines: most), box), most)) * lineHeight(box.size)
+            + Self.rowPadding * 2 + 8 + lineHeight(box.name, 500)
     }
 
     /// The height of these rows with the gaps between them.
-    func height(_ texts: [String], in box: Box, lines most: Int, quotes: [String?] = []) -> CGFloat {
-        texts.indices.reduce(CGFloat(max(texts.count - 1, 0)) * Self.spacing) {
-            $0 + rowHeight(texts[$1], box, lines: most, quote: $1 < quotes.count ? quotes[$1] : nil)
-        }
+    func height(_ texts: [String], in box: Box, lines most: Int) -> CGFloat {
+        texts.reduce(CGFloat(max(texts.count - 1, 0)) * Self.spacing) { $0 + rowHeight($1, box, lines: most) }
     }
 
     /// How many of these, taken in order, fit; at least one.
-    func fitting(_ texts: [String], in box: Box, lines most: Int = questionLines, quotes: [String?] = []) -> Int {
+    func fitting(_ texts: [String], in box: Box, lines most: Int = questionLines) -> Int {
         var used: CGFloat = 0, count = 0
-        for (index, text) in texts.enumerated() {
-            let quote = index < quotes.count ? quotes[index] : nil
-            used += rowHeight(text, box, lines: most, quote: quote) + (count > 0 ? Self.spacing : 0)
+        for text in texts {
+            used += rowHeight(text, box, lines: most) + (count > 0 ? Self.spacing : 0)
             if used > box.height { break }
             count += 1
         }
@@ -449,22 +424,15 @@ struct AudienceText {
 
     /// The box with the largest words, up to `growth` times, at which all of these still fit and none that was
     /// whole is cut.
-    func grown(_ texts: [String], in box: Box, lines most: Int, quotes: [String?] = []) -> Box {
+    func grown(_ texts: [String], in box: Box, lines most: Int) -> Box {
         let whole = texts.filter { lines($0, box) <= most }
         var big = box
         big.size = (box.size * Self.growth).rounded()
         while big.size > box.size {
-            if height(texts, in: big, lines: most, quotes: quotes) <= big.height && whole.allSatisfy({ lines($0, big) <= most }) { break }
+            if height(texts, in: big, lines: most) <= big.height && whole.allSatisfy({ lines($0, big) <= most }) { break }
             big.size -= 2
         }
         big.size = max(big.size, box.size)
         return big
-    }
-
-    /// The newest chat lines that fit, oldest first.
-    func newest(_ lines: [RoomChatLine], in box: Box) -> [RoomChatLine] {
-        let last = lines.reversed().prefix(40)
-        return Array(lines.suffix(fitting(last.map(\.text), in: box, lines: most(Self.chatLines, in: box),
-                                          quotes: last.map(\.quote))))
     }
 }

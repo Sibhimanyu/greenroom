@@ -172,6 +172,8 @@ struct RoomScreenFacts: Equatable {
     var phoneLevel: Double?
     var guestSoundRefused = false
     var sharedSoundOut = false
+    /// Its tries are used up.
+    var sharedSoundStopped = false
     var guestsCannotHear = false
     /// Microphones plugged into this Mac.
     var microphones: [RoomDeviceChoice] = []

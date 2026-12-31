@@ -160,6 +160,7 @@ import XCTest
     private final class Said: RoomSayingEngine {
         func chooseRoomMic(_ uid: String) {}
         func retryRoomOff() {}
+        func retryRoomSound() {}
         func log(_ message: String) {}
     }
 

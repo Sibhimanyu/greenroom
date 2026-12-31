@@ -37,6 +37,22 @@ extension RoomDisplaysRules {
         return same.isEmpty ? nil : "On \(listed(same))."
     }
 
+    /// An open card says one sentence of who sees it.
+    static let audienceShort = "Everyone sees this."
+    static let privateShort = "Only you see this."
+
+    /// Under a closed card\u{2019}s layout: the display it is on, or how many, or that none is. `knowsPlugged`: false for a
+    /// room that is not open, which says where it was. `window`: your screen as a window on this Mac, open or closed;
+    /// then nothing is said here.
+    static func whereShown(_ role: RoomScreenRole, known: [DisplayKnown], knowsPlugged: Bool,
+                           window: Bool? = nil) -> String? {
+        let names = numbered(known.map(\.name))
+        let on = known.indices.filter { known[$0].given == role && (known[$0].isHere || !knowsPlugged) }.map { names[$0] }
+        if on.count > 1 { return "On \(on.count) displays" }
+        if let one = on.first { return "On \(one)" }
+        return knowsPlugged && window == nil ? notHere : nil
+    }
+
     private static func listed(_ names: [String]) -> String {
         guard let last = names.last else { return "" }
         let first = names.dropLast().joined(separator: ", ")
@@ -69,8 +85,8 @@ extension RoomDisplaysRules {
             default: ask = .audience(RoomSetupRules.wanted(setup))
             }
             request = .make(ask, room: facts.room, own: setup.ownLayouts, screen: true, others: 1,
-                            fromSettings: facts.fromSettings, secondCamera: facts.secondCamera,
-                            pictures: facts.pictures, forAudience: true, shape: shape ?? 16.0 / 9)
+                            place: .audience, fromSettings: facts.fromSettings, secondCamera: facts.secondCamera,
+                            pictures: facts.pictures, shape: shape ?? 16.0 / 9)
         case .mine(let id):
             guard let screen = setup.myScreens.first(where: { $0.id == id }) else { return nil }
             request = RoomMineLayouts.request(setup.ownLayouts.first { $0.id == screen.own }, room: facts.room,

@@ -15,12 +15,6 @@ extension Notification.Name {
 }
 
 extension CoordinatorController {
-    /// The room window is on a screen where it can be seen: it says what there is to say itself.
-    var roomPictureIsSeen: Bool {
-        guard roomIsOpen, let window = MainWindow.current else { return false }
-        return window.isVisible && window.occlusionState.contains(.visible)
-    }
-
     /// "Show it": the slide show's window, and the one to go back to if it is still there. The person's choice only.
     func showRoomSlides(_ window: CGWindowID) -> Bool {
         let all = ShareTarget.windows()

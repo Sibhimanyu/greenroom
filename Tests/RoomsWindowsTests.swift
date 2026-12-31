@@ -137,7 +137,8 @@ import XCTest
 
     /// Rooms, and what Rooms runs of App/Layout.
     private func sources() throws -> [(path: String, lines: [String])] {
-        var paths = ["App/UI/RoomsIsland.swift", "App/UI/RoomsIslandRules.swift"]
+        var paths = ["App/UI/RoomsIslandView.swift", "App/UI/RoomsIslandRules.swift", "App/UI/NotchStatusController+Rooms.swift",
+                     "App/UI/RoomsStatusCard.swift", "App/UI/RoomsStatusCardPanel.swift"]
         for folder in ["App/UI/Rooms", "App/Layout"] {
             let found = FileManager.default.enumerator(atPath: Self.root.appendingPathComponent(folder).path)
             while let file = found?.nextObject() as? String {

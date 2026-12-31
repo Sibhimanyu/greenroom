@@ -19,9 +19,6 @@ struct RoomRecordingView: Equatable {
         var onScreen = true
     }
 
-    /// In its own window.
-    /// Who was waiting at the door when the panel was asked for: their card does not hide it again.
-    var seenAtDoor: Set<String> = []
     var isOut = false
     /// The panel was closed; the recording keeps its own layout.
     var isHidden = false
@@ -124,6 +121,8 @@ struct RoomLayoutRestore: Equatable {
 enum RoomRecordingViewRules {
     /// The row in More and in Record\u{2019}s arrow: it opens the panel.
     static let menuRow = "Recording layout"
+    /// The panel\u{2019}s title, and the layout editor\u{2019}s for the recording.
+    static let panelTitle = "Recording"
     static let same = "Same as my view"
     static let separate = "Separate"
     /// The one button while your view is recorded, and the way back once a layout is.
@@ -211,7 +210,7 @@ enum RoomRecordingViewRules {
     /// Every layout in the order it is shown: Auto, the room\u{2019}s own, then the other ready-made ones.
     static func inOrder(_ ready: [Card], own: [Card]) -> [Card] {
         let first = ready.filter { $0.mode == .auto } + ready.filter { $0.mode == .audience }
-        return first + own + ready.filter { $0.mode != .auto && $0.mode != .audience }
+        return first + ready.filter { $0.mode != .auto && $0.mode != .audience } + own
     }
 
     /// "Screen only" and "Just me", after the ready-made ones.

@@ -197,9 +197,12 @@ enum StageSignalRules {
     /// expired or answered elsewhere). Anything else (offline, 403) leaves it so the person can press again.
     static func admitRemovesKnock(status: Int) -> Bool { (200..<300).contains(status) || status == 404 }
 
-    /// `{"mode":"share"|"room"}` for `POST /api/stage/<code>/mode` (S29).
-    static func modeBody(_ mode: RoomScreenChoice.Mode) -> Data {
-        (try? JSONSerialization.data(withJSONObject: ["mode": mode.rawValue], options: [.sortedKeys])) ?? Data("{}".utf8)
+    /// `{"mode":"share"|"room"}` for `POST /api/stage/<code>/mode` (S29). `laptop` (day 31): the audience screen would go
+    /// on the next presenter's laptop.
+    static func modeBody(_ mode: RoomScreenChoice.Mode, laptop: Bool? = nil) -> Data {
+        var body: [String: Any] = ["mode": mode.rawValue]
+        if let laptop { body["laptop"] = laptop }
+        return (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
     static func sessionBody(audienceCode: String) -> Data {

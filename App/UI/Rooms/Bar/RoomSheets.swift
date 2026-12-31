@@ -2,7 +2,7 @@
 //  RoomSheets.swift
 //  Greenroom Rooms
 //
-//  The More menu and the questions: end the room, end the call, delete, stop recording.
+//  The More menu and the questions: end the call, delete. End and Stop are asked in the toolbar.
 //  The menu is drawn above the control pill; the questions are the one rooms dialog over the window.
 //
 
@@ -14,20 +14,12 @@ struct RoomOverlays: View {
     let actions: RoomActions
 
     var body: some View {
-        if let sheet = model.sheet {
+        // End and Stop are asked in the row that was pressed (`RoomConfirmRow`).
+        if case .endCall(let title, let text)? = model.sheet {
             GeometryReader { window in
                 // The smallest window has less room above a sheet and between menu rows.
-                let short = window.size.height < 700
-                Group {
-                        switch sheet {
-                        case .close, .closeInRoom: CloseRoomSheet(model: model, actions: actions, short: short)
-                        case .endCall(let title, let text):
-                            EndCallSheet(title: title, text: text, actions: actions, short: short)
-                        case .stopRecording(let title, let text):
-                            StopRecordingSheet(title: title, text: text, actions: actions, short: short)
-                        }
-                    }
-                .background(RoomEscape(action: actions.cancelSheet))
+                EndCallSheet(title: title, text: text, actions: actions, short: window.size.height < 700)
+                    .background(RoomEscape(action: actions.cancelSheet))
             }
         }
     }
@@ -293,18 +285,6 @@ private extension View {
     }
 }
 
-struct CloseRoomSheet: View {
-    let model: RoomModel
-    let actions: RoomActions
-    var short = false
-
-    var body: some View {
-        RoomsDialog(RoomAskFirst.close(model.closeSheet)) {
-            if $0 == 0 { actions.confirmClose() } else { actions.cancelSheet() }
-        }
-    }
-}
-
 /// The question before ending a call.
 struct EndCallSheet: View {
     let title: String
@@ -330,22 +310,6 @@ struct DeleteSheet: View {
             if $0 == 0 { actions.confirmDelete() }
             else if prompt.presses[$0].kind == .destructive { actions.confirmDeleteAndStop() }
             else { actions.cancelSheet() }
-        }
-    }
-}
-
-/// The question before stopping; its words come from the store.
-struct StopRecordingSheet: View {
-    let title: String
-    let text: String
-    let actions: RoomActions
-    var short = false
-
-    var body: some View {
-        var prompt = RoomAskFirst.stop(text)
-        prompt.title = title
-        return RoomsDialog(prompt) {
-            if $0 == 0 { actions.confirmStop() } else { actions.cancelSheet() }
         }
     }
 }

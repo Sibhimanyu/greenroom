@@ -3585,6 +3585,9 @@ final class CoordinatorController: ObservableObject {
     @Published var roomGuestSoundRefused = false
     /// The shared sound can't be put to the call just now (`sharedSoundWentOut`), and the next try.
     @Published var roomSharedSoundOut = false
+    /// Its tries are used up: the line offers "Try again".
+    @Published var roomSharedSoundStopped = false
+    var roomSoundTries = RoomSoundTries()
     var roomSoundRetry = RoomRetry()
     var roomSoundRetryTask: Task<Void, Never>?
     /// No microphone could be read for the guests who came by link.

@@ -288,4 +288,17 @@ final class RoomLaptopCableTests: XCTestCase {
         _ = cable.step([maya(second: true)], screen: nothing, onAir: 1, remembered: "Maya")
         XCTAssertEqual(cable.chosen, 1)
     }
+
+    func testAPresenterJoiningWouldBeGivenItOnlyWhileNobodyHasIt() {
+        var cable = RoomLaptopCable()
+        XCTAssertFalse(cable.offersNext(remembered: nil, showing: false), "the room keeps no laptop")
+        XCTAssertTrue(cable.offersNext(remembered: "Maya", showing: false))
+        XCTAssertFalse(cable.offersNext(remembered: "Maya", showing: true), "this Mac\u{2019}s audience screen is up")
+        _ = cable.step([maya(second: true)], screen: nothing, onAir: 1, remembered: "Maya")
+        XCTAssertFalse(cable.offersNext(remembered: "Maya", showing: false), "Maya has it")
+        var reloading = maya(second: true)
+        reloading.reconnecting = true
+        _ = cable.step([reloading], screen: nothing, onAir: 1, remembered: "Maya")
+        XCTAssertTrue(cable.offersNext(remembered: "Maya", showing: false), "her reload")
+    }
 }

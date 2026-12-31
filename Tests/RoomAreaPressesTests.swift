@@ -45,6 +45,7 @@ import XCTest
         func startRoomShare() -> Bool { asked.append("share"); return true }
         func stopRoomShare() { asked.append("stop share") }
         func retryRoomOff() { asked.append("off again") }
+        func retryRoomSound() { asked.append("sound again") }
         func log(_ message: String) {}
         func roomTakeElapsed() -> TimeInterval? { 65 }
         func putRoomQuestion(_ id: String) { asked.append("put \(id)") }

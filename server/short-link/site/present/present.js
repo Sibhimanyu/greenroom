@@ -9,7 +9,7 @@
 (function () {
   // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
   // Also overlay.js (the cards' look and motion, shared with motion.html), loaded the same way.
-  var have = { "/shared/api.js": "GreenroomApi", "/shared/flow.js": "GreenroomFlow", "/shared/enter.js": "GreenroomEnter", "/present/overlay.js": "GreenroomOverlay", "/present/audience.js": "GreenroomAudience", "/present/screens.js": "GreenroomScreens", "/present/hide.js": "GreenroomHide", "/present/laptop-picture.js": "GreenroomLaptopPicture", "/present/hostchat-rules.js": "GreenroomHostChatRules", "/present/hostchat-files.js": "GreenroomHostChatFiles", "/present/hostchat-media.js": "GreenroomHostChatMedia", "/shared/video-place.js": "GreenroomVideoPlace", "/present/hostchat-notify.js": "GreenroomHostChatNotify", "/present/hostchat-status.js": "GreenroomHostChatStatus", "/present/hostchat-find.js": "GreenroomHostChatFind", "/present/hostchat-panel.js": "GreenroomHostChatPanel", "/present/hostchat-look.js": "GreenroomHostChatLook", "/present/hostchat.js": "GreenroomHostChat" };
+  var have = { "/shared/api.js": "GreenroomApi", "/shared/flow.js": "GreenroomFlow", "/shared/enter.js": "GreenroomEnter", "/present/overlay.js": "GreenroomOverlay", "/present/audience.js": "GreenroomAudience", "/present/screens.js": "GreenroomScreens", "/present/hide.js": "GreenroomHide", "/present/laptop-picture.js": "GreenroomLaptopPicture", "/present/hostchat-rules.js": "GreenroomHostChatRules", "/present/hostchat-files.js": "GreenroomHostChatFiles", "/present/hostchat-media.js": "GreenroomHostChatMedia", "/shared/video-place.js": "GreenroomVideoPlace", "/present/hostchat-notify.js": "GreenroomHostChatNotify", "/present/hostchat-status.js": "GreenroomHostChatStatus", "/present/hostchat-find.js": "GreenroomHostChatFind", "/present/hostchat-core.js": "GreenroomHostChatCore", "/present/hostchat-panel.js": "GreenroomHostChatPanel", "/present/hostchat-look.js": "GreenroomHostChatLook", "/present/hostchat.js": "GreenroomHostChat" };
   var pending = Object.keys(have).filter(function (src) { return !window[have[src]]; });
   // The loading mark index.html drew: gone with the first real screen.
   function bootDone() { var m = document.getElementById("boot-load"); if (m && m.parentNode) m.parentNode.removeChild(m); }
@@ -195,7 +195,7 @@
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
   // The audience screen on this laptop (rules.js big*): what the Mac asks (`ask`, null from an older Mac) and where the card stands.
   const big = { ask: null, sent: "", wasLive: false, refused: false, again: false, reminded: false, copied: false, title: "",
-    asking: false, pending: false, hand: false, refusals: 0, popPress: false, autos: 0, said: "", coming: false, reload: false, hint: false, need: "", autoFs: false, shown: "", held: false, picking: false, refusedOpen: false, standby: false, dropped: false, pressed: "", placed: false, noPlace: false, misses: 0, direct: false, placeTimer: 0, tabWas: false, offSince: 0, offTimer: 0 };
+    asking: false, pending: false, hand: false, refusals: 0, popPress: false, autos: 0, said: "", coming: false, reload: false, hint: false, need: "", autoFs: false, shown: "", held: false, picking: false, filling: false, fromList: false, listWhy: "", listAt: 0, wrongAt: 0, escaped: false, aheadTimer: 0, refusedOpen: false, standby: false, dropped: false, pressed: "", placed: false, noPlace: false, misses: 0, direct: false, placeTimer: 0, tabWas: false, offSince: 0, offTimer: 0 };
   const bigWanted = () => !!(big.ask && big.ask.want);
   big.reload = store.get("gr.big") === "1";   // it was up when this page was reloaded
   // The screens, from their one owner (screens.js): `details` is its list, gone the moment access goes.
@@ -286,18 +286,22 @@
     proof: (sc) => { const list = plainScreens(), i = list.findIndex((x) => Math.abs(x.left - sc.left) <= 2 && Math.abs(x.top - sc.top) <= 2); return i >= 0 && list[i].isInternal !== true && (i === targetIdx || list[i].isInternal === false); },
     // this window was refused: a fresh look says whether the tab still has them; if it does, by hand
     onDenied: () => { access.check().then(() => { if (access.state() === "granted") { big.hand = true; aud.toHand(); } render(); }); },
-    picture: () => !big.held && bigFactsNow().whole,
+    picture: () => bigWanted() && !big.held && bigFactsNow().whole,
     onReady: () => { if (big.autoFs && !big.direct && !big.held) aud.fillNow(); },
     onPress: () => { big.held = false; big.again = false; showError(""); access.check(); render(); },
     // out of full screen while the browser's list of screens is up is the browser's doing (day 29), never theirs
     onLeft: (byUs) => { if (!byUs && !big.picking && second()) big.held = true; big.offSince = 0; audienceMoved(); },
     // full, but not on the audience screen: said again once, then the window is put there the old way
-    onDropped: () => { if (big.picking) big.dropped = true; },
+    // Out of full screen with no picture, and not by us: the list's doing while it is up; else, ahead of the picture, their Esc.
+    onDropped: () => {
+      if (big.picking) { big.dropped = true; return; }
+      if (big.ahead && second() && Date.now() - big.listAt > 1500 && Date.now() - big.wrongAt > 1500) { big.escaped = true; aud.close(); }
+    },
     onReturned: (seen) => cableBack(seen),
     onScreens: () => againFull(),
     // their press was not enough for full screen: the layout goes there at once, and the next press or key fills it
     onRefused: (handed) => { if (handed) comeBack("after their press"); },
-    onWrong: () => { big.misses += 1; big.again = true; if (big.misses >= 2) { big.direct = true; aud.close(); } access.check(); render(); },
+    onWrong: () => { big.wrongAt = Date.now(); big.misses += 1; big.again = true; if (big.misses >= 2) { big.direct = true; aud.close(); } access.check(); render(); },
     onChange: () => { enforceRoom(); hostSlideRender(); render(); barUpdate(); } });
   const stageUp = () => inFullscreen() || aud.showing();
   // Full screen asked for with no press (day 29): Chromium may allow it just after the screens change. Refused, nothing is said
@@ -355,16 +359,41 @@
   function fillLog() {
     if (!controlOpen) return;
     const full = aud.filled() || tabUp();
-    const words = "audience: " + (full ? "full" : "not full" + (!bigWanted() ? ", not asked for" : !aud.isOpen() ? ", no window" : big.held ? ", taken off" : !second() ? ", no second screen" : aud.waits() ? ", waits for a click" : "") + (aud.why() ? " (" + aud.why() + ")" : ""));
+    if (!full && !big.filling) big.fromList = false;
+    if (full) big.listWhy = "";
+    const why = full && big.fromList ? "from the screen list" : big.listWhy || aud.why();
+    const words = "audience: " + (full ? "full" : "not full" + (!bigWanted() ? ", not asked for" : !aud.isOpen() ? ", no window" : big.held ? ", taken off" : !second() ? ", no second screen" : aud.waits() ? ", waits for a click" : "")) + (why ? " (" + why + ")" : "");
     if (words === big.fullSaid || (!big.fullSaid && !aud.isOpen() && !full)) return;
     if (sendControl({ type: "timing", ms: {}, path: words })) { big.fullSaid = words; console.info("greenroom: " + words); }
+  }
+  // The screen list has just closed on a picked screen, and Chrome (139) counts that as a new press: the small window is filled by
+  // it, logo only, whether or not the Mac has said it wants the audience screen. Called before anything is awaited. Where the
+  // screens are not allowed yet, the same press asks for them first. Never the laptop's own display.
+  function fillFromList() {
+    big.listAt = Date.now(); big.listWhy = "";
+    if (!(bigWanted() || roomLaptop) || !navigator.userActivation || !aud.isOpen() || window.screen.isExtended !== true || byHand() || aud.byHand() || access.state() === "blocked" || big.direct || big.noPlace || big.held || aud.filled() || aud.showing()) return;
+    const done = (why) => { big.filling = false; if (why) big.listWhy = why; render(); };
+    const go = () => {
+      if (!aud.isOpen() || !details) return done("");
+      if (!navigator.userActivation.isActive) return done("no press left after the screen list");
+      if (!aud.spot()) { big.filling = true; setTimeout(go, 100); return; }   // the window is still loading (a very quick pick)
+      const t = targetIdx >= 0 && targetIdx !== curIdx() && details.screens[targetIdx] ? targetIdx : Rules.pickRoomScreen(plainScreens(), curIdx(), tried);
+      if (t < 0 || t === curIdx() || plainScreens()[t].isInternal === true) return done("");
+      targetIdx = t; big.fromList = true; big.filling = true;
+      aud.askFull(details.screens[t]);
+      setTimeout(() => done(""), 800);
+    };
+    if (details) return go();
+    if (!navigator.userActivation.isActive) return done("no press left after the screen list");
+    big.filling = true;
+    access.request().then((r) => { if (r !== "granted") return done("screens not allowed: " + r); details = access.details(); go(); });
   }
   // The screen list took the full screen away and has now closed with a good pick: asked once more, with the press if a quick
   // pick left it, else without.
   function afterList() {
     const was = big.dropped; big.dropped = false;
     const sc = was && details && details.screens[targetIdx];
-    if (!sc || !aud.isOpen() || aud.filled()) return;
+    if (!sc || !aud.isOpen() || aud.filled() || big.filling) return;
     if (navigator.userActivation && navigator.userActivation.isActive) { aud.askFull(sc); setTimeout(() => fullSaid("after the screen list", aud.filled()), 500); }
     else silentFull("after the screen list", () => sc, false);
   }
@@ -392,19 +421,20 @@
   // The press on the name screen's Share: the audience screen it was up on before this page was reloaded is filled by it, with
   // the logo until the picture is picked. Where no window could wait, it is put there now and the next press fills it.
   function shareFills() {
+    if (!roomLaptop) return;   // not wanted here, or not known: nothing opens and nothing is touched
     if (!big.reload) { openAhead(); return; }
     if (!second() || !(details || byHand())) return;
     big.standby = true;
     if (aud.isOpen()) { if (details && targetIdx >= 0) aud.askFull(details.screens[targetIdx]); }
     else openFromPress();
   }
-  // The first Share of all, with a second display known to be there: the Mac has not said yet whether it wants the audience
-  // screen, and the window that could be filled later has to exist before then. Opened from this press (the picker first: it
+  // The first Share of all, with a second display known to be there and the room's choice known to be this laptop: the window
+  // to be filled has to exist before the Mac asks. Opened from this press (the picker first: it
   // does not use the press up), with the logo, over there where the screens are already allowed. One display: no window. Not
-  // wanted after all: it goes a moment after the Mac says so (bigHeard).
+  // asked for after all: it goes (bigHeard).
   function openAhead() {
     if (aud.isOpen() || window.screen.isExtended !== true || typeof window.getScreenDetails !== "function" || !bigCan() || byHand() || access.permission() === "denied") return;
-    big.standby = true; big.ahead = true;
+    big.standby = true; big.ahead = true; big.escaped = false;
     if (details) { openFromPress(); return; }
     const place = audienceSpot(true);
     aud.open(Rules.smallFeatures(place), { place });
@@ -437,7 +467,7 @@
   }
   // `byUs` false: they closed it, or pressed Esc out of it. It does not go back by itself then.
   function audienceClosed(byUs) {
-    big.ahead = false;
+    big.ahead = false; big.filling = false; big.fromList = false; clearTimeout(big.aheadTimer); big.aheadTimer = 0;
     if (!byUs) big.held = true;
     big.standby = false; big.offSince = 0;
     audienceMoved();
@@ -546,6 +576,7 @@
       status = r.status;
       const said = status === 200 ? await r.json().catch(() => null) : null;
       roomPage = Rules.isRoomAnswer(status, said); lost = roomPage && said.host === "lost";
+      laptopCode = c; roomLaptop = roomPage && said.laptop === true;
     } catch (_) { status = status || 0; }
     if (Rules.codeCheck(status) === "gone") {
       // What it was is asked: a room that has closed says so, whether this tab saw it or not.
@@ -732,6 +763,19 @@
     if (!el.roomSettings.hidden) el.roomSettings.setAttribute("href", Rules.SCREEN_RECORDING_SETTINGS);
     if (changed) roomFocus();
   }
+  // Day 31: would the room give this laptop the audience screen? Asked of the room's code while the name screen waits, so
+  // the Share press knows with nothing awaited. No answer, or an older Mac: no.
+  let roomLaptop = false, laptopCode = "", laptopTimer = 0;
+  function askLaptop(c) {
+    clearTimeout(laptopTimer);
+    if (c !== laptopCode) { laptopCode = c; roomLaptop = false; }
+    laptopTimer = setTimeout(() => {
+      if (scr !== "room" || roomCode !== c) return;
+      if (window.screen.isExtended !== true || held) return askLaptop(c);   // one display, or already pressed
+      fetch(STAGE + "/" + c + "/mode", { cache: "no-store", signal: timeoutSignal(6000) }).then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (j && laptopCode === c) roomLaptop = j.laptop === true; }, () => {}).then(() => { if (laptopCode === c) askLaptop(c); });
+    }, 3000);
+  }
   function showRoom(c, message, state) {
     // Back at the name screen nothing is held, and a screen still being picked is let go when it comes.
     dropHeld(); shareGen++;
@@ -741,6 +785,7 @@
     store.set("gr.room", c);
     roomDraw(state === "takeover" || state === "moved" || (state && Rules.cleanName(el.roomName.value)) ? state : "name", message);
     if (scr !== "room") { screen("room"); roomFocus(); }
+    askLaptop(c);
     // With a keyboard, typing goes straight into the one thing to do. Not on touch, where it would raise the keyboard.
     if (!el.roomField.hidden && !window.matchMedia("(pointer: coarse)").matches) el.roomName.focus({ preventScroll: true });
   }
@@ -748,6 +793,7 @@
   function roomRest(message, state) {
     connGen++; knockGen++; clearTimeout(knockTimer); clearTimeout(retryTimer); firstJoin = null; ended = true;
     teardownPeer(); token = "";
+    if (big.ahead) aud.close();   // nothing is being shared any more
     dropHeld(); showRoom(roomCode, message, state);
   }
   function roomJoin(c) {
@@ -784,9 +830,10 @@
       busy(el.roomShare, false);
       if (my !== shareGen || scr !== "room" || away) { s.getTracks().forEach((t) => t.stop()); return; }
       held = s;
+      fillFromList();
       s.getVideoTracks()[0].addEventListener("ended", () => { if (held !== s) return; if (away) dropHeld(); else roomRest(Rules.ROOM_ENDED_LINE); });
       roomJoin(roomCode);
-    }, (err) => { soundFailed(err); busy(el.roomShare, false); if (!big.ask && aud.isOpen()) aud.close(); if (my === shareGen) { roomDraw(roomState_, Rules.roomPickerLine(err, PLATFORM, Date.now() - pressedAt)); roomFocus(); } });
+    }, (err) => { soundFailed(err); busy(el.roomShare, false); if (!bigWanted() && aud.isOpen()) aud.close(); if (my === shareGen) { roomDraw(roomState_, Rules.roomPickerLine(err, PLATFORM, Date.now() - pressedAt)); roomFocus(); } });
   }
   // Let in and connected: the picture goes up with no further press.
   function roomGo() {
@@ -904,6 +951,8 @@
           if (missed >= 2 && scr === "room") roomDraw("waiting");
           missed = 0;
           const state = r.status === 200 && r.body ? r.body.state : "";
+          // the choice was taken back while they wait: what was opened ahead goes at once
+          if (r.status === 200 && r.body && r.body.laptop === false) { roomLaptop = false; if (big.ahead && !bigWanted()) aud.close(); }
           if (state === "allowed") { clearTimeout(knockTimer); knockGen++; admitted(gen, pendingToken, r.body.mode); }
           else if (state === "declined") showKnock(state);
           else if (state === "expired" || r.status === 403 || r.status === 404) over("expired");
@@ -1504,6 +1553,7 @@
     if (told) sendControl({ type: "stop" });
     const had = told || mode !== null;
     shareGen++; mode = null; told = false; big.standby = false;
+    if (big.ahead) aud.close();
     clearStage(!away);
     if (away) return;                           // the waiting screen stays: there is nothing to set up again
     toReady(message || "", had && !failed);
@@ -2262,6 +2312,7 @@
         letGo(); render();
         return;
       }
+      fillFromList();
       useStream(s, so);
       afterList();
     }).catch((err) => { soundFailed(err); big.picking = false; letGo(); busy(btn, false); if (my === shareGen) showError(Rules.shareFailureText(err, "Press Share screen and pick your laptop screen in the list.", PLATFORM)); render(); });
@@ -2298,7 +2349,7 @@
     return { want: bigWanted(), can: bigCan(), whole, sharing: !!track, second: second(), onBig: Rules.roomVerdict(roomFacts()) === "show",
       wasLive: big.wasLive, refused: !hand && (big.refused || state === "blocked"), again: big.again, asking: big.asking, hint: big.hint, reminded: big.reminded, platform: PLATFORM,
       hand: hand ? (aud.byHand() ? aud.handSpot() : "open") : "", advice: aud.tries() >= 2, slow: access.slow(), popupRefused: big.refusedOpen && big.popPress,
-      allowed: hand || state === "granted", placed: aud.placed(), waits: aud.waits(), kept: aud.kept(), popups: big.refusedOpen, browser: BROWSER, held: big.held, up: aud.showing() || tabUp(), full: aud.full() || tabUp(), moveTab: big.noPlace, lost: pictureLost(), hidden: dark(), blank: blank() };
+      allowed: hand || state === "granted", placed: aud.placed(), waits: aud.waits() && !big.filling, kept: aud.kept(), popups: big.refusedOpen, browser: BROWSER, held: big.held, up: aud.showing() || tabUp(), full: aud.full() || tabUp(), moveTab: big.noPlace, lost: pictureLost(), hidden: dark(), blank: blank() };
   }
   // Where no window can be placed, the tab itself is what goes to the audience screen.
   const tabUp = () => big.noPlace && inFullscreen();
@@ -2316,7 +2367,9 @@
     const unplugged = !f.second && !tabUp(), ahead = big.picking || big.standby;
     // Sharing stopped or being started again: a window that has been up stays, full with the logo, so Share is one press.
     const unshared = !f.whole && !ahead, keep = unshared && aud.isOpen() && (big.wasLive || aud.filled());
-    if (!f.want || !f.can || (unshared && !keep) || (unplugged && !(big.wasLive || big.standby))) { if (aud.isOpen()) aud.close(); if (tabUp()) leaveFullscreen(); }
+    // opened ahead of the Mac's wish: it waits for it (bigHeard), logo only
+    if (big.ahead && !f.want && big.aheadTimer) { if (!f.second) aud.close(); }
+    else if (!f.want || !f.can || (unshared && !keep) || (unplugged && !(big.wasLive || big.standby))) { if (aud.isOpen()) aud.close(); if (tabUp()) leaveFullscreen(); }
     else if (unplugged) aud.leave();
     else if (keep) { if (aud.filled() || aud.showing()) aud.hide(); if (tabUp()) leaveFullscreen(); }
     else next = Rules.bigLeave({ want: true, fullscreen: aud.showing() || tabUp(), hidden: big.noPlace ? document.visibilityState === "hidden" : !!(aud.facts() || {}).hidden, live, offFor: big.offSince ? Date.now() - big.offSince : 0 });
@@ -2358,12 +2411,17 @@
   // `raw`: caps.big (undefined from an older Mac).
   function bigHeard(raw) {
     const was = big.ask, now = Rules.bigAsk(raw);
-    // a window opened ahead of the Mac's word (after a reload) goes if the Mac does not come to want it
-    if (!(now && now.want) && !(was && was.want) && aud.isOpen()) setTimeout(() => { if (!bigWanted() && aud.isOpen()) aud.close(); }, 8000);
+    // A window opened ahead of the Mac's word goes if the Mac does not come to want it: in 8 s, or, filled, in AHEAD_MS (the host
+    // often picks late). A wish taken back closes it at once (below).
+    if (now && now.want) { clearTimeout(big.aheadTimer); big.aheadTimer = 0; }
+    else if (!(was && was.want) && aud.isOpen() && !big.aheadTimer) {
+      const drop = () => { big.aheadTimer = 0; if (!bigWanted() && aud.isOpen()) aud.close(); };
+      big.aheadTimer = setTimeout(() => { if (big.ask && aud.filled()) big.aheadTimer = setTimeout(drop, Rules.AHEAD_MS - 8000); else drop(); }, 8000);
+    }
     if (!was && !now) return;
     big.ask = now;
     if (Rules.bigReminded(was, now)) big.reminded = true;
-    if (bigWanted() && !(was && was.want)) { big.held = false; big.need = ""; }   // asked anew
+    if (bigWanted() && !(was && was.want)) { big.held = big.escaped; big.escaped = false; big.need = ""; }   // asked anew
     if (was && was.want && !bigWanted()) {   // the host took the audience screen back
       lap.off(); aud.close(); if (tabUp()) leaveFullscreen(); big.held = false; big.standby = false; big.tabWas = false; big.misses = 0; big.direct = false; big.hand = false; big.refusals = 0; store.del("gr.big");
       moveTicketDrop(); move.later = -1;

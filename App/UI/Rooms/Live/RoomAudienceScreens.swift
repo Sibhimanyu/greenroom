@@ -57,8 +57,6 @@ struct RoomProjectorWindow: Equatable {
     var say: (String) -> Void = { _ in }
     /// How a change of the room's setup is kept.
     var keep: (UUID, (inout RoomSetup) -> Void) -> Void = { _, _ in }
-    /// These were just put on the second display.
-    var shownSecond: ([SecondPiece]) -> Void = { _ in }
     /// Turn it off: Blank is undone with it.
     var turnedOff: () -> Void = {}
 
@@ -311,7 +309,6 @@ struct RoomProjectorWindow: Equatable {
         send(.show(id, what))
         note = nil
         changed()
-        if case .mine(let pieces, _) = what { shownSecond(pieces) }
     }
 
     /// A press on a display: it is this screen.
@@ -319,7 +316,6 @@ struct RoomProjectorWindow: Equatable {
         send(.give(id, role))
         note = nil
         changed()
-        if case .mine = role, let pieces = rules.mine.first(where: { $0.id == id })?.pieces { shownSecond(pieces) }
     }
 
     /// The panel\u{2019}s and the web\u{2019}s Turn off.

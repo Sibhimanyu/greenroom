@@ -942,6 +942,7 @@
     if (o.hand) return { title: o.hand === "laptop" ? B.handLaptop : B.windowDrag };
     return { title: B.goesThere };
   };
+  Rules.AHEAD_MS = 60000;   // a window filled before the Mac wants the audience screen waits this long for the wish
   Rules.audienceFeatures = function (sc) {
     const n = (v, d) => Math.round(typeof v === "number" ? v : d);
     return "popup,left=" + n(sc.availLeft, sc.left) + ",top=" + n(sc.availTop, sc.top) + ",width=" + n(sc.availWidth, sc.width) + ",height=" + n(sc.availHeight, sc.height)

@@ -85,7 +85,7 @@ async function run(videoData) {
   const b = await start(api, { flags: ['--screen-info={1512x982}{1920x1080}'] });
   fs.mkdirSync(DIR, { recursive: true });
   try {
-    const p = await b.open('present', '/present/#483920', { popups: true, metrics: false, after: fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8') + WIRE });
+    const p = await b.open('present', '/present/#483920', { popups: true, metrics: false, after: (process.env.WALK_COVER === 'page' ? '' : 'window.__walkWorker = true;') + fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8') + WIRE });
     const origin = await p.ev('location.origin');
     await b.send('Browser.grantPermissions', { origin, permissions: ['windowManagement'], browserContextId: p.ctx });
     await p.c('Page.reload'); await wait(800);
@@ -127,6 +127,7 @@ async function run(videoData) {
     for (let i = 0; i < 5 && !(await p.ev("document.getElementById('bigBtn').textContent === 'Take it off the audience screen'")); i++) { if (await p.ev("!document.getElementById('bigBtn').hidden && !!document.getElementById('bigBtn').offsetParent")) await press('bigBtn'); else for (const type of ['mousePressed', 'mouseReleased']) await p.c('Input.dispatchMouseEvent', { type, x: 6, y: 300, button: 'left', clickCount: 1 }); await wait(1800); }
     await press('chatBtn'); await wait(600);
     await p.ev(`__push('control', ${JSON.stringify({ type: 'chat', id: 'h1', text: 'Two minutes left', from: { name: 'Maya', role: 'moderator' } })}); 1`);
+    if (process.env.WALK_COVER !== 'page') assert.ok(await p.ev('__t.inWorker > 0'), where + ': the cover went to its worker');
     await real('before');
     await until('__t.real.still.length > 0 || (__t.screen.n++, false) || __t.real.still.length > 0', 12, 'a real still went before');
     await shot('01-showing-chat-open');

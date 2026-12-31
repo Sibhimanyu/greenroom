@@ -20,8 +20,12 @@ struct DisplaysPanel: View {
     let actions: RoomActions
     var inWindow = false
     @State private var page: Page?
+    /// For pictures: the card that is open from the start.
+    private let opened: RoomScreenRole?
 
-    init(model: RoomModel, actions: RoomActions, inWindow: Bool = false, page: Page? = nil) {
+    init(model: RoomModel, actions: RoomActions, inWindow: Bool = false, page: Page? = nil,
+         opened: RoomScreenRole? = nil) {
+        self.opened = opened
         self.model = model
         self.actions = actions
         self.inWindow = inWindow
@@ -55,12 +59,11 @@ struct DisplaysPanel: View {
 
     @ViewBuilder private func panel<Inside: View>(_ title: String, back: (() -> Void)?,
                                                   @ViewBuilder _ inside: () -> Inside) -> some View {
-        let content = ScrollView {
+        let content = RoomsCuedScroll {
             VStack(alignment: .leading, spacing: RoomsSpace.x3, content: inside)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding([.horizontal, .bottom], RoomsSpace.x1)
         }
-        .scrollBounceBehavior(.basedOnSize)
         if inWindow {
             VStack(alignment: .leading, spacing: RoomsSpace.x2) {
                 if let back {
@@ -88,7 +91,8 @@ struct DisplaysPanel: View {
         // The question is asked in one place: here there is only a word that it is.
         if let ask = audience.ask { words("\(ask.name) is waiting for your answer.") }
         // By what they are for, as in Room settings: each with its layout, whichever display it is on or none.
-        RoomSettingsDisplayList(page: model.settingsPage, actions: actions, known: audience.known, screensOnly: true, recorded: recorded,
+        RoomSettingsDisplayList(page: model.settingsPage, actions: actions, known: audience.known, opened: opened, screensOnly: true,
+                                recorded: recorded,
                                 windows: audience.mineWindows)
         Text(RoomDisplaysRules.displaysHeading).font(.rooms(.small, .semibold)).foregroundStyle(Brand.muted)
             .padding(.horizontal, RoomsSpace.x1).accessibilityAddTraits(.isHeader)
@@ -164,65 +168,90 @@ struct DisplaysPanel: View {
     }
 }
 
-/// My display\u{2019}s ready-made layouts, as tiles.
-struct RoomMinePresets: View {
-    let pieces: [SecondPiece]
-    let questions: Bool
-    /// The room\u{2019}s own layouts, after the ready-made ones; with one of them on, no ready-made one is marked.
-    var own: [RoomsTile] = []
-    let pick: ([SecondPiece]) -> Void
+/// A page that scrolls, says when there is more below, and can be taken to one of its cards.
+private struct RoomsCuedScroll<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var wanted: CGFloat = 0
+    @State private var given: CGFloat = 0
 
     var body: some View {
-        let ready = RoomMinePreset.offered(questions: questions, pieces: pieces).map { preset in
-            RoomsTile(id: preset.rawValue, title: preset.title,
-                      chosen: !own.contains(where: \.chosen) && RoomMinePreset.matching(pieces) == preset,
-                      drawing: AnyView(RoomScreenDrawing(second: preset.pieces))) { pick(preset.pieces) }
+        ScrollViewReader { scroll in
+            ScrollView {
+                content.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { wanted = $0 }
+                    .environment(\.roomsScrollTop) { scroll.scrollTo($0, anchor: .top) }
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { given = $0 }
+            .modifier(RoomsMoreBelow(more: wanted > given + 1))
+            .scrollBounceBehavior(.basedOnSize)
         }
-        RoomsTileGrid(tiles: ready + own)
     }
 }
 
-/// My display\u{2019}s page: the ready-made layouts, the room\u{2019}s own, and "Make your own".
-struct RoomMineTiles: View {
-    let room: UUID
-    let setup: RoomSetup
+/// My display\u{2019}s ready-made layouts, as tiles: what a new display may be given.
+struct RoomMinePresets: View {
+    let pieces: [SecondPiece]
     let questions: Bool
-    let fromSettings: Bool
-    let pick: ([SecondPiece], String?) -> Void
-    let own: RoomOwnActions
-    let edit: (RoomLayoutEditRequest) -> Void
-    var editing: String? = nil
-    @State private var renaming: String?
+    let pick: ([SecondPiece]) -> Void
 
     var body: some View {
-        RoomMinePresets(pieces: setup.uses?.pieces ?? SecondPiece.first, questions: questions, own: tiles) {
-            pick($0, nil)
-        }
-        if let layout = setup.ownLayouts.first(where: { $0.id == renaming }) {
-            RoomLayoutNameField(layout: layout, save: { own.rename(layout.id, $0) }, done: { renaming = nil })
-                .id(layout.id)
-        }
-        RoomMakeYourOwn { ask(nil) }
+        RoomsTileGrid(tiles: RoomMinePreset.offered(questions: questions, pieces: pieces).map { preset in
+            RoomsTile(id: preset.rawValue, title: preset.title, chosen: RoomMinePreset.matching(pieces) == preset,
+                      drawing: AnyView(RoomScreenDrawing(second: preset.pieces))) { pick(preset.pieces) }
+        })
+    }
+}
+
+/// One of your screens\u{2019} layouts: in the room\u{2019}s Displays and in Room settings.
+struct RoomMineLayoutChoices: View {
+    let screen: RoomMyScreen
+    let page: RoomSetupPage
+    let actions: RoomActions
+    let openRoom: Bool
+    var shape: CGFloat = 16.0 / 9
+    var columns: Int? = nil
+    var resets = true
+    @State private var renaming: String?
+
+    private var setup: RoomSetup { page.setup }
+    private var own: RoomOwnActions { openRoom ? actions.own : actions.setup.own }
+
+    var body: some View {
+        RoomLayoutChoices(tiles: tiles, columns: columns, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
+        RoomLayoutFoot(tiles: tiles, make: { ask(nil) }, reset: actions.layoutReset(setup, kept: !openRoom),
+                       resets: resets)
     }
 
     private var tiles: [RoomsTile] {
-        let chosen = RoomMineLayouts.chosen(setup)?.id
-        return setup.ownLayouts.compactMap { layout in
-            let pieces = RoomMineLayouts.pieces(layout)
-            if pieces.isEmpty { return nil }
-            var tile = RoomLayoutTiles.tile(RoomRecordingViewRules.card(layout, mine: true), chosen: chosen == layout.id) {
-                pick(pieces, layout.id)
+        RoomMineLayouts.cards(screen, own: setup.ownLayouts, questions: page.room.questionsOn).map { card in
+            let kept = setup.ownLayouts.first { $0.id == card.own }
+            let drawing = kept.map {
+                AnyView(RoomsLayoutDrawing(tiles: RoomRecordingViewRules.card($0, mine: true).tiles)
+                    .overlay(alignment: .bottomTrailing) { RoomOwnMark() })
+            } ?? AnyView(RoomScreenDrawing(second: card.pieces))
+            var tile = RoomsTile(id: card.id, title: card.title, chosen: card.chosen,
+                                 spoken: kept == nil ? nil : "\(card.title), your own layout", drawing: drawing) {
+                actions.audience.editScreen(.layout(screen.id, card.pieces, own: card.own))
             }
             tile.context = {
-                RoomLayoutTiles.ownMenu(layout.id, own: setup.ownLayouts, actions: own, editing: editing,
-                                        ask: { if case .edit(let kept) = $0 { ask(kept) } }, rename: { renaming = $0 })
+                if let id = card.own {
+                    return RoomLayoutTiles.ownMenu(id, own: setup.ownLayouts, actions: own,
+                                                   editing: actions.editedLayout(),
+                                                   ask: { if case .edit(let layout) = $0 { ask(layout) } },
+                                                   rename: { renaming = $0 })
+                }
+                return [RoomsMenuRow(title: RoomRecordingViewRules.editCopy, action: { ask(nil, copying: card) })]
             }
             return tile
         }
     }
 
-    private func ask(_ kept: RoomOwnLayout?) {
-        edit(RoomMineLayouts.request(kept, room: room, setup: setup, fromSettings: fromSettings))
+    private func ask(_ kept: RoomOwnLayout?, copying: RoomMineLayouts.Card? = nil) {
+        var request = RoomMineLayouts.request(kept, room: page.room.id, setup: setup, fromSettings: !openRoom,
+                                              pieces: copying?.pieces ?? screen.pieces, copying: copying?.title,
+                                              shape: shape)
+        request.screen = screen.id
+        request.display = RoomScreenRoles.title(.mine(screen.id), in: setup.myScreens)
+        actions.editLayout(request)
     }
 }
 

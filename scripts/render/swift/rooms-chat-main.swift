@@ -288,6 +288,6 @@ MainActor.assumeIsolated {
         SharingBar(model: model(talk) {
             $0.chatPanel.unread = 1
             $0.chatPanel.preview = "Nila: Can you see my slides?"
-        }, actions: actions, picture: SamplePicture(model: base))
+        }, actions: actions)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(8).roomsBase()))
 }

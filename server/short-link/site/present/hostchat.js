@@ -6,19 +6,17 @@
 "use strict";
 (function (root) {
   let R = null;   // hostchat-rules.js, taken at create(): the two scripts may arrive in either order
-  // words out of the capture this long before the page goes as captured (the chat is over, or failed); on a slow computer
-  // a rest after each picture
-  const OFF_MS = 1500, REST_MS = 20;
+  // words out of the capture this long before the page goes as captured (the chat is over, or failed)
+  const OFF_MS = 1500;
   // the computer's file window, while a whole screen is shared: a still picture from the press until this long after it closed,
   // and after CHOOSE_MS with no word of that, until the presenter says so
   const SHUT_MS = 300, CHOOSE_MS = 60000, STILL = "Your audience sees a still picture while you choose.";
-  const CSS = "/present/hostchat.css", NEVER_MS = 3000, LOGO = "/logo.svg";
+  const CSS = "/present/hostchat.css", NEVER_MS = 3000, LOGO = "/logo.svg", WORKER = "/present/hostchat-worker.js";
   const OPEN = "gr.chatopen";
   const now = () => performance.now();
   const fresh = (path) => path + "?t=" + Date.now();   // as the page loads its other files: the site is cached for a year
   const canCover = () => typeof root.MediaStreamTrackProcessor === "function" && typeof root.MediaStreamTrackGenerator === "function" && typeof root.VideoFrame === "function" && typeof root.OffscreenCanvas === "function";
   const surfaceOf = (track) => (track && track.getSettings ? track.getSettings().displaySurface || "" : "");
-  const canvas = (w, h, read) => { const c = new OffscreenCanvas(w, h); return { c, x: c.getContext("2d", { alpha: !read, willReadFrequently: false }) }; };
 
   function ticking(fn) {   // ten times a second, from a worker (a hidden tab does not slow it)
     try {
@@ -30,178 +28,116 @@
 
   // ---------- one covered copy of one shared screen
   // opts: { window (one window is shared), free() (rules.js step), place() (where and how big the window says it is),
-  //         points() -> { w, h, list: [[x, y]] } bare background of this page, CSS px, or null, card(ctx, x, y, w, h, s),
-  //         recoloured(), here(W, H) (the page is surely on the captured screen), size() -> { w, h } of the page in CSS px,
+  //         points() -> { w, h, list: [[x, y]] } bare background of this page, CSS px, or null, logo() (the card's),
+  //         recoloured(), screens() ({ list, current } or null), size() -> { w, h } of the page in CSS px,
   //         state() -> { hidden, focused, two (screens), place ("" not told) },
-  //         onState() (words, away or off changed), onEnded(), onFail(why) }
-  function cover(source, opts, blank) {
-    const input = source.clone(), out = new root.MediaStreamTrackGenerator({ kind: "video" }), writer = out.writable.getWriter();
-    const reader = new root.MediaStreamTrackProcessor({ track: input, maxBufferSize: 1 }).readable.getReader();
+  //         onState() (words, away or off changed), onEnded(), onFail(why), speed(numbers) }
+  // The work is hostchat-core.js, in `worker` (ready, ours alone) where the browser can hand it the pictures, else here.
+  function cover(source, opts, blank, worker) {
+    const input = source.clone(), out = new root.MediaStreamTrackGenerator({ kind: "video" });
+    const readable = new root.MediaStreamTrackProcessor({ track: input, maxBufferSize: 1 }).readable;
     const settings = () => (source.getSettings ? source.getSettings() : {});
     // what goes out is no larger than the page's encoder sends: it asks this track its size
     const sized = () => { const s = settings(), f = R.fit(s.width, s.height); return f ? Object.assign({}, s, { width: f.w, height: f.h }) : s; };
     try { out.getSettings = sized; out.contentHint = "text"; } catch (_) {}
-    let st = R.start(now(), blank), latest = null, sent = null, sentAt = 0, stamp = 0, stopped = false, seenAt = 0, words = false, away = false, off = false, where = "", asking = false, odd = false, hiddenAt = 0, blurAt = 0, readAs = null;
-    let held = false;   // nothing new goes out: the last clean picture again and again
-    let carded = false, lookedAt = -1e9, main = null, pace = null, startedAt = -1e9, doneAt = -1e9, wait = 0, last4 = null, fullAt = -1e9, noted = null;
-    const stats = { frames: 0, sent: 0, ms: [], search: 0, action: "", level: 0 };
-    const find = root.GreenroomHostChatFind.create(R, stats);
-
-    function emit(src) {
-      // never a queue: a slow reader loses frames, it does not get old ones late
-      if (writer.desiredSize !== null && writer.desiredSize <= 0) return;
-      if (held && src !== sent) return;
-      stamp = Math.max(stamp + 1000, Math.round(now() * 1000));
-      const f = new root.VideoFrame(src, { timestamp: stamp });
-      try { if (sent) sent.close(); } catch (_) {}
-      sent = f.clone(); sentAt = now(); stats.sent++;
-      writer.write(f).catch(() => { try { f.close(); } catch (_) {} });
-    }
-    const hold = () => { if (sent && now() - sentAt >= 200) emit(sent); };   // the last clean one again, for a reader that just joined
-    function set(w, a, o) { if (w === words && a === away && o === off) return; words = w; away = a; off = o; opts.onState(); }   // (the 500 ms redraw picks up `odd`)
-
-    // does the page's bare background show as bare in this picture? `read`: the colours at places of it.
-    function inFront(rect, read) {
-      const page = opts.points();
-      if (!page) return false;
-      // capture pixels to a CSS pixel, along each side (finer than the marks' own size says). Laid out for another size than the
-      // page is seen at (it has just changed): the two differ, nothing can be said, the card stays
-      const sx = rect.w / (page.w + 2 * R.EDGE), sy = rect.h / (page.h + 2 * R.EDGE);
-      if (Math.abs(sx - sy) > sx * 0.02 || Math.abs(sx - rect.s) > rect.s * 0.15) return false;
-      return R.inFront(read(page.list.map(([x, y]) => [rect.x + (R.EDGE + x) * sx, rect.y + (R.EDGE + y) * sy])));
-    }
-    // the frame drawn at the size it is sent at; `r`: the card over it, in the frame's pixels (rounded outwards)
-    function drawn(frame, W, H, r) {
-      const f = R.fit(W, H), kx = f.w / W, ky = f.h / H;
-      if (!main || main.c.width !== f.w || main.c.height !== f.h) { main = canvas(f.w, f.h); main.x.imageSmoothingQuality = "medium"; }
-      main.x.drawImage(frame, 0, 0, f.w, f.h);
-      if (r) { const x = Math.floor(r.x * kx), y = Math.floor(r.y * ky); opts.card(main.x, x, y, Math.ceil((r.x + r.w) * kx) - x, Math.ceil((r.y + r.h) * ky) - y, r.s * kx); }
-      return main.c;
-    }
-    // as captured: the frame itself where it is small enough, else drawn smaller, so every picture that goes is one size
-    const passed = (frame, W, H) => emit(R.fit(W, H).w === W ? frame : drawn(frame, W, H, null));
-    function handle(frame, fresh) {
-      const t0 = now(), W = frame.displayWidth, H = frame.displayHeight, at = opts.state(), where_ = at.place + " " + W + "x" + H;
-      // Just found and the window has not moved (or a slow computer): only the four spots are looked at. The whole picture
-      // when they no longer hold the marks, and now and then.
-      let found = last4 && (pace.level || where_ === where) && t0 - fullAt < R.FULL_MS ? find.again(frame, W, H, last4) : null;
-      const whole = !found;
-      if (whole) { found = find.whole(frame, W, H, st.s); fullAt = t0; }
-      const rect = R.pageRect(found.marks, W, H);
-      // where the page may have been helps only from a picture taken a moment ago: later it may be anywhere
-      const at_ = frame.timestamp / 1000 || t0, follows = at_ - lookedAt <= R.FOLLOW_MS;
-      lookedAt = at_;
-      const part = rect ? null : R.partRect(found.marks, opts.size(), st.s, follows ? st.cands : null, W, H);
-      const moved = where !== "" && where_ !== where;
-      where = where_;
-      // how long the browser has said so, without a break
-      hiddenAt = at.hidden ? hiddenAt || t0 : 0; blurAt = at.focused ? 0 : blurAt || t0;
-      const free = opts.free(), dark = opts.recoloured();
-      // no mark by its colours: is one there by its shape (recoloured)? Asked only while the page could be taken to be elsewhere.
-      const shape = !found.marks.length && free && !opts.window && R.findShape(found.data, found.w, found.h);
-      odd = dark || shape || (odd && !found.marks.length);
-      const step = R.step(st, { rect, part, any: found.marks.length > 0, unreadable: !found.marks.length && ((dark && readAs !== true) || (shape && (readAs === null || st.phase === "away"))), inFront: !!rect && inFront(rect, found.px), window: opts.window, free,
-        doubt: dark || shape || opts.here(W, H), hidden: hiddenAt ? t0 - hiddenAt + 1 : 0, unfocused: blurAt ? t0 - blurAt + 1 : 0, place: at.place, two: at.two, fresh, moved }, t0);
-      if (rect || part) readAs = !!dark;   // the marks can be read in these colours
-      st = step.st; stats.action = step.action;
-      last4 = rect && found.marks.length === 4 ? found.marks : null;
-      if (step.action === "card") emit(drawn(frame, W, H, step.rect));
-      set(step.words, st.phase === "away", st.phase === "off");
-      if (step.action === "pass") passed(frame, W, H);
-      else if (step.action !== "card") hold();
-      if (step.action !== "hold" && carded !== (step.action === "card")) { carded = !carded; opts.onState(); }
-      noted = { phase: st.phase, action: step.action, marks: found.marks.length, w: W, h: H, unreadable: !found.marks.length && (dark || shape) };
-      return whole;
-    }
-    function process(frame, fresh) {
-      if (stopped) return;
-      const t0 = now();
-      startedAt = t0;
-      if (held) { hold(); doneAt = now(); return; }
-      let whole = false;
-      try {
-        whole = handle(frame, fresh);
-      } catch (e) { console.info("greenroom: chat cover failed", e && e.message); opts.onFail("error " + ((e && e.name) || "")); return; }
-      const t1 = doneAt = now(), ms = t1 - t0;
-      if (stats.ms.push(ms) > 600) stats.ms.shift();
-      pace = R.pace(pace, ms, whole, t1); stats.level = pace.level;
-      if (opts.note) opts.note(Object.assign(noted, { ms, step: pace.level }));
-    }
-    // when the next picture may be looked at: a slow computer rests after each, or timers and presses wait for ever
-    const until = () => Math.max(startedAt + R.GAPS[pace.level], pace.level ? doneAt + REST_MS : 0);
-    // the newest picture, not before its time: older ones are let go, never queued
-    function next() {
-      clearTimeout(wait); wait = 0;
-      const due = until() - now();
-      if (due > 0) wait = setTimeout(() => { wait = 0; if (!stopped && latest) process(latest, true); }, due);
-      else process(latest, true);
-    }
-    async function read() {
-      for (;;) {
-        const r = await reader.read().catch(() => ({ done: true }));
-        if (r.done || !r.value) break;
-        if (stopped) { r.value.close(); break; }   // ended meanwhile
-        const f = r.value;
-        stats.frames++; seenAt = now();
-        try { if (latest) latest.close(); } catch (_) {}
-        latest = f;
-        next();
-      }
-      stop();
-    }
-    let ticker = null;   // a still screen sends no frames: the newest one is looked at again, so waiting times end
-    // The page stops a share with track.stop(), which fires no `ended`: looked for here, or our copy would keep the screen captured.
-    const tick = () => {
-      if (stopped) return;
-      if (source.readyState === "ended") { opts.onEnded(); return; }
-      if (latest && !wait && now() - seenAt >= 90 && now() - doneAt >= 90 && now() >= until()) process(latest, false);   // counted from when we finished, or ticks pile up behind a slow picture
-      // a still picture: a new one is asked for before the page is taken to be off it
-      if (st.quiet !== null && now() - st.quiet >= R.AWAY_MS && now() - seenAt >= 200) ask();
-    };
+    const here = (W, H) => { const s = opts.screens(); return !!s && R.onCaptured(s.list, s.current, W, H); };
+    let core = null, reader = null, stopped = false, asking = false, ticker = null, speedTimer = 0;
     // a new reader of the capture makes the browser hand over a newly captured picture
-    function ask() {
+    function ask(take) {
       if (asking) return;
       asking = true;
       let copy = null, one = null;
       const done = () => { asking = false; clearTimeout(give); try { one.cancel().catch(() => {}); } catch (_) {} try { copy.stop(); } catch (_) {} };
-      const give = setTimeout(done, 800);
+      const give = setTimeout(() => { take(null); done(); }, 800);
       try {
         copy = source.clone(); one = new root.MediaStreamTrackProcessor({ track: copy }).readable.getReader();
-        one.read().then((r) => {
-          if (r.value) { if (stopped) r.value.close(); else { seenAt = now(); try { if (latest) latest.close(); } catch (_) {} latest = r.value; next(); } }
-          done();
-        }, done);
-      } catch (_) { done(); }
+        one.read().then((r) => { if (r.value) { if (stopped) r.value.close(); else take(r.value); } done(); }, done);
+      } catch (_) { take(null); done(); }
     }
-    pace = R.paceStart();
-    ticker = ticking(tick);
+    // The page stops a share with track.stop(), which fires no `ended`: looked for here, or our copy would keep the screen captured.
+    const gone = () => { if (source.readyState !== "ended") return false; opts.onEnded(); return true; };
 
     function stop() {
       if (ticker) { ticker.terminate(); ticker = null; }
-      clearTimeout(wait);
+      clearInterval(speedTimer);
       stopped = true;
-      try { reader.cancel().catch(() => {}); } catch (_) {}
+      if (worker) {
+        const w = worker;
+        try { w.postMessage({ stop: 1 }); } catch (_) {}
+        setTimeout(() => { try { w.terminate(); } catch (_) {} }, 200);
+      } else {
+        try { reader.cancel().catch(() => {}); } catch (_) {}
+        core.stop();
+      }
       try { input.stop(); } catch (_) {}
-      try { if (latest) latest.close(); if (sent) sent.close(); } catch (_) {}
-      latest = sent = null;
-      try { writer.close().catch(() => {}); } catch (_) {}
       try { out.stop(); } catch (_) {}
     }
-    read();
+
+    // ----- in the worker
+    let remote = null, page = null;
+    if (worker) {
+      remote = { words: false, away: false, off: false, seen: false, odd: false, carded: false, stats: { frames: 0, sent: 0, ms: [], search: 0, action: "", level: 0, worker: true } };
+      // what only the page can know, as it is now
+      page = () => {
+        const s = opts.screens(), st = opts.state();
+        return { state: st, free: opts.free(), recoloured: opts.recoloured(), points: opts.points(), size: opts.size(),
+          screens: s && s.list ? { list: Array.from(s.list, (x) => ({ width: x.width, height: x.height })), current: s.current ? { width: s.current.width, height: s.current.height } : null } : null };
+      };
+      const writable = out.writable;
+      try {
+        worker.postMessage({ start: { readable, writable, blank, window: opts.window, page: page(), speedMs: opts.speedMs } }, [readable, writable]);
+      } catch (_) { try { worker.terminate(); } catch (_e) {} worker = null; }   // this browser cannot: here, as before
+    }
+    if (worker) {
+      worker.onmessage = (e) => {
+        const m = e.data || {};
+        if (stopped) return;
+        if (m.page) { if (!gone()) worker.postMessage({ page: page() }); }
+        else if (m.said) { Object.assign(remote, m.said); opts.onState(); if (m.id) worker.postMessage({ heard: m.id }); }
+        else if (m.note) { const ms = remote.stats.ms; Object.assign(remote.stats, m.stats); if (ms.push(m.note.ms) > 600) ms.shift(); if (opts.note) opts.note(m.note); }
+        else if (m.ask) ask((f) => { if (f) worker.postMessage({ frame: f }, [f]); else worker.postMessage({ frame: null }); });
+        else if (m.speed) opts.speed(m.speed);
+        else if (m.fail) opts.onFail(m.fail);
+        else if (m.done) stop();
+      };
+      worker.onerror = () => opts.onFail("error worker");
+      opts.logo((image) => { if (!stopped) { try { worker.postMessage({ logo: image }); } catch (_) {} } }, true);
+      const tellNow = () => { if (!stopped) worker.postMessage({ page: page() }); };
+      return {
+        source, track: out, stop, stats: remote.stats, tell: tellNow,
+        get words() { return remote.words; }, get away() { return remote.away; }, get off() { return remote.off; }, get seen() { return remote.seen; },
+        get odd() { return remote.odd; }, get carded() { return remote.carded; },
+        still(on) { if (!stopped) worker.postMessage({ still: !!on }); },
+        blank() { remote.words = remote.away = remote.off = false; if (!stopped) worker.postMessage({ blank: 1 }); },
+      };
+    }
+
+    // ----- here
+    let logo = null;
+    core = root.GreenroomHostChatCore.create({ R, writer: out.writable.getWriter(), blank, ask: () => ask((f) => { if (f) core.take(f); }), opts: {
+      window: opts.window, state: opts.state, free: opts.free, points: opts.points, recoloured: opts.recoloured, size: opts.size, here,
+      card: root.GreenroomHostChatCore.painter(() => logo), note: opts.note, onState: opts.onState, onFail: opts.onFail,
+    } });
+    opts.logo((image) => { logo = image; });
+    reader = readable.getReader();
+    (async () => {
+      for (;;) {
+        const r = await reader.read().catch(() => ({ done: true }));
+        if (r.done || !r.value) break;
+        core.take(r.value);   // (ended meanwhile: it closes it)
+      }
+      stop();
+    })();
+    ticker = ticking(() => { if (!stopped && !gone()) core.tick(); });
+    speedTimer = setInterval(() => opts.speed(core.speed()), opts.speedMs || 6000);
     return {
-      source, track: out, stop, stats,
-      get words() { return words; }, get away() { return away; }, get off() { return off; }, get seen() { return st.seen; },
+      source, track: out, stop, stats: core.stats, tell() {},
+      get words() { return core.words; }, get away() { return core.away; }, get off() { return core.off; }, get seen() { return core.seen; },
       // the page looks recoloured: by its own styles, or by a mark seen only by its shape
-      get odd() { return odd; },
-      get carded() { return carded; },   // the last new picture that went was the card over this page
-      still(on) {
-        if (held === on) return;
-        held = on;
-        // pictures taken while held may show the file window: a new one is asked for
-        if (!on) { try { if (latest) latest.close(); } catch (_) {} latest = null; ask(); }
-      },
-      // the words were just taken off by the page itself (it was hidden). Where the page was is kept.
-      blank() { st = Object.assign({}, st, { phase: "blank", since: now(), front: null, quiet: null, spoke: false, offAt: st.spoke ? now() : st.offAt }); words = away = off = false; },
+      get odd() { return core.odd; },
+      get carded() { return core.carded; },   // the last new picture that went was the card over this page
+      still: (on) => core.still(on),
+      blank: () => core.blank(),
     };
   }
 
@@ -358,20 +294,53 @@
       close() { setOpen(false); },
     };
 
-    // ---------- the card: white, the logo in the middle, drawn once per size
-    let logo = null, painted = null;
-    function card(x, left, top, w, h, s) {
-      if (!logo && root.Image) { logo = new root.Image(); logo.onload = () => { painted = null; }; logo.src = LOGO; }
-      x.fillStyle = "#fff"; x.fillRect(left, top, w, h);
-      if (!logo || !logo.complete || !(logo.naturalWidth > 0)) return;
-      const wide = Math.round(Math.min(w / 4, 280 * s)), tall = Math.round(wide * logo.naturalHeight / logo.naturalWidth);
-      if (wide < 60 * s || tall >= h / 2) return;
-      // drawn once for each size: a card on the move changes size with every picture
-      if (!painted || painted.c.width !== wide || painted.c.height !== tall) { painted = canvas(wide, tall); painted.x.drawImage(logo, 0, 0, wide, tall); }
-      x.drawImage(painted.c, left + Math.round((w - wide) / 2), top + Math.round((h - tall) / 2));
+    // ---------- the card's logo: the picture itself, and for a worker (which cannot read an SVG) a copy drawn large
+    let logo = null, bitmap = null;
+    function logoImage() {
+      if (!logo && root.Image) { logo = new root.Image(); logo.src = LOGO; }
+      return logo;
+    }
+    function withLogo(give, forWorker) {
+      const img = logoImage();
+      if (!img) return;
+      if (!forWorker) { give(img); return; }
+      const copy = () => {
+        if (!bitmap) {
+          const c = doc.createElement("canvas");
+          c.width = 1200; c.height = Math.max(1, Math.round(1200 * img.naturalHeight / img.naturalWidth));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          bitmap = c;
+        }
+        root.createImageBitmap(bitmap).then(give, () => {});
+      };
+      if (img.complete && img.naturalWidth > 0) copy(); else if (img.addEventListener) img.addEventListener("load", copy, { once: true });
+    }
+    // ---------- the worker the next copy runs in, loaded beforehand: one not yet loaded (or never) means the copy runs here
+    let spare = null;
+    function hire() {
+      if (spare || !root.Worker || !root.createImageBitmap || !canCover()) return;
+      try {
+        const w = new root.Worker(fresh(WORKER)), one = spare = { w, ready: false };
+        w.onmessage = (e) => { if (e.data && e.data.ready) one.ready = true; };
+        w.onerror = () => { one.ready = false; };
+      } catch (_) {}
+    }
+    function hired() {
+      const one = spare;
+      if (!one || !one.ready) { hire(); return null; }
+      spare = null;
+      setTimeout(hire, 1000);
+      return one.w;
+    }
+    // ---------- how fast the covered picture goes, to the Mac's log while the screen moves: numbers only
+    function speed(s, mine) {
+      if (s.frames < 12) return;
+      const lap = root.GreenroomLaptopPicture && root.GreenroomLaptopPicture.speed ? root.GreenroomLaptopPicture.speed() : null;
+      const n = Math.round;
+      opts.send({ type: "timing", ms: {}, path: "picture speed (" + (mine ? "worker" : "page") + "): read " + n(s.captured) + ", looked at " + n(s.looked) + ", sent " + n(s.sent) + " a second, capture to sent " + n(s.ms) + " ms (worst " + n(s.worst) + ")"
+        + (lap ? ", audience screen painted " + n(lap.painted) + " a second, capture to paint " + n(lap.ms) + " ms (worst " + n(lap.worst) + ")" : "") });
     }
     const page = root.GreenroomHostChatLook.create(doc, (list) => { if (job) job.stats.points = list; });
-    const here = (W, H) => { const s = opts.screens && opts.screens(); return !!s && R.onCaptured(s.list, s.current, W, H); };
 
     // ---------- the marks, in the page's four corners while a whole screen is shared
     let corners = null;
@@ -412,14 +381,17 @@
     function newJob(blank) {
       if (job || failed || !can || !captured() || !canCover()) return;
       marks(true);
+      const worker = hired();
       const j = job = cover(shared, {
         window: surfaceOf(shared) === "window",
         size: () => ({ w: root.innerWidth, h: root.innerHeight }),
         state: () => ({ hidden: hidden(), focused: doc.hasFocus ? doc.hasFocus() : !hidden(), two: !!root.screen && root.screen.isExtended === true,
           place: R.placed(root) ? [root.screenX, root.screenY, root.outerWidth, root.outerHeight].join(",") : "" }),
         free: () => front() && !!root.screen && root.screen.isExtended === true && !onAudience(),
-        points: page.points, card, recoloured: page.recoloured, here,
-        note: (info) => { if (job === j && status) status.frame(info); },
+        points: page.points, recoloured: page.recoloured, screens: () => (opts.screens ? opts.screens() || null : null),
+        logo: withLogo, speedMs: opts.speedMs,
+        speed: (numbers) => { if (job === j) speed(numbers, !!j.stats.worker); },
+        note: (info) => { if (job === j) { if (info.came) root.GreenroomHostChatCame = info.came; if (status) status.frame(info); } },
         onState: () => { if (job === j) draw(); },
         onEnded: () => ended(j),
         onFail: (why) => {
@@ -429,7 +401,7 @@
           const go = () => { if (job !== j) return; if (choosing) setTimeout(go, SHUT_MS); else drop(); };
           setTimeout(go, OFF_MS);
         },
-      }, blank);
+      }, blank, worker);
       if (choosing) j.still(true);
       look = setInterval(draw, 500);
       shared.addEventListener("ended", () => ended(j));
@@ -458,8 +430,9 @@
     }
     button.addEventListener("click", () => setOpen(!open));
     // hidden: the words go at once, before the next picture
-    doc.addEventListener("visibilitychange", () => { if (hidden() && job && surfaceOf(shared) !== "window") job.blank(); page.stale(); draw(); });
-    if (root.addEventListener) { root.addEventListener("focus", () => draw()); root.addEventListener("blur", () => draw()); }
+    doc.addEventListener("visibilitychange", () => { if (hidden() && job && surfaceOf(shared) !== "window") job.blank(); page.stale(); draw(); if (job) job.tell(); });
+    if (root.addEventListener) { const moved = () => { draw(); if (job) job.tell(); }; root.addEventListener("focus", moved); root.addEventListener("blur", moved); }
+    hire();
 
     return {
       // the control channel opened (every time)

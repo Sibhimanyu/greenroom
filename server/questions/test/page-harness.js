@@ -76,7 +76,7 @@ function presenter(opts) {
   run('present/screens.js'); context.GreenroomScreens = window.GreenroomScreens;
   run('present/hide.js'); context.GreenroomHide = window.GreenroomHide;
   run('present/laptop-picture.js'); context.GreenroomLaptopPicture = window.GreenroomLaptopPicture;
-  run('present/hostchat-rules.js'); run('present/hostchat-files.js'); run('present/hostchat-media.js'); run('present/hostchat-notify.js'); run('present/hostchat-status.js'); run('present/hostchat-find.js'); run('present/hostchat-panel.js'); run('present/hostchat-look.js'); run('present/hostchat.js'); context.GreenroomHostChat = window.GreenroomHostChat; context.GreenroomHostChatFiles = window.GreenroomHostChatFiles; context.GreenroomHostChatMedia = window.GreenroomHostChatMedia; run('shared/video-place.js'); window.GreenroomVideoPlace = context.GreenroomVideoPlace;
+  run('present/hostchat-rules.js'); run('present/hostchat-files.js'); run('present/hostchat-media.js'); run('present/hostchat-notify.js'); run('present/hostchat-status.js'); run('present/hostchat-find.js'); run('present/hostchat-core.js'); run('present/hostchat-panel.js'); run('present/hostchat-look.js'); run('present/hostchat.js'); context.GreenroomHostChat = window.GreenroomHostChat; context.GreenroomHostChatFiles = window.GreenroomHostChatFiles; context.GreenroomHostChatMedia = window.GreenroomHostChatMedia; run('shared/video-place.js'); window.GreenroomVideoPlace = context.GreenroomVideoPlace;
   run('present/present.js');
   const SCREENS = ['hand', 'room', 'endedScreen', 'codeScreen', 'start', 'trouble', 'knock', 'connect', 'ownwin', 'ready'];
   return {

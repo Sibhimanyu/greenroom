@@ -328,7 +328,6 @@ private struct Dice {
         var door = visit.state.door
         model.seatDirectGuests([:], facts: facts, door: &door)
         visit.state.door = door
-        model.doorSeen = visit.state.doorSeen
         finish(&model)
         return (model, facts)
     }
@@ -530,9 +529,8 @@ private struct Dice {
             opens = false
             let shown = up().sorted()
             guard !shown.isEmpty else {
-                story.append("close the door card")
-                if model.card == .knock { actions.closeDoor() }
-                return current?.card == .knock && model.card == .knock ? "the door\u{2019}s card stays" : nil
+                story.append("no card to close")
+                return nil
             }
             let name = shown[arg % shown.count]
             story.append("close \(name)")

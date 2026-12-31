@@ -33,12 +33,10 @@ final class RoomClipTests: XCTestCase {
         XCTAssertEqual(RoomClipRules.lengths.map(RoomClipRules.choice),
                        ["Last minute", "Last 2 minutes", "Last 3 minutes", "Last 4 minutes", "Last 5 minutes"])
         XCTAssertEqual(ClipRules.lengths, [1, 2, 5], "the everyday app's own stay")
-        XCTAssertEqual(RoomClipRules.saved(seconds: 120),
-                       "The last 2 minutes are saved. You\u{2019}ll find the clip under this recording.")
-        XCTAssertEqual(RoomClipRules.saved(seconds: 35),
-                       "The last 35 seconds are saved. You\u{2019}ll find the clip under this recording.")
-        XCTAssertTrue(RoomClipRules.saved(seconds: 60).hasPrefix("The last minute is saved."))
-        XCTAssertTrue(RoomClipRules.saved(seconds: 95).hasPrefix("The last 1 minute 35 seconds are saved."))
+        XCTAssertEqual(RoomClipRules.saved(seconds: 120), "Saved the last 2 minutes")
+        XCTAssertEqual(RoomClipRules.saved(seconds: 35), "Saved the last 35 seconds")
+        XCTAssertEqual(RoomClipRules.saved(seconds: 60), "Saved the last minute")
+        XCTAssertEqual(RoomClipRules.saved(seconds: 95), "Saved the last 1 minute 35 seconds")
     }
 
     func testTheSecondsAreReadOffTheAppsOwnLabel() {

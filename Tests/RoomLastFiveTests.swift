@@ -231,7 +231,7 @@ import XCTest
         XCTAssertLessThan(covered, 5)
         XCTAssertEqual(ClipRules.sentence(.keptLast(seconds: Int(covered.rounded()))),
                        "Saved the last \(Int(covered.rounded())) seconds.")
-        XCTAssertEqual(RoomClipRules.kept(seconds: 120), "Saved the last 2 minutes. You\u{2019}ll find the clip in Recordings.")
+        XCTAssertEqual(RoomClipRules.kept(seconds: 120), "Saved the last 2 minutes")
         XCTAssertEqual(RoomClipRules.name(seconds: 40), "Clip, last 40 seconds")
         let seconds = try await length(file)
         XCTAssertEqual(seconds, covered, accuracy: 1)

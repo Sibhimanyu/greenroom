@@ -284,6 +284,7 @@ targets:
       - path: App/Migration/RoomsImport.swift
       - path: App/UI/Rooms/RoomsSurface.swift
       - path: App/UI/Rooms/Store/RoomValues.swift
+      - path: App/UI/Rooms/Store/RoomIslandRules.swift
       - path: App/UI/Rooms/Store/RoomRememberedPhones.swift
       - path: App/UI/Rooms/Store/RoomScreenRoles.swift
       - path: App/UI/Rooms/Store/RoomDisplaysRules+Screens.swift
@@ -320,6 +321,7 @@ targets:
       - path: App/UI/Rooms/Live/RoomStraightIn.swift
       - path: App/UI/Rooms/Store/RoomSignOut.swift
       - path: App/UI/Rooms/Store/RoomAskFirstRules.swift
+      - path: App/UI/Rooms/Store/RoomConfirmRules.swift
       - path: App/UI/Rooms/Store/RoomPrompts.swift
       - path: App/UI/Rooms/Store/RoomAskingRules.swift
       - path: App/UI/Rooms/Store/RoomShownRules.swift
@@ -461,6 +463,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomHelperCodeRules.swift
       - path: App/UI/Rooms/Live/RoomHelperCodeLink.swift
       - path: App/UI/Rooms/Kit/RoomsPressPanel.swift
+      - path: App/UI/Rooms/Kit/RoomsFirstPlace.swift
       - path: App/UI/Rooms/Kit/RoomsLight.swift
       - path: App/UI/Rooms/Bar/MicLevelBar.swift
       - path: App/UI/Rooms/Bar/RoomOutsideClicks.swift
@@ -732,6 +735,7 @@ targets:
       - path: App/Stage/RoomOwnPlaces.swift
       - path: App/Stage/RoomNameList.swift
       - path: App/Stage/RoomPanelArt.swift
+      - path: App/Stage/RoomPanelBubbles.swift
       - path: App/Stage/RoomPanelFeed.swift
       - path: App/Stage/RoomExamples.swift
       - path: App/Stage/RoomAudienceView.swift
@@ -1108,7 +1112,9 @@ targets:
       - path: App/Screenroom/ScreenroomNote.swift
       - path: App/UI/SegmentedMath.swift
       - path: App/UI/NotchStatusRules.swift
+      - path: App/UI/IslandCardRules.swift
       - path: App/UI/RoomsIslandRules.swift
+      - path: App/UI/RoomsStatusRules.swift
       - path: App/Recording/SessionFolderRules.swift
       - path: App/Recording/RoomRecordingFolder.swift
       - path: App/Recording/ClipKeeping.swift

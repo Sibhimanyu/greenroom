@@ -45,6 +45,8 @@ struct RoomLaptopTake: Equatable {
     var presenterCode: String? { get }
     func removePresenter(slot: Int?)
     func showOnLaptop(chosen: Int?, ask: Int, chat: [StageSideLine], cards: RoomOverlayRules.Show)
+    /// Told to pages that have not joined yet.
+    func laptopNext(_ wanted: Bool)
 }
 
 @MainActor final class RoomLaptops {
@@ -237,6 +239,7 @@ struct RoomLaptopTake: Equatable {
                                                    showing: mine?.isOn == true), onAir: line.onAirSlot,
                                remembered: remembered)
         visit.state.cable = cable
+        line.laptopNext(cable.offersNext(remembered: remembered, showing: mine?.isOn == true))
         for words in words { engine.log(words); say(words) }
         holdMyScreen(cable.keepsMyScreenClosed, cable.isLive)
         cardsOnLaptop(cable.drawsCards)

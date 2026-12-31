@@ -39,7 +39,7 @@ MainActor.assumeIsolated {
     sharing.iAmSharing = true
     for (name, on) in [("bar-screen-and-camera", false), ("bar-one-picture", true)] {
         sharing.peopleSee?.onePicture = on
-        draw(name, SharingBar(model: sharing, actions: RoomActions(), picture: Color.black).padding(24),
+        draw(name, SharingBar(model: sharing, actions: RoomActions()).padding(24),
              size: CGSize(width: 760, height: 120))
     }
 

@@ -1,99 +1,81 @@
 //
 //  RoomsIslandRules.swift
 //
-//  What the island would say, as the words of a rooms notice card. Pure, so it is tested.
+//  What the island would say, as the words the black rooms island draws (`RoomsIslandView`). Pure, so it is tested.
 //
 
-import Foundation
+import AppKit
 
 struct RoomsIslandWords: Equatable {
     enum Press: Equatable {
         case cancelStart, retry, close, cancelCountdown
         case upload(UUID), notNow(UUID), promptCancel(UUID), promptAlso(UUID), open(UUID)
+        case room(IslandCardPress)
     }
     struct Choice: Equatable {
         var label: String
         var press: Press
+        var destructive = false
+        var chosen = false
+    }
+    enum Style: Equatable {
+        case message
+        /// The count down to a recording, with the seconds left.
+        case countdown(Int)
+        /// It reached zero.
+        case go
     }
 
     var title: String
     var detail: String?
     var symbol: String
-    var warns = false
+    var tone = IslandTone.plain
     /// The first is the main button.
     var choices: [Choice] = []
+    var style = Style.message
+    /// With the recorded picture beside it.
+    var still = false
+    /// Choices of one kind: they wrap under the words.
+    var grid = false
 
-    /// Nil: the room already says it (live, recording), so nothing is drawn.
+    /// Nil: nothing to draw.
     static func from(_ content: IslandContent) -> RoomsIslandWords? {
         switch content {
-        case .none, .status(.hidden), .status(.live), .countdown(.go):
+        case .none, .status(.hidden), .status(.live):
             return nil
         case .status(.working(let progress)):
             return RoomsIslandWords(title: progress.text, detail: progress.detail, symbol: "hourglass",
                                     choices: progress.cancellable ? [Choice(label: "Cancel", press: .cancelStart)] : [])
         case .status(.failed(let failure)):
             return RoomsIslandWords(title: failure.headline, detail: failure.openedText.isEmpty ? nil : failure.openedText,
-                                    symbol: "exclamationmark.triangle.fill", warns: true,
+                                    symbol: "exclamationmark.triangle.fill", tone: .problem,
                                     choices: [Choice(label: failure.actionTitle, press: .retry),
                                               Choice(label: "Close", press: .close)])
         case .countdown(.tick(let seconds)):
-            return RoomsIslandWords(title: "Recording in \(seconds)", symbol: "record.circle",
-                                    choices: [Choice(label: "Cancel", press: .cancelCountdown)])
+            return RoomsIslandWords(title: "Recording in", symbol: "record.circle", tone: .record,
+                                    choices: [Choice(label: "Cancel", press: .cancelCountdown)],
+                                    style: .countdown(seconds))
+        case .countdown(.go):
+            return RoomsIslandWords(title: "Recording", symbol: "record.circle", tone: .record, style: .go)
         case .toast(let toast):
             return RoomsIslandWords(title: toast.title, detail: toast.detail, symbol: toast.kind.symbol,
-                                    warns: toast.kind == .failure,
+                                    tone: toast.kind == .failure ? .problem : .plain,
                                     choices: toast.hasAction ? [Choice(label: "Open", press: .open(toast.id))] : [])
         case .prompt(let prompt):
-            var choices = [Choice(label: prompt.uploadTitle, press: .upload(prompt.id))]
+            var choices = [Choice(label: prompt.uploadTitle, press: .upload(prompt.id), destructive: prompt.style == .confirm)]
             if let also = prompt.alsoTitle { choices.append(Choice(label: also, press: .promptAlso(prompt.id))) }
             choices.append(Choice(label: prompt.dismissTitle, press: .notNow(prompt.id)))
             if let cancel = prompt.cancelTitle { choices.append(Choice(label: cancel, press: .promptCancel(prompt.id))) }
             return RoomsIslandWords(title: prompt.title, detail: prompt.detail.isEmpty ? prompt.help : prompt.detail,
-                                    symbol: prompt.style == .hand ? "hand.raised.fill" : "questionmark.circle", choices: choices)
+                                    symbol: prompt.style == .hand ? "hand.raised.fill" : "questionmark.circle",
+                                    tone: .attention, choices: choices)
+        case .room(let card):
+            return RoomsIslandWords(title: card.title, detail: card.detail, symbol: card.symbol, tone: card.tone,
+                                    choices: card.buttons.map {
+                                        Choice(label: $0.label, press: .room($0.press), destructive: $0.destructive,
+                                               chosen: $0.chosen)
+                                    },
+                                    still: card.still, grid: card.grid)
         }
-    }
-}
-
-/// The rooms menu bar menu: what the room itself can't be reached for while it is behind other apps.
-enum RoomsStatusRules {
-    enum Row: Equatable {
-        case open, share(String), pause, resume, stop, settings, updates, quit
-
-        var title: String {
-            switch self {
-            case .open: return "Open Rooms"
-            case .share(let words): return words
-            case .pause: return "Pause recording"
-            case .resume: return "Resume recording"
-            case .stop: return "Stop recording"
-            case .settings: return "Settings"
-            case .updates: return "Check for Updates\u{2026}"
-            case .quit: return "Quit"
-            }
-        }
-        var icon: String {
-            switch self {
-            case .open: return "macwindow"
-            case .share: return "rectangle.on.rectangle"
-            case .pause: return "pause"
-            case .resume: return "record.circle"
-            case .stop: return "stop.circle"
-            case .settings: return "gearshape"
-            case .updates: return "arrow.down.circle"
-            case .quit: return "power"
-            }
-        }
-    }
-
-    /// `share`: a room waits for "Share your screen?" to be answered.
-    static func rows(recording: RecordingPhase, updates: Bool, share: String? = nil) -> [Row] {
-        var rows: [Row] = [.open]
-        if let share { rows.append(.share(share)) }
-        if recording == .recording { rows += [.pause, .stop] }
-        if recording == .paused { rows += [.resume, .stop] }
-        rows.append(.settings)
-        if updates { rows.append(.updates) }
-        rows.append(.quit)
-        return rows
     }
 }

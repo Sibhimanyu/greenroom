@@ -295,6 +295,16 @@ enum RoomChatRules {
         return line
     }
 
+    /// As the audience screen has it: said, and a picture or video with its still drawn. Before `RoomOpenChat.lines`
+    /// has had its say: it decides which of these may be shown.
+    static func onScreen(_ line: RoomChatLine) -> RoomChatLine {
+        var out = said(line)
+        if let kind = line.file?.media?.kind, kind != .file, let poster = line.file?.poster {
+            out.picture = RoomChatPicture(image: poster, words: line.text)
+        }
+        return out
+    }
+
     /// `to` is what the box says. A private one goes only to that person, still here under that name.
     static func route(to: RoomChatPerson?, present: [RoomChatPerson]) -> Route {
         guard let to else { return .everyone }

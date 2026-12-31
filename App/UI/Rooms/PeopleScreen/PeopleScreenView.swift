@@ -25,12 +25,7 @@ struct SecondDisplayView: View {
     @State private var stacked: Bool?
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var pieces: [SecondPiece] {
-        var out: Set<SecondPiece> = []
-        if model.chatPanel.isOut { out.insert(.chat) }
-        if model.isOut(.recording) { out.insert(.recording) }
-        return SecondDisplayRules.shown(model.audience?.ticked ?? [], out: out)
-    }
+    private var pieces: [SecondPiece] { SecondDisplayRules.shown(model.audience?.ticked ?? []) }
 
     var body: some View {
         // In a window too small for it, the whole screen is drawn smaller: nothing is cut.

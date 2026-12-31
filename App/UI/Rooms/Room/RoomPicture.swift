@@ -26,8 +26,6 @@ struct RoomPicture<Picture: View>: View {
     /// The height the control bar takes at the bottom.
     var barRoom: CGFloat = 0
     @ViewBuilder var picture: () -> Picture
-    /// The recording\u{2019}s picture, for the fade of the count down with Reduce Motion (without it the picture moves).
-    var willRecord: AnyView? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var kind: RoomPictureFrame.Kind {
@@ -47,15 +45,6 @@ struct RoomPicture<Picture: View>: View {
             let seen = model.fillsPicture && model.notice == nil
                 ? RoomPictureSeen(frame: place.size, covered: covered) : nil
             box.frame(width: place.width, height: place.height)
-                // Over the picture only: nothing around it is dimmed.
-                .overlay {
-                    ZStack {
-                        if reduceMotion && model.countsDownToAnotherPicture, let willRecord {
-                            willRecord.clipShape(shape).allowsHitTesting(false).transition(.opacity)
-                        }
-                    }
-                    .animation(.easeInOut(duration: 0.3), value: model.countsDownToAnotherPicture)
-                }
                 // The questions page\u{2019}s emoji, up the right inside edge, above the bar (messages are at the top).
                 .overlay(alignment: .bottomTrailing) {
                     if model.countdown == nil && model.notice == nil {
@@ -71,12 +60,6 @@ struct RoomPicture<Picture: View>: View {
                 // Yours alone: names the tile that is what participants get, while the program draws one.
                 .overlay {
                     if model.showsParticipantsTile { RoomParticipantsTile.live?(actions.openPeopleSee) }
-                }
-                .overlay {
-                    if let seconds = model.countdown {
-                        RoomCountdown(seconds: seconds, cancel: actions.cancelCountdown,
-                                      willBeRecorded: model.countsDownToAnotherPicture)
-                    }
                 }
                 // Says what the red edge means. It sits on the edge, half above the picture, so it covers no one; it
                 // is the window's own and is never part of the picture that is recorded or sent.

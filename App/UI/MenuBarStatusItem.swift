@@ -227,12 +227,7 @@ final class MenuBarStatusItem: NSObject {
             return
         }
         if RoomsSurface.isOn {
-            RoomsStatusPanel.toggle(below: button,
-                                    rows: RoomsStatusRules.rows(recording: coordinator.recordingPhase,
-                                                                updates: AppIdentity.updatesEnabled,
-                                                                share: RoomShareMenu.words)) { [weak self] row in
-                self?.runRooms(row)
-            }
+            RoomsStatusPanel.toggle(below: button, coordinator: coordinator) { [weak self] row in self?.runRooms(row) }
             return
         }
         let entries = menuEntries()
@@ -244,10 +239,11 @@ final class MenuBarStatusItem: NSObject {
         loadLastSession()
     }
 
+    /// The card\u{2019}s presses that are not the open room\u{2019}s; those are `RoomsStatusPanel`\u{2019}s.
     private func runRooms(_ row: RoomsStatusRules.Row) {
         switch row {
         case .open: run(.showGreenroom)
-        case .share:
+        case .answer:
             coordinator.showRooms()
             LiveRoomStore.shared(coordinator).actions.showRoom()
         case .pause, .resume: run(.togglePause)
@@ -255,6 +251,7 @@ final class MenuBarStatusItem: NSObject {
         case .settings: openSettings()
         case .updates: run(.checkForUpdates)
         case .quit: run(.quit)
+        default: break
         }
     }
 

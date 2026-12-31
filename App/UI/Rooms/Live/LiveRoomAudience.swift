@@ -18,15 +18,12 @@ import SwiftUI
     var changed: () -> Void = {}
     /// Said briefly over the room.
     var say: (String) -> Void = { _ in }
-    /// These were just put on the second display: a window of their own is put away.
-    var shownSecond: ([SecondPiece]) -> Void = { _ in }
 
     private lazy var screens: RoomAudienceScreens = {
         let made = RoomAudienceScreens(desk: self)
         made.changed = { [weak self] in self?.changed() }
         made.say = { [weak self] in self?.say($0) }
         made.keep = { [weak self] in self?.keep($0, $1) }
-        made.shownSecond = { [weak self] in self?.shownSecond($0) }
         made.turnedOff = { [weak self] in self?.picture.rest() }
         return made
     }()

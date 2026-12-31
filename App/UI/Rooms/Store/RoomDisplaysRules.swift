@@ -343,10 +343,35 @@ enum RoomMineLayouts {
         return out
     }
 
+    /// A tile of one of your screens: ready-made first, then the room\u{2019}s own.
+    struct Card: Equatable, Identifiable {
+        /// Nil: one of the room\u{2019}s own, `own`.
+        var preset: RoomMinePreset? = nil
+        var own: String? = nil
+        var title: String
+        var pieces: [SecondPiece]
+        var chosen: Bool
+        var id: String { preset?.rawValue ?? own ?? "" }
+    }
+
+    static func cards(_ screen: RoomMyScreen, own layouts: [RoomOwnLayout], questions: Bool) -> [Card] {
+        // An own one is marked only while the screen still has its pieces.
+        let kept = layouts.first { $0.id == screen.own && Set(pieces($0)) == Set(screen.pieces) && !screen.pieces.isEmpty }
+        let ready = RoomMinePreset.offered(questions: questions, pieces: screen.pieces).map { preset in
+            Card(preset: preset, title: preset.title, pieces: preset.pieces,
+                 chosen: kept == nil && RoomMinePreset.matching(screen.pieces) == preset)
+        }
+        return ready + layouts.compactMap { layout in
+            let has = pieces(layout)
+            return has.isEmpty ? nil : Card(own: layout.id, title: layout.name, pieces: has, chosen: kept?.id == layout.id)
+        }
+    }
+
     /// The editor for My display: a kept one, or a new one that starts as what is on it now.
     /// `pieces`: what the display asked about has; nil for the room\u{2019}s. `shape`: that display\u{2019}s.
     static func request(_ kept: RoomOwnLayout?, room: UUID, setup: RoomSetup, fromSettings: Bool = false,
-                        pieces: [SecondPiece]? = nil, shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
+                        pieces: [SecondPiece]? = nil, copying: String? = nil,
+                        shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
         let layout: RoomOwnLayout
         if let kept {
             layout = kept
@@ -360,11 +385,12 @@ enum RoomMineLayouts {
                                                                     w: $0.width / size.width, h: $0.height / size.height))
                 }
             })
-            made.name = RoomOwnRules.name(RoomOwnRules.suggested(made, mine: true) ?? RoomOwnRules.newName, in: setup.ownLayouts)
+            let name = copying.map { "\($0) copy" } ?? RoomOwnRules.suggested(made, mine: true) ?? RoomOwnRules.newName
+            made.name = RoomOwnRules.name(name, in: setup.ownLayouts)
             layout = made
         }
         return RoomLayoutEditRequest(room: room, layout: layout, isNew: kept == nil, fromSettings: fromSettings,
-                                     forMine: true, shape: shape)
+                                     place: .mine, shape: shape)
     }
 }
 
@@ -379,11 +405,15 @@ extension RoomLayoutEditRequest {
         forMine ? RoomDisplaysRules.privateUse : forAudience ? RoomDisplaysRules.audienceUse : nil
     }
 
-    /// The line beside Cancel: the display\u{2019}s name where one was asked about, else whose layout this is.
-    var heading: String? {
-        if forPicture { return RoomPictureLayout.heading }
-        guard forMine || forAudience else { return nil }
-        return display ?? (forMine ? RoomDisplaysRules.privateHeading : RoomAudienceLayouts.title)
+    /// The line beside Cancel, in the words of the place\u{2019}s own title: the display\u{2019}s name where one was asked
+    /// about, else whose layout this is.
+    var heading: String {
+        switch place {
+        case .recording: return RoomRecordingViewRules.panelTitle
+        case .participants: return RoomPictureLayout.heading
+        case .audience: return display ?? RoomDisplaysRules.audience
+        case .mine: return display ?? RoomDisplaysRules.privateHeading
+        }
     }
 }
 

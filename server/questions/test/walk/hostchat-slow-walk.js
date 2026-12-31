@@ -10,7 +10,7 @@ const { start, wait } = require('./chrome.js');
   try {
     const p = await walk.open('slow', '/present/audience.html', { rewrite: false, w: 1000, h: 700 });
     await p.until('document.readyState === "complete"');
-    for (const f of ['hostchat-rules.js', 'hostchat-files.js', 'hostchat-media.js', 'hostchat-notify.js', 'hostchat-find.js', 'hostchat-panel.js', 'hostchat-look.js', 'hostchat.js']) await p.ev(`new Promise((ok) => { const s = document.createElement('script'); s.src = '/present/${f}'; s.onload = () => ok(1); document.head.appendChild(s); })`);
+    for (const f of ['hostchat-rules.js', 'hostchat-files.js', 'hostchat-media.js', 'hostchat-notify.js', 'hostchat-find.js', 'hostchat-core.js', 'hostchat-panel.js', 'hostchat-look.js', 'hostchat.js']) await p.ev(`new Promise((ok) => { const s = document.createElement('script'); s.src = '/present/${f}'; s.onload = () => ok(1); document.head.appendChild(s); })`);
     await p.ev("document.documentElement.style.background = document.body.style.background = '#fff'; document.body.className = ''; 1");
     await p.ev(fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8'));
     await p.ev(`{ const R = GreenroomHostChatRules, step = R.step; __t.slow = 0; R.step = (a, b, c) => { for (const end = performance.now() + __t.slow; performance.now() < end;); return step(a, b, c); }; }

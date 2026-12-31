@@ -37,8 +37,7 @@ final class RecordingChrome {
         lastRecording = recording; lastRecordOnly = recordOnly; lastSession = session
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
-        // A room draws its own countdown on the picture: the island only when the room can't be seen.
-        NotchStatusController.shared.setCountdown(coordinator.roomPictureIsSeen ? nil : countdownValue) { [weak coordinator] in
+        NotchStatusController.shared.setCountdown(countdownValue) { [weak coordinator] in
             coordinator?.cancelRecordingCountdown()
         }
 

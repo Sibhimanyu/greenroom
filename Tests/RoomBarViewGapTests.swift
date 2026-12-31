@@ -13,14 +13,6 @@ import XCTest
         XCTAssertTrue(try source("Live/LiveRoomStore+Model.swift").contains("question: deleteQuestion != nil"))
     }
 
-    func testAMirroredScreenIsAnsweredInTheAudienceWindow() {
-        var audience = RoomAudience()
-        audience.hasNewScreen = true
-        XCTAssertTrue(audience.asksOnTheBar)
-        audience.isMirrored = true
-        XCTAssertFalse(audience.asksOnTheBar, "nothing on the bar can answer it")
-    }
-
     func testThePausedTimeSaysSo() {
         XCTAssertEqual(RoomRecordingRules.barTime(seconds: 252, paused: false), "4:12")
         XCTAssertEqual(RoomRecordingRules.barTime(seconds: 252, paused: true), "Paused 4:12")
@@ -55,9 +47,12 @@ import XCTest
         model.recordingInfo?.sounds = [RoomRecordingRules.phone(id: "p", name: "Phone", level: nil, sending: false, muted: false)]
         model.recordingInfo?.sounds[0].missing = true
         let words = model.recordingInfo!.sounds[0].text
-        XCTAssertEqual(RoomBarCard.current(model, seenQuestions: []), .problem(words, button: "OK"))
-        XCTAssertNil(RoomBarCard.current(model, seenQuestions: [], putAway: words))
-        XCTAssertNotNil(RoomBarCard.current(model, seenQuestions: [], putAway: "another one"))
+        var desk = RoomIslandDesk()
+        desk.take(model, at: 0)
+        XCTAssertEqual(desk.card?.title, words)
+        desk.answered(desk.card?.key ?? "")
+        desk.take(model, at: 1)
+        XCTAssertNil(desk.card, "put away")
     }
 
     func testATurnedAwayKnockOffersOnlyLetIn() {
@@ -74,9 +69,9 @@ import XCTest
         XCTAssertEqual(RoomLetAll.others(guests + [helper]).map(\.id), ["crew:1"])
         XCTAssertEqual(RoomLetAll.others([guests[0], helper]), [], "with no list the cards show them one at a time")
         helper.wasTurnedAway = false
-        for view in ["People/PeoplePanel.swift", "Room/DoorNotice.swift", "Bar/SharingBar.swift"] {
-            XCTAssertTrue(try source(view).contains("RoomDoorOthers("), view)
-        }
+        // The island\u{2019}s list is of guests only; "See who" opens People, where the helper has a row of their own.
+        let card = try XCTUnwrap(RoomIslandRules.door(guests + [helper]))
+        XCTAssertEqual(card.buttons.map(\.press), [.letAll(["a", "b"]), .seeDoor])
     }
 
     func testAPresentersLaptopShowsNoMicOrCamera() {

@@ -74,12 +74,6 @@ extension CoordinatorController {
         set { setRoomView { $0.separate = newValue } }
     }
 
-    /// The count down shows what will be recorded: the host\u{2019}s window moves into the recording\u{2019}s layout.
-    var roomRecordingPeek: Bool {
-        get { roomViewChoice.peek }
-        set { setRoomView { $0.peek = newValue } }
-    }
-
     /// The recording\u{2019}s picture is not the one in the room.
     var roomRecordingDiffers: Bool { roomViewReport.differs }
 

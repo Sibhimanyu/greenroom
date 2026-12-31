@@ -20,19 +20,21 @@ extension ZoomMeetingSDKClient {
     /// No voice got through, or the route could not be made: nothing more is tried until it is released.
     var sharedSoundMicGaveUp: Bool { sharedSoundMicWatch?.gaveUp == true }
 
-    enum SharedSoundMicEvent { case on, off, noVoiceReachedZoom, failed }
+    enum SharedSoundMicEvent { case on, off, heard, noVoiceReachedZoom, failed }
 
     /// The shared sound belongs in the microphone: put ours in once the owner is in the meeting's audio, and give Zoom its own
     /// back if no voice gets through (`OwnSoundMicWatch`, R105.6). Ends with `releaseSharedSoundMicrophone`.
-    func wantSharedSoundMicrophone(micUID: String, event: @escaping (SharedSoundMicEvent) -> Void) {
+    func wantSharedSoundMicrophone(micUID: String, terms: OwnSoundMicWatch.Terms = .init(),
+                                   event: @escaping (SharedSoundMicEvent) -> Void) {
         guard !sharedSoundMicBusy else { return }
-        sharedSoundMicWanted = (micUID, event)
+        sharedSoundMicWanted = (micUID, terms, event)
         watchSharedSoundMicrophone()
     }
 
     private func watchSharedSoundMicrophone() {
-        guard sharedSoundMicWatch == nil, let micUID = sharedSoundMicWanted?.uid else { return }
-        sharedSoundMicWatch = OwnSoundMicWatch()
+        guard sharedSoundMicWatch == nil, let wanted = sharedSoundMicWanted else { return }
+        let micUID = wanted.uid
+        sharedSoundMicWatch = OwnSoundMicWatch(terms: wanted.terms)
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.stepSharedSoundMicrophone(micUID: micUID) }
         }
@@ -50,11 +52,17 @@ extension ZoomMeetingSDKClient {
         guard var watch = sharedSoundMicWatch, let event = sharedSoundMicWanted?.event else { return }
         let route: OwnSoundMicWatch.Route = sharedSoundMicInstalled ? .on : ownSound.isStarting ? .starting : .off
         let action = watch.step(now: ProcessInfo.processInfo.systemUptime, inAudio: iAmInAudio, muted: iAmMuted,
-                                route: route, sentRecently: ownSound.sentRecently)
+                                route: route, sentRecently: ownSound.sentRecently, asked: ownSound.isSending)
         sharedSoundMicWatch = watch
         switch action {
         case .none: break
+        case .waitToSettle:
+            ZoomShareSender.log("Shared sound in the microphone: in the meeting\u{2019}s audio; waiting \(watch.terms.settle) s for it to settle.")
+        case .heard: event(.heard)
         case .install:
+            if let n = watch.terms.tryNumber {
+                ZoomShareSender.log("Shared sound in the microphone: putting it in, try \(n) of \(RoomSoundTries.limit).")
+            }
             routeSharedSoundToMicrophone(micUID: micUID) { [weak self] ok in
                 MainActor.assumeIsolated {
                     if !ok { self?.sharedSoundMicWatch?.fail() }
@@ -66,7 +74,8 @@ extension ZoomMeetingSDKClient {
             takeOutSharedSoundMicrophone()
             event(.off)
         case .giveUp:
-            ZoomShareSender.log("Shared sound in the microphone: unmuted, but Zoom took no sound for \(Int(OwnSoundMicWatch.silenceLimit)) s.")
+            let waited = ownSound.isSending ? OwnSoundMicWatch.silenceLimit : watch.terms.unaskedLimit
+            ZoomShareSender.log("Shared sound in the microphone: unmuted, but Zoom took no sound for \(waited) s\(ownSound.isSending ? "" : " and never asked for it").")
             takeOutSharedSoundMicrophone()
             event(.noVoiceReachedZoom)
         }
@@ -125,6 +134,7 @@ extension ZoomMeetingSDKClient {
                     ZoomShareSender.log("Shared sound in the microphone: getRawDataAudioSourceHelper returned \(Self.errorName(got)).")
                     self.ownSound.stopTap(); completion(false); return
                 }
+                self.ownSound.noteGiven()
                 let set = helper.setExternalAudioSource(self.ownSound)
                 guard set == ZoomSDKError_Success else {
                     ZoomShareSender.log("Shared sound in the microphone: setExternalAudioSource returned \(Self.errorName(set)); Zoom's own microphone stays.")
@@ -189,6 +199,7 @@ extension ZoomMeetingSDKClient {
               let controller = ZoomSDK.shared().getRawDataController() else { return }
         var helper: ZoomSDKRawDataAudioSourceController?
         guard controller.getRawDataAudioSourceHelper(&helper) == ZoomSDKError_Success, let helper else { return }
+        ownSound.noteGiven()
         let result = helper.setExternalAudioSource(ownSound)
         ZoomShareSender.log("Shared sound in the microphone: given to Zoom again (\(Self.errorName(result))).")
     }

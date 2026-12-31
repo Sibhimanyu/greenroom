@@ -21,6 +21,7 @@ extension RoomPrompt {
         let window = RoomSessionRules.closeQuestion(recording: true, here: RoomPeopleHere(guests: [maya]))
         let asks: [(String, RoomDeleteQuestion?)] = [
             ("discard-layout", RoomAskFirst.discardLayout("My layout")),
+            ("reset-layouts", RoomLayoutReset.question(RoomSetup(), recordingNow: false)),
             ("leave-making", RoomAskFirst.leaveBuilder(editing: false)),
             ("leave-changes", RoomAskFirst.leaveBuilder(editing: true)),
             ("questions-off", RoomAskFirst.questionsOff(lost: 2)),

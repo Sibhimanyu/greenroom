@@ -17,6 +17,11 @@ struct RoomSettingsDisplayList: View {
     let actions: RoomActions
     @State private var changing: String?
     @State private var renaming: String?
+    @State private var pictureNote: String?
+    /// The one card that is open; all are closed as the page comes up.
+    @State private var opened: RoomScreenRole?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.roomsScrollTop) private var scrollTop
     private let given: [DisplayKnown]?
     /// The open room\u{2019}s Displays draws the displays itself, with what is plugged in now.
     private let screensOnly: Bool
@@ -28,7 +33,7 @@ struct RoomSettingsDisplayList: View {
 
     /// `known`: the pictures hand in their own; else the room\u{2019}s.
     init(page: RoomSetupPage, actions: RoomActions, known: [DisplayKnown]? = nil, changing: String? = nil,
-         renaming: String? = nil, screensOnly: Bool = false,
+         renaming: String? = nil, opened: RoomScreenRole? = nil, screensOnly: Bool = false,
          recorded: [RoomRecordingViewRules.Tile]? = nil, windows: [String: Bool] = [:]) {
         self.windows = windows
         self.page = page
@@ -38,6 +43,7 @@ struct RoomSettingsDisplayList: View {
         self.recorded = recorded
         _changing = State(initialValue: changing)
         _renaming = State(initialValue: renaming)
+        _opened = State(initialValue: opened)
     }
 
     private var setup: RoomSetup { page.setup }
@@ -54,6 +60,10 @@ struct RoomSettingsDisplayList: View {
                 heading(RoomDisplaysRules.screensHeading)
                 let every = [RoomScreenRole.audience] + setup.myScreens.map { .mine($0.id) }
                 ForEach(every, id: \.self) { screen($0) }
+                // In Room settings once for the page; in the room\u{2019}s Displays on each card.
+                if !screensOnly, let reset = actions.layoutReset(setup, kept: true) {
+                    RoomsLinkButton(RoomLayoutReset.title, action: reset).frame(maxWidth: .infinity)
+                }
                 if RoomScreenRoles.nextID(setup.myScreens) != nil {
                     QuietButton(RoomDisplaysRules.addScreen, size: .small) { actions.audience.editScreen(.add) }
                 }
@@ -63,6 +73,8 @@ struct RoomSettingsDisplayList: View {
                 }
             }
         }
+        // One that is open from the start (the pictures) is brought up as a press would.
+        .onAppear { if let opened { DispatchQueue.main.async { scrollTop?(opened) } } }
     }
 
     private func heading(_ text: String) -> some View {
@@ -72,20 +84,14 @@ struct RoomSettingsDisplayList: View {
 
     // MARK: Screens
 
+    /// Closed: one short row. Open: under it a sentence, the layouts and their foot.
     private func screen(_ role: RoomScreenRole) -> some View {
         let option = RoomDisplayOptions.screen(role, setup)
         let title = option.title
+        let isOpen = opened == role
         return VStack(alignment: .leading, spacing: RoomsSpace.x2) {
-            HStack(spacing: RoomsSpace.x2) {
-                if case .mine(let id) = role, renaming == id {
-                    RoomScreenNameField(name: title, save: { actions.audience.editScreen(.rename(id, $0)) },
-                                        done: { renaming = nil })
-                } else {
-                    Text(title).font(.rooms(.body, .semibold)).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if case .mine(let id) = role { more(id, title) }
-                }
-            }
+            // Closed it is one short row.
+            row(role, option, isOpen: isOpen).padding(.vertical, isOpen ? 0 : -RoomsSpace.x1)
             if case .mine(let id) = role, windows[id] == false {
                 HStack(spacing: RoomsSpace.x2) {
                     words(RoomDisplaysRules.closed, small: true)
@@ -94,34 +100,83 @@ struct RoomSettingsDisplayList: View {
                                 spoken: "\(RoomDisplaysRules.openWindow), \(title)") { actions.audience.mineWindow(id, .open) }
                 }
             }
-            // The words beside the drawing where there is room, under it where there is not.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: RoomsSpace.x3) {
-                    drawing(option)
-                    about(role, option).frame(minWidth: 160, idealWidth: 160, maxWidth: .infinity, alignment: .leading)
-                }
-                VStack(alignment: .leading, spacing: RoomsSpace.x2) {
-                    drawing(option)
-                    about(role, option)
-                }
+            if isOpen {
+                words(role == .audience ? RoomDisplaysRules.audienceShort : RoomDisplaysRules.privateShort, small: true)
+                layouts(role)
             }
         }
         .modifier(RoomDisplayPlate(name: title))
+        .id(role)
     }
 
-    private func drawing(_ option: RoomDisplayOption) -> some View {
-        RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded).frame(width: 200)
-    }
-
-    private func about(_ role: RoomScreenRole, _ option: RoomDisplayOption) -> some View {
-        VStack(alignment: .leading, spacing: RoomsSpace.x2) {
-            if let line = RoomDisplaysRules.useLine(option.show) { words(line, small: true) }
-            if let on = RoomDisplaysRules.shownOn(role, known: known) { words(on, small: true) }
-            let here = known.first { $0.given == role && $0.isHere }
-            if let edit = editPress(role, display: nil, shape: here.flatMap { RoomDisplayShape.of($0.id) }) {
-                QuietButton(RoomDisplaysRules.editLayout, size: .small,
-                            spoken: "\(RoomDisplaysRules.editLayout), \(option.title)", action: edit)
+    private func row(_ role: RoomScreenRole, _ option: RoomDisplayOption, isOpen: Bool) -> some View {
+        let title = option.title
+        let layout = RoomDisplaysRules.layoutName(option.show, own: setup.ownLayouts)
+        var window: Bool?
+        if case .mine(let id) = role { window = windows[id] }
+        // A closed room does not know what is plugged in.
+        let place = RoomDisplaysRules.whereShown(role, known: known, knowsPlugged: given != nil || page.displays != nil,
+                                                 window: window)
+        return HStack(spacing: RoomsSpace.x2) {
+            if case .mine(let id) = role, renaming == id {
+                RoomScreenNameField(name: title, save: { actions.audience.editScreen(.rename(id, $0)) },
+                                    done: { renaming = nil })
+            } else {
+                Button { toggle(role) } label: {
+                    HStack(spacing: RoomsSpace.x3) {
+                        RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded).frame(width: 88)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(title).font(.rooms(.body, .semibold)).truncationMode(.middle)
+                            Text(layout).font(.rooms(.small))
+                            if let place { Text(place).font(.rooms(.small)).foregroundStyle(Brand.muted) }
+                        }
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minHeight: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel([title, layout, place].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             }
+            if case .mine(let id) = role, renaming != id { more(id, title) }
+            Button { toggle(role) } label: {
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.muted)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .frame(width: 24, height: 50).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // The row says it all, and takes the press.
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func toggle(_ role: RoomScreenRole) {
+        let motion = reduceMotion ? nil : RoomsMotion.animation(reduceMotion: false)
+        let next = opened == role ? nil : role
+        pictureNote = nil
+        withAnimation(motion) { opened = next }
+        // Once it is laid out, so its top is where it will stay.
+        if let next { DispatchQueue.main.async { withAnimation(motion) { scrollTop?(next) } } }
+    }
+
+    /// The screen\u{2019}s layouts, right there.
+    @ViewBuilder private func layouts(_ role: RoomScreenRole) -> some View {
+        switch role {
+        case .audience:
+            RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: screensOnly, columns: 3,
+                                      resets: screensOnly, note: $pictureNote)
+            if let pictureNote { words(pictureNote, small: true) }
+        case .mine(let id):
+            if let screen = setup.myScreens.first(where: { $0.id == id }) {
+                let here = known.first { $0.given == role && $0.isHere }
+                RoomMineLayoutChoices(screen: screen, page: page, actions: actions, openRoom: screensOnly,
+                                      shape: here.flatMap { RoomDisplayShape.of($0.id) } ?? 16.0 / 9, columns: 3,
+                                      resets: screensOnly)
+            }
+        case .nothing:
+            EmptyView()
         }
     }
 
@@ -183,14 +238,6 @@ struct RoomSettingsDisplayList: View {
             actions.audience.give(display.id, role)
             changing = nil
         }
-    }
-
-    /// With the room closed too: a new layout is kept, and nothing is put on a screen.
-    private func editPress(_ role: RoomScreenRole, display: String?, shape: CGFloat?) -> (() -> Void)? {
-        let facts = RoomDisplaysRules.EditFacts(room: page.room.id, setup: setup, fromSettings: !screensOnly,
-                                                secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures)
-        guard let request = RoomDisplaysRules.request(role, display: display, shape: shape, facts) else { return nil }
-        return { actions.editLayout(request) }
     }
 
     private func words(_ text: String, small: Bool = false) -> some View {

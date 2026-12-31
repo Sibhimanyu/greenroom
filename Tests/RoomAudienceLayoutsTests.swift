@@ -50,16 +50,16 @@ final class RoomAudienceLayoutsTests: XCTestCase {
 
     func testOnlyWhatCanShowSomethingIsOffered() {
         let alone = RoomAudienceLayouts.cards(facts(), chosen: .room, own: [])
-        XCTAssertEqual(alone.map(\.title), ["Picture"])
+        XCTAssertEqual(alone.map(\.title), ["Same as the room", "Picture"])
         let shared = RoomAudienceLayouts.cards(facts(sharing: true, chat: true), chosen: .room, own: [layout("Mine", [.screen])])
-        XCTAssertEqual(shared.map(\.title), ["Auto", "Mine", "Screen", "Screen + chat", "Chat", "Picture"])
+        XCTAssertEqual(shared.map(\.title), ["Same as the room", "Auto", "Screen", "Screen + chat", "Chat", "Picture", "Mine"])
         let chosen = RoomAudienceLayouts.cards(facts(), chosen: .parts([.questions]), own: [])
-        XCTAssertEqual(chosen.map(\.title), ["Questions", "Picture"], "the chosen one stays")
+        XCTAssertEqual(chosen.map(\.title), ["Same as the room", "Questions", "Picture"], "the chosen one stays")
     }
 
     func testWithNothingOpenAllButWhatTheRoomCanNeverHave() {
         let all = RoomAudienceLayouts.cards(nil, chosen: .room, own: [])
-        XCTAssertEqual(all.map(\.title), ["Auto", "Same as recording", "Screen", "Screen + chat", "Screen + people",
+        XCTAssertEqual(all.map(\.title), ["Same as the room", "Auto", "Same as recording", "Screen", "Screen + chat", "Screen + people",
                                           "People", "Chat", "Questions", "Picture"])
         let never = RoomAudienceLayouts.never(separate: false, questions: false)
         XCTAssertFalse(RoomAudienceLayouts.cards(nil, chosen: .room, own: [], never: never).map(\.title)
@@ -205,5 +205,87 @@ final class RoomAudienceLayoutsTests: XCTestCase {
         let offer = RoomRecordingViewRules.offer(.init(others: 2), chosen: nil, audience: [])
         XCTAssertEqual(RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).prefix(2).map(\.mode), [.auto, .audience])
         XCTAssertFalse(RoomRecordingViewRules.offer(.init(others: 2), chosen: nil).cards.contains { $0.mode == .audience })
+    }
+}
+
+/// One way to choose a layout on every screen (day 31): the same order, the same foot, and Save on the screen the
+/// editor was opened for.
+final class RoomLayoutPlacesTests: XCTestCase {
+    private let mine = RoomOwnLayout(id: "o", name: "Mine",
+                                     parts: [RoomLayoutPart(role: .chat, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
+
+    func testReadyMadeFirstThenYourOwnEverywhere() {
+        let audience = RoomAudienceLayouts.cards(nil, chosen: .room, own: [mine])
+        XCTAssertEqual(audience.first?.layout, .room)
+        XCTAssertEqual(audience.last?.layout, .own("o"))
+        let recording = RoomRecordingViewRules.inOrder(RoomRecordingViewRules.cards(screen: true),
+                                                       own: [RoomRecordingViewRules.card(mine)])
+        XCTAssertEqual(recording.first?.mode, .auto)
+        XCTAssertEqual(recording.last?.mode, .own("o"))
+        let screen = RoomMineLayouts.cards(RoomMyScreen(id: "mine2"), own: [mine], questions: false)
+        XCTAssertEqual(screen.first?.preset, .galleryChat)
+        XCTAssertEqual(screen.last?.own, "o")
+        XCTAssertEqual(screen.filter(\.chosen).map(\.preset), [.galleryChat])
+        let own = RoomMineLayouts.cards(RoomMyScreen(id: "mine2", pieces: [.chat], own: "o"), own: [mine],
+                                        questions: false)
+        XCTAssertEqual(own.filter(\.chosen).map(\.own), ["o"])
+    }
+
+    func testTheSameFootInTheSameOrder() throws {
+        XCTAssertEqual(RoomLayoutFootPress.offered(edit: true, reset: true).map(\.title),
+                       ["Make your own", "Edit layout", "Reset layouts"])
+        XCTAssertEqual(RoomLayoutFootPress.offered(edit: false, reset: false), [.make])
+        XCTAssertTrue(RoomLayoutFootPress.edits("Edit"))
+        XCTAssertTrue(RoomLayoutFootPress.edits("Edit a copy"))
+        XCTAssertFalse(RoomLayoutFootPress.edits("Duplicate"))
+        // Every place draws that one foot, and no other way to make one.
+        let rooms = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("App/UI/Rooms")
+        for file in ["Recording/RoomRecordingPanel", "People/AudiencePanel", "People/DisplaysPanel",
+                     "After/RoomSettingsAudience", "After/RoomSettingsView", "After/RoomSettingsPeopleSee"] {
+            let text = try String(contentsOf: rooms.appendingPathComponent("\(file).swift"), encoding: .utf8)
+            XCTAssertTrue(text.contains("RoomLayoutFoot(tiles:"), file)
+            XCTAssertFalse(text.contains("RoomMakeYourOwn"), file)
+        }
+    }
+
+    /// New or changed, Save puts it on the screen the editor was opened for.
+    func testSaveLandsOnTheScreenItWasOpenedFor() {
+        var landed: [String] = []
+        var actions = RoomActions()
+        actions.chooseRecordingMode = { landed.append("recording \($0.kept)") }
+        actions.setup.layout = { landed.append("kept recording \($0.kept)") }
+        actions.audience.choose = { landed.append("audience \($0.word)") }
+        actions.setup.audienceLayout = { landed.append("kept audience \($0.word)") }
+        actions.choosePictureLayout = { landed.append("participants \($0 ?? "")") }
+        actions.setup.pictureLayout = { landed.append("kept participants \($0 ?? "")") }
+        actions.audience.editScreen = {
+            if case .layout(let id, _, let own) = $0 { landed.append("\(id) \(own ?? "")") }
+        }
+        actions.audience.savedLayout = { _, _ in landed.append("offered") }
+        func save(_ place: RoomLayoutPlace, isNew: Bool = false, settings: Bool = false, screen: String? = nil) -> [String] {
+            var request = RoomLayoutEditRequest(room: UUID(), layout: mine, isNew: isNew, fromSettings: settings,
+                                                place: place, shape: 16.0 / 9)
+            request.screen = screen
+            landed = []
+            request.put(mine, actions, settings: settings)
+            return landed
+        }
+        let mode = RoomRecordingMode.own("o").kept
+        XCTAssertEqual(save(.recording), ["recording \(mode)"])
+        XCTAssertEqual(save(.recording, isNew: true), ["recording \(mode)", "offered"])
+        XCTAssertEqual(save(.recording, settings: true), ["kept recording \(mode)"])
+        XCTAssertEqual(save(.audience), ["audience own:o"])
+        XCTAssertEqual(save(.audience, isNew: true, settings: true), ["kept audience own:o"])
+        XCTAssertEqual(save(.participants), ["participants own:o"])
+        XCTAssertEqual(save(.participants, settings: true), ["kept participants own:o"])
+        XCTAssertEqual(save(.mine, screen: "mine2"), ["mine2 o"])
+        XCTAssertEqual(save(.mine, settings: true, screen: "mine"), ["mine o"])
+        // Another layout changed while the recording runs: the recording stays as it is.
+        var other = RoomLayoutEditRequest(room: UUID(), layout: mine, isNew: false, place: .recording)
+        other.staysOff = true
+        landed = []
+        other.put(mine, actions, settings: false)
+        XCTAssertEqual(landed, [])
     }
 }

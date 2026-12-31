@@ -17,31 +17,6 @@ struct PeoplePanel: View {
         switch model.card {
         case .add:
             if let add = model.add { AddPeoplePanel(model: model, add: add, actions: actions) }
-        case .knock:
-            RoomSidePanel(title: RoomPanel.door.title, escapes: escapes, onClose: actions.closeDoor) {
-                if let several = RoomLetAll.list(model.knocks) {
-                    page {
-                        DoorList(knocks: several, letIn: actions.letIn, notNow: actions.notNow, letAll: actions.letAllIn,
-                                 fromNowOn: actions.fromNowOn(model), startsOpen: true, maxHeight: 360)
-                        RoomDoorOthers(knocks: model.knocks, actions: actions)
-                    }
-                } else if let knock = model.knocks.first {
-                    // The first that fits the panel's height; if neither does, who it is scrolls above the answers.
-                    ViewThatFits(in: .vertical) {
-                        door(knock, tight: false)
-                        door(knock, tight: true)
-                        PanelPage {
-                            KnockCard(knock: knock, others: model.knocks.count - 1, actions: actions, tight: true, part: .who)
-                        } footer: {
-                            PanelFooter {
-                                KnockCard(knock: knock, others: model.knocks.count - 1, actions: actions, tight: true,
-                                          part: .answers)
-                            }
-                        }
-                    }
-                    .frame(maxHeight: .infinity, alignment: .top)
-                }
-            }
         case .recordings, .saved, .recordingView:
             EmptyView()   // RoomsScreen draws these (After/, Recording/)
         case .person:
@@ -76,16 +51,6 @@ struct PeoplePanel: View {
 
     private func page<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         PanelPage(content: content) { EmptyView() }
-    }
-
-    /// One person at the door, laid out as the scrolling page lays it, at its own height.
-    private func door(_ knock: RoomKnock, tight: Bool) -> some View {
-        KnockCard(knock: knock, others: model.knocks.count - 1, actions: actions, tight: tight)
-            .lineSpacing(2.5)
-            .padding(.horizontal, 14)
-            .padding(.top, RoomsSpace.x1)
-            .padding(.bottom, RoomsSpace.x2)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The grid button of the Participants panel.

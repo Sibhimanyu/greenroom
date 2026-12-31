@@ -148,7 +148,7 @@ final class RoomAudienceLayoutTests: XCTestCase {
         }
     }
 
-    func testChatRowsFitHoweverManyThereAre() throws {
+    func testChatMessagesFitHoweverManyThereAre() throws {
         let words = try text()
         let boxes = [CGSize(width: 1920, height: 1080), CGSize(width: 1920, height: 1200),
                      CGSize(width: 1024, height: 768), CGSize(width: 1080, height: 1920)].flatMap { display in
@@ -159,16 +159,24 @@ final class RoomAudienceLayoutTests: XCTestCase {
         for box in boxes {
             for count in [1, 4, 30] {
                 for line in ["Yes please", long] {
-                    let lines = (1...count).map { RoomChatLine(id: "\($0)", name: "Maya", text: line) }
-                    let shown = words.newest(lines, in: box)
-                    XCTAssertEqual(shown, Array(lines.suffix(shown.count)))
-                    XCTAssertFalse(shown.isEmpty)
-                    let most = words.most(AudienceText.chatLines, in: box)
-                    XCTAssertLessThanOrEqual(words.height(shown.map(\.text), in: box, lines: most), box.height,
-                                             "\(count) of \(line.count) letters in \(box)")
+                    let lines = (1...count).map { RoomPanelLine(id: "\($0)", name: "Maya", text: line, tint: .sage) }
+                    let made = try XCTUnwrap(RoomPanelArt.bubbles(lines, area: CGSize(width: box.width, height: box.height),
+                                                                  text: box.size, name: box.name, quote: box.name))
+                    XCTAssertEqual(made.items.map(\.id), lines.suffix(made.items.count).map(\.id))
+                    let used = made.items.reduce(0) { $0 + $1.height } + made.items.dropFirst().reduce(0) { $0 + $1.gap }
+                    XCTAssertLessThanOrEqual(used, box.height, "\(count) of \(line.count) letters in \(box)")
                 }
             }
         }
+    }
+
+    func testTheChatsWordsAreSmaller() throws {
+        let words = try text()
+        let rect = CGRect(x: 0, y: 0, width: 432, height: 1000)
+        let panel = words.chat(words.panel(rect), full: false), full = words.chat(words.full(page.size), full: true)
+        XCTAssertEqual([panel.size, panel.name, full.size, full.name], [26, 22, 36, 30])
+        XCTAssertEqual(words.panel(rect).size, 34, "questions keep theirs")
+        XCTAssertEqual(words.full(page.size).size, 44)
     }
 
     private let long = String(repeating: "Could you go back to the earlier slide and say that once more? ", count: 6)
@@ -185,7 +193,7 @@ final class RoomAudienceLayoutTests: XCTestCase {
         for box in [words.full(page.size), words.panel(CGRect(x: 0, y: 0, width: 432, height: 700)), words.panel(strip)] {
             XCTAssertGreaterThan(box.height, 130)
             for (sample, texts) in samples.enumerated() {
-                for cap in [AudienceText.questionLines, AudienceText.chatLines] {
+                for cap in [AudienceText.questionLines, 4] {
                     let most = words.most(cap, in: box)
                     let shown = Array(texts.prefix(words.fitting(texts, in: box, lines: most)))
                     let big = words.grown(shown, in: box, lines: most)
@@ -214,31 +222,5 @@ final class RoomAudienceLayoutTests: XCTestCase {
         let many = Array(repeating: long, count: 8)
         let shown = Array(many.prefix(words.fitting(many, in: box, lines: 4)))
         XCTAssertLessThan(words.grown(shown, in: box, lines: 4).size, box.size * AudienceText.growth)
-    }
-
-    func testNewestKeepsTheLatestInOrder() throws {
-        let words = try text()
-        let lines = (1...30).map { RoomChatLine(id: "\($0)", name: "Ravi", text: "Message \($0)") }
-        let shown = words.newest(lines, in: words.panel(CGRect(x: 0, y: 0, width: 660, height: 420)))
-        XCTAssertFalse(shown.isEmpty)
-        XCTAssertEqual(shown, Array(lines.suffix(shown.count)))
-    }
-
-    /// A reply takes its quote\u{2019}s room too, so no message is cut in half.
-    func testAQuoteTakesItsRoomInTheChat() {
-        let words = AudienceText { NSFont.systemFont(ofSize: $0, weight: NSFont.Weight(($1 - 400) / 1000)) }
-        let box = words.chat(words.panel(CGRect(x: 0, y: 0, width: 660, height: 700)), full: false)
-        XCTAssertEqual(words.quoteHeight(nil, box), 0)
-        let quote = "Priya: " + String(repeating: "a long question ", count: 20)
-        XCTAssertGreaterThan(words.rowHeight("Yes", box, lines: 4, quote: quote), words.rowHeight("Yes", box, lines: 4))
-        let lines = (0..<12).map { n in
-            var line = RoomChatLine(id: "\(n)", name: "Priya", text: "Yes")
-            line.quote = quote
-            return line
-        }
-        let shown = words.newest(lines, in: box)
-        XCTAssertLessThan(shown.count, words.newest(lines.map { var l = $0; l.quote = nil; return l }, in: box).count)
-        XCTAssertLessThanOrEqual(words.height(shown.map(\.text), in: box, lines: words.most(4, in: box), quotes: shown.map(\.quote)),
-                                 box.height)
     }
 }

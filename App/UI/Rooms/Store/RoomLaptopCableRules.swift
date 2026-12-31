@@ -45,6 +45,7 @@ struct RoomLaptopPanel: Equatable {
 /// The words asked and labelled in the views.
 enum RoomLaptopWords {
     static func laptop(_ name: String) -> String { "\(name)\u{2019}s laptop" }
+    static func sharing(_ name: String) -> String { "\(name) is sharing. Show it?" }
     static func questionWords(_ name: String) -> String {
         "\(laptop(name)) has a second display. Show the audience screen on it?"
     }

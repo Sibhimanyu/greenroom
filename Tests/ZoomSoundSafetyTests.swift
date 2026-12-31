@@ -204,6 +204,40 @@ final class OwnSoundMicWatchTests: XCTestCase {
     }
 
     // Spec: studio-recording R105.6
+    func testInARoomItGoesInOnlyOnceTheAudioHasSettled() {
+        var w = W(terms: .init(settle: W.roomSettle))
+        XCTAssertEqual(w.step(now: 10, inAudio: true, muted: false, route: .off, sentRecently: false), .waitToSettle)
+        XCTAssertEqual(w.step(now: 11, inAudio: true, muted: false, route: .off, sentRecently: false), .none, "said once")
+        XCTAssertEqual(w.step(now: 11.5, inAudio: true, muted: false, route: .off, sentRecently: false), .install)
+    }
+
+    // Spec: studio-recording R105.6
+    func testLeavingTheAudioStartsTheSettlingAgain() {
+        var w = W(terms: .init(settle: W.roomSettle))
+        _ = w.step(now: 0, inAudio: true, muted: false, route: .off, sentRecently: false)
+        XCTAssertEqual(w.step(now: 1, inAudio: false, muted: false, route: .off, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 2, inAudio: true, muted: false, route: .off, sentRecently: false), .waitToSettle)
+        XCTAssertEqual(w.step(now: 3, inAudio: true, muted: false, route: .off, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 3.5, inAudio: true, muted: false, route: .off, sentRecently: false), .install)
+    }
+
+    // Spec: studio-recording R105.6
+    func testARetryGivesUpSoonerWhileZoomHasNotAsked() {
+        var w = W(terms: .init(unaskedLimit: 1.5))
+        XCTAssertEqual(w.step(now: 0, inAudio: true, muted: false, route: .on, sentRecently: false), .none)
+        XCTAssertEqual(w.step(now: 1.5, inAudio: true, muted: false, route: .on, sentRecently: false), .giveUp)
+    }
+
+    // Spec: studio-recording R105.6
+    func testOnceZoomHasAskedItIsSaidOnceAndTheLongWaitStands() {
+        var w = W(terms: .init(unaskedLimit: 1.5))
+        XCTAssertEqual(w.step(now: 0, inAudio: true, muted: false, route: .on, sentRecently: false, asked: true), .heard)
+        XCTAssertEqual(w.step(now: 1, inAudio: true, muted: false, route: .on, sentRecently: false, asked: true), .none)
+        XCTAssertEqual(w.step(now: 3, inAudio: true, muted: false, route: .on, sentRecently: false, asked: true), .none, "a reading being remade")
+        XCTAssertEqual(w.step(now: 4, inAudio: true, muted: false, route: .on, sentRecently: false, asked: true), .giveUp)
+    }
+
+    // Spec: studio-recording R105.6
     func testAFailedStartIsNotTriedAgain() {
         var w = W()
         w.fail()

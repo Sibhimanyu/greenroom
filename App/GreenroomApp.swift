@@ -129,6 +129,9 @@ enum Brand {
     /// Stop, and anything that destroys.
     static let red = fixed(0xB42318)
     static let redSoft = fixed(0xFEF3F2)
+    /// The draining confirm press: the wait left, over what has run out. White reads on both.
+    static let redFull = fixed(0x941A11)
+    static let redDrained = fixed(0xC9453A)
     static let amber = fixed(0x96600A)
     static let amberSoft = fixed(0xFEF6E7)
     // Which room or which person. Never on, off, good or bad. `honey` is also the one inviting card.
@@ -142,6 +145,10 @@ enum Brand {
     static let planWall = fixed(0x0E2416, alpha: 0.34)
     static let planFigure = fixed(0x00401C)
     static let shadow = fixed(0x5C3616, alpha: 0.28)
+    // The island at the top of the screen: always black, so it reads as the notch growing.
+    static let island = fixed(0x000000)
+    static let islandMuted = fixed(0xFFFFFF, alpha: 0.7)
+    static let islandButton = fixed(0xFFFFFF, alpha: 0.15)
     // What is inside the picture, the record button and the scrims.
     static let paper = fixed(0xFFFFFF)
     static let paperLine = fixed(0xE8E1D5)

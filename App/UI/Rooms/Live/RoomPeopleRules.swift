@@ -129,6 +129,7 @@ enum RoomPeopleRules {
     static let guestsCannotJoin = "Participants can\u{2019}t join right now."
     static let tryingAgain = "Trying again\u{2026}"
     static let notOpen = "The room isn\u{2019}t open"
+    static let sharedSoundUnheard = "Participants can\u{2019}t hear what you\u{2019}re sharing."
 
     // MARK: What a press on a notice does
 
@@ -273,7 +274,7 @@ struct RoomLaptopShows: Equatable {
     /// "Not now", and Show: the question goes. It comes back only if they stop and share again.
     mutating func answered() { if !waiting.isEmpty { waiting.removeFirst() } }
 
-    static func question(_ name: String) -> String { "\(name) is sharing. Show it?" }
+    static func question(_ name: String) -> String { RoomLaptopWords.sharing(name) }
 
     private static func words(_ shared: Shared, _ pictured: [Laptop]) -> String {
         switch shared {

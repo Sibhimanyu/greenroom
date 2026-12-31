@@ -362,6 +362,8 @@ enum IslandContent: Equatable {
     case countdown(CountdownPhase)
     case toast(IslandToast)
     case prompt(IslandPrompt)
+    /// What an open room says (Rooms).
+    case room(IslandCard)
 
     var isNone: Bool { self == .none }
     /// The island takes clicks only when it has something to press.
@@ -374,6 +376,7 @@ enum IslandContent: Equatable {
         case .countdown(let c): return c != .go
         case .toast(let t): return t.hasAction
         case .prompt: return true
+        case .room(let card): return !card.buttons.isEmpty || card.isLong
         }
     }
     var messageID: UUID? {
@@ -420,18 +423,26 @@ enum IslandRules {
 struct IslandQueue: Equatable {
     private(set) var status: NotchPhase = .hidden
     private(set) var countdown: CountdownPhase?
+    /// An open room\u{2019}s card. An urgent one is before the count down; else it waits behind a question and is
+    /// before a passing toast.
+    private(set) var room: IslandCard?
     /// The message that has the floor (shown unless something stronger is up).
     private(set) var current: IslandMessage?
     private(set) var waiting: [IslandMessage] = []
 
     var content: IslandContent {
         if status.isFailure { return .status(status) }
+        if let room, room.urgent { return .room(room) }
         if let countdown { return .countdown(countdown) }
         if !status.isHidden { return .status(status) }
         switch current {
-        case .toast(let t)?: return .toast(t)
         case .prompt(let p)?: return .prompt(p)
-        case nil: return .none
+        case .toast, nil: break
+        }
+        if let room { return .room(room) }
+        switch current {
+        case .toast(let t)?: return .toast(t)
+        default: return .none
         }
     }
 
@@ -439,6 +450,7 @@ struct IslandQueue: Equatable {
 
     mutating func setStatus(_ phase: NotchPhase) { status = phase }
     mutating func setCountdown(_ phase: CountdownPhase?) { countdown = phase }
+    mutating func setRoom(_ card: IslandCard?) { room = card }
 
     /// Adds a message at the back. A toast replaces a held toast (a "working"
     /// one waiting for its result) that is current or still waiting.
@@ -560,6 +572,7 @@ enum NotchGeometry {
         case .countdown(.go): return goSize
         case .countdown: return countdownSize
         case .prompt: return promptSize
+        case .room: return CGSize(width: toastWidth, height: toastTwoLines)
         case .toast(let t):
             return CGSize(width: toastWidth, height: t.hasDetail ? toastTwoLines : toastOneLine)
         }

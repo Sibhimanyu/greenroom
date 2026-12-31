@@ -197,6 +197,24 @@ extension RoomSetupEngine {
         list.duplicate(id)
     }
 
+    // MARK: Reset layout
+
+    /// Asked first. What changes is read again on the yes, and goes as every other press does.
+    private func resetLayouts(in id: UUID?) {
+        guard let id, let setup = visit.library.room(id)?.setup else { return }
+        let recording = id == visit.openID && engine.roomFacts.isRecording
+        ask(RoomLayoutReset.question(setup, recordingNow: recording)) { [weak self] in
+            guard let self, let setup = self.visit.library.room(id)?.setup else { return }
+            // One list, so the screens and the deletions are one change to the room.
+            let changes = RoomLayoutReset.changes(setup)
+            if !changes.isEmpty { self.changer.make(changes, in: id, confirmed: true) }
+            // "Only them", picked for this visit, is not in the room\u{2019}s setup: the recording is put as it is kept now.
+            if id == self.visit.openID, let now = self.visit.library.room(id)?.setup { self.applyRecording(now) }
+            self.redraw()
+        }
+        redraw()
+    }
+
     // MARK: Own layouts
 
     /// `id`: which room\u{2019}s, asked as the press is made.
@@ -274,6 +292,8 @@ extension RoomSetupEngine {
         wireDisplays(&a)
         wirePictures(&a)
         wireBuilder(&a)
+        a.resetLayouts = { [weak self] in self?.resetLayouts(in: self?.visit.openID) }
+        a.setup.resetLayouts = { [weak self] in self?.resetLayouts(in: self?.roomID) }
         a.own = own { [weak self] in self?.visit.openID }
         a.setup.own = own { [weak self] in self?.roomID }
         a.setup.openFor = { [weak self] in self?.openFor($0) }

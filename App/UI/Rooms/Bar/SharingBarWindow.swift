@@ -49,6 +49,7 @@ import SwiftUI
     private var moved: NSObjectProtocol?
     /// Up and full size: its cards are seen. As the small G it shows only a count.
     var showsCards: Bool { panel?.isVisible == true && !size.isSmall }
+    var screenShown: NSScreen? { panel?.isVisible == true ? panel?.screen : nil }
     /// The room window's frame from before it folded.
     private var roomFrame: CGRect?
 

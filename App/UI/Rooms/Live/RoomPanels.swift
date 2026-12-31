@@ -25,13 +25,10 @@ import Foundation
 }
 
 extension RoomVisitState {
-    /// `doorShowing`: who is on the door's card when it is up, which puts that card away too (the pill still says
-    /// they wait).
-    mutating func putAwayPanels(doorShowing: [String] = []) {
+    mutating func putAwayPanels() {
         add = nil; cardOpen = false; recordingCardOpen = false; menuOpen = false; person = nil
         reactionsCardOpen = false; reactCardOpen = false
         saved = nil
-        doorSeen.formUnion(doorShowing)
     }
 }
 
@@ -54,8 +51,6 @@ extension RoomVisitState {
     /// The "Recording" pill: whether the layout's panel, the one showing what is recorded, is what comes up.
     var layoutWantsForward: (_ onRoom: Bool) -> Bool = { _ in false }
     var bringLayoutForward: () -> Void = {}
-    /// The layout's panel was asked for over the people at the door now.
-    var layoutSawDoor: () -> Void = {}
     var signOut: () -> Void = {}
 
     /// "Delete this room?", "Remove Maya?": up until it is answered, cancelled or its room has gone.
@@ -78,7 +73,7 @@ extension RoomVisitState {
     /// One card at a time, the one asked for last: the others close. A screen's unanswered question goes behind its
     /// pill.
     func putAway() {
-        visit.state.putAwayPanels(doorShowing: shown()?.card == .knock ? shown()?.knocks.map(\.id) ?? [] : [])
+        visit.state.putAwayPanels()
         hideList()
         closeAudienceCard()
         putAwayLayout()
@@ -257,9 +252,8 @@ extension RoomVisitState {
         }
         // The sounds card's own X: the pill's press may bring up the layout panel instead, and X must not.
         a.closeRecordingCard = { [weak self] in self?.change { self?.visit.state.recordingCardOpen = false } }
-        a.showDoor = { [weak self] in self?.change { self?.clearTheRoom(); self?.visit.state.doorSeen = [] } }
-        a.closeDoor = { [weak self] in
-            self?.change { self?.visit.state.doorSeen = Set(self?.shown()?.knocks.map(\.id) ?? []) }
+        a.showDoor = { [weak self] in
+            self?.change { self?.clearTheRoom(); self?.visit.state.tab = .people; self?.visit.state.cardOpen = true }
         }
         a.toggleAudienceScreen = { [weak self] in
             self?.change { self?.clearTheRoom(); self?.openAudienceFromMore() }
@@ -268,7 +262,7 @@ extension RoomVisitState {
         a.audience.openCard = { [weak self] in self?.change { self?.clearTheRoom(); openAudience() } }
         let openLayout = a.openRecordingLayout
         a.openRecordingLayout = { [weak self] in
-            self?.change { self?.clearTheRoom(); self?.layoutSawDoor(); openLayout() }
+            self?.change { self?.clearTheRoom(); openLayout() }
         }
         let showList = a.showPastSessions
         a.showPastSessions = { [weak self] in self?.putAway(); showList() }

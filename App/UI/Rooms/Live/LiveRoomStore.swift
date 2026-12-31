@@ -33,6 +33,12 @@ import SwiftUI
     @Published var current: RoomModel?
     @Published var list: RoomsList
     var deleteQuestion: RoomDeleteQuestion? { panels.question }
+    /// End and Stop asked in a row: one clock, however many rows draw it.
+    lazy var confirms: RoomConfirmKeeper = {
+        let keeper = RoomConfirmKeeper(voiceOver: { NSWorkspace.shared.isVoiceOverEnabled })
+        keeper.keepGoing = { [weak self] in self?.actions.cancelSheet() }
+        return keeper
+    }()
     /// The phone's pairing sheet (RoomsRoot shows it).
     @Published var phonePairing = false
     var rooms: [SavedRoom] { library.rooms }
@@ -160,6 +166,8 @@ import SwiftUI
     }()
     /// Step 13: the bar while you share.
     let sharingBar = LiveRoomSharing()
+    /// The room\u{2019}s news and questions, on the island at the top of the screen.
+    let island = LiveRoomIsland()
     /// Step 20 C: the chat, in the card and its own window.
     lazy var chat: LiveRoomChat = {
         let made = LiveRoomChat(coordinator: coordinator); made.helpers = helpers.talk; made.presenters = helpers.presenters; made.ways.add(helpers.presenterFiles); helpers.serviceFiles.presenterTakes = { [weak desk = helpers.presenterFiles] in desk?.canSend(to: $0) == true }; made.ways.add(helpers.serviceFiles)
@@ -214,7 +222,6 @@ import SwiftUI
     private var menuOpen: Bool { get { visit.state.menuOpen } set { visit.state.menuOpen = newValue } }
     var notice: RoomPictureNotice? { get { visit.state.notice } set { visit.state.notice = newValue } }
     var toast: RoomToast? { get { visit.state.toast } set { visit.state.toast = newValue } }
-    var news = RoomNewsWait()
     var saved: (take: RoomSavedTake, file: URL)? { get { visit.state.saved } set { visit.state.saved = newValue } }
     var cameras: [LocalDeviceResolver.Camera] = []
     var microphones: [LocalDeviceResolver.Microphone] = []
@@ -315,7 +322,7 @@ import SwiftUI
     func roomGone() {
         RoomShortcuts.shared.roomClosed()
         shownHold = RoomShownHold()
-        news = RoomNewsWait()
+        island.clear()
         // A sign-in asked for from this room's card puts nothing up in the next.
         signInWatch = nil
         phonePairing = false
@@ -323,6 +330,7 @@ import SwiftUI
         clock = nil
         PresenterRTC.shared.setLaptopScreen(nil)
         current = nil
+        _ = confirms.follow(nil)
         page = .rooms
         publishList()
     }

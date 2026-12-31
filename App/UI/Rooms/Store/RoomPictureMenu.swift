@@ -82,7 +82,11 @@ extension RoomBarMenus {
             rows.append(RoomBarMenuEntry(title: RoomPictureLayout.blurryTitle, deviceID: "blurry",
                                          unavailable: RoomPictureLayout.blurryLine))
         }
-        guard see.onePicture else { return rows }
+        // Under whatever is there, with One picture on or not.
+        let reset = actions.layoutReset(model.room.setup).map {
+            RoomBarMenuEntry(title: RoomLayoutReset.title, startsGroup: true, action: $0, deviceID: "layout:reset")
+        }
+        guard see.onePicture else { return rows + [reset].compactMap { $0 } }
         let chosen = see.chosen
         func row(_ word: String?, _ title: String) -> RoomBarMenuEntry {
             RoomBarMenuEntry(title: title, isChosen: chosen == word, action: { actions.choosePictureLayout(word) },
@@ -104,11 +108,11 @@ extension RoomBarMenus {
             rows.append(RoomBarMenuEntry(title: editLayout, action: { actions.editLayout(editRequest(ask, model, see)) },
                                          deviceID: "layout:edit"))
         }
-        return rows
+        return rows + [reset].compactMap { $0 }
     }
 
     private static func editRequest(_ ask: RoomLayoutAsk, _ model: RoomModel, _ see: RoomPeopleSeeShown) -> RoomLayoutEditRequest {
-        .make(ask, room: model.room.id, own: see.own, screen: true, others: 1,
+        .make(ask, room: model.room.id, own: see.own, screen: true, others: 1, place: .participants,
               secondCamera: model.secondCamera.isThere, pictures: model.audience?.pictures ?? [])
     }
 }

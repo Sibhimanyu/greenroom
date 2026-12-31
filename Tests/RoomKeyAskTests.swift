@@ -94,15 +94,6 @@ import XCTest
         XCTAssertEqual(done, ["letIn"])
     }
 
-    func testTheSmallBarNamesNobodyWhileAQuestionOrAMenuCoversTheDoor() {
-        var m = RoomModel(room: SavedRoom(name: "Monday"))
-        m.phase = .live
-        m.knocks = [RoomKnock(id: "1", name: "Priya", detail: "")]
-        XCTAssertTrue(RoomKeyRules.barNames("1", in: m))
-        m.menuOpen = true
-        XCTAssertFalse(RoomKeyRules.barNames("1", in: m))
-    }
-
     func testUnmuteAndCameraOnAreSaid() {
         var m = RoomModel(room: SavedRoom(name: "Monday"))
         m.micOn = false

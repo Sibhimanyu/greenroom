@@ -61,6 +61,160 @@ import XCTest
         XCTAssertFalse(visit.unsavedWork, "the editor going")
     }
 
+    // MARK: The editor\u{2019}s place, and "Reset layouts"
+
+    private func layout(_ id: String, _ roles: [RoomLayoutRole]) -> RoomOwnLayout {
+        RoomOwnLayout(id: id, name: id, parts: roles.map {
+            RoomLayoutPart(id: $0.rawValue, role: $0, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
+        })
+    }
+
+    /// Everything a layout can be chosen for, away from what a new room has.
+    private func chooseEverything() {
+        var made = layout("made", [.screen, .me])
+        made.forPicture = true
+        visit.library.update(id) { room in
+            var kept = RoomSetup()
+            kept.ownLayouts = [made, self.layout("mineMade", [.chat])]
+            kept.separateRecording = true
+            kept.recordingLayout = .own("made")
+            kept.alwaysIncludeMe = true
+            kept.onePicture = true
+            kept.pictureLayout = "own:made"
+            kept.audience.layout = .own("made")
+            kept.edit(.add)
+            kept.edit(.layout("mine", [.chat], own: "mineMade"))
+            kept.edit(.layout("mine2", [.speaker], own: nil))
+            kept.edit(.rename("mine2", "Desk"))
+            kept.background = RoomBackground(kind: "blur")
+            kept.recordingReactions = true
+            room.setup = kept
+        }
+    }
+
+    func testAPictureLayoutEditedFromTheRecordingIsTheRecordings() throws {
+        chooseEverything()
+        openOnSettings()
+        let kept = try XCTUnwrap(room.setup?.ownLayouts.first)
+        let request = RoomLayoutEditRequest.make(.edit(kept), room: id, own: room.setup?.ownLayouts ?? [], screen: true,
+                                                 others: 2, place: .recording, secondCamera: true)
+        XCTAssertEqual(request.heading, "Recording")
+        XCTAssertEqual(request.nothingYet, "Add something to record.")
+        XCTAssertEqual(request.title(.everyone), "Gallery")
+        var editing = RoomLayoutEditing(request.layout)
+        XCTAssertEqual(request.addable(editing.draft), [.second, .talking, .next, .everyone, .list, .chat, .question],
+                       "every part a recording holds")
+        editing.add(.chat)
+        actions.setup.own.save(editing.draft)
+        let now = try XCTUnwrap(room.setup)
+        XCTAssertEqual(now.ownLayouts.first?.parts.compactMap(\.known), [.screen, .me, .chat])
+        XCTAssertEqual(now.ownLayouts.first?.forPicture, true, "still listed under Participants see")
+        XCTAssertEqual(now.recordingLayout, .own("made"))
+        XCTAssertEqual(now.pictureLayout, "own:made")
+
+        let there = RoomLayoutEditRequest.make(.edit(now.ownLayouts[0]), room: id, own: now.ownLayouts, screen: true,
+                                               others: 2, place: .participants, secondCamera: true)
+        XCTAssertEqual(there.heading, "Participants see")
+        XCTAssertEqual(there.addable(there.layout), [.second, .question, .everyone])
+        let other = RoomLayoutEditRequest.make(.edit(now.ownLayouts[1]), room: id, own: now.ownLayouts, screen: true,
+                                               others: 2, place: .audience)
+        XCTAssertEqual(other.heading, "Audience screen")
+        XCTAssertNil(other.layout.forPicture)
+    }
+
+    /// One made for the recording carries no mark; one made from Participants see does.
+    func testOnlyANewOneFromParticipantsSeeIsListedThere() {
+        var marked = layout("made", [.screen])
+        marked.forPicture = true
+        func made(_ place: RoomLayoutPlace) -> Bool? {
+            RoomLayoutEditRequest.make(.make(.own("made")), room: UUID(), own: [marked], screen: true, others: 1,
+                                       place: place).layout.forPicture
+        }
+        XCTAssertNil(made(.recording))
+        XCTAssertNil(made(.audience))
+        XCTAssertEqual(made(.participants), true)
+    }
+
+    func testResetPutsEveryScreenBackAndDeletesTheOwnLayouts() throws {
+        // Over the list first, then on the room once it is open.
+        for open in [false, true] {
+            chooseEverything()
+            if open { openOnSettings() } else { setup.listSettingsID = id }
+            let before = try XCTUnwrap(room.setup)
+            XCTAssertFalse(before.ownLayouts.isEmpty)
+            XCTAssertTrue(RoomLayoutReset.shows(before))
+            questions = []
+            recordings = 0
+            actions.setup.resetLayouts()
+            XCTAssertEqual(room.setup, before, "nothing before the yes")
+            try XCTUnwrap(questions.first).1()
+            let now = try XCTUnwrap(room.setup), new = RoomSetup()
+            XCTAssertEqual(now.ownLayouts, [])
+            XCTAssertEqual(now.separateRecording, new.separateRecording)
+            XCTAssertEqual(now.recordingLayout, new.recordingLayout)
+            XCTAssertEqual(now.audience.layout, .room)
+            XCTAssertFalse(now.onePicture)
+            XCTAssertNil(now.pictureLayout)
+            XCTAssertEqual(now.myScreens.map(\.id), ["mine", "mine2"])
+            XCTAssertEqual(now.myScreens.map(\.pieces), [SecondPiece.first, SecondPiece.first])
+            XCTAssertEqual(now.myScreens.compactMap(\.own), [])
+            XCTAssertEqual(now.myScreens[1].name, "Desk")
+            XCTAssertEqual(now.background, before.background)
+            XCTAssertEqual(now.recordingReactions, true)
+            XCTAssertFalse(RoomLayoutReset.shows(now), "the link goes")
+            XCTAssertEqual(RoomLayoutReset.changes(now), [])
+            XCTAssertEqual(recordings > 0, open, "the recording is told only with the room open")
+        }
+    }
+
+    func testTheScreensGoToTheStandardBeforeAnyLayoutIsDeleted() throws {
+        chooseEverything()
+        let changes = RoomLayoutReset.changes(try XCTUnwrap(room.setup))
+        let first = try XCTUnwrap(changes.firstIndex { $0.kind == .deleteLayout })
+        XCTAssertTrue(changes[first...].allSatisfy { $0.kind == .deleteLayout })
+        XCTAssertGreaterThan(first, 0)
+    }
+
+    func testTheLinkIsThereWhileThereIsSomethingToReset() {
+        let new = RoomSetup()
+        XCTAssertFalse(RoomLayoutReset.shows(new))
+        XCTAssertEqual(RoomLayoutReset.changes(new), [])
+        // A choice kept for when it is turned on again shows nowhere.
+        var hidden = RoomSetup()
+        hidden.recordingLayout = .screenOnly
+        hidden.pictureLayout = "cutout"
+        XCTAssertFalse(RoomLayoutReset.shows(hidden))
+        var owned = RoomSetup()
+        owned.ownLayouts = [layout("a", [.screen])]
+        XCTAssertTrue(RoomLayoutReset.shows(owned), "an own layout alone is enough")
+        var on = RoomSetup()
+        on.onePicture = true
+        XCTAssertTrue(RoomLayoutReset.shows(on))
+
+        var actions = RoomActions()
+        XCTAssertNil(actions.layoutReset(new))
+        XCTAssertNotNil(actions.layoutReset(owned))
+        actions.editedLayout = { "a" }
+        XCTAssertNil(actions.layoutReset(owned), "not while an editor is up")
+    }
+
+    func testTheQuestionCountsWhatIsDeleted() {
+        var setup = RoomSetup()
+        let standard = "Recording, the audience screen and your displays go back to the standard layouts."
+        func text(recording: Bool = false) -> String { RoomLayoutReset.question(setup, recordingNow: recording).text }
+        XCTAssertEqual(text(), standard)
+        XCTAssertEqual(text(recording: true), "\(standard) The recording changes at once.")
+        setup.ownLayouts = [layout("a", [.screen])]
+        XCTAssertEqual(text(), "\(standard) Your own layout is deleted.")
+        setup.ownLayouts += [layout("b", [.screen]), layout("c", [.screen])]
+        XCTAssertEqual(text(recording: true),
+                       "\(standard) Your 3 own layouts are deleted. The recording changes at once.")
+        let asked = RoomLayoutReset.question(setup, recordingNow: false)
+        XCTAssertEqual(asked.title, "Reset layouts?")
+        XCTAssertEqual(asked.button, "Reset layouts")
+        XCTAssertEqual(asked.kind, .destructive)
+    }
+
     private func openOnSettings() {
         XCTAssertTrue(visit.open(id))
         XCTAssertTrue(visit.start(room))
@@ -295,4 +449,35 @@ import XCTest
     func applyRoomExtraMics() {}
     func startRoomShare() -> Bool { false }
     func roomLinkIsOurs(_ link: RoomGuestLink) -> Bool { false }
+}
+
+extension RoomCardTests {
+    /// "Reset layouts" goes to the web as deletions, and nothing of them comes back.
+    func testLayoutsThatWereResetStayGone() async {
+        let mac = CardMac()
+        let part = RoomLayoutPart(role: .screen, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))
+        mac.edit {
+            var setup = RoomSetup()
+            setup.ownLayouts = [RoomOwnLayout(id: "a", name: "Talk", parts: [part]),
+                                RoomOwnLayout(id: "b", name: "Class", parts: [part])]
+            setup.separateRecording = true
+            setup.recordingLayout = .own("a")
+            $0.setup = setup
+        }
+        await mac.link.run()
+        XCTAssertEqual(mac.there()?.card.fields["ownLayouts"]?.read([RoomOwnLayout].self)?.count, 2)
+
+        mac.time = 2_000
+        mac.setup.changer.make(RoomLayoutReset.changes(mac.room.setup!), in: mac.id, confirmed: true)
+        await mac.link.run()
+        XCTAssertEqual(mac.there()?.card.fields["ownLayouts"], .list([]))
+        // Something else changed there since: the layouts stay deleted on both sides.
+        mac.service.web("a", mac.id, at: 3_000) { $0.fields["countdown"] = .int(10) }
+        await mac.link.run()
+        mac.start()
+        await mac.link.run()
+        XCTAssertEqual(mac.room.setup?.ownLayouts, [])
+        XCTAssertEqual(mac.room.setup?.separateRecording, false)
+        XCTAssertEqual(mac.there()?.card.fields["ownLayouts"], .list([]))
+    }
 }

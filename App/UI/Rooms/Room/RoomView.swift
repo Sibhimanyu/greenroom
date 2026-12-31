@@ -18,8 +18,6 @@ struct RoomView<Picture: View, Card: View, Bar: View>: View {
     @ViewBuilder var card: () -> Card
     /// RoomControls.
     @ViewBuilder var bar: () -> Bar
-    /// What will be recorded, while the count down is to show it (`RoomPicture`).
-    var willRecord: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -31,50 +29,9 @@ struct RoomView<Picture: View, Card: View, Bar: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             RoomTitleBar(model: model, actions: actions)
-            VStack(spacing: RoomsSpace.x3) {
-                notes
-                GeometryReader { space in arranged(in: space.size.width) }
-            }
+            GeometryReader { space in arranged(in: space.size.width) }
             .padding(.horizontal, RoomsLayout.edge)
             .padding(.bottom, RoomsLayout.edge)
-        }
-        .overlay(alignment: .bottom) {
-            if case .problem(let problem) = RoomNotice.current(model), problem.kind == .guestLost {
-                LeftNotice(problem: problem, actions: actions)
-                    .padding(.bottom, RoomsLayout.edge + Self.barInset + Self.barHeight + Self.barGap)
-            }
-        }
-    }
-
-    /// Under the title bar's middle and above the picture, so it never covers what is recorded.
-    @ViewBuilder private var notes: some View {
-        switch RoomNotice.current(model) {
-        case .problem(let problem): if problem.kind != .guestLost { PictureProblem(problem: problem, actions: actions) }
-        case .callEnding(let ending): RoomCallEndingNote(ending: ending, actions: actions)
-        case .callOnAgain:
-            RoomsShortMessage(text: RoomCallWords.onAgain,
-                              button: model.linkCopied ? RoomCallWords.copied : RoomCallWords.copyLink,
-                              second: RoomCallWarning.ok, secondAction: actions.closeCallOnAgain, action: actions.copyLink)
-        case .laptop(let name): LaptopOffer(name: name, actions: actions)
-        case .cable(let name): CableOffer(name: name, actions: actions)
-        case .helper(let note, let more): HelperNoteLine(note: note, more: more) { actions.helperNoteOK(note.id) }
-        case .saved: savedNote
-        case .slideShow: SlideShowOffer(actions: actions)   // MARK: Slide show (controls)
-        case .news(let toast):
-            RoomsShortMessage(text: toast.text, button: toast.button, second: toast.second,
-                              secondAction: actions.toastSecondButton, action: actions.toastButton)
-        case nil: EmptyView()
-        }
-    }
-
-    @ViewBuilder private var savedNote: some View {
-        if let take = model.justSaved, take.failed {
-            let there = take.problem != .missing
-            RoomsShortMessage(text: take.line, button: there ? "Show in Finder" : "OK", second: there ? "OK" : nil,
-                              secondAction: actions.dismissSaved,
-                              action: { if there { actions.showInFinder(take.id) } else { actions.dismissSaved() } })
-        } else {
-            RoomsShortMessage(text: "Saved", button: "Watch", action: actions.watchSaved)
         }
     }
 
@@ -110,7 +67,7 @@ struct RoomView<Picture: View, Card: View, Bar: View>: View {
 
     /// Anything but your own camera alone ends above the controls.
     private var stage: some View {
-        RoomPicture(model: model, actions: actions, barRoom: barRoom, picture: picture, willRecord: willRecord)
+        RoomPicture(model: model, actions: actions, barRoom: barRoom, picture: picture)
             .overlay {
                 if model.asking == .share, let ask = model.shareAsk, model.sheet == nil {
                     RoomShareAskCard(card: ask, escapes: model.cardTakesEscape, press: actions.shareAsk)

@@ -2,118 +2,11 @@
 //  RoomSharingRules.swift
 //  Greenroom Rooms
 //
-//  While you share your screen the room is a bar (step 13): when it folds and comes back, what comes to the bar,
-//  and where the bar sits. Pure.
+//  While you share your screen the room is a bar (step 13): when it folds and comes back, and where the bar sits.
+//  Pure.
 //
 
 import Foundation
-
-/// The one line about the room, above the picture or on the bar: one at a time, the most important first. The next
-/// comes when this one is answered or goes by itself.
-enum RoomNotice: Equatable {
-    case problem(RoomProblem), callEnding(RoomCallEnding), callOnAgain, laptop(String), cable(String), helper(RoomHelperNote, more: Int), saved, slideShow, news(RoomToast)
-
-    /// `onBar`: the bar has no card to say "Saved" in, so the line says it.
-    static func current(_ m: RoomModel, onBar: Bool = false) -> RoomNotice? {
-        if let problem = m.problem, problem.isUrgent { return .problem(problem) }
-        if let ending = m.callEnding { return .callEnding(ending) }
-        if let name = m.laptopAsking { return .laptop(name) }
-        if let name = m.cableAsking { return .cable(name) }
-        if let note = m.helperNotes.first { return .helper(note, more: m.helperNotes.count - 1) }
-        if let problem = m.problem, !problem.button.isEmpty { return .problem(problem) }
-        if m.callOnAgain { return .callOnAgain }
-        if onBar ? m.justSaved != nil && (m.justSaved?.problem == nil || m.justSaved?.failed == true) && !m.isRecording : m.saysSavedAbove { return .saved }
-        if m.slideShowOffer { return .slideShow }
-        if let toast = m.toast { return .news(toast) }
-        // What only informs waits behind everything with something to press.
-        return m.problem.map(RoomNotice.problem)
-    }
-
-    /// True while the toast is waiting its turn.
-    static func newsWaits(_ m: RoomModel, onBar: Bool) -> Bool {
-        guard m.toast != nil else { return false }
-        if case .news = current(m, onBar: onBar) {
-            // On the bar a new screen's question and the door are cards of their own, ahead of it.
-            return onBar && (m.audience?.ask != nil || !m.knocks.isEmpty)
-        }
-        return true
-    }
-}
-
-/// Passing news is dropped once it has waited too long for its turn. Anything else waits for as long as it takes.
-struct RoomNewsWait {
-    static let longest: Double = 10
-    private var text: String?
-    private var since: Double = 0
-
-    /// True: drop it now.
-    mutating func drops(_ toast: RoomToast?, waits: Bool, at now: Double) -> Bool {
-        guard let toast, toast.passes else { text = nil; return false }
-        if text == toast.text && now - since > Self.longest { text = nil; return true }
-        if !waits {
-            text = nil
-        } else if text != toast.text {
-            text = toast.text
-            since = now
-        }
-        return false
-    }
-}
-
-/// The one small card above the bar.
-enum RoomBarCard: Equatable {
-    case callEnding(RoomCallEnding), callOnAgain, door(RoomKnock), doors([RoomKnock]), problem(String, button: String?, second: String? = nil), saved(RoomSavedTake), questions(Int), message(RoomToast)
-    /// A screen just plugged in asks what it is for; one put off, or a mirrored one, waits behind `newScreen`.
-    case screen(DisplayAsk), newScreen, helper(RoomHelperNote, more: Int), shareAsk(RoomShareCard)
-    // MARK: Slide show (controls)
-    case slideShow
-    /// Somebody else\u{2019}s laptop shares while something is shown (day 12).
-    case laptop(String)
-    /// The screen may have moved to somebody\u{2019}s laptop (day 13).
-    case cable(String)
-
-    static func current(_ m: RoomModel, seenQuestions: Set<String>, putAway: String? = nil) -> RoomBarCard? {
-        let line = RoomNotice.current(m, onBar: true)
-        func card(_ problem: RoomProblem) -> RoomBarCard {
-            .problem(problem.text, button: problem.button.isEmpty || problem.unavailable != nil ? nil : problem.button,
-                     second: problem.second)
-        }
-        // People may still hear or see you, or the recording is in trouble: before everything.
-        if case .problem(let problem) = line, problem.isUrgent { return card(problem) }
-        if case .callEnding(let ending) = line { return .callEnding(ending) }
-        if let asked = RoomBarCard.question(m) { return asked }   // one at a time: `RoomAskingRules`
-        switch line {
-        case .laptop(let name): return .laptop(name)
-        case .cable(let name): return .cable(name)
-        case .helper(let note, let more): return .helper(note, more: more)
-        case .problem(let problem) where !problem.button.isEmpty: return card(problem)
-        case .callOnAgain: return .callOnAgain
-        case .saved: if let saved = m.justSaved { return .saved(saved) }
-        case .slideShow: return .slideShow   // MARK: Slide show (controls)
-        default: break
-        }
-        // By who has been seen: answered ones leave the list, so a count would miss the next one.
-        let new = m.questions.filter { !seenQuestions.contains($0.id) }.count
-        if m.room.questionsOn && new > 0 { return .questions(new) }
-        if case .news(let toast) = line { return .message(toast) }
-        if case .problem(let problem) = line { return card(problem) }
-        if let missing = m.recordingInfo?.sounds.first(where: { $0.missing && $0.text != putAway }) {
-            return .problem(missing.text, button: "OK")
-        }
-        return m.audience?.hasNewScreen == true && m.countdown == nil ? .newScreen : nil
-    }
-
-    var isDoor: Bool {
-        if case .door = self { return true }
-        if case .doors = self { return true }
-        return false
-    }
-
-    var questionWords: String {
-        guard case .questions(let count) = self else { return "" }
-        return RoomsWords.count(count, "new question")
-    }
-}
 
 /// The bar over other apps, its drawing tools and the G's place beside it: slim (day 22). Its own measures; the
 /// room's toolbar has its own (`RoomPillRules`).
@@ -432,6 +325,4 @@ struct RoomBarRedraw {
 }
 
 extension RoomAudience {
-    /// A screen still waiting is asked about on the bar itself; anything else is in the audience screen's window.
-    var asksOnTheBar: Bool { !isOn && (ask != nil || hasNewScreen && !isMirrored) }
 }

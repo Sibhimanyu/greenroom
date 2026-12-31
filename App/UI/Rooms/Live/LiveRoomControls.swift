@@ -311,15 +311,15 @@ extension LiveRoomStore {
         // A click on the menu\u{2019}s "Let In <name>" has just read the name.
         if NSApp.currentEvent?.type == .leftMouseUp { return true }
         if m.isOut(.people) { return true }
-        if sharingBar.isBar { return sharingBar.showsCards && RoomKeyRules.barNames(knock.id, in: m) }
-        return page == .room && roomIsInSight && (m.card == .knock || (m.card == .people && m.shownTab == .people))
+        if island.names(knock.id) { return true }
+        return !sharingBar.isBar && page == .room && roomIsInSight && m.card == .people && m.shownTab == .people
     }
 
     private func showDoor(_ m: RoomModel) {
         controls.doorShownAt = ProcessInfo.processInfo.systemUptime
         if sharingBar.isBar {
             if m.menuOpen { actions.toggleMenu() }
-            sharingBar.openSmall()
+            actions.popOut(.people)
         } else {
             bringRoomForward()
             actions.showDoor()
@@ -349,6 +349,12 @@ extension LiveRoomStore {
     /// A room's key, pressed from the menu bar or (`anywhere`) system-wide. Never with a dialog up; the menu\u{2019}s
     /// Command keys never while typing either.
     func press(_ key: RoomKey, anywhere: Bool = false) {
+        // The same shortcut again answers the question in the toolbar; held down or clicked in a menu it does not.
+        if let asked = current?.confirm, RoomConfirmRules.isItsKey(key, asked),
+           anywhere || NSApp.currentEvent.map({ $0.type == .keyDown && !$0.isARepeat }) == true {
+            guard RoomConfirmRules.answers(key, asked, now: Date()) else { return }
+            return asked.kind == .endRoom ? actions.confirmClose() : actions.confirmStop()
+        }
         let responder = NSApp.keyWindow?.firstResponder
         let typing = !anywhere && responder is NSTextView
         guard let model = current, RoomKeyRules.allowed(roomOpen: true, typing: typing, dialogUp: roomKeyBlocked)

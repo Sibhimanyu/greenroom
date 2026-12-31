@@ -27,14 +27,6 @@ final class RoomTwiceTests: XCTestCase {
         return a
     }
 
-    func testTheRoomOnScreenIsOneAnswer() {
-        XCTAssertFalse(RoomQuiet.seen(open: false, barCards: true, windowLooked: true))
-        XCTAssertTrue(RoomQuiet.seen(open: true, barCards: true, windowLooked: false), "the bar is seen over Keynote")
-        XCTAssertFalse(RoomQuiet.seen(open: true, barCards: false, windowLooked: true), "the small G says nothing")
-        XCTAssertTrue(RoomQuiet.seen(open: true, barCards: nil, windowLooked: true))
-        XCTAssertFalse(RoomQuiet.seen(open: true, barCards: nil, windowLooked: false))
-    }
-
     func testAPanelPressedAgainCloses() {
         var did: [String] = []
         let a = recording { did.append($0) }

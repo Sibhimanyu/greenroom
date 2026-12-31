@@ -49,31 +49,3 @@ extension View {
     }
 }
 
-/// The short message along the bottom of the window, 500 by 52, with one button.
-struct RoomsShortMessage: View {
-    let text: String
-    let button: String
-    var second: String? = nil
-    var secondAction: () -> Void = {}
-    let action: () -> Void
-
-    var body: some View {
-        HStack(spacing: RoomsSpace.x3) {
-            Text(text).font(.rooms(.body, .medium)).lineLimit(2)
-            press(button, action)
-            if let second { press(second, secondAction) }
-        }
-        .roomsNote()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(text)
-    }
-
-    private func press(_ button: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(button).font(.rooms(.body, .semibold)).lineLimit(1).fixedSize()
-                .padding(.horizontal, 14).frame(height: 36)
-                .background(Brand.quiet, in: RoundedRectangle(cornerRadius: RoomsCorner.tile, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-}

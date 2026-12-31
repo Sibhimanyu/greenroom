@@ -52,7 +52,7 @@ struct RoomLayoutCanvas: View {
             .overlay(RoundedRectangle(cornerRadius: Self.corner).strokeBorder(Brand.ink.opacity(0.35), lineWidth: 1.5)
                 .allowsHitTesting(false))
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(editor.request.forMine ? RoomDisplaysRules.privateHeading : editor.request.heading ?? "The recorded picture")
+            .accessibilityLabel(editor.request.forMine ? RoomDisplaysRules.privateHeading : editor.request.heading)
             // Over the clip: the corners of a part as large as the picture stay whole.
             .overlay(alignment: .topLeading) { outline(size) }
             .overlay(alignment: .topLeading) { accessibleParts(size) }

@@ -32,6 +32,8 @@ struct RoomTitleBar: View {
                 }
             }
         }
+        // Back asks in this row, where it was pressed.
+        .roomConfirm(model, actions, back: true)
     }
 
     /// What is on and who waits: here, so nothing of ours is on the recorded picture.
@@ -49,10 +51,6 @@ struct RoomTitleBar: View {
             if let pill = model.audiencePill {
                 RoomPicturePill(pill.title, icon: RoomsSymbol.audienceScreen, spoken: pill.spoken,
                                 words: words, action: actions.audience.openCard)
-            }
-            if let waiting = model.doorWords, model.card != .knock {
-                RoomPicturePill(waiting, icon: RoomsSymbol.person, spoken: "\(waiting). Answer",
-                                words: words, action: actions.showDoor)
             }
             if model.showsQuestionsPill && model.card != .questions {
                 RoomPicturePill(model.questionsPill, icon: RoomsSymbol.questions,

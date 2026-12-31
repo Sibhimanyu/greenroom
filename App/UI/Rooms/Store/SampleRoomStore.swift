@@ -89,12 +89,13 @@ import Foundation
     /// The page of Room settings a press asked for.
     private var askedPart: RoomSetupPart?
 
+    private lazy var confirms = RoomConfirmKeeper(keptGoing: { [weak self] in self?.press { $0.sheet = "" } })
     var current: RoomModel? {
         switch page {
         case .rooms, .recordings, .settings: return nil
         default:
             var shown = model(state)
-            shown.setupAsk = askedPart
+            (shown.setupAsk, shown.confirm) = (askedPart, confirms.follow(RoomConfirmRules.kind(shown.sheet)))
             return shown
         }
     }
@@ -260,7 +261,6 @@ import Foundation
         if s.saved > 0 {
             m.justSaved = RoomSavedTake(seconds: s.saved, line: "\(saved.name), today 10:16", id: "r1", still: .you)
         }
-        if s.doorClosed == 1 { m.doorSeen = ["omar"] }
         if s.knock == 1 { m.knocks = [RoomKnock(id: "omar", name: "Omar", detail: "From your invite link")] }
         if let panel = ["who": RoomAddPanel.choose, "guest": .participant, "helper": .moderator, "presenter": .presenter,
                         "operator": .operatorRole][s.add] {
@@ -461,7 +461,6 @@ import Foundation
         a.panelBringBack = { [weak self] panel in
             self?.press { $0.windows = $0.windows.replacingOccurrences(of: panel.rawValue, with: "") }
         }
-        a.closeDoor = { [weak self] in self?.press { $0.doorClosed = 1 } }
         a.toggleRecordingCard = { [weak self] in self?.press { $0.what = 1 - $0.what; $0.card = 0 } }
         a.closeRecordingCard = { [weak self] in self?.press { $0.what = 0 } }
         a.letIn = { [weak self] id in self?.press { s in s.knock = 0; if !s.ppl.contains(id) { s.ppl.append(id) } } }

@@ -90,7 +90,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     var sharedSoundMicWatch: OwnSoundMicWatch?   // R105.6
     var sharedSoundMicTimer: Timer?
     /// Who is told how the watched microphone went, and which microphone, so the watch can start again.
-    var sharedSoundMicWanted: (uid: String, event: (SharedSoundMicEvent) -> Void)?
+    var sharedSoundMicWanted: (uid: String, terms: OwnSoundMicWatch.Terms, event: (SharedSoundMicEvent) -> Void)?
     var shareChannelActive = false
     /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
     var ownShareStops = OwnShareStopLedger()

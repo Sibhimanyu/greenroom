@@ -33,7 +33,7 @@ async function browser(o = {}) {
     const st = { name: q.name, onchange: null, get state() { return q.name === 'window-management' ? state.perm : 'prompt'; } };
     statuses.push(st); return st;
   } };
-  const p = await page(7, { permissions, ua: o.ua, session: o.session, globals: state.noApi ? {} : { getScreenDetails: tabGet } });
+  const p = await page(7, { laptop: o.laptop !== false, permissions, ua: o.ua, session: o.session, globals: state.noApi ? {} : { getScreenDetails: tabGet } });
   const win = p.window;
   Object.defineProperty(win.screen, 'isExtended', { configurable: true, get: extended });
   Object.assign(win.screen, { width: laptop.width, height: laptop.height, availLeft: 0, availTop: 0, availWidth: laptop.availWidth, availHeight: laptop.availHeight });

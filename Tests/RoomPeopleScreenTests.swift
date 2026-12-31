@@ -90,10 +90,9 @@ final class RoomPeopleScreenTests: XCTestCase {
         }
     }
 
-    func testWhatIsOutInItsOwnWindowIsNotOnTheSecondDisplay() {
-        XCTAssertEqual(SecondDisplayRules.shown([.chat, .everyone], out: []), [.everyone, .chat])
-        XCTAssertEqual(SecondDisplayRules.shown([.everyone, .chat], out: [.chat]), [.everyone],
-                       "out in its own window, it is not here as well")
+    func testTheSecondDisplayShowsWhatWasChosenForItInItsOrder() {
+        XCTAssertEqual(SecondDisplayRules.shown([.chat, .everyone]), [.everyone, .chat])
+        XCTAssertEqual(SecondDisplayRules.shown([]), [])
     }
 
     /// Unplugged while you were writing: the message is the room's, not the screen's.

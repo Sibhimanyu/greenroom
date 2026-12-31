@@ -87,7 +87,7 @@ import XCTest
 
     /// Every panel beside the picture, as `LiveRoomStore` holds it: one press puts the others away, then asks.
     private enum Panel: CaseIterable {
-        case add, person, people, questions, sounds, recordings, saved, audience, layoutSame, layoutSeparate, door
+        case add, person, people, questions, sounds, recordings, saved, audience, layoutSame, layoutSeparate
     }
 
     private struct Desk {
@@ -96,7 +96,6 @@ import XCTest
         var listOpen = false
         var audienceCardOpen = false
         var recording = false
-        var knocks: [RoomKnock] = []
         let base: RoomModel
 
         var model: RoomModel {
@@ -118,13 +117,11 @@ import XCTest
                 view.isOut = layout.isOut
                 if layout.on { m.separate = view } else { m.layoutPanel = view }
             }
-            m.knocks = knocks
-            m.doorSeen = visit.doorSeen
             return m
         }
 
         mutating func putAway() {
-            visit.putAwayPanels(doorShowing: model.card == .knock ? knocks.map(\.id) : [])
+            visit.putAwayPanels()
             listOpen = false
             audienceCardOpen = false
             layout.putAway()
@@ -145,7 +142,6 @@ import XCTest
             case .audience: audienceCardOpen = true
             case .layoutSame: layout.ask()
             case .layoutSeparate: layout.ask(); layout.set(separate: true)
-            case .door: knocks = [RoomKnock(id: "k", name: "Ana", detail: "")]; visit.doorSeen = []
             }
         }
 
@@ -160,7 +156,6 @@ import XCTest
             case .saved: visit.saved = nil
             case .audience: audienceCardOpen = false
             case .layoutSame, .layoutSeparate: layout.close()
-            case .door: visit.doorSeen = Set(knocks.map(\.id))
             }
         }
     }
@@ -176,7 +171,6 @@ import XCTest
         case .saved: return .saved
         case .audience: return .audience
         case .layoutSame, .layoutSeparate: return .recordingView
-        case .door: return .knock
         }
     }
 

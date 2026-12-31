@@ -50,7 +50,7 @@ import XCTest
         see.onePicture = true
         rows = RoomBarMenus.peopleSeeChoices(model(see), see, actions)
         XCTAssertEqual(rows.dropFirst().map(\.title), ["Same as recording", "You cut out", "You in the corner", "You beside it",
-                                                       "Mine", "Make your own"])
+                                                       "Mine", "Make your own"], "nothing of the room\u{2019}s to reset")
         XCTAssertEqual(rows[1].heading, "Layout")
         XCTAssertEqual(rows.first { $0.isChosen == true }?.title, "Same as recording")
         XCTAssertTrue(rows.filter { $0.isChosen != nil }.allSatisfy { $0.stays && !($0.tiles ?? []).isEmpty })
@@ -60,11 +60,15 @@ import XCTest
         // One the app offers no more is listed only where it is the one chosen.
         see.layout = "column"
         rows = RoomBarMenus.peopleSeeChoices(model(see), see, actions)
-        XCTAssertEqual(rows.last?.title, "Edit layout")
+        var room = model(see)
+        room.room.setup = RoomSetup()
+        room.room.setup?.ownLayouts = see.own
+        XCTAssertEqual(RoomBarMenus.peopleSeeChoices(room, see, actions).suffix(2).map(\.title),
+                       ["Edit layout", "Reset layouts"])
         var asked: RoomLayoutEditRequest?
         actions.editLayout = { asked = $0 }
         rows = RoomBarMenus.peopleSeeChoices(model(see), see, actions)
-        rows.last?.action()
+        rows.first { $0.title == "Edit layout" }?.action()
         let request = try XCTUnwrap(asked)
         XCTAssertTrue(request.forPicture && request.isNew, "a ready-made one is edited as a copy")
         XCTAssertEqual(request.heading, "Participants see")
@@ -74,7 +78,7 @@ import XCTest
 
         see.layout = "own:Mine"
         rows = RoomBarMenus.peopleSeeChoices(model(see), see, actions)
-        rows.last?.action()
+        rows.first { $0.title == "Edit layout" }?.action()
         XCTAssertEqual(asked?.layout.id, "Mine")
         XCTAssertEqual(asked?.isNew, false)
     }

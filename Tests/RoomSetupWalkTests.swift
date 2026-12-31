@@ -51,6 +51,7 @@ import XCTest
     func setRoomCamera(on: Bool) { cameraIsOff = !on }
     func startRoomShare() -> Bool { true }
     func retryRoomOff() {}
+    func retryRoomSound() {}
     func nameRoomSession(_ name: String) {}
     func roomLinkIsOurs(_ link: RoomGuestLink) -> Bool { false }
 }

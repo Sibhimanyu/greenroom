@@ -42,6 +42,8 @@ extension LiveAudiencePicture {
     private var pieces: [String: CIImage] = [:]
     private var area = CGRect.zero, card = CGRect.zero
     private var shown = false
+    /// The messages the page has room for.
+    private(set) var inView: Set<String> = []
     private var clock: Timer?
 
     mutating func clear() {
@@ -56,6 +58,7 @@ extension LiveAudiencePicture {
         let new = made?.card ?? page.places.chat ?? CGRect(origin: .zero, size: page.page)
         if shown, new != card { clear() }
         card = new
+        inView = Set(made?.items.map(\.id) ?? [])
         area = made?.area ?? area
         let now = ProcessInfo.processInfo.systemUptime
         flow.set(made?.items ?? [], at: now, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)

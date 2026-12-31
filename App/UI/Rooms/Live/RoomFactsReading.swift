@@ -94,6 +94,7 @@ extension RoomScreenFacts {
         f.phoneLevel = sending?.levelDB
         f.guestSoundRefused = coordinator.roomGuestSoundRefused
         f.sharedSoundOut = coordinator.roomSharedSoundOut
+        f.sharedSoundStopped = coordinator.roomSharedSoundStopped
         f.guestsCannotHear = coordinator.roomGuestsCannotHear
         f.microphones = microphones.map { RoomDeviceChoice(id: $0.id, name: $0.name) }
         f.chosenMicUID = coordinator.micDeviceUID

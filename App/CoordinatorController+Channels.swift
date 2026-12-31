@@ -195,12 +195,17 @@ extension CoordinatorController {
                 client.keepSharedSoundMicrophone(micUID: micDeviceUID)
             }
             // While a room waits to try again, nothing else tries for it.
-            if !client.sharedSoundMicBusy, roomSoundRetryTask == nil {
+            if !client.sharedSoundMicBusy, roomSoundRetryTask == nil, !roomSoundTries.usedUp {
                 // Until the microphone route is up the sound stays out of the meeting (the router holds it back; the recording still has it).
-                client.wantSharedSoundMicrophone(micUID: micDeviceUID) { [weak self] event in
+                client.wantSharedSoundMicrophone(micUID: micDeviceUID,
+                                                 terms: RoomsSurface.isOn ? roomSoundTries.terms : .init()) { [weak self] event in
                     guard let self else { return }
                     switch event {
                     case .on:
+                        // After a try that reached nobody, only Zoom asking says the sound is back (`.heard`).
+                        if self.roomSoundTries.failed == 0 { self.roomSoundRetry.worked(at: ProcessInfo.processInfo.systemUptime) }
+                    case .heard:
+                        self.roomSoundTries.asked()
                         self.roomSoundRetry.worked(at: ProcessInfo.processInfo.systemUptime)
                     case .off: break
                     case .failed:
@@ -212,8 +217,10 @@ extension CoordinatorController {
                         }
                     case .noVoiceReachedZoom:
                         self.log("My scene: your voice was not reaching the meeting, so Zoom\u{2019}s own microphone is back. Your computer\u{2019}s sound stays out of the meeting.")
-                        // A room says it in its own line (`noteSharedSoundOut`), and has no As a share to offer.
-                        if !RoomsSurface.isOn {
+                        // A room tries again and says it in its own line (`noteSharedSoundOut`); it has no As a share to offer.
+                        if RoomsSurface.isOn {
+                            self.sharedSoundNotHeard()
+                        } else {
                             self.notify(title: "Your microphone was reset",
                                         body: "Your voice wasn\u{2019}t reaching the meeting for a few seconds. People can\u{2019}t hear your computer\u{2019}s sound now. To share it, choose As a share.")
                         }
@@ -223,9 +230,7 @@ extension CoordinatorController {
                 }
             }
         } else {
-            roomSoundRetryTask?.cancel()
-            roomSoundRetryTask = nil
-            roomSoundRetry = RoomRetry()
+            startRoomSoundOver()
             if client.sharedSoundMicBusy { client.releaseSharedSoundMicrophone() }
         }
         noteSharedSoundOut()
@@ -245,10 +250,57 @@ extension CoordinatorController {
         noteSharedSoundOut()
     }
 
+    /// A room: no voice reached Zoom through ours, and its own microphone is already back. Tried again after a wait, while
+    /// there are tries left. The watch that gave up stays until then, so nothing else puts ours in.
+    private func sharedSoundNotHeard() {
+        roomSoundRetryTask?.cancel()
+        roomSoundRetryTask = nil
+        roomSoundTries.noVoice()
+        guard !roomSoundTries.usedUp else {
+            log("Shared sound: \(RoomSoundTries.limit) tries, and no voice reached the meeting through any. Not tried again until asked.")
+            return noteSharedSoundOut()
+        }
+        let wait = roomSoundRetry.failed(at: ProcessInfo.processInfo.systemUptime)
+        log("Shared sound: try \(roomSoundTries.number) of \(RoomSoundTries.limit) in \(Int(wait)) s.")
+        roomSoundRetryTask = Task { @MainActor [weak self] in
+            var pause = wait
+            repeat {
+                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+                guard self != nil, !Task.isCancelled else { return }
+                pause = 0.3
+                // Muted: ours may still be waiting for the call's mute before it can leave.
+            } while self?.zoomChatClient.soundMute.leaving == true
+            guard let self else { return }
+            self.roomSoundRetryTask = nil
+            self.zoomChatClient.releaseSharedSoundMicrophone()
+            self.syncSharedSound(self.shareDeliveryState)
+        }
+        noteSharedSoundOut()
+    }
+
+    /// The share, the room or the microphone changed: nothing is waited for and the tries are whole again.
+    private func startRoomSoundOver() {
+        roomSoundRetryTask?.cancel()
+        roomSoundRetryTask = nil
+        roomSoundRetry = RoomRetry()
+        roomSoundTries = RoomSoundTries()
+    }
+
+    /// "Try again" on the line that says they can't hear what you're sharing, once the tries are used up.
+    func retryRoomSound() {
+        log("Shared sound: trying again, as asked.")
+        startRoomSoundOver()
+        zoomChatClient.releaseSharedSoundMicrophone()
+        syncSharedSound(shareDeliveryState)
+    }
+
     /// The room's one line about it: tried and still out, or the call would not take ours while you are muted.
     func noteSharedSoundOut() {
-        let out = roomSoundRetry.out || zoomChatClient.soundMute.distrusted || zoomChatClient.sharedSoundMicGaveUp
+        let out = roomSoundRetry.out || zoomChatClient.soundMute.distrusted || roomSoundTries.out
+            || (!RoomsSurface.isOn && zoomChatClient.sharedSoundMicGaveUp)
         if out != roomSharedSoundOut { roomSharedSoundOut = out }
+        let spent = roomSoundTries.usedUp && roomSoundTries.out
+        if spent != roomSharedSoundStopped { roomSharedSoundStopped = spent }
     }
 
     /// R98.1: the microphone changed while the owner's shared sound rides in it: the route reads the old device, so it is
@@ -259,6 +311,7 @@ extension CoordinatorController {
         if RoomsSurface.isOn, zoomChatClient.sharedSoundMicActive {
             return zoomChatClient.rereadSharedSoundMicrophone(micUID: micDeviceUID)
         }
+        startRoomSoundOver()
         zoomChatClient.releaseSharedSoundMicrophone()
         syncSharedSound(shareDeliveryState)
     }

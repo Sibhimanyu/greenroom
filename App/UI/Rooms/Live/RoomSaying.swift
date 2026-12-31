@@ -12,6 +12,8 @@ import Foundation
     func chooseRoomMic(_ uid: String)
     /// Off here and not yet off in the call: tried again.
     func retryRoomOff()
+    /// The shared sound, after its tries were used up.
+    func retryRoomSound()
     func log(_ message: String)
 }
 
@@ -68,6 +70,7 @@ import Foundation
     /// One line that goes by itself.
     func sayBriefly(_ words: String) {
         engine.log(words)
+        again(words)
         visit.state.toast = RoomToast(text: words, button: "OK", passes: true)
         takeBack(words, after: 6)
     }
@@ -79,12 +82,31 @@ import Foundation
 
     /// What was just done, with one more thing to do about it.
     func offer(_ words: String, button: String, run: @escaping () -> Void) {
+        again(words)
         offering = (words, button, run)
         visit.state.toast = RoomToast(text: words, button: button, passes: true)
         takeBack(words, after: 15)
         redraw()
     }
     private var undos = 0
+
+    /// The island says a message once: the same words said again are put away first, so they are said again.
+    private func again(_ words: String) {
+        if visit.state.toast?.text == words { change { visit.state.toast = nil } }
+    }
+
+    /// A clip is saved: the picture beside it, and a press to Recordings.
+    func sayClip(_ words: String) {
+        engine.log(words)
+        again(words)
+        offering = (words, RoomClipRules.showButton, { [weak self] in
+            self?.presses().unfold()
+            self?.presses().showRecordings()
+        })
+        visit.state.toast = RoomToast(text: words, button: RoomClipRules.showButton, passes: true, still: true)
+        takeBack(words, after: 8)
+        redraw()
+    }
 
     static let trashButton = "Open Trash"
 
@@ -129,6 +151,7 @@ import Foundation
         if RoomPeopleRules.isShutOut(line) { return presses().connectZoom() }
         if line.button == RoomsFolderRules.recordInDocuments { return recordInDocuments() }
         if [.stillHeard, .stillSeen, .notHeard].contains(line.kind) { return change { engine.retryRoomOff() } }
+        if line.text == RoomPeopleRules.sharedSoundUnheard { return change { engine.retryRoomSound() } }
         switch RoomPeopleRules.fix(for: line.kind) {
         case .record: presses().record()
         case .guests: change { joinGuests() }

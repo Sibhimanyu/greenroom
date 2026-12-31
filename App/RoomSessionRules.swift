@@ -186,26 +186,16 @@ enum RoomQuiet {
 
     static func drops(_ title: String, _ body: String?) -> Bool { roomIsOpen && (names(title) || names(body)) }
 
-    /// The open room, or its bar over other apps, is on screen: it says its own news, so neither a macOS
-    /// notification nor the island says it too. One answer for every notice.
-    @MainActor static var onScreen: () -> Bool = { false }
-
-    /// `barCards`: the room is folded into the bar, which shows cards (not the small G) or does not. Nil: no bar,
-    /// and the room's window is looked at or not.
-    static func seen(open: Bool, barCards: Bool?, windowLooked: @autoclosure () -> Bool) -> Bool {
-        open && (barCards ?? windowLooked())
-    }
-
-    /// What the room itself already says on screen.
+    /// What an open room says on its island, so no macOS notification says it too.
     static func saysItself(_ title: String) -> Bool {
         ["recording", "microphone", "disk space"].contains { title.range(of: $0, options: .caseInsensitive) != nil }
     }
 
     /// A notification as a room sends it: nil for none. No shortcut that does nothing there, no Workspaces, no
     /// meeting. With no room open it is left as it is.
-    static func notification(_ title: String, _ body: String, front: Bool) -> (title: String, body: String)? {
+    static func notification(_ title: String, _ body: String) -> (title: String, body: String)? {
         guard roomIsOpen else { return (title, body) }
-        if names(title) || names(body) || (front && saysItself(title)) { return nil }
+        if names(title) || names(body) || saysItself(title) { return nil }
         switch title {
         case "Recording started": return (title, "Greenroom is recording.")
         case "Shared window is blank": return (title, "Bring it to this screen, or choose another from Share.")

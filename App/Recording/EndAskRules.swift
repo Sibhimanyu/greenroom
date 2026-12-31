@@ -98,8 +98,9 @@ enum EndAskRules {
         case ignore
     }
 
-    /// A room draws its Stop question itself, on its window or beside its bar: no floating card, no timeout and
-    /// no click elsewhere takes it away, and only its own button (or a helper\u{2019}s already confirmed Stop) answers it.
+    /// A room draws its Stop question itself, in the toolbar that was pressed: no floating card and none of this
+    /// module\u{2019}s timeout or click watch. The row has its own (`RoomConfirmRules`), and only its red press, the
+    /// same shortcut again or a helper\u{2019}s already confirmed Stop answers it.
     static func roomAsks(_ intent: EndIntent, roomOpen: Bool) -> Bool { roomOpen && intent == .stopRecording }
 
     /// The question is up: the menu bar\u{2019}s Stop and the Record key pressed again are not an answer to it.
@@ -107,7 +108,6 @@ enum EndAskRules {
 
     static func isStop(_ ask: ExitAsk?) -> Bool { ask == .stopStageTake || ask == .stopRecording }
 
-    /// No timeout and no click elsewhere takes it away.
     /// End meeting, pressed anywhere but the room\u{2019}s own Close (which ends by way of `.stageConsole`), is the
     /// room\u{2019}s Close question.
     static func roomClosesInstead(_ intent: EndIntent, from trigger: EndTrigger, roomOpen: Bool) -> Bool {

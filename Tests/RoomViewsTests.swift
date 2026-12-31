@@ -72,42 +72,6 @@ final class RoomViewsTests: XCTestCase {
     }
 
     /// Day 22: in the count down the room window moves into the recording's layout and back; nothing else moves.
-    func testTheCountDownMovesOnlyTheWindowAndBack() {
-        var views = RoomViews(), plain = RoomViews()
-        let made = sources(5, screen: false)
-        var inputs = RoomAuto.Inputs()
-        inputs.others = [1, 2, 3, 4]
-        inputs.mode = .justMe
-        let empty = ResolvedShot(background: ShotStandard.background, boxes: [], fellBackToStage: false)
-        func place(_ picture: RoomShowing) -> ResolvedShot { RoomStageLook.place(picture, made, over: empty) }
-        var moved = false
-        for tick in 0...200 {
-            let now = Double(tick) / 20, peek = (2..<5).contains(now)
-            let a = plain.step(inputs, separate: true, now: now, place: place)
-            let b = views.step(inputs, separate: true, peek: peek, now: now, place: place)
-            XCTAssertEqual(b.mine.shot, a.mine.shot, "\(now)")
-            XCTAssertEqual(b.recording.shot, a.recording.shot, "\(now)")
-            if now < 2 { XCTAssertNil(views.window, "\(now)") }
-            if peek {
-                let window = views.window!.shot
-                if window != b.mine.shot, window != b.recording.shot { moved = true }
-                if now > 3 { XCTAssertEqual(window, b.recording.shot, "\(now)") }
-            }
-            if now > 6 { XCTAssertNil(views.window, "back to my view: \(now)") }
-        }
-        XCTAssertTrue(moved, "it glides, it does not jump")
-    }
-
-    func testTheCountDownShowsNothingElseWhileTheyAreTheSame() {
-        var views = RoomViews()
-        let made = sources(3, screen: false)
-        var inputs = RoomAuto.Inputs()
-        inputs.others = [1, 2]
-        let empty = ResolvedShot(background: ShotStandard.background, boxes: [], fellBackToStage: false)
-        _ = views.step(inputs, separate: false, peek: true, now: 0) { RoomStageLook.place($0, made, over: empty) }
-        XCTAssertNil(views.window)
-    }
-
     func testAPickChangesOnlyTheRecordingAndGoingBackGlides() {
         var run = Run(sources: sources(5, screen: false), people: 5, screen: false)
         for tick in 0..<40 { _ = run.step(Double(tick) / 20, separate: false, mode: .justMe) }

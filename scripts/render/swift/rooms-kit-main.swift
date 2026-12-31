@@ -64,8 +64,6 @@ struct KitSheet: View {
                     RoomsPictureMessage(icon: RoomsSymbol.camera, title: "Waiting for Maya to share", text: "Maya is in. They press Share screen on their laptop.", button: "Show my camera for now")
                         .frame(height: 190)
                         .background(Brand.quietDeep, in: RoundedRectangle(cornerRadius: RoomsCorner.panel))
-                    RoomsShortMessage(text: "This room will remember the audience screen.", button: "Only today") {}
-                        .scaleEffect(0.8, anchor: .leading)
                 }
                 .frame(width: 440)
             }

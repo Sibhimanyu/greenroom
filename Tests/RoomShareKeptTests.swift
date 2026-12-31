@@ -280,13 +280,13 @@ final class RoomShareKeptTests: XCTestCase {
         var m = try XCTUnwrap(SampleRoomStore(state: "room-remote-people").current)
         m.knocks = []
         m.shareAsk = ask(screen).card(facts)
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), m.shareAsk.map(RoomBarCard.shareAsk))
+        XCTAssertEqual(m.asking, .share)
     }
 
     func testTheMenuBarHasARowForAnUnansweredCard() {
         let rows = RoomsStatusRules.rows(recording: .idle, updates: false, share: "Share your screen?")
-        XCTAssertEqual(rows.prefix(2).map(\.title), ["Open Rooms", "Share your screen?"])
-        XCTAssertFalse(RoomsStatusRules.rows(recording: .idle, updates: false).contains { $0.title.hasPrefix("Share") })
+        XCTAssertEqual(rows.prefix(2).map { RoomsStatusRules.plain($0).title }, ["Open Greenroom", "Share your screen?"])
+        XCTAssertFalse(RoomsStatusRules.rows(recording: .idle, updates: false).contains { RoomsStatusRules.plain($0).title.hasPrefix("Share") })
     }
 
     // MARK: What is kept

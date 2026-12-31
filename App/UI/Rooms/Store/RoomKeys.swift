@@ -132,16 +132,6 @@ enum RoomKeyRules {
         }
     }
 
-    /// The bar over other apps is showing this person by name.
-    static func barNames(_ id: String, in m: RoomModel) -> Bool {
-        guard !m.menuOpen, !m.countsDownToAnotherPicture, m.sheet == nil else { return false }
-        switch RoomBarCard.current(m, seenQuestions: Set(m.questions.map(\.id))) {
-        case .door(let knock): return knock.id == id
-        case .doors(let several): return several.contains { $0.id == id }
-        default: return false
-        }
-    }
-
     /// What is said for a moment over another app, where the button that changed can\u{2019}t be seen.
     static func said(_ key: RoomKey, in m: RoomModel) -> String? {
         if key == .mute && !m.micOn { return "You\u{2019}re unmuted" }

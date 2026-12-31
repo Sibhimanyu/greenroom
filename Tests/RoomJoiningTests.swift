@@ -130,14 +130,12 @@ final class RoomJoiningTests: XCTestCase {
         let was = RoomQuiet.roomIsOpen
         defer { RoomQuiet.roomIsOpen = was }
         RoomQuiet.roomIsOpen = true
-        XCTAssertNil(RoomQuiet.notification("Recording started", "x", front: true))
-        XCTAssertEqual(RoomQuiet.notification("Recording started", "\u{2318}R stops it.", front: false)?.body,
-                       "Greenroom is recording.")
-        let blank = RoomQuiet.notification("Screen sharing is blank", "Check Settings \u{2192} Workspaces.", front: true)
+        XCTAssertNil(RoomQuiet.notification("Recording started", "x"), "the island says it")
+        let blank = RoomQuiet.notification("Screen sharing is blank", "Check Settings \u{2192} Workspaces.")
         XCTAssertEqual(blank?.body.contains("Workspaces"), false)
-        XCTAssertNil(RoomQuiet.notification("Zoom reconnected", "x", front: false))
+        XCTAssertNil(RoomQuiet.notification("Zoom reconnected", "x"))
         RoomQuiet.roomIsOpen = false
-        XCTAssertEqual(RoomQuiet.notification("Recording started", "x", front: true)?.body, "x")
+        XCTAssertEqual(RoomQuiet.notification("Recording started", "x")?.body, "x")
     }
 
     // MARK: Closing the window
@@ -328,20 +326,6 @@ final class RoomJoiningTests: XCTestCase {
         XCTAssertEqual(lines.first?.text, "offline")
     }
 
-    func testTheSharingBarSaysThemInTheSameOrder() {
-        var m = RoomModel(room: SampleData.newRoom())
-        m.toast = RoomToast(text: "Marked", button: "OK")
-        m.problem = RoomProblem(kind: .recordFailed, text: "guest sound", button: "")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .message(m.toast!))
-        m.problem = RoomProblem(kind: .micBlocked, text: "mic", button: "Open")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .problem("mic", button: "Open"))
-        m.toast = nil
-        m.problem = RoomProblem(kind: .recordFailed, text: "guest sound", button: "")
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .problem("guest sound", button: nil))
-        RoomShareWatch.sayRefused(&m)
-        XCTAssertEqual(m.problem?.kind, .shareRefused, "a line with nothing to press makes way")
-    }
-
     func testAButtonPutsAwayTheLineItIsOnAndNoOther() {
         func put(_ kind: RoomProblem.Kind, _ text: String) -> RoomLines.Dismissal {
             RoomLines.dismissal(of: RoomProblem(kind: kind, text: text, button: "OK"),
@@ -426,7 +410,8 @@ final class RoomJoiningTests: XCTestCase {
                                     "reacting",    // the app\u{2019}s, emptied by its end()
                                     "past",        // each room's own book; its panel is put away at open and leave
                                     "faces",       // the app\u{2019}s, emptied by RoomLife (RoomFaceTests)
-                                    "closer"]      // the visit's
+                                    "closer",      // the visit's
+                                    "confirms"]    // the app\u{2019}s; told in roomGone that no question is up
         // What holds the rest is told by `RoomLife`, each owned where it is made (RoomLifeTests).
         let values = storedValues(store)
         XCTAssertGreaterThan(values.count, 10, "the values were not found")

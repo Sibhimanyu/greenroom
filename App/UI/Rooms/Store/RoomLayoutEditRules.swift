@@ -30,10 +30,8 @@ struct RoomLayoutEditRequest: Equatable {
     var isNew: Bool
     /// Asked from Room settings: its presses are used unless the room is open.
     var fromSettings = false
-    /// Opened for the audience screen: Code to ask can be added, and Save picks the layout for that screen.
-    var forAudience = false
-    /// Opened for My display: only what it can show is offered, and Save puts the layout there.
-    var forMine = false
+    /// Which place opened it (never read off the layout): its title, what can be added and what Save does.
+    var place: RoomLayoutPlace
     /// Asked for one screen of yours (`RoomMyScreen.id`): Save gives it the layout. Nil: the first one\u{2019}s.
     var screen: String? = nil
     /// Asked about one display: its name, for the title.
@@ -43,16 +41,10 @@ struct RoomLayoutEditRequest: Equatable {
     var shape: CGFloat = 16.0 / 9
     var secondCamera = false
     var pictures: [RoomPictureItem] = []
+    /// A layout that was not on, changed while the recording runs: Save keeps it and leaves the recording as it is.
+    var staysOff = false
     /// Set by `forBuilder`: Save hands the layout here, and no room is written.
     var keep: RoomLayoutKeep? = nil
-
-    func title(_ role: RoomLayoutRole) -> String {
-        if forPicture && role == .everyone { return RoomLayoutRole.list.title }
-        return forMine ? RoomMineLayouts.title(role) : role.title
-    }
-
-    /// The editor is up for One picture.
-    var forPicture: Bool { layout.forPicture == true }
 
     /// The shape of the editor\u{2019}s canvas and of everything on it.
     var canvasShape: CGFloat { (forAudience || forMine) && shape > 0 ? shape : 16.0 / 9 }
@@ -74,10 +66,9 @@ struct RoomLayoutEditRequest: Equatable {
 
     /// `screen` and `others`: what is here now, which a copy of a ready-made layout is made of.
     static func make(_ ask: RoomLayoutAsk, room: UUID, own: [RoomOwnLayout], screen: Bool, others: Int,
-                     fromSettings: Bool = false, secondCamera: Bool = false,
-                     pictures: [RoomPictureItem] = [], forAudience: Bool = false,
-                     shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
-        let layout: RoomOwnLayout
+                     place: RoomLayoutPlace, fromSettings: Bool = false, secondCamera: Bool = false,
+                     pictures: [RoomPictureItem] = [], shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
+        var layout: RoomOwnLayout
         var isNew = true
         func fresh(_ name: String, _ mode: RoomRecordingMode) -> RoomOwnLayout {
             var made = RoomOwnLayout(name: name, parts: RoomStageLook.startingParts(of: mode, screen: screen, others: others, own: own))
@@ -92,22 +83,23 @@ struct RoomLayoutEditRequest: Equatable {
         case .picture(let word):
             let from = RoomPictureLayout.layout(word, own: own) ?? RoomPictureLayout.Preset.beside.layout
             var made = RoomOwnLayout(name: RoomOwnRules.name("\(from.name) copy", in: own), parts: from.parts)
-            made.forPicture = true
             made.ground = from.ground
             layout = made
         case .audience(let parts, let title):
             let wanted: Set<RoomAudiencePart> = parts.isEmpty ? [.sharedScreen] : parts
             var made = RoomAudienceLayouts.asLayout(wanted, picture: pictures.first.map { RoomPictureRules.key($0.id) },
                                                     page: RoomStageLook.page(shape: Double(shape)))
-            // A copy for the screen keeps the code to ask.
-            if wanted.contains(.code) { made.add(.code) }
+            // A copy for the screen keeps the code to ask; a recording cannot hold it.
+            if wanted.contains(.code) && place == .audience { made.add(.code) }
             made.id = UUID().uuidString
             made.name = title.map { "\($0) copy" } ?? RoomOwnRules.suggested(made) ?? RoomOwnRules.newName
             made.name = RoomOwnRules.name(made.name, in: own)
             layout = made
         }
+        // One made from Participants see is listed there. One that was kept has its own mark, whoever edits it.
+        if isNew && place == .participants { layout.forPicture = true }
         return RoomLayoutEditRequest(room: room, layout: layout, isNew: isNew, fromSettings: fromSettings,
-                                     forAudience: forAudience, shape: shape, secondCamera: secondCamera, pictures: pictures)
+                                     place: place, shape: shape, secondCamera: secondCamera, pictures: pictures)
     }
 }
 

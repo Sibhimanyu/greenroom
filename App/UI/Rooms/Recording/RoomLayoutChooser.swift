@@ -3,7 +3,7 @@
 //  Greenroom Rooms
 //
 //  The one shape of "which layout": the picture and why it is as it is, the layouts as tiles, and along the bottom
-//  what makes or drops one. The Recording panel and the Audience screen panel are both this.
+//  what makes, edits and resets one. Every screen\u{2019}s layouts are chosen this way.
 //
 
 import SwiftUI
@@ -95,6 +95,32 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
     }
 }
 
+/// What goes on below fades out, as under the layouts; with nothing below, nothing does.
+struct RoomsMoreBelow: ViewModifier {
+    let more: Bool
+
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                Color.black
+                if more {
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                }
+            }
+        }
+    }
+}
+
+private struct RoomsScrollTopKey: EnvironmentKey { static let defaultValue: ((AnyHashable) -> Void)? = nil }
+
+extension EnvironmentValues {
+    /// Brings the thing of that id to the top of the page it is on.
+    var roomsScrollTop: ((AnyHashable) -> Void)? {
+        get { self[RoomsScrollTopKey.self] }
+        set { self[RoomsScrollTopKey.self] = newValue }
+    }
+}
+
 private struct RoomsNextBelowKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
@@ -133,23 +159,68 @@ struct RoomLayoutWhy: View {
     }
 }
 
-/// A layout is in use: make one, or go back to what it was before there was one.
-struct RoomLayoutFoot: View {
-    let back: String
-    let spoken: String
-    let make: () -> Void
-    let goBack: () -> Void
+/// One screen\u{2019}s layouts, wherever they are chosen: the tiles, ready-made then the room\u{2019}s own, and the name field
+/// of Rename under them.
+struct RoomLayoutChoices: View {
+    let tiles: [RoomsTile]
+    var columns: Int? = nil
+    let own: [RoomOwnLayout]
+    @Binding var renaming: String?
+    let save: (String, String) -> Void
 
     var body: some View {
-        // In the narrowest window one under the other: side by side they pushed the whole page off both edges.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: RoomsSpace.x2) { buttons }
-            VStack(spacing: RoomsSpace.x2) { buttons }
+        RoomsTileGrid(tiles: tiles, columns: columns)
+        if let layout = own.first(where: { $0.id == renaming }) {
+            RoomLayoutNameField(layout: layout, save: { save(layout.id, $0) }, done: { renaming = nil })
+                .id(layout.id)
         }
     }
+}
 
-    @ViewBuilder private var buttons: some View {
+/// Under them, the same everywhere: "Make your own", "Edit layout" for the chosen one, and "Reset layouts"
+/// (`RoomLayoutFootPress`). One that is not offered keeps its place, so a press moves nothing.
+struct RoomLayoutFoot: View {
+    /// The screen\u{2019}s tiles: "Edit layout" is the chosen one\u{2019}s right click.
+    let tiles: [RoomsTile]
+    let make: () -> Void
+    /// Nil: there is nothing to reset.
+    var reset: (() -> Void)? = nil
+    /// False where the page says "Reset layouts" once, somewhere else.
+    var resets = true
+
+    private var edit: (() -> Void)? {
+        tiles.first(where: \.chosen)?.context?().first { RoomLayoutFootPress.edits($0.title) }?.action
+    }
+
+    var body: some View {
+        let edit = edit
+        let offered = RoomLayoutFootPress.offered(edit: edit != nil, reset: reset != nil)
+        VStack(spacing: RoomsSpace.x2) {
+            // In the narrowest window one under the other: side by side they pushed the whole page off both edges.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RoomsSpace.x2) { buttons(edit, offered) }
+                VStack(spacing: RoomsSpace.x2) { buttons(edit, offered) }
+            }
+            if resets {
+                RoomsLinkButton(RoomLayoutFootPress.reset.title) { reset?() }
+                    .modifier(RoomLayoutFootPlace(shown: offered.contains(.reset)))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func buttons(_ edit: (() -> Void)?, _ offered: [RoomLayoutFootPress]) -> some View {
         RoomMakeYourOwn(press: make)
-        QuietButton(back, icon: "arrow.uturn.backward", size: .small, spoken: spoken, action: goBack)
+        QuietButton(RoomLayoutFootPress.edit.title, icon: "pencil", size: .small) { edit?() }
+            .modifier(RoomLayoutFootPlace(shown: offered.contains(.edit)))
+    }
+}
+
+/// Not there, and not pressed or read out; only its place is kept.
+struct RoomLayoutFootPlace: ViewModifier {
+    let shown: Bool
+
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).disabled(!shown).allowsHitTesting(shown).accessibilityHidden(!shown)
     }
 }

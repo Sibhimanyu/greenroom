@@ -452,29 +452,22 @@ final class RoomScreensTests: XCTestCase {
         XCTAssertFalse(RoomScreenFeed.misplaced(wanted: "a", open: true, on: "a", fullScreen: true, goes: 0))
     }
 
+    /// Whatever card is open, the display\u{2019}s question waits on the island.
     @MainActor
-    /// Every page with every card open: the question is on the page or in the bar.
     func testTheQuestionIsSeenWhereverYouAre() {
         let ask = DisplayAsk(id: "a", name: "LG TV")
         let cards: [(inout RoomModel) -> Void] = [
             { _ in }, { $0.cardOpen = true }, { $0.recordingsOpen = true }, { $0.add = RoomAddState(panel: .participant) },
-            { $0.sheet = .close }, { $0.knocks = [RoomKnock(id: "k", name: "Sam", detail: "")] },
+            { $0.sheet = .close },
         ]
-        for page in RoomsPage.allCases {
-            for card in cards {
-                var model = SampleRoomStore(state: "room-remote-people").current!
-                model.knocks = []
-                var audience = RoomAudience()
-                audience.ask = ask
-                model.audience = audience
-                card(&model)
-                if !RoomScreenFeed.pageAsks(page.rawValue) {
-                    // Someone at the door comes first (`RoomAskingRules`).
-                    XCTAssertEqual(RoomBarCard.current(model, seenQuestions: []), model.knocks.first.map(RoomBarCard.door) ?? .screen(ask))
-                } else {
-                    XCTAssertNotNil(model.audience?.ask)
-                }
-            }
+        for card in cards {
+            var model = SampleRoomStore(state: "room-remote-people").current!
+            model.knocks = []
+            var audience = RoomAudience()
+            audience.ask = ask
+            model.audience = audience
+            card(&model)
+            XCTAssertEqual(RoomIslandRules.standing(model).first?.key, "display|a|choose")
         }
     }
 

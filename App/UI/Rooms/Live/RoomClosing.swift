@@ -110,15 +110,16 @@ import Foundation
     /// The editor or "Describe changes" has changes not saved.
     private var unsaved: Bool { visit.openID != nil && visit.state.unsaved }
 
-    private func askInTheRoom() {
+    private func askInTheRoom(fromBack: Bool = false) {
         engine.disarmExit()
         visit.state.closeAsked = true
+        visit.state.closeFromBack = fromBack
         visit.state.menuOpen = false
     }
 
     private func backToRooms() {
         guard mustAsk || unsaved else { return close() }
-        askInTheRoom()
+        askInTheRoom(fromBack: true)
         showRoom()
     }
 

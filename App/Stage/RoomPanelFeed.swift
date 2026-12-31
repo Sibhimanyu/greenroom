@@ -274,7 +274,8 @@ final class RoomPanelFeed {
                                  circle: !faces || name.isEmpty ? nil : RoomPanelCircle(initials: FaceTile.initials(name),
                                                                                        picture: RoomFaceShelf.shared.image(line.face)), mine: line.mine, at: line.at,
                                  quote: quoted.map { q in q.name.map { "\($0): \(q.words)" } ?? q.words },
-                                 quoteTint: quoted?.name.map { $0 == own ? RoomPersonColours.you : colours.tint(for: $0) } ?? .oat)
+                                 quoteTint: quoted?.name.map { $0 == own ? RoomPersonColours.you : colours.tint(for: $0) } ?? .oat,
+                                 picture: quotes ? line.picture : nil)
         }
     }
 }

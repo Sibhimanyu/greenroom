@@ -192,7 +192,7 @@ final class RoomShareAgainTests: XCTestCase {
 
     func testItWaitsBehindTheOtherQuestionsAndTheCountDown() {
         XCTAssertTrue(RoomModel.saysAgain(asking: nil, countdown: nil))
-        for asked in [RoomAsking.door, .share, .screen] { XCTAssertFalse(RoomModel.saysAgain(asking: asked, countdown: nil)) }
+        XCTAssertFalse(RoomModel.saysAgain(asking: .share, countdown: nil))
         XCTAssertFalse(RoomModel.saysAgain(asking: nil, countdown: 3))
     }
 }

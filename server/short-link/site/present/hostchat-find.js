@@ -67,4 +67,4 @@
   }
 
   root.GreenroomHostChatFind = { create };
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);   // the page, or the cover's worker

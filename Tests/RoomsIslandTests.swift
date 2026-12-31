@@ -18,13 +18,17 @@ final class RoomsIslandTests: XCTestCase {
         XCTAssertEqual(RoomsIslandWords.from(.countdown(.tick(3)))?.choices.map(\.press), [.cancelCountdown])
     }
 
+    func testTheCountDownEndsOnTheOneWord() {
+        XCTAssertEqual(RoomsIslandWords.from(.countdown(.go))?.title, "Recording")
+        XCTAssertEqual(RoomsIslandWords.from(.countdown(.go))?.style, .go)
+    }
+
     func testWhatTheRoomAlreadySaysIsNotRepeated() {
         XCTAssertNil(RoomsIslandWords.from(.status(.live(recording: true))))
-        XCTAssertNil(RoomsIslandWords.from(.countdown(.go)))
         XCTAssertNil(RoomsIslandWords.from(.none))
     }
 
-    func testTheMenuOffersRecordingOnlyWhileThereIsATake() {
+    func testTheMenuWithNoRoomOffersRecordingOnlyWhileThereIsATake() {
         XCTAssertEqual(RoomsStatusRules.rows(recording: .idle, updates: false), [.open, .settings, .quit])
         XCTAssertEqual(RoomsStatusRules.rows(recording: .recording, updates: true), [.open, .pause, .stop, .settings, .updates, .quit])
         XCTAssertEqual(RoomsStatusRules.rows(recording: .paused, updates: false), [.open, .resume, .stop, .settings, .quit])

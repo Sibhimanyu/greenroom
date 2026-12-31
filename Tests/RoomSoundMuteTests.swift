@@ -428,6 +428,33 @@ final class RoomSoundMuteTests: XCTestCase {
         XCTAssertEqual(r.failed(at: 100), 30)
     }
 
+    func testThreeTriesAndTheLineOnlyFromTheSecondFailure() {
+        var t = RoomSoundTries()
+        XCTAssertEqual(t.number, 1)
+        XCTAssertEqual(t.terms, .init(settle: 1.5, unaskedLimit: 3, tryNumber: 1))
+        t.noVoice()
+        XCTAssertFalse(t.out, "not said after the first")
+        XCTAssertFalse(t.usedUp)
+        XCTAssertEqual(t.terms, .init(settle: 1.5, unaskedLimit: 1.5, tryNumber: 2))
+        t.noVoice()
+        XCTAssertTrue(t.out)
+        XCTAssertFalse(t.usedUp)
+        t.noVoice()
+        XCTAssertTrue(t.usedUp)
+        XCTAssertTrue(t.out)
+        XCTAssertEqual(t.number, 3)
+    }
+
+    func testTheLineLeavesOnceTheCallAsksAndTheTriesStaySpent() {
+        var t = RoomSoundTries()
+        t.noVoice(); t.noVoice()
+        t.asked()
+        XCTAssertFalse(t.out)
+        t.noVoice()
+        XCTAssertTrue(t.out)
+        XCTAssertTrue(t.usedUp, "three in one share")
+    }
+
     // MARK: One voice-processing engine
 
     private final class Engine: VoiceEngine {

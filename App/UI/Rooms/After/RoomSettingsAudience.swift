@@ -26,31 +26,38 @@ extension RoomSettingsView {
     }
 
     @ViewBuilder var audienceLayouts: some View {
-        if chosen == .room {
-            white {
-                Text(RoomAudienceLayouts.sameSentence).font(.rooms(.small))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-            }
-            QuietButton(RoomAudienceLayouts.choose, icon: "rectangle.3.group", fillsWidth: true) {
-                actions.setup.audienceLayout(.auto)
-            }
-        } else {
-            RoomsTileGrid(tiles: audienceTiles)
-            if let layout = setup.ownLayouts.first(where: { $0.id == renamingLayout }) {
-                RoomLayoutNameField(layout: layout, save: { actions.setup.own.rename(layout.id, $0) },
-                                    done: { renamingLayout = nil })
-                    .id(layout.id)
-            }
-            RoomLayoutFoot(back: RoomAudienceLayouts.useRoom, spoken: "Show the room to the audience",
-                           make: { askAudience(copyOfChosen) }, goBack: { actions.setup.audienceLayout(.room) })
-                .frame(maxWidth: .infinity)
-        }
+        let words = RoomAudienceLayouts.kept(chosen, own: setup.ownLayouts, separate: setup.separateRecording)
+        RoomLayoutWhy(title: words.title, sentence: words.sentence).padding(.horizontal, 14)
+        RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: false, note: $pictureNote)
+    }
+}
+
+/// The audience screen\u{2019}s layouts with nothing to show yet: Room settings, and its card in Displays.
+struct RoomAudienceLayoutChoices: View {
+    let page: RoomSetupPage
+    let actions: RoomActions
+    /// The open room\u{2019}s Displays: a press is on the room, not only kept.
+    let openRoom: Bool
+    var columns: Int? = nil
+    var resets = true
+    @Binding var note: String?
+    @State private var renaming: String?
+
+    private var setup: RoomSetup { page.setup }
+    private var chosen: RoomAudienceLayout { setup.audience.layout }
+    private var own: RoomOwnActions { openRoom ? actions.own : actions.setup.own }
+
+    var body: some View {
+        RoomLayoutChoices(tiles: tiles, columns: columns, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
+        RoomLayoutFoot(tiles: tiles, make: { ask(copyOfChosen) },
+                       reset: actions.layoutReset(setup, kept: !openRoom), resets: resets)
     }
 
-    private var audienceTiles: [RoomsTile] {
+    private func choose(_ layout: RoomAudienceLayout) {
+        if openRoom { actions.audience.choose(layout) } else { actions.setup.audienceLayout(layout) }
+    }
+
+    private var tiles: [RoomsTile] {
         let recording = setup.separateRecording ? setup.recordingLayout : nil
         let cards = RoomAudienceLayouts.cards(
             nil, chosen: chosen, own: setup.ownLayouts,
@@ -60,12 +67,12 @@ extension RoomSettingsView {
             // Picture with none yet asks for one.
             let asks = card.layout == .parts([.picture]) && page.pictures.isEmpty
             var tile = RoomLayoutTiles.tile(card, chosen: card.layout == chosen) {
-                if asks { actions.pictures.add(.audience, false) { pictureNote = $0 } }
-                else { actions.setup.audienceLayout(card.layout) }
+                if asks { actions.pictures.add(.audience, false) { note = $0 } }
+                else { choose(card.layout) }
             }
             tile.context = {
-                RoomLayoutTiles.menu(card, lit: RoomSetupRules.wanted(setup), own: setup.ownLayouts, actions: actions.setup.own,
-                                     editing: actions.editedLayout(), ask: askAudience, rename: { renamingLayout = $0 })
+                RoomLayoutTiles.menu(card, lit: RoomSetupRules.wanted(setup), own: setup.ownLayouts, actions: own,
+                                     editing: actions.editedLayout(), ask: ask, rename: { renaming = $0 })
             }
             return tile
         }
@@ -77,10 +84,9 @@ extension RoomSettingsView {
     }
 
     /// With no room open there is no telling what will be there: a screen and one other stand in.
-    private func askAudience(_ ask: RoomLayoutAsk) {
+    private func ask(_ ask: RoomLayoutAsk) {
         actions.editLayout(.make(ask, room: page.room.id, own: setup.ownLayouts, screen: true,
-                                 others: page.recording?.people.count ?? 1, fromSettings: true,
-                                 secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures,
-                                 forAudience: true))
+                                 others: page.recording?.people.count ?? 1, place: .audience, fromSettings: !openRoom,
+                                 secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures))
     }
 }

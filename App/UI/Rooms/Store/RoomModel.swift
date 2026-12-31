@@ -105,6 +105,9 @@ struct RoomModel: Equatable {
     var menuOpen = false
     var keyAsks = RoomKeyAsks()
     var sheet: RoomSheet? = nil
+    /// The question a row asks where it was pressed (`RoomConfirmKeeper`); `closeFromBack`: Back asked it.
+    var confirm: RoomConfirm? = nil
+    var closeFromBack = false
     var toast: RoomToast? = nil
     /// Every short message as it was said, shown or not: how a web press hears what the Mac said of it.
     var toastsSaid = 0
@@ -235,8 +238,6 @@ struct RoomModel: Equatable {
     var facesIsOut = false
     /// The Gallery window is up.
     var galleryIsOut = false
-    /// Who was waiting when the door's card was closed.
-    var doorSeen: Set<String> = []
 
     // MARK: Recording layout (day 17)
     /// The panel is open with "Same as my view" chosen: nothing is recorded differently, so `separate` is nil.
@@ -248,7 +249,7 @@ struct RoomModel: Equatable {
 }
 
 /// What the card beside the picture holds.
-enum RoomCard: Equatable { case add, knock, audience, people, questions, recording, recordings, saved, person, recordingView, reactions }
+enum RoomCard: Equatable { case add, audience, people, questions, recording, recordings, saved, person, recordingView, reactions }
 
 // MARK: Worked out
 
@@ -274,22 +275,18 @@ extension RoomModel {
         iAmSharing ? onStage.first(where: \.isYou) : onStage.first(where: \.isSharing)
     }
     var isRecording: Bool { recording != nil }
-    /// What was asked for last (the store puts the others away when one is asked for). Someone at the door and the
-    /// question a new screen raises were not asked for: they come by themselves only when nothing else is up, and
-    /// wait as a pill otherwise.
+    /// What was asked for last (the store puts the others away when one is asked for). Someone at the door and a
+    /// new display are not cards here: the island at the top of the screen says them.
     var card: RoomCard? {
         if add != nil { return .add }
         // A panel in a window of its own is never beside the picture too: the next thing takes the place.
-        // The screen's question takes the panel's place while it is up, and the panel comes back after it.
-        if audience?.asked == true && !isOut(.audience) && asking != .screen { return .audience }
+        if audience?.asked == true && !isOut(.audience) { return .audience }
         if openPerson != nil { return .person }
         if cardOpen && !isOut(shownTab.panel) { return shownTab == .questions ? .questions : .people }
         if reactionsCardOpen && !isOut(.reactions) { return .reactions }
         if recordingCardOpen && isRecording { return .recording }
         if recordingsOpen { return .recordings }
-        // The People window shows the door itself.
-        if asking == .door && !isOut(.people) { return .knock }
-        if audience?.isCardOpen == true && !isOut(.audience) && asking != .screen { return .audience }
+        if audience?.isCardOpen == true && !isOut(.audience) { return .audience }
         if justSaved != nil && !isRecording { return .saved }
         // The recording layout's panel stays beside the picture whenever nothing else was asked for.
         return recordingLayoutPanel.map { !$0.isOut && !$0.isHidden } == true ? .recordingView : nil
@@ -304,7 +301,7 @@ extension RoomModel {
     var boardUp: Bool { iAmSharing && sharedKind == .whiteboard }
     /// While the camera's card is up, its two buttons are the way on: no bar and no Add people. A take that is
     /// rolling keeps its bar, so it can be stopped.
-    var showsControls: Bool { notice?.kind != .cameraBlocked || isRecording || countdown != nil }
+    var showsControls: Bool { notice?.kind != .cameraBlocked || isRecording || countdown != nil || confirm?.fromBack == false }
     /// The message pill over a page. In a room with its controls up, the Chat button has the count.
     func showsChatPill(inRoom: Bool) -> Bool {
         !inRoom || (!showsControls && !chatCardIsShowing)
@@ -313,17 +310,11 @@ extension RoomModel {
     var chatCardIsShowing: Bool { card == .people && shownTab == .chat }
     /// The take's problem, for the pages that don't show the room.
     var recordingProblem: RoomProblem? { problem.flatMap { $0.isAboutTheRecording ? $0 : nil } }
-    /// Stop was pressed with a panel open where "Saved" would be: it is said above the picture instead.
-    var saysSavedAbove: Bool { justSaved != nil && (justSaved?.problem == nil || justSaved?.failed == true) && !isRecording && card != .saved }
     /// The pill's words while someone waits behind another card.
     var doorWords: String? {
         let names = knocks.map(\.name)
         guard let first = names.first else { return nil }
         return names.count == 1 ? "\(first) is waiting" : "\(names.count) are waiting"
-    }
-    /// Who the small card on Watch, Settings and Recordings asks about: the room's own pages have their own.
-    func doorNotice(on page: RoomsPage) -> RoomKnock? {
-        [.watch, .settings, .recordings].contains(page) && asking(on: page) == .door ? knocks.first : nil
     }
     /// Your camera alone may be cropped to fill the window; nothing else may.
     /// The whole recorded frame is shown, outlined, while recording or about to: nothing of it is cut.

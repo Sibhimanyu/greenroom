@@ -48,8 +48,8 @@ import SwiftUI
     /// When the window was last asked to leave full screen.
     private var leftFullScreen = -Double.infinity
     var isBar: Bool { state.stand == .bar }
-    /// The bar's own card asks about someone at the door.
-    var showsCards: Bool { isBar && bar.showsCards }
+    /// The display the bar is on, while it is up.
+    var barScreen: NSScreen? { isBar ? bar.screenShown : nil }
 
     /// Its own hold, beside the recording's.
     private let awake = StayAwake(hold: .system(reason: "Greenroom has people in a room"),
@@ -67,7 +67,6 @@ import SwiftUI
         if gone { SwiftUIActions.openWindow?(id: MainWindow.sceneID) }
     }
     func leaveRunning() { state.leaveRunning() }
-    func openSmall() { bar.grow() }
     func fold() { state.fold() }
     func youStopped() { state.youStopped() }
 
@@ -111,8 +110,6 @@ import SwiftUI
     /// The window on screen matches the stand.
     func present(_ m: RoomModel, actions: RoomActions, coordinator: CoordinatorController, used: [String]) {
         let room = Self.roomWindow
-        // The bar shows the picture only in a count down (`SharingBar`): the rest of a share pays for none.
-        LiveRoomPictureDemand.shared.bar(up: state.stand == .bar && m.countsDownToAnotherPicture && m.countdown != nil, coordinator)
         self.coordinator = coordinator
         // Before the share is followed: a window comes up as the room keeps it.
         let id = m.room.id
@@ -126,7 +123,7 @@ import SwiftUI
         // With nothing of yours shared there is nothing to draw on; the board is drawn in the room.
         if !shown.iAmSharing || shown.boardUp { shown.drawing = nil }
         func content(_ down: Bool, _ space: CGFloat, _ small: Bool, _ setSmall: @escaping (Bool) -> Void) -> AnyView {
-            AnyView(SharingBar(model: shown, actions: actions, picture: SharingPicture(coordinator: coordinator),
+            AnyView(SharingBar(model: shown, actions: actions,
                                opensDown: down, room: space, small: small, setSmall: setSmall)
                 .modifier(RoomShortcutHints(front: false)))
         }
@@ -161,7 +158,6 @@ import SwiftUI
         _ = state.follow(sharing: false, roomOpen: false)
         RoomFrost.follow(RoomSeenShare())
         RoomFrost.seen.follow(room: nil, kept: []) { _ in }
-        LiveRoomPictureDemand.shared.barGone()
         bar.vanish(room: Self.roomWindow)
         // Ended from the bar with the window closed: Home is still there.
         if isBarShown && Self.roomWindow == nil { SwiftUIActions.openWindow?(id: MainWindow.sceneID) }
@@ -177,17 +173,4 @@ import SwiftUI
     }
 
     private static var roomWindow: NSWindow? { RoomsWindows.main }
-}
-
-/// The program as it is now, for the count down. `present` asks for it.
-private struct SharingPicture: View {
-    let coordinator: CoordinatorController
-    @ObservedObject private var feed: ProgramPreviewFeed
-
-    init(coordinator: CoordinatorController) {
-        self.coordinator = coordinator
-        feed = coordinator.consolePreview.feed
-    }
-
-    var body: some View { ProgramPicture(image: feed.image) { EmptyView() } }
 }

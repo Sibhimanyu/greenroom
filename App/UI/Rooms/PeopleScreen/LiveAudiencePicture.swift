@@ -254,12 +254,8 @@ import SwiftUI
                 page.screenAspect = old
             }
         }
-        // Only those in view go up, and only they are offered to take off.
         let places = page.places
-        let text = AudienceText.rooms
-        if places.page == .chat { lines = text.newest(lines, in: text.chat(text.full(size), full: true)) }
-        else if let rect = places.chat { lines = text.newest(lines, in: text.chat(text.panel(rect), full: false)) }
-        audience.chatLines = lines
+        lines = lines.suffix(AudienceText.chatMost)
         audience.chatShown = places.page == .chat || places.chat != nil || beside
         page.chat = lines; page.chatApart = !lines.isEmpty
         page.faces = RoomFaceShelf.shared.revision
@@ -274,6 +270,8 @@ import SwiftUI
             startGlide(from: old, under: oldUnder, to: page)
             put()
         }
+        // Only those in view are offered to take off.
+        audience.chatLines = places.page == .chat || places.chat != nil ? lines.filter { chatArrives.inView.contains($0.id) } : lines
         // The room\u{2019}s picture wants its people too, with the room\u{2019}s own window out of sight.
         askForPeople(!page.people.isEmpty || parts.contains(.room))
         tellLaptop(preview: !on)

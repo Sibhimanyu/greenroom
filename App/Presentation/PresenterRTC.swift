@@ -86,7 +86,17 @@ final class PresenterRTC: ObservableObject {
     /// nil outside a room: no page is told anything about it.
     private var laptopScreen: LaptopScreen?
 
+    /// Day 31: whether a presenter joining now would be given the audience screen; nil until a room says.
+    private var laptopWanted: Bool?
+
+    func laptopNext(_ wanted: Bool) {
+        guard wanted != laptopWanted else { return }
+        laptopWanted = wanted
+        postMode()
+    }
+
     func setLaptopScreen(_ next: LaptopScreen?) {
+        if next == nil && laptopWanted == true { laptopNext(false) }
         guard next != laptopScreen else { return }
         laptopScreen = next
         for (slot, peer) in peers { peer.setBig(wish(slot: slot)) }
@@ -347,8 +357,8 @@ final class PresenterRTC: ObservableObject {
         guard let code = presenterCode, let c = QuestionsService.shared.credentials,
               let url = StageSignalRules.url(origin: origin, path: [code, "mode"]) else { return }
         let mode = RoomScreenChoice.mode(place: place)
-        log("room screen mode \(mode.rawValue), told to the service")
-        postKick(url: url, key: c.hostKey, body: StageSignalRules.modeBody(mode), failure: nil)
+        log("room screen mode \(mode.rawValue)\(laptopWanted == true ? ", audience screen on a laptop" : ""), told to the service")
+        postKick(url: url, key: c.hostKey, body: StageSignalRules.modeBody(mode, laptop: laptopWanted), failure: nil)
     }
 
     private func watchDeck(_ p: PresenterPeer?) {
@@ -458,6 +468,7 @@ final class PresenterRTC: ObservableObject {
                     if resend.resetSequence { lastSeq = 0 }
                     if resend.clearKnocks { knocks = [] }
                     move(.codeReady)
+                    if laptopWanted != nil { postMode() }   // a room made again has not heard it
                     code = madeCode
                 } else {
                     failures += 1

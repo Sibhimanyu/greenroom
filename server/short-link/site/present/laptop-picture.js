@@ -45,6 +45,26 @@
     return { x: f.x, swing, y: f.bottom - (o.foot + o.rise * up + f.size / 2), size: f.size, opacity: Math.max(0, o.opacity * seen) };
   }
 
+  // This laptop's screen painted into the Mac's picture, for the page's speed line (hostchat.js): new pictures a second, and ms
+  // from capture (`GreenroomHostChatCame`, epoch ms of the covered picture last sent) to paint.
+  let timed = null;
+  const none = () => ({ n: 0, sum: 0, timed: 0, worst: 0, came: 0, at: performance.now() });
+  function counted() {
+    if (!timed) timed = none();
+    const came = root.GreenroomHostChatCame || 0;
+    if (came && came === timed.came) return;   // the same picture again
+    timed.came = came; timed.n++;
+    if (!came) return;
+    const ms = performance.timeOrigin + performance.now() - came;
+    timed.timed++; timed.sum += ms; if (ms > timed.worst) timed.worst = ms;
+  }
+  function speed() {
+    const t = timed;
+    timed = null;
+    if (!t || !t.n) return null;
+    return { painted: t.n / Math.max(0.001, (performance.now() - t.at) / 1000), ms: t.timed ? t.sum / t.timed : 0, worst: t.worst };
+  }
+
   // o: { win, stage, frame (what the question card moves), local (the video of this laptop's screen), send(obj), hidden(), shown() (the picture came or went), log(words) for the Mac\u2019s log, iceServers }
   function create(o) {
     const win = o.win, doc = win.document, able = can(win);
@@ -111,7 +131,7 @@
       const my = ++turn;
       armed = macVideo.ownerDocument;
       const mac = () => { if (my !== turn) return; onFrame(); macVideo.requestVideoFrameCallback(mac); };
-      const local = () => { if (my !== turn) return; if (!canvas.hidden) paint(); o.local.requestVideoFrameCallback(local); };
+      const local = () => { if (my !== turn) return; if (!canvas.hidden) { paint(); if (now && !now.whole && !o.hidden()) counted(); } o.local.requestVideoFrameCallback(local); };
       if (macVideo.requestVideoFrameCallback) macVideo.requestVideoFrameCallback(mac);
       if (o.local.requestVideoFrameCallback) o.local.requestVideoFrameCallback(local);
     }
@@ -201,5 +221,5 @@
       showing: () => !canvas.hidden,
     };
   }
-  root.GreenroomLaptopPicture = { create, can, mark, placed, floatAt };
+  root.GreenroomLaptopPicture = { create, can, mark, placed, floatAt, speed };
 })(window);

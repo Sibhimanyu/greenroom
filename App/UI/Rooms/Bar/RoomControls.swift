@@ -51,16 +51,23 @@ struct RoomControls: View {
     var body: some View {
         // Over other apps the pill turns into the drawing tools: one bar, never two.
         if let drawing = model.drawing, ends != nil {
-            drawingTools(drawing)
+            drawingTools(drawing).roomConfirm(model, actions, frosted: true, tall: confirmTall)
         } else if let drawing = model.drawing, model.boardUp {
             VStack(spacing: RoomsSpace.x2) {
+                // Every other control goes while the toolbar asks.
                 boardTools(drawing)
-                pill
+                    .opacity(model.confirmUp(back: false) == nil ? 1 : 0)
+                    .disabled(model.confirmUp(back: false) != nil)
+                    .accessibilityHidden(model.confirmUp(back: false) != nil)
+                pill.roomConfirm(model, actions, tall: confirmTall)
             }
         } else {
-            pill
+            pill.roomConfirm(model, actions, frosted: ends != nil, tall: confirmTall)
         }
     }
+
+    /// The red press: nearly the pill\u{2019}s height.
+    private var confirmTall: CGFloat { slim ? RoomSlimBar.main : 48 }
 
     /// The whiteboard\u{2019}s tools, above the room\u{2019}s toolbar while the board is up.
     private func boardTools(_ drawing: RoomDrawing) -> some View {
@@ -122,6 +129,7 @@ struct RoomControls: View {
     /// Last on the toolbar, on the bar and among the drawing tools: never folded into More.
     private func endButton(asIcon: Bool = false) -> some View {
         RoomEndButton(asIcon: asIcon, height: buttonSide, tipsBelow: tipsBelow, action: actions.askToClose)
+            .roomConfirmSpot(.endRoom)
             .padding(.leading, CGFloat(RoomPillRules.endGap))
     }
 
@@ -431,6 +439,7 @@ struct RoomControls: View {
         }
         // Not `.plain`: that fades it when the page is behind a sheet.
         .buttonStyle(RoomsAsDrawnStyle())
+        .roomConfirmSpot(.stopRecording)
         .accessibilityLabel(busy.map { "\(spoken). \($0)" } ?? spoken)
         // It says Record or Stop itself: a label only where there is a key to tell.
         .roomsTip(model.recording == nil ? "Record" : "Stop", above: !tipsBelow, key: .record, onlyWithKey: true)

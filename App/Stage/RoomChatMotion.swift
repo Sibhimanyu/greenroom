@@ -81,7 +81,11 @@ struct RoomChatFlow {
             var start = target
             if let now = had[target.id] {
                 start.opacity = now.opacity
-                if !reduceMotion { start.y = now.y }
+                if !reduceMotion {
+                    start.y = now.y
+                    // One that grew (a picture came) opens up as the older ones move, never at once over them.
+                    start.height = min(now.height, target.height)
+                }
             } else {
                 start.opacity = 0
                 // Only a new one at the foot rises; one put back fades in where it was.
@@ -112,7 +116,8 @@ struct RoomChatFlow {
         if t >= 1 { return to.filter { $0.opacity > 0 } }
         let e = CGFloat(1 - pow(1 - t, 3))   // ease out, no bounce
         return zip(from, to).map { a, b in
-            Placed(id: b.id, y: a.y + (b.y - a.y) * e, height: b.height, opacity: a.opacity + (b.opacity - a.opacity) * e)
+            Placed(id: b.id, y: a.y + (b.y - a.y) * e, height: a.height + (b.height - a.height) * e,
+                   opacity: a.opacity + (b.opacity - a.opacity) * e)
         }
     }
 
@@ -124,6 +129,9 @@ struct RoomChatFlow {
         for one in placed {
             guard let piece = pieces[one.id], one.opacity * alpha > 0.001 else { continue }
             var made = piece.transformed(by: CGAffineTransform(translationX: area.minX, y: area.minY + one.y))
+            if made.extent.height > one.height + 0.5 {
+                made = made.cropped(to: CGRect(x: made.extent.minX, y: made.extent.minY, width: made.extent.width, height: one.height))
+            }
             if made.extent.maxY > area.maxY + 1,
                let ramp = CIFilter(name: "CILinearGradient", parameters: [
                    "inputPoint0": CIVector(x: 0, y: area.maxY), "inputColor0": CIColor(red: 1, green: 1, blue: 1, alpha: 1),

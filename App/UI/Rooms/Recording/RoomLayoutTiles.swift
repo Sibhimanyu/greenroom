@@ -40,7 +40,7 @@ enum RoomLayoutTiles {
                                 rename: @escaping (String) -> Void) -> [RoomsMenuRow] {
         guard let layout = own.first(where: { $0.id == id }) else { return [] }
         let free = RoomRecordingViewRules.canRenameOrDelete(id, editing: editing)
-        var rows = [RoomsMenuRow(title: "Edit", action: { ask(.edit(layout)) })]
+        var rows = [RoomsMenuRow(title: RoomLayoutFootPress.ownEdit, action: { ask(.edit(layout)) })]
         if free { rows.append(RoomsMenuRow(title: "Rename", action: { rename(id) })) }
         rows.append(RoomsMenuRow(title: "Duplicate", action: { actions.duplicate(id) }))
         if free {

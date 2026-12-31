@@ -91,6 +91,7 @@ extension RoomModel {
         m.menuOpen = visit.menuOpen
         (m.reactionsCardOpen, m.reactCardOpen) = (visit.reactionsCardOpen, visit.reactCardOpen)
         m.writeSheet(facts, closeAsked: visit.closeAsked)
+        m.closeFromBack = visit.closeAsked && visit.closeFromBack
         return m
     }
 }

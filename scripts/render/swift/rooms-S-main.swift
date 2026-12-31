@@ -60,8 +60,6 @@ MainActor.assumeIsolated {
             let store = SampleRoomStore(state: "after-room-settings")
             return AnyView(RoomsScreen(store: store))
         }),
-        ("door-card", { AnyView(page().overlay(alignment: .bottomTrailing) {
-            DoorNotice(knock: knock, actions: RoomActions()).padding(RoomsSpace.x6) }) }),
         // Someone waits while another card is up: the title bar says so.
         ("door-pill", {
             let store = SampleRoomStore(state: "room-everyone")
@@ -79,7 +77,7 @@ MainActor.assumeIsolated {
             audience.ask = DisplayAsk(id: "lg", name: "LG TV")
             audience.hasNewScreen = true
             model.audience = audience
-            return AnyView(SharingBar(model: model, actions: RoomActions(), picture: RoomsPhotoFill(index: 1))
+            return AnyView(SharingBar(model: model, actions: RoomActions())
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(RoomsSpace.x5))
         }),
     ]
@@ -148,9 +146,6 @@ MainActor.assumeIsolated {
     // Every line said over the room, and every no-camera card, side by side: one family.
     crowd.append(("lines", {
         AnyView(VStack(spacing: RoomsSpace.x3) {
-            PictureProblem(problem: RoomProblem(kind: .batteryLow, text: "Battery at 12%. Plug in to keep recording.", button: "OK"), actions: RoomActions())
-            SlideShowOffer(actions: RoomActions())
-            RoomsShortMessage(text: "New guest link copied.", button: "OK", action: {})
             HStack(spacing: RoomsSpace.x3) {
                 ForEach([RoomCameraTrouble.refused, .missing, .inUse("FaceTime HD Camera")], id: \.card.title) { trouble in
                     PictureMessage(notice: trouble.card, actions: RoomActions()).background(Brand.quietDeep)

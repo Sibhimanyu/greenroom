@@ -21,7 +21,7 @@ enum Notifier {
     /// A room says it in its own words, or not at all.
     private static func forRoom(_ title: String, _ body: String, _ go: @escaping (String, String) -> Void) {
         Task { @MainActor in
-            if let words = RoomQuiet.notification(title, body, front: RoomQuiet.onScreen()) { go(words.title, words.body) }
+            if let words = RoomQuiet.notification(title, body) { go(words.title, words.body) }
         }
     }
 

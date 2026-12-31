@@ -12,8 +12,9 @@ async function page(walk) {
   const p = await walk.open('hostchat', '/present/audience.html', { rewrite: false, w: 1000, h: 700 });
   opened.push(p);
   await p.until('document.readyState === "complete"');
-  for (const f of ['hostchat-rules.js', 'hostchat-files.js', 'hostchat-media.js', 'hostchat-notify.js', 'hostchat-find.js', 'hostchat-panel.js', 'hostchat-look.js', 'hostchat.js']) await p.ev(`new Promise((ok) => { const s = document.createElement('script'); s.src = '/present/${f}'; s.onload = () => ok(1); document.head.appendChild(s); })`);
+  for (const f of ['hostchat-rules.js', 'hostchat-files.js', 'hostchat-media.js', 'hostchat-notify.js', 'hostchat-find.js', 'hostchat-core.js', 'hostchat-panel.js', 'hostchat-look.js', 'hostchat.js']) await p.ev(`new Promise((ok) => { const s = document.createElement('script'); s.src = '/present/${f}'; s.onload = () => ok(1); document.head.appendChild(s); })`);
   await p.ev("document.documentElement.style.background = document.body.style.background = '#fff'; 1");
+  if (process.env.WALK_COVER === 'worker') await p.ev('window.__walkWorker = true; 1');
   await p.ev(fs.readFileSync(path.join(__dirname, 'hostchat-page.js'), 'utf8'));
   const t = {
     p,

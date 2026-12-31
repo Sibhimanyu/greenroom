@@ -39,7 +39,7 @@ body { margin: 0; }
   function ahead(as, src) { var l = document.createElement("link"); l.rel = "preload"; l.as = as; l.href = src + t; document.head.appendChild(l); }
   ahead("style", "/present/present.css");
   ["/present/rules.js", "/present/unzip.js", "/present/present.js", "/shared/api.js", "/shared/flow.js", "/shared/enter.js", "/present/overlay.js",
-    "/present/audience.js", "/present/screens.js", "/present/hide.js", "/present/laptop-picture.js", "/present/hostchat-rules.js", "/present/hostchat-files.js", "/present/hostchat-media.js", "/shared/video-place.js", "/present/hostchat-notify.js", "/present/hostchat-status.js", "/present/hostchat-find.js", "/present/hostchat-panel.js", "/present/hostchat-look.js", "/present/hostchat.js"].forEach(function (src) { ahead("script", src); });
+    "/present/audience.js", "/present/screens.js", "/present/hide.js", "/present/laptop-picture.js", "/present/hostchat-rules.js", "/present/hostchat-files.js", "/present/hostchat-media.js", "/shared/video-place.js", "/present/hostchat-notify.js", "/present/hostchat-status.js", "/present/hostchat-find.js", "/present/hostchat-core.js", "/present/hostchat-panel.js", "/present/hostchat-look.js", "/present/hostchat.js"].forEach(function (src) { ahead("script", src); });
   fetch("/present/shell.html" + t, { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
     .then(function (html) { app.innerHTML = html; return css("/present/present.css"); })

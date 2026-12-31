@@ -200,7 +200,7 @@ final class RoomLayoutShapeTests: XCTestCase {
 
     @MainActor func testTheEditorReadsWhatArrivesAndLeavesTheLayoutAlone() {
         let layout = RoomOwnLayout(name: "My talk", parts: [RoomLayoutPart(id: "a", role: .me, rect: loose)])
-        let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1,
+        let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .recording,
                                                 secondCamera: false, pictures: []))
         model.editing.choose("a")
         XCTAssertEqual(model.ownShape, wide)

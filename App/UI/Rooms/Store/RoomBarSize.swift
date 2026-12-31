@@ -163,7 +163,7 @@ struct RoomBarG: Equatable {
         muted = !m.micOn
         drawing = m.drawing != nil
         newMessage = m.chatPanel.unread > 0
-        needsYou = m.problem != nil || !m.helperNotes.isEmpty || m.audience?.ask != nil || m.audience?.hasNewScreen == true
+        needsYou = m.problem != nil
         seconds = m.recording?.seconds ?? 0
         paused = m.recording?.paused == true
         countdown = m.countdown

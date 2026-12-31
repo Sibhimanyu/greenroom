@@ -22,6 +22,8 @@ struct RoomPanelLine: Equatable {
     /// What it answers ("Maya: Can you see them?"), already only what may be shown; and that person\u{2019}s colour.
     var quote: String? = nil
     var quoteTint: RoomTint = .oat
+    /// A picture drawn in place of the bubble: on the audience screen alone.
+    var picture: RoomChatPicture? = nil
 }
 /// A person\u{2019}s circle: their picture, else these letters on their colour.
 struct RoomPanelCircle: Equatable {
@@ -54,7 +56,9 @@ enum RoomPanelArt {
     /// The smallest words drawn, in picture pixels.
     static let smallest: CGFloat = 28
     private static let biggestChat: CGFloat = 36, biggestQuestion: CGFloat = 96
-    private static let lineRatio: CGFloat = 1.3
+    /// The smallest words of the audience screen\u{2019}s bubbles, and an own layout\u{2019}s largest.
+    static let chatFloor: CGFloat = 22, chatCeiling: CGFloat = 28
+    static let lineRatio: CGFloat = 1.3
 
     /// The newest message at the foot, whole messages only: the oldest that does not fit is left out. A newest
     /// message too long for the card on its own is cut with an ellipsis. Nil with nothing to show.
@@ -65,266 +69,7 @@ enum RoomPanelArt {
         return rows.isEmpty ? nil : card.image
     }
 
-    /// The audience screen\u{2019}s messages as pieces, one a message, where they move (`RoomChatFlow`): bubbles as the
-    /// app\u{2019}s chat has them. The recording\u{2019}s card above is another drawing.
-    struct ChatPieces {
-        var items: [RoomChatFlow.Item] = []
-        /// By id; a person\u{2019}s circle by its own (`Item.face`). Each is the area\u{2019}s width.
-        var images: [String: CGImage] = [:]
-        /// Where they rest, in the card\u{2019}s pixels from its lower left.
-        var area = CGRect.zero
-    }
-
-    /// An own layout\u{2019}s card.
-    static func chatPieces(_ lines: [RoomPanelLine], size: CGSize) -> ChatPieces? {
-        guard let card = Card(size) else { return nil }
-        let text = min(max((card.width * 0.035).rounded(), smallest), biggestChat)
-        var out = bubbles(lines, area: card.inner.size, text: text, name: text,
-                          quote: max((text * 0.85).rounded(), 24), most: .max)
-        out?.area = card.inner
-        return out
-    }
-
-    /// `area`: where they rest; `text`, `name`, `quote`: sizes in its pixels; `most`: a message\u{2019}s lines. With `grow`
-    /// the words are up to that much larger where all of them still fit and no more of them are cut.
-    static func bubbles(_ lines: [RoomPanelLine], area: CGSize, text: CGFloat, name: CGFloat, quote: CGFloat,
-                        most: Int, grow: CGFloat = 1) -> ChatPieces? {
-        let said = lines.filter { !tidy($0.text).isEmpty }
-        let area = CGSize(width: area.width.rounded(.down), height: area.height.rounded(.down))
-        guard !said.isEmpty, area.width >= 40, area.height >= 30, area.width <= 4096, area.height <= 4096 else { return nil }
-        func set(_ size: CGFloat) -> (pieces: ChatPieces, cut: Int) {
-            bubbleRows(said, area: area, text: size, name: name, quote: quote, most: most)
-        }
-        var made = set(text)
-        var size = (text * grow).rounded()
-        while size > text {
-            let big = set(size)
-            if big.pieces.items.count == made.pieces.items.count && made.pieces.items.count == said.count && big.cut <= made.cut {
-                made = big
-                break
-            }
-            size -= 2
-        }
-        return made.pieces.items.isEmpty ? nil : made.pieces
-    }
-
-    private static func bubbleRows(_ said: [RoomPanelLine], area: CGSize, text: CGFloat, name: CGFloat, quote: CGFloat,
-                                   most: Int) -> (pieces: ChatPieces, cut: Int) {
-        var out = ChatPieces()
-        out.area = CGRect(origin: .zero, size: area)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (out, 0) }
-        let k = text / RoomBubble.body
-        func scaled(_ v: CGFloat) -> CGFloat { (v * k).rounded() }
-        let lineHeight = ceil(text * lineRatio)
-        // Very narrow: the bubble takes the width and less round its words, so they are not broken.
-        let tight = area.width < 10 * text
-        let padX = tight ? scaled(RoomBubble.across / 2) : scaled(RoomBubble.across)
-        let padY = max(min(scaled(RoomBubble.down), ((area.height - lineHeight) / 2).rounded(.down)), 0)
-        let side = min(scaled(RoomBubble.face), lineHeight + 2 * padY)
-        // A narrow part: the circle goes first, then the name.
-        let faces = said.contains { $0.circle != nil } && area.width - side - scaled(RoomBubble.beside) - 2 * padX >= 6 * text
-        let gutter = faces ? side + scaled(RoomBubble.beside) : 0
-        let widest = tight ? area.width - gutter : min((area.width * RoomBubble.widest).rounded(.down), area.width - gutter)
-        let named = area.width >= 5 * text
-        // Whose run each is, over all of them, so the circle keeps its name when the oldest leaves.
-        var runs: [String] = []
-        for (index, line) in said.enumerated() {
-            let goesOn = index > 0 && RoomChatFlow.continues(line.name, line.at, after: (said[index - 1].name, said[index - 1].at))
-            runs.append(goesOn ? runs[index - 1] : line.id)
-        }
-        func piece(_ height: CGFloat) -> CGContext? {
-            CGContext(data: nil, width: Int(area.width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        }
-        var foot: CGFloat = 0, gap: CGFloat = 0, cuts = 0
-        var circled: Set<String> = []
-        for (index, message) in said.enumerated().reversed() {
-            // `gap` is the newer one\u{2019}s, between the two.
-            let free = area.height - foot - gap
-            var goesOn = index > 0 && runs[index - 1] == runs[index]
-            var bubble = Bubble(message, width: widest, text: text, quote: quote, most: most, free: free, k: k,
-                                padX: padX, padY: padY)
-            // The oldest in view says who it is, whoever came before it.
-            if goesOn, free - (bubble?.height ?? 0) - scaled(RoomBubble.within) < lineHeight + 2 * padY { goesOn = false }
-            var label = named && !goesOn ? RoomChatRules.firstName(tidy(message.name).replacingOccurrences(of: "\n", with: " ")) : ""
-            var labelHeight = label.isEmpty ? 0 : ceil(name * lineRatio) + scaled(RoomBubble.within)
-            if !label.isEmpty {
-                bubble = Bubble(message, width: widest, text: text, quote: quote, most: most, free: free - labelHeight, k: k,
-                                padX: padX, padY: padY)
-                // The newest alone keeps its words where there is no room for the name over them.
-                if bubble == nil, out.items.isEmpty {
-                    (label, labelHeight) = ("", 0)
-                    bubble = Bubble(message, width: widest, text: text, quote: quote, most: most, free: free, k: k,
-                                    padX: padX, padY: padY)
-                }
-            }
-            // Older ones are left out whole. Only the newest, alone, is cut for want of room.
-            guard var made = bubble, !made.short || out.items.isEmpty else { break }
-            made.x = gutter
-            let height = labelHeight + made.height
-            guard height <= free, let context = piece(height) else { break }
-            let card = Card(context, width: area.width, inner: CGRect(x: 0, y: 0, width: area.width, height: height))
-            if !label.isEmpty {
-                card.draw(one(label, size: name, weight: 600, colour: ink, width: area.width - gutter, rightward: false),
-                          top: height, lineHeight: ceil(name * lineRatio), rightward: false, from: gutter)
-            }
-            made.draw(card)
-            out.images[message.id] = context.makeImage()
-            var face: String?
-            if faces, let circle = message.circle, !circled.contains(runs[index]), let context = piece(side) {
-                circled.insert(runs[index])
-                face = "face:" + runs[index]
-                Card(context, width: area.width, inner: .zero)
-                    .draw(circle, fill: light(message.tint), at: CGRect(x: 0, y: 0, width: side, height: side))
-                out.images["face:" + runs[index]] = context.makeImage()
-            }
-            foot += gap + height
-            gap = scaled(goesOn ? RoomBubble.within : RoomBubble.between)
-            out.items.insert(.init(id: message.id, height: height, gap: gap, face: face), at: 0)
-            if made.cut { cuts += 1 }
-            if made.short { break }
-        }
-        return (out, cuts)
-    }
-
-    /// One message\u{2019}s bubble: the quote and the words, or emoji alone without one.
-    private struct Bubble {
-        private(set) var height: CGFloat = 0
-        /// Words were left out, and `short`: for want of room, not by the limit of lines.
-        private(set) var cut = false, short = false
-        var x: CGFloat = 0
-        private var width: CGFloat = 0
-        private var lines: [CTLine] = []
-        private var block: Quote?
-        private let lineHeight: CGFloat, padX: CGFloat, padY: CGFloat, corner: CGFloat, out: CGFloat
-        private let rightward: Bool, bare: Bool, mine: Bool
-
-        /// Nil where not one line fits in `free`.
-        init?(_ message: RoomPanelLine, width widest: CGFloat, text: CGFloat, quote: CGFloat, most: Int, free: CGFloat,
-              k: CGFloat, padX: CGFloat, padY: CGFloat) {
-            let words = RoomPanelArt.tidy(message.text)
-            let emoji = message.quote == nil && RoomChatRules.isEmojiOnly(words)
-            let size = emoji ? (text * RoomBubble.emoji / RoomBubble.body).rounded() : text
-            bare = emoji
-            mine = message.mine && !emoji
-            rightward = RoomPanelArt.isRightToLeft(words)
-            lineHeight = ceil(size * RoomPanelArt.lineRatio)
-            self.padX = emoji ? 0 : padX
-            out = (RoomBubble.quoteOut * k).rounded()
-            corner = (RoomBubble.corner * k).rounded()
-            block = Quote(message, width: widest - 2 * out, size: quote, k: k)
-            // The newest keeps its words over its quote where there is no room for both.
-            if let has = block, free < has.height + 3 * out + lineHeight { block = nil }
-            self.padY = emoji ? 0 : block == nil ? padY : out
-            let fixed = (block.map { out + $0.height } ?? 0) + 2 * self.padY
-            let fit = Int(max((free - fixed) / lineHeight, 0).rounded(.down))
-            guard fit > 0, widest > 2 * self.padX else { return nil }
-            let colour = mine ? RoomPanelArt.white : RoomPanelArt.ink
-            let room = widest - 2 * self.padX
-            var set = RoomPanelArt.wrap(words, size: size, weight: 450, colour: colour, width: room, most: min(fit, most),
-                                        rightward: rightward)
-            guard !set.lines.isEmpty else { return nil }
-            if set.cut {
-                cut = true
-                short = fit < most
-                set.lines[set.lines.count - 1] = RoomPanelArt.shortened(set.lines.last!, words: words, size: size, weight: 450,
-                                                                       colour: colour, width: room, rightward: rightward)
-            }
-            lines = set.lines
-            block?.colour(mine: mine)
-            let longest = lines.map { RoomPanelArt.wide($0) }.max() ?? 0
-            var wanted = longest + 2 * self.padX
-            if let block { wanted = max(wanted, block.wanted + 2 * out, (RoomBubble.narrowest * k).rounded()) }
-            width = min(ceil(wanted), widest)
-            height = fixed + CGFloat(lines.count) * lineHeight
-        }
-
-        func draw(_ card: Card) {
-            let rect = CGRect(x: x, y: 0, width: width, height: height)
-            if !bare {
-                let radius = min(corner, height / 2, width / 2)
-                card.context.setFillColor(mine ? RoomPanelArt.act : RoomPanelArt.white)
-                card.context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
-                card.context.fillPath()
-            }
-            var top = height - padY
-            if let block {
-                let inside = CGRect(x: rect.minX + out, y: height - out - block.height, width: width - 2 * out, height: block.height)
-                block.draw(card, in: inside)
-                top = inside.minY - padY
-            }
-            for line in lines {
-                card.draw(line, top: top, lineHeight: lineHeight, rightward: rightward,
-                          from: rightward ? rect.maxX - padX - RoomPanelArt.wide(line) : rect.minX + padX)
-                top -= lineHeight
-            }
-        }
-    }
-
-    /// The quoted message inside a bubble: a bar in that person\u{2019}s colour, the name and up to two lines.
-    private struct Quote {
-        private(set) var height: CGFloat = 0
-        private(set) var wanted: CGFloat = 0
-        private let name: String?, words: String, size: CGFloat, width: CGFloat, tint: RoomTint
-        private let lineHeight: CGFloat, leading: CGFloat, down: CGFloat, corner: CGFloat, bar: CGFloat
-        private var lines: [(line: CTLine, rightward: Bool)] = []
-        private var mine = false
-
-        init?(_ message: RoomPanelLine, width: CGFloat, size: CGFloat, k: CGFloat) {
-            guard let quote = message.quote else { return nil }
-            let quoted = RoomChatQuoted(quote)
-            (name, words, tint) = (quoted.name, RoomPanelArt.tidy(quoted.words), message.quoteTint)
-            self.size = size
-            lineHeight = ceil(size * RoomPanelArt.lineRatio)
-            leading = (RoomBubble.quoteLeading * k).rounded()
-            down = (RoomBubble.quoteDown * k).rounded()
-            corner = (RoomBubble.quoteCorner * k).rounded()
-            bar = max((RoomBubble.quoteBar * k).rounded(), 2)
-            self.width = width - leading - (RoomBubble.quoteTrailing * k).rounded()
-            guard self.width >= size else { return nil }
-            colour(mine: false)
-            guard !lines.isEmpty else { return nil }
-            height = CGFloat(lines.count) * lineHeight + 2 * down
-            wanted = (lines.map { RoomPanelArt.wide($0.line) }.max() ?? 0) + leading + (RoomBubble.quoteTrailing * k).rounded()
-        }
-
-        mutating func colour(mine: Bool) {
-            self.mine = mine
-            let colour = mine ? RoomPanelArt.white : RoomPanelArt.ink
-            let rightward = RoomPanelArt.isRightToLeft(words)
-            var set = RoomPanelArt.wrap(words, size: size, weight: 450, colour: colour, width: width, most: 2, rightward: rightward)
-            guard !set.lines.isEmpty else { lines = []; return }
-            if set.cut {
-                set.lines[set.lines.count - 1] = RoomPanelArt.shortened(set.lines.last!, words: words, size: size, weight: 450,
-                                                                       colour: colour, width: width, rightward: rightward)
-            }
-            lines = set.lines.map { ($0, rightward) }
-            if let name {
-                lines.insert((RoomPanelArt.one(name, size: size, weight: 700, colour: colour, width: width, rightward: false), false),
-                             at: 0)
-            }
-        }
-
-        func draw(_ card: Card, in block: CGRect) {
-            let radius = min(corner, block.height / 2)
-            card.context.saveGState()
-            card.context.addPath(CGPath(roundedRect: block, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            card.context.clip()
-            card.context.setFillColor(mine ? RoomPanelArt.white.copy(alpha: 0.14)! : RoomPanelArt.hex(0xF5F2EC))
-            card.context.fill(block)
-            card.context.setFillColor(mine ? RoomPanelArt.light(tint) : RoomPanelArt.dark(tint))
-            card.context.fill(CGRect(x: block.minX, y: block.minY, width: bar, height: block.height))
-            card.context.restoreGState()
-            var y = block.maxY - down
-            for (line, rightward) in lines {
-                card.draw(line, top: y, lineHeight: lineHeight, rightward: rightward,
-                          from: rightward ? block.maxX - leading - RoomPanelArt.wide(line) : block.minX + leading)
-                y -= lineHeight
-            }
-        }
-    }
-
-    private static func wide(_ line: CTLine) -> CGFloat {
+    static func wide(_ line: CTLine) -> CGFloat {
         ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line)))
     }
 
@@ -535,7 +280,7 @@ enum RoomPanelArt {
 
     // MARK: The card
 
-    private struct Card {
+    struct Card {
         let context: CGContext
         let width: CGFloat
         /// Where words may go: clear of a rounded part's corners.
@@ -604,7 +349,7 @@ enum RoomPanelArt {
 
     // MARK: Words
 
-    private struct Wrapped {
+    struct Wrapped {
         var lines: [CTLine] = []
         /// Words were left over.
         var cut = false
@@ -627,7 +372,7 @@ enum RoomPanelArt {
     }
 
     /// At most `most` lines, broken between words, and inside a word (a long link) only where one is wider than a line.
-    private static func wrap(_ text: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat, most: Int,
+    static func wrap(_ text: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat, most: Int,
                              rightward: Bool) -> Wrapped {
         let string = attributed(text, size: size, weight: weight, colour: colour, rightward: rightward)
         let setter = CTTypesetterCreateWithAttributedString(string)
@@ -649,15 +394,15 @@ enum RoomPanelArt {
     }
 
     /// One line, cut with an ellipsis where it is too wide.
-    private static func one(_ text: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat, rightward: Bool) -> CTLine {
+    static func one(_ text: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat, rightward: Bool) -> CTLine {
         let line = CTLineCreateWithAttributedString(attributed(text, size: size, weight: weight, colour: colour, rightward: rightward))
         let dots = CTLineCreateWithAttributedString(attributed("\u{2026}", size: size, weight: weight, colour: colour, rightward: rightward))
         return CTLineCreateTruncatedLine(line, Double(width), .end, dots) ?? line
     }
 
     /// The last line that fits, saying there is more.
-    private static func shortened(_ line: CTLine, words: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat,
-                                  rightward: Bool) -> CTLine {
+    static func shortened(_ line: CTLine, words: String, size: CGFloat, weight: CGFloat, colour: CGColor, width: CGFloat,
+                                  rightward: Bool, wholeWords: Bool = false) -> CTLine {
         let range = CTLineGetStringRange(line)
         var kept = (words as NSString).substring(with: NSRange(location: range.location, length: range.length))
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -665,12 +410,17 @@ enum RoomPanelArt {
             let made = CTLineCreateWithAttributedString(attributed(kept + "\u{2026}", size: size, weight: weight, colour: colour,
                                                                    rightward: rightward))
             if kept.isEmpty || CGFloat(CTLineGetTypographicBounds(made, nil, nil, nil)) <= width { return made }
-            kept.removeLast()   // a whole character, so an emoji is never halved
+            // Back to the word before; inside a word only where one fills the line.
+            if wholeWords, let space = kept.lastIndex(where: \.isWhitespace) {
+                kept = String(kept[..<space]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                kept.removeLast()   // a whole character, so an emoji is never halved
+            }
         }
     }
 
     /// No space at the ends and no run of empty lines; far more than any card could hold is not looked at.
-    private static func tidy(_ text: String) -> String {
+    static func tidy(_ text: String) -> String {
         var out = String(text.prefix(4000)).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         while out.contains("\n\n") { out = out.replacingOccurrences(of: "\n\n", with: "\n") }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -688,15 +438,15 @@ enum RoomPanelArt {
 
     // MARK: Colours (the rooms' tokens; `Brand` is SwiftUI's)
 
-    private static func hex(_ value: Int) -> CGColor {
+    static func hex(_ value: Int) -> CGColor {
         CGColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
                 blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    private static let ink = hex(0x0E2416)     // --ink
+    static let ink = hex(0x0E2416)     // --ink
     private static let faint = hex(0x5A6A5E)   // --muted
     private static let talkingGreen = hex(0x2F6118)   // --live-text
-    private static let act = hex(0x00401C), white = hex(0xFFFFFF)
+    static let act = hex(0x00401C), white = hex(0xFFFFFF)
 
     /// The audience screen\u{2019}s chat card: the sand, or a shade darker on a sand page so that it is seen.
     static func chatGround(onSand: Bool) -> CGColor { hex(onSand ? 0xE9E5D9 : 0xF5F2EC) }

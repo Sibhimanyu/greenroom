@@ -27,7 +27,7 @@ MainActor.assumeIsolated {
     @MainActor func bar(_ name: String, _ model: RoomModel) {
         draw(name, VStack {
             Spacer()
-            SharingBar(model: model, actions: RoomActions(), picture: Color.black, setSmall: { _ in }).padding(.bottom, 26)
+            SharingBar(model: model, actions: RoomActions(), setSmall: { _ in }).padding(.bottom, 26)
         }.frame(maxWidth: .infinity, maxHeight: .infinity), size: size)
     }
     bar("bar-rest", sharing)
@@ -40,7 +40,6 @@ MainActor.assumeIsolated {
     bar("bar-drawing", drawing)
     var dialog = sample("room-remote-people")
     dialog.sheet = .close
-    draw("ask-in-room", CloseRoomSheet(model: dialog, actions: RoomActions()), size: CGSize(width: 640, height: 360))
 
     let rows = RoomGMenu.rows(sharing: true, open: {}, stopShare: {}, end: {})
     RoomsMenus.shared.show(name: "The small G", rows: rows, from: CGRect(x: 32, y: 32, width: 0, height: 0))

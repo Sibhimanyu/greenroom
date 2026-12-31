@@ -157,19 +157,13 @@ final class RoomCallEndTests: XCTestCase {
 
     private func model() -> RoomModel { RoomModel(room: SavedRoom(name: "Hall")) }
 
-    func testTheWarningTakesTheHouseNoticeAndTheBar() {
+    func testTheWarningComesBeforeNewsAndTheCallOnAgainIsOffered() {
         var m = model()
         m.callEnding = RoomCallEnding(text: "soon", press: .tell)
         m.toast = RoomToast(text: "news", button: "OK")
-        XCTAssertEqual(RoomNotice.current(m), .callEnding(RoomCallEnding(text: "soon", press: .tell)))
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .callEnding(RoomCallEnding(text: "soon", press: .tell)))
-    }
-
-    func testTheCallIsOnAgain() {
-        var m = model()
-        m.callOnAgain = true
-        XCTAssertEqual(RoomNotice.current(m), .callOnAgain)
-        XCTAssertEqual(RoomBarCard.current(m, seenQuestions: []), .callOnAgain)
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.title, "soon")
+        (m.callEnding, m.callOnAgain) = (nil, true)
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.title, RoomCallWords.onAgain)
     }
 
     // MARK: Who can see your screen

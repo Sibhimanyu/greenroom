@@ -456,8 +456,8 @@ enum RoomAudienceRules {
     /// Only what was written to everyone: never a private line, never a file, and only since it was put up.
     static func screenLines(_ lines: [RoomChatLine], before: Set<String>, removed: Set<String>) -> [RoomChatLine] {
         // Kept off first, so a quote cannot bring one back.
-        // A picture or video is said, never drawn.
-        RoomOpenChat.lines(lines.map(RoomChatRules.said).filter {
+        // A picture or video is said, and drawn once its still is here.
+        RoomOpenChat.lines(lines.map(RoomChatRules.onScreen).filter {
             $0.file == nil && !$0.quiet && !before.contains($0.id) && !removed.contains($0.id)
         })
     }

@@ -37,6 +37,8 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
         set { lock.lock(); held = newValue; lock.unlock() }
     }
     private var lastSent: TimeInterval = -.infinity
+    /// When ours was last given to Zoom, until it asks for its sound (for the log).
+    private var givenAt: TimeInterval?
     private var lostHandler: ((String) -> Void)?
     private var inputMovedHandler: (() -> Void)?
 
@@ -173,6 +175,9 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
         old?.stop()
     }
 
+    /// Ours is about to be given to Zoom.
+    func noteGiven() { lock.lock(); givenAt = ProcessInfo.processInfo.systemUptime; lock.unlock() }
+
     // MARK: ZoomSDKVirtualAudioMicDelegate
 
     func onMicInitialize(_ rawdataSender: ZoomSDKAudioRawDataSender?) {
@@ -180,7 +185,12 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
         onTaken?()
         Self.note("Zoom set up our microphone (sender \(rawdataSender == nil ? "MISSING" : "present")).")
     }
-    func onMicStartSend() { lock.lock(); stale = false; lock.unlock(); core.setSending(true); Self.note("Zoom asked for the microphone.") }
+    func onMicStartSend() {
+        lock.lock(); stale = false; let since = givenAt; givenAt = nil; lock.unlock()
+        core.setSending(true)
+        let after = since.map { " after \(Int((ProcessInfo.processInfo.systemUptime - $0) * 1000)) ms" } ?? ""
+        Self.note("Zoom asked for the microphone\(after).")
+    }
     func onMicStopSend() { core.setSending(false); Self.note("Zoom stopped asking for the microphone (muted or the meeting ended).") }
     func onMicUninitialized() { lock.lock(); sender = nil; lock.unlock(); core.setSending(false); onLetGo?() }
 }

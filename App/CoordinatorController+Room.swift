@@ -330,7 +330,9 @@ extension CoordinatorController {
         roomSoundRetryTask?.cancel()
         roomSoundRetryTask = nil
         roomSoundRetry = RoomRetry()
+        roomSoundTries = RoomSoundTries()
         roomSharedSoundOut = false
+        roomSharedSoundStopped = false
         roomGuestsCannotHear = false
         // However the room closed, its second camera closes with it.
         let secondWasShown = roomSecond.shown != nil

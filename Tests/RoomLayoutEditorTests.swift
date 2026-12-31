@@ -26,7 +26,7 @@ final class RoomLayoutEditorTests: XCTestCase {
         let store = SampleRoomStore()
         XCTAssertNil(store.actions.editedLayout())
         let layout = RoomOwnLayout(name: "My talk", parts: [part("screen", .screen, 0, 0, 1, 1)])
-        store.actions.editLayout(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1,
+        store.actions.editLayout(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .recording,
                                        secondCamera: false, pictures: []))
         XCTAssertEqual(store.actions.editedLayout(), layout.id)
     }
@@ -41,7 +41,7 @@ final class RoomLayoutEditorTests: XCTestCase {
 
     @MainActor func testTheEditorsKeysPassOnUnderAQuestion() {
         let layout = RoomOwnLayout(name: "My talk", parts: [part("screen", .screen, 0, 0, 1, 1)])
-        let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1,
+        let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .recording,
                                                 secondCamera: false, pictures: []))
         XCTAssertTrue(model.takesKeys(menuOpen: false))
         XCTAssertFalse(model.takesKeys(menuOpen: true))
@@ -55,7 +55,7 @@ final class RoomLayoutEditorTests: XCTestCase {
     @MainActor func testEveryPressAsksForTheEditorAgain() {
         let door = RoomLayoutDoor()
         let layout = RoomOwnLayout(name: "My talk", parts: [part("screen", .screen, 0, 0, 1, 1)])
-        let request = RoomLayoutEditRequest.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1,
+        let request = RoomLayoutEditRequest.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .recording,
                                                  secondCamera: false, pictures: [])
         door.open(request)
         let first = door.editor
@@ -270,14 +270,14 @@ final class RoomLayoutEditorTests: XCTestCase {
 
     func testWhatTheEditorStartsFrom() {
         let kept = RoomOwnLayout(id: "k", name: "My layout", parts: [part("me", .me, 0.1, 0.1, 0.5, 0.5)])
-        let made = RoomLayoutEditRequest.make(.make(.auto), room: UUID(), own: [kept], screen: true, others: 1)
+        let made = RoomLayoutEditRequest.make(.make(.auto), room: UUID(), own: [kept], screen: true, others: 1, place: .recording)
         XCTAssertTrue(made.isNew)
         XCTAssertEqual(made.layout.name, "Screen + speaker + me")
         XCTAssertEqual(made.layout.parts.compactMap(\.known), [.screen, .talking, .me])
-        let copy = RoomLayoutEditRequest.make(.copy(.justMe, "Just me"), room: UUID(), own: [kept], screen: true, others: 1)
+        let copy = RoomLayoutEditRequest.make(.copy(.justMe, "Just me"), room: UUID(), own: [kept], screen: true, others: 1, place: .recording)
         XCTAssertEqual(copy.layout.name, "Me only")
         XCTAssertEqual(copy.layout.parts.compactMap(\.known), [.me])
-        let edit = RoomLayoutEditRequest.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1)
+        let edit = RoomLayoutEditRequest.make(.edit(kept), room: UUID(), own: [kept], screen: true, others: 1, place: .recording)
         XCTAssertFalse(edit.isNew)
         XCTAssertEqual(edit.layout, kept)
     }
@@ -285,16 +285,15 @@ final class RoomLayoutEditorTests: XCTestCase {
     /// Opened for the audience screen: a copy of a set of parts, with the code kept and offered in Add.
     func testWhatTheAudienceEditorStartsFrom() {
         let made = RoomLayoutEditRequest.make(.audience([.sharedScreen, .chat, .code], "Screen + chat"), room: UUID(),
-                                              own: [], screen: true, others: 1, forAudience: true)
+                                              own: [], screen: true, others: 1, place: .audience)
         XCTAssertTrue(made.isNew && made.forAudience)
         XCTAssertEqual(Set(made.layout.parts.compactMap(\.known)), [.screen, .chat, .code])
         XCTAssertEqual(made.layout.name, "Screen + chat copy")
         XCTAssertNotEqual(made.layout.id, RoomAudienceLayouts.followID, "a layout of its own, not the followed one")
         // Nothing lit: still something to start from.
-        let empty = RoomLayoutEditRequest.make(.audience([]), room: UUID(), own: [], screen: true, others: 1,
-                                               forAudience: true)
+        let empty = RoomLayoutEditRequest.make(.audience([]), room: UUID(), own: [], screen: true, others: 1, place: .audience)
         XCTAssertEqual(empty.layout.parts.compactMap(\.known), [.screen])
-        let recording = RoomLayoutEditRequest.make(.make(.auto), room: UUID(), own: [], screen: true, others: 1)
+        let recording = RoomLayoutEditRequest.make(.make(.auto), room: UUID(), own: [], screen: true, others: 1, place: .recording)
         XCTAssertFalse(recording.forAudience)
         XCTAssertFalse(recording.layout.addable(secondCamera: false).contains(.code))
         XCTAssertTrue(empty.layout.addable(secondCamera: false, audience: true).contains(.code))
@@ -341,13 +340,12 @@ final class RoomLayoutEditorTests: XCTestCase {
     func testTheCanvasTakesTheAudienceScreensShape() {
         let room = UUID()
         let wide: CGFloat = 16.0 / 10
-        let recording = RoomLayoutEditRequest.make(.make(.auto), room: room, own: [], screen: true, others: 1, shape: wide)
+        let recording = RoomLayoutEditRequest.make(.make(.auto), room: room, own: [], screen: true, others: 1, place: .recording, shape: wide)
         XCTAssertEqual(recording.canvasShape, 16.0 / 9)
         XCTAssertEqual(recording.shaped(wide, openRoom: room).canvasShape, 16.0 / 9)
         XCTAssertNil(recording.drawn(recording.layout).canvasShape)
 
-        let asked = RoomLayoutEditRequest.make(.audience([.sharedScreen, .chat]), room: room, own: [], screen: true, others: 1,
-                                               forAudience: true)
+        let asked = RoomLayoutEditRequest.make(.audience([.sharedScreen, .chat]), room: room, own: [], screen: true, others: 1, place: .audience)
         XCTAssertEqual(asked.canvasShape, 16.0 / 9, "no screen known")
         XCTAssertEqual(asked.shaped(wide, openRoom: UUID()).canvasShape, 16.0 / 9, "another room\u{2019}s settings")
         let shaped = asked.shaped(wide, openRoom: room)

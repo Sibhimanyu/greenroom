@@ -5,6 +5,7 @@ final class RoomPromptTests: XCTestCase {
     /// As drawn: the words, then g (green), r (red), o (a second thing) or w (the way out). `returns` nil: nothing.
     private let expected: [(id: String, title: String, presses: String, returns: String?)] = [
         ("discard-layout", "Discard changes?", "Discard:r|Cancel:w", "Cancel"),
+        ("reset-layouts", "Reset layouts?", "Reset layouts:r|Cancel:w", "Cancel"),
         ("leave-making", "Discard this room?", "Discard:r|Cancel:w", "Cancel"),
         ("leave-changes", "Discard changes?", "Discard:r|Cancel:w", "Cancel"),
         ("questions-off", "Turn questions off?", "Turn off:r|Cancel:w", "Cancel"),

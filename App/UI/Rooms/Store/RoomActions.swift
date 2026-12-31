@@ -87,6 +87,8 @@ struct RoomSetupActions {
     var callCameras: (RoomCallCameras) -> Void = { _ in }
     var onePicture: (Bool) -> Void = { _ in }
     var pictureLayout: (String?) -> Void = { _ in }
+    /// "Reset layouts": asks first.
+    var resetLayouts: () -> Void = {}
     var mic: (String?) -> Void = { _ in }
     var speaker: (String?) -> Void = { _ in }
     var extraMic: (String, Bool) -> Void = { _, _ in }
@@ -126,6 +128,8 @@ enum RoomUnsaved { case layout, builder, draft, builderLayout }
 
 struct RoomActions {
     var own = RoomOwnActions()
+    /// The open room\u{2019}s "Reset layouts"; asks first.
+    var resetLayouts: () -> Void = {}
     /// Old reports, and what was made before signing in.
     var after = RoomAfterActions()
     /// The layout editor, from the Recording panel or Room settings.
@@ -452,7 +456,6 @@ struct RoomActions {
     /// The panel\u{2019}s X: the recording keeps its own layout.
     var closeRecordingPanel: () -> Void = {}
     /// The door card\u{2019}s X: whoever waits keeps waiting.
-    var closeDoor: () -> Void = {}
 
     // MARK: Someone to help, invited by email (day 9)
     var sendInvite: (String) -> Void = { _ in }

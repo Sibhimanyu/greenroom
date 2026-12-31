@@ -25,8 +25,6 @@ struct RoomViewChoice: Equatable {
     var alwaysIncludeMe = false
     /// The recording has a layout of its own. Off: it is Auto, one picture with your view, whatever was picked.
     var separate = false
-    /// The count down is running: the host\u{2019}s own window moves into the recording\u{2019}s layout.
-    var peek = false
     /// The screen on the stage is this other laptop\u{2019}s: the sentence names them, not you.
     var laptop: String?
     /// It was put up while a guest was sharing: it is drawn in front of theirs.

@@ -427,7 +427,24 @@ The app is the other half of this system. Keep it aligned.
   inside a Greenroom window. Non-activating, over the menu bar, on all Spaces.
   The upload prompt's glyph and button are the app green (no marker for what leaves the Mac, 2026-12-18).
   Rules and sizes: `IslandQueue`, `IslandRules`, `NotchGeometry` in
-  `App/UI/NotchStatusRules.swift`; drawing in `App/UI/NotchStatusController.swift`.
+  `App/UI/NotchStatusRules.swift`; drawing in `App/UI/NotchPillView.swift`.
+- **The island with a room open (2026-12-31):** black in both appearances
+  (`Brand.island`), the rooms' own faces, white words, the second line
+  `Brand.islandMuted`, an icon in a round chip. Honey asks for attention; red is
+  only recording and destructive presses. Buttons are pills: white fill with ink
+  words for the main one, `Brand.islandButton` for the rest. It grows out of the
+  notch, flush top centred; without a notch it is a black capsule 6pt under the
+  menu bar, gone when there is nothing to say. Everything that happens by itself
+  is said here and nowhere else, one at a time: news about 3s with no OK button
+  (longer while pointed at or read aloud), a question until it is answered, an
+  urgent problem before everything. Choices grow downward, at most three rows,
+  the last "More". A second line at 360pt wide; more opens on a press. The count
+  down is here only: red dot, "Recording in", 3 2 1, Cancel, and when the take's
+  picture differs a 420pt card with that picture and "This will be recorded".
+  Never takes keyboard focus, never on a display the people see, left out of
+  captures, same springs, Reduce Motion fades. What the person opened themselves
+  (menus, Share choices, "End?" questions) does not move here. Code:
+  `App/UI/RoomsIslandView.swift`, `IslandCardRules.swift`, `IslandShape.swift`.
 - **Glass:** floating controls, HUDs, banners, toasts and pills (anything that
   floats over content) use `.greenroomGlass(in:interactive:)` from
   `App/UI/Glass.swift`: real Liquid Glass (`glassEffect`) on macOS 26, a
@@ -725,6 +742,8 @@ Ranked by user-visible impact. None of these block anything today.
 | 2026-12-18 | The app stops marking what leaves the Mac; sharing gets one modal and solid cards | Owner: the amber "Leaves this Mac" lines, tags and hosted-service badges were noise and unreadable on glass over a video. Removed everywhere in the app (Share chooser, Share modal, YouTube sheet, Stage console, Questions, Screenroom settings); the island's upload prompt is green. Amber remains for warnings and connection trouble. The Share chooser, Share modal and confirmations sit on solid window-background surfaces with full-contrast text, never glass over a picture. Supersedes the "amber = leaves your Mac" rule and the 2026-11-13 and 2026-09-18 rows that rely on it. | 
 | 2026-12-22 | Background progress lives in the toolbar's Activity button, in words ("Uploading 69%"); nothing floats over the page | The owner found the bottom bar blocking (it covered Move to Trash and Deselect) and the up-and-down arrows unclear; they are also our Sort icon |
 | 2026-12-24 | Greenroom Rooms takes the web app's look: Mona Sans, white and sand, one honey card, deep-green pills, photo cards, light only, with an opening that settles the hall photo into its card ("Greenroom Rooms") | The owner disliked the olive, small-boxed design and approved `plans/rooms/look/` |
+| 2026-12-31 | With a room open, everything that happens by itself is said on a black island at the top of the screen (a pill without a notch), and nowhere else: notices, the door, the display question, the recording count down. Supersedes the white rooms card under the menu bar | The user's decision: notices out of the toolbar got lost; "i like that style better ... dynamic island type", and "background should still be black" |
+| 2026-12-31 | In a room, End and Stop recording confirm where they were pressed: the whole toolbar (or the header row for Back, or the menu bar card’s row) becomes the question, the red confirm lies under the pointer and its red drains right to left over 6 s (`Brand.redFull` over `Brand.redDrained`, white words on both). No dialog | The user: "as soon as we press it, that same button turns into a countdown as a confirmation", as in the old app, rather than moving the mouse to a separate dialog. Running out, Esc, "Keep going" or a press elsewhere puts the row back; nothing ever ends by itself. A press in the first 0.4 s is ignored; Return never confirms; the same shortcut again does. 20 s with VoiceOver; with Reduce Motion the red steps each second. Window close, Command-Q and the other questions are unchanged |
 
 ### Web app redesign (approved mockups, 2026-12-21)
 

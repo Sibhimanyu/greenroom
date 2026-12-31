@@ -105,7 +105,7 @@ MainActor.assumeIsolated {
         m.iAmSharing = true
         return AnyView(VStack {
             Spacer()
-            SharingBar(model: m, actions: RoomActions(), picture: SamplePicture(model: m)).padding(.bottom, 26)
+            SharingBar(model: m, actions: RoomActions()).padding(.bottom, 26)
         }.frame(maxWidth: .infinity))
     }
     both("first-welcome") { AnyView(RoomsSetupView(flow: RoomsSetupFlow(progress: RoomsSetupProgress(), facts: RoomsSetupFacts()), name: "Maya\u{2019}s room")) }

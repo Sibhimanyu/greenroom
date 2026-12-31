@@ -2,22 +2,23 @@
 // One recording (/rooms/recording/) in headless Chrome, light and dark, laptop and phone: the owner sending it, somebody
 // it was sent to, still uploading, not found and signed out; then the player, its marks and reactions, its keys and the Send
 // panel. A stand-in service answers; every name is made up. Not part of the server tests:
-//   node server/questions/test/walk/rooms-recording-walk.js [states|player]   (WALK_SHOTS=<folder> keeps pictures)
+//   node server/questions/test/walk/rooms-recording-walk.js [states|player|shapes]   (WALK_SHOTS=<folder> keeps pictures)
 const fs = require('node:fs'), path = require('node:path');
 const { start, wait } = require('./chrome');
+const { clips } = require('./clips');
 
 const shots = process.env.WALK_SHOTS ? path.resolve(process.env.WALK_SHOTS) : '';
 const failures = [];
-let checked = 0, browser, mode = 'owner', shared = [], calls = [], anyOn = false, preview = null;
+let checked = 0, browser, mode = 'owner', shared = [], calls = [], anyOn = false, preview = null, made = {};
 
 const now = Date.now(), DAY = 86400000;
 const person = (email, role, canEdit) => ({ email, role: role || 'invited', canEdit: !!canEdit });
 const detail = () => {
   const view = mode === 'viewer', up = mode === 'uploading';
   return {
-    session: { id: '7', state: 'ended', title: 'Book reading', started: now - DAY, ended: now - DAY + 42 * 60000, rev: 1, youtubeId: '', owner: { name: 'Ada Lane' },
-      hasPackage: !up, canEdit: !view, you: { role: view ? 'view' : 'owner' },
-      cloud: up ? { ready: false, state: 'uploading', percent: 64 } : { ready: true, state: 'ready', thumb: '/shared/pictures/raised-hand.jpg' } },
+    session: { id: '7', state: 'ended', title: 'Book reading', started: now - DAY, ended: now - DAY + 42 * 60000, rev: 1, youtubeId: mode === 'youtube' ? 'dQw4w9WgXcQ' : '', owner: { name: 'Ada Lane' },
+      hasPackage: !up && mode !== 'youtube', canEdit: !view, you: { role: view ? 'view' : 'owner' },
+      cloud: mode === 'youtube' ? undefined : up ? { ready: false, state: 'uploading', percent: 64 } : { ready: true, state: 'ready', thumb: '/shared/pictures/raised-hand.jpg' } },
     scope: { mode: 'whole' }, canShare: !view,
     people: view ? undefined : [person('ada@example.com', 'owner')].concat(shared.map((e) => person(e))),
     chat: up ? [] : [{ from: 'Priya Nair', text: 'I loved the ending.', take: 12 }, { from: 'Sam Ortiz', text: 'Can we read that page again?', take: 41 }, { from: 'Jo Park', text: 'Thank you, see you next week.', take: 80 }],
@@ -93,8 +94,6 @@ async function states() {
       p = await open('viewer');
       await need(p, says('/Ada Lane sent you this\\. It opens for priya\\.nair@example\\.com\\./'), 'who sent it');
       await need(p, `!document.querySelector('.side') && !document.querySelector('[data-key="send"]') && !${says('/Delete|Rename|Who can watch/')}`, 'no owner controls');
-      // A phone's picture has no bar, so no marks, until it has played.
-      if (size.mobile) { await need(p, `!!document.querySelector('.grp video') && document.querySelector('.grp video').readyState > 0`, 'ready'); await p.ev(`document.querySelector('.grp-big').click()`); }
       await need(p, `!!document.querySelector('.grp-mark') && document.querySelector('.grp-rxb').hidden`, 'marks, and no reactions for one it was sent to');
       checked += 1;
       if (calls.some((c) => /team$|anylink/.test(c.p))) failures.push(p.name + ': a viewer asked for the owner\u2019s things');
@@ -146,7 +145,7 @@ async function player() {
   let p = await open('player 1440', { w: 1440, h: 900, init: '' });
   await ready(p);
   await need(p, `!${V}.controls && ${V}.getAttribute('controlslist').includes('nodownload') && ${V}.disablePictureInPicture`, 'our controls, no download, no picture in picture');
-  await need(p, `${rect('.watch .screen')}.w === ${rect('.watch .cols')}.w`, 'the picture takes the free width');
+  await shaped(p, 16 / 9, true);
   await need(p, `document.querySelectorAll('.grp-mark').length === 4`, 'the marks, the close two joined');
   await need(p, `!!document.querySelector('.grp-mark.mixed.many[aria-label^="2 marks from 0:41"]')`, 'the joined one says who');
   await need(p, label('Reactions, 48') + ` && document.querySelector('.grp-rx').hidden`, 'reactions closed at first');
@@ -160,12 +159,35 @@ async function player() {
   await key(p, 'ArrowDown', 40); await need(p, `Math.abs(${V}.volume - 0.9) < 0.01`, 'down is quieter');
   await key(p, 'm', 77, 'm'); await need(p, `${V}.muted && ${label('Sound on')}`, 'M mutes');
   await key(p, 'm', 77, 'm'); await need(p, `!${V}.muted`, 'M again');
-  await key(p, 'f', 70, 'f'); await need(p, `!!document.fullscreenElement && ${label('Leave full screen')}`, 'F is full screen');
+  await key(p, 'k', 75, 'k'); await need(p, `!${V}.paused`, 'K plays');
+  await key(p, 'k', 75, 'k'); await need(p, `${V}.paused`, 'K pauses');
+  await key(p, 'f', 70, 'f'); await need(p, `document.fullscreenElement === document.querySelector('.grp') && ${label('Leave full screen')}`, 'F is full screen, the whole player');
+  await need(p, `(() => { const s = ${rect('.grp-stage')}, b = ${rect('.grp-bar')}; return s.w === innerWidth && s.h === innerHeight && b.y > s.h / 2 && b.y + b.h < s.h && getComputedStyle(document.querySelector('.grp')).backgroundColor === 'rgb(0, 0, 0)'; })()`, 'the picture fills it on black, the bar over the bottom');
   await snap(p, 'player-full');
+  await wait(3000);
+  await need(p, `!document.querySelector('.grp').classList.contains('idle')`, 'paused: the bar stays');
+  await space(p); await mouse(p, 300, 300);
+  await wait(3200);
+  await need(p, `document.querySelector('.grp').classList.contains('idle') && getComputedStyle(document.querySelector('.grp-bar')).opacity === '0' && getComputedStyle(${V}).cursor === 'none'`, 'playing in full screen: bar and pointer go');
+  await mouse(p, 320, 320);
+  await need(p, `!document.querySelector('.grp').classList.contains('idle')`, 'back on a move');
+  await wait(3200);
+  await key(p, 'ArrowRight', 39);
+  await need(p, `!document.querySelector('.grp').classList.contains('idle')`, 'back on a key');
+  await space(p);
   await key(p, 'f', 70, 'f'); await need(p, `!document.fullscreenElement`, 'F leaves it');
   // the picture, the timeline, speed
   await at(p, '.grp video', 0.5); await need(p, `!${V}.paused`, 'a press on the picture plays');
   await at(p, '.grp video', 0.5); await need(p, `${V}.paused`, 'and pauses');
+  // two presses: full screen, and the picture neither plays nor pauses on the way
+  await p.ev(`window.__turns = 0; for (const n of ['play', 'pause']) ${V}.addEventListener(n, () => { window.__turns++; })`);
+  const double = async () => { const r = await p.ev(rect('.grp video')); const x = r.x + r.w / 2, y = r.y + r.h / 3;
+    for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await p.c('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+    await wait(500); };
+  await double(); await need(p, `!!document.fullscreenElement && window.__turns === 0 && ${V}.paused`, 'a double press is full screen, with no flicker');
+  await double(); await need(p, `!document.fullscreenElement && window.__turns === 0`, 'and leaves it');
+  await at(p, '.grp-slider', 0.25, false);
+  await need(p, `!document.querySelector('.grp-hover').hidden && document.querySelector('.grp-hover').textContent === '0:22'`, 'the time under the pointer');
   await at(p, '.grp-slider', 0.75); await near(p, 67.5, 'a press on the timeline goes there');
   await p.ev(`document.querySelector('.grp-slider').focus()`);
   await key(p, 'Home', 36); await near(p, 0, 'Home on the timeline');
@@ -183,13 +205,11 @@ async function player() {
   await at(p, '.grp-mark.question'); await near(p, 60, 'and goes there');
   await p.ev(`${V}.pause()`);
   await need(p, click('Play from 1:20'), 'a time in the Chat card'); await near(p, 80, 'goes there');
-  // the controls hide while it plays, and come back
+  // on the page the bar stays while it plays
   await p.ev(`${V}.currentTime = 2; ${V}.playbackRate = 1; document.activeElement.blur(); ${V}.play()`);
   await mouse(p, 5, 300);
   await wait(3600);
-  await need(p, `document.querySelector('.grp').classList.contains('idle') && getComputedStyle(document.querySelector('.grp-bar')).opacity === '0'`, 'hidden after 3 s of playing');
-  await at(p, '.grp video', 0.4, false);
-  await need(p, `!document.querySelector('.grp').classList.contains('idle')`, 'back on a move');
+  await need(p, `!document.querySelector('.grp').classList.contains('idle') && getComputedStyle(document.querySelector('.grp-bar')).opacity === '1'`, 'the bar stays on the page');
   await p.ev(`${V}.pause()`);
   // the reactions graph
   await at(p, '.grp-rxb');
@@ -230,25 +250,24 @@ async function player() {
   await need(p, `document.querySelector('.add input').value === 'a b f' && ${V}.paused && !document.fullscreenElement`, 'a text field keeps the keys');
   await p.close();
 
-  for (const [name, size] of [['1100', { w: 1100, h: 800 }], ['390', { w: 390, h: 844, mobile: true }], ['844x390', { w: 844, h: 390, mobile: true }]]) {
+  for (const [name, size] of [['1100', { w: 1100, h: 800 }], ['390', { w: 390, h: 844, mobile: true }], ['360', { w: 360, h: 780, mobile: true }], ['844x390', { w: 844, h: 390, mobile: true }]]) {
+    const narrow = size.w < 700;
     p = await open('player ' + name, size);
     await ready(p);
     await need(p, `document.documentElement.scrollWidth <= innerWidth`, 'nothing sticks out');
     if (name === '844x390') await need(p, `(() => { const r = ${rect('.watch .screen')}; return r.y + r.h <= innerHeight; })()`, 'the whole picture in the window');
-    if (name !== '1100') {
-      await need(p, `getComputedStyle(document.querySelector('.grp-bar')).display === 'none' && ${rect('.grp-big')}.w >= 60`, 'before the first play, one big button and no bar');
-      await snap(p, 'fresh-' + name);
-      await at(p, '.grp-big');
-      await need(p, `!${V}.paused`, 'it plays');
-      await p.ev(`${V}.pause()`);
-      await need(p, `(() => { const g = ${rect('.grp')}, b = ${rect('.grp-bar')}; return b.h <= 48 && Math.abs(b.x - g.x - 8) < 1 && Math.abs(g.x + g.w - b.x - b.w - 8) < 1 && Math.abs(g.y + g.h - b.y - b.h - 8) < 1; })()`, 'one row, 48 px, 8 px from the edges');
-    }
+    await shaped(p, 16 / 9);
+    await need(p, `getComputedStyle(document.querySelector('.grp-bar')).display === 'flex' && ${rect('.grp-big')}.w >= 60`, 'before the first play, the big button, and the bar under the picture');
+    await at(p, '.grp-big');
+    await need(p, `!${V}.paused && getComputedStyle(document.querySelector('.grp-big')).display === 'none'`, 'it plays');
+    await p.ev(`${V}.pause()`);
+    if (narrow) await need(p, `(() => { const b = document.querySelector('.grp-bar'); return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().height <= 96 && !document.querySelector('.grp-level')?.offsetParent && !!document.querySelector('.grp-mute').offsetParent; })()`, 'two rows that fit, mute and no volume slider');
     await snap(p, 'player-' + name);
     await need(p, `[...document.querySelectorAll('.grp-bar .grp-b')].filter((b) => b.offsetParent).every((b) => b.getBoundingClientRect().width >= 44 && b.getBoundingClientRect().height >= 44)`, 'big enough to press');
-    await need(p, `(() => { const g = document.querySelector('.grp').getBoundingClientRect(); return [...document.querySelectorAll('.grp-bar .grp-b, .grp-bar .grp-slider')].filter((b) => b.offsetParent).every((b) => { const r = b.getBoundingClientRect(); return r.left >= g.left && r.right <= g.right && r.top >= g.top; }); })()`, 'every control inside the picture');
+    await need(p, `(() => { const g = document.querySelector('.grp').getBoundingClientRect(); return [...document.querySelectorAll('.grp-bar .grp-b, .grp-bar .grp-slider')].filter((b) => b.offsetParent).every((b) => { const r = b.getBoundingClientRect(), bar = document.querySelector('.grp-bar').getBoundingClientRect(); return r.left >= bar.left && r.right <= bar.right && r.top >= bar.top && r.bottom <= bar.bottom; }); })()`, 'every control inside the bar');
     await need(p, `${rect('.grp-slider')}.w > 120`, 'a timeline to drag along');
     const inside = `(() => { const g = document.querySelector('.grp').getBoundingClientRect(), m = document.querySelector('.grp-menu').getBoundingClientRect(); return !document.querySelector('.grp-menu').hidden && m.top >= g.top && m.bottom <= g.bottom && m.left >= g.left && m.right <= g.right; })()`;
-    if (name === '1100') {
+    if (!narrow) {
       await p.ev(click('Reactions, 48'));
       await p.ev(`document.querySelector('.grp-rx').focus()`);
       await snap(p, 'reactions-' + name);
@@ -257,7 +276,7 @@ async function player() {
       await p.ev(click('Speed, 1 times'));
     } else {
       await p.ev(click('More'));
-      await need(p, inside + ` && document.querySelectorAll('.grp-menu [role="menuitemradio"]').length === 5 && /Sound off/.test(document.querySelector('.grp-menu').textContent) && /Reactions, 48/.test(document.querySelector('.grp-menu').textContent)`, 'More holds speed, sound and reactions');
+      await need(p, inside + ` && document.querySelectorAll('.grp-menu [role="menuitemradio"]').length === 5 && /Reactions, 48/.test(document.querySelector('.grp-menu').textContent)`, 'More holds speed and reactions');
       await snap(p, 'more-' + name);
       await p.ev(`[...document.querySelectorAll('.grp-menu button')].find((b) => b.textContent === 'Reactions, 48').click()`);
       await need(p, `!document.querySelector('.grp-rx').hidden && document.querySelector('.grp-menu').hidden`, 'the strip opens');
@@ -273,12 +292,59 @@ async function player() {
   }
 }
 
+// ---------- the box is the video's shape, the bar under it
+// `ratio`: the video's width over its height. `fits`: the picture, bar and title all in the window.
+async function shaped(p, ratio, fits) {
+  await need(p, `(() => { const s = ${rect('.grp-stage')}; return Math.abs(s.w - s.h * ${ratio}) < 1.5; })()`, 'the box has the video\u2019s shape');
+  await need(p, `(() => { const s = ${rect('.grp-stage')}, b = ${rect('.grp-bar')}, a = ${rect('.watch .main')}; return b.y >= s.y + s.h + 4 && b.w >= s.w - 1 && Math.abs(b.x + b.w / 2 - s.x - s.w / 2) < 1.5 && Math.abs(s.x + s.w / 2 - a.x - a.w / 2) < 1.5; })()`, 'the bar under the picture, both centred');
+  await need(p, `document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.grp')).backgroundColor === 'rgba(0, 0, 0, 0)'`, 'nothing sticks out, nothing coloured behind');
+  if (fits) await need(p, `(() => { const r = document.querySelector('.below').getBoundingClientRect(); return scrollY === 0 && r.bottom <= innerHeight; })()`, 'the title row in the window too');
+}
+async function shapes() {
+  if (!made['/made/tall.mp4']) return void failures.push('shapes: ffmpeg is needed to make the videos');
+  const sizes = [['1440x800', { w: 1440, h: 800 }, true], ['1920x1080', { w: 1920, h: 1080 }, true], ['1100x600', { w: 1100, h: 600 }], ['390x844', { w: 390, h: 844, mobile: true }]];
+  for (const [clip, ratio] of [['wide', 16 / 9], ['four', 4 / 3], ['tall', 9 / 16]]) {
+    for (const [name, size, fits] of sizes) {
+      for (const who of fits ? ['owner', 'viewer'] : ['owner']) {
+        mode = who; shared = []; anyOn = false; calls = []; preview = [200, { url: '/made/' + clip + '.mp4' }];
+        const p = await browser.open('shape ' + clip + ' ' + name + ' ' + who, '/rooms/recording/?id=7', Object.assign({ init: 'localStorage.clear();', scheme: 'light' }, size));
+        await ready(p);
+        await shaped(p, ratio, fits);
+        await need(p, `${rect('.grp-slider')}.w > 120`, 'a timeline to drag along under this shape');
+        if (who === 'owner') await snap(p, 'shape-' + clip + '-' + name);
+        await p.close();
+      }
+    }
+  }
+  preview = null;
+  // A YouTube frame (its own controls) and the "still uploading" picture: 16 by 9 under the same limit, centred.
+  for (const [state, css] of [['youtube', '.watch .screen > iframe'], ['uploading', '.watch .screen > .wait']]) {
+    mode = state;
+    const p = await browser.open('shape ' + state, '/rooms/recording/?id=7', { w: 1440, h: 800, scheme: 'light' });
+    await need(p, `(() => { const e = document.querySelector('${css}'); if (!e) return false; const s = e.getBoundingClientRect(), a = document.querySelector('.watch .main').getBoundingClientRect(); return Math.abs(s.width - s.height * 16 / 9) < 1.5 && s.width < a.width && Math.abs(s.x + s.width / 2 - a.x - a.width / 2) < 1.5 && document.querySelector('.below').getBoundingClientRect().bottom <= innerHeight; })()`, 'its shape, centred, the title in the window');
+    await snap(p, 'shape-' + state);
+    await p.close();
+  }
+  // Safari on a phone: no full screen for our box, so the video's own; where there is neither, no button.
+  for (const [what, init, there] of [['the video\u2019s own only', 'delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; delete HTMLElement.prototype.webkitRequestFullscreen; HTMLVideoElement.prototype.webkitEnterFullscreen = function () { window.__own = true; };', true],
+    ['neither', 'delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; delete HTMLElement.prototype.webkitRequestFullscreen; delete HTMLVideoElement.prototype.webkitEnterFullscreen;', false]]) {
+    mode = 'owner';
+    const p = await browser.open('full screen: ' + what, '/rooms/recording/?id=7', { w: 390, h: 844, mobile: true, init, scheme: 'light' });
+    await ready(p);
+    await need(p, `!!document.querySelector('.grp-full') === ${there}`, 'a full screen button only where it can work');
+    if (there) { await p.ev(`document.querySelector('.grp-full').click()`); await need(p, `window.__own === true`, 'it is the video\u2019s own'); }
+    await p.close();
+  }
+}
+
 (async () => {
   if (shots) fs.mkdirSync(shots, { recursive: true });
-  browser = await start(api, { flags: ['--autoplay-policy=no-user-gesture-required'] });
+  made = clips();
+  browser = await start(api, { flags: ['--autoplay-policy=no-user-gesture-required'], files: made });
   const part = process.argv[2] || '';
   if (!part || part === 'states') await states();
   if (!part || part === 'player') await player();
+  if (!part || part === 'shapes') await shapes();
   await browser.stop();
   const wrong = failures.concat(browser.errors);
   console.log(wrong.length ? wrong.join('\n') : 'all ' + checked + ' checks passed');

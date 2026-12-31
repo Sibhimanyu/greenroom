@@ -1,28 +1,25 @@
 /* "Anyone with the link" for a Greenroom Rooms recording (rooms.js): over rooms/look.css. The picture takes what the window
-   gives, its name and length under it, on the same edges. */
-.w { width: min(1200px, 100% - 80px, max(320px, (100vh - 210px) * 16 / 9)); margin: 0 auto; padding: 8px 0 48px; }
-.w-box { aspect-ratio: 16 / 9; border-radius: 34px; overflow: hidden; isolation: isolate; background: #0C1F13; }
+   gives in its own shape (shared/player.css), the bar under it, then its name and length, on the same edges. */
+.w { --grp-max-h: max(240px, 100vh - 244px); width: min(1200px, 100% - 80px, max(var(--grp-max-h) * var(--grp-ratio, 1.7778), 520px)); margin: 0 auto; padding: 8px 0 48px; }
+@supports (height: 100dvh) { .w { --grp-max-h: max(240px, 100dvh - 244px); } }
 .w-name { margin: 20px 4px 0; font-size: 30px; line-height: 1.15; }
 .w-line { margin: 6px 4px 0; color: var(--faint); font-variant-numeric: tabular-nums; }
 .w-state { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 640px; margin: 6vh auto 0; padding: 56px 28px; border-radius: 34px; background: var(--sand); text-align: center; }
 .w-state h1 { font-size: 34px; line-height: 1.1; }
 .w-state p { max-width: 28em; font-size: 17px; letter-spacing: 0; }
 .w-state .pill { margin-top: 12px; }
-@supports (height: 100dvh) { .w { width: min(1200px, 100% - 80px, max(320px, (100dvh - 210px) * 16 / 9)); } }
 @media (max-width: 700px) {
   .top { min-height: 60px; padding: 0 16px; }
   .w { width: calc(100% - 24px); padding-top: 4px; }
-  .w-box { border-radius: 20px; }
   .w-name { font-size: 23px; margin-top: 16px; }
   .w-state { margin-top: 12px; padding: 44px 22px; border-radius: 24px; }
   .w-state h1 { font-size: 28px; }
 }
-/* A phone on its side: the whole picture in view, the name below it. */
+/* A phone on its side: the whole picture and its bar in view, the name below them. */
 @media (max-height: 500px) {
   .top { min-height: 52px; padding: 0 24px; }
-  .w { width: min(100% - 24px, max(320px, (100vh - 64px) * 16 / 9)); padding-top: 0; }
-  .w-box { border-radius: 20px; }
+  .w { --grp-max-h: max(180px, 100vh - 120px); width: min(100% - 24px, max(var(--grp-max-h) * var(--grp-ratio, 1.7778), 520px)); padding-top: 0; }
   .w-name { font-size: 22px; margin-top: 12px; }
   .w-state { margin-top: 4px; padding: 28px 22px; }
 }
-@supports (height: 100dvh) { @media (max-height: 500px) { .w { width: min(100% - 24px, max(320px, (100dvh - 64px) * 16 / 9)); } } }
+@supports (height: 100dvh) { @media (max-height: 500px) { .w { --grp-max-h: max(180px, 100dvh - 120px); } } }

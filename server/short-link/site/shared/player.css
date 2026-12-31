@@ -1,28 +1,30 @@
-/* shared/player.js: a white pill over the picture, as on the Mac. Stands alone: no page's variables are needed. */
-.grp { position: relative; width: 100%; height: 100%; overflow: hidden; background: #0C1F13; color: #0E2417; font-size: 14px; line-height: 1.3; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+/* shared/player.js: the picture in a box of its own shape and a sand pill under it; in full screen the pill lies over the
+   picture. Stands alone: no page's variables are needed. A page limits the height with --grp-max-h; --grp-ratio is the
+   video's width over its height, set by the player. */
+.grp { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; color: #0E2417; font-size: 14px; line-height: 1.3; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .grp * { box-sizing: border-box; }
 .grp [hidden] { display: none !important; }
 .grp:focus { outline: 0; }
-.grp:focus-visible { outline: 3px solid #78A94F; outline-offset: -3px; }
+.grp:focus-visible { outline: 3px solid #78A94F; outline-offset: 3px; border-radius: 34px; }
 .grp :focus-visible { outline: 3px solid #78A94F; outline-offset: 1px; }
 .grp-sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.grp-stage { position: relative; isolation: isolate; flex: none; width: min(100%, calc(var(--grp-max-h, 100000px) * var(--grp-ratio, 1.7778))); aspect-ratio: var(--grp-ratio, 1.7778); overflow: hidden; border-radius: 34px; }
+.grp:not(.shaped) .grp-stage { background: #F3F2EC; }
 .grp-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
-.grp.idle { cursor: none; }
-.grp.idle .grp-video { cursor: none; }
 
-.grp-bar { position: absolute; left: 20px; right: 20px; bottom: 20px; display: flex; align-items: flex-end; gap: 6px; padding: 8px 12px 8px 8px; border-radius: 30px; background: #fff; box-shadow: 0 10px 30px rgba(0, 20, 8, .28); font-variant-numeric: tabular-nums; transition: opacity .2s ease, transform .2s ease; will-change: transform; }
-.grp.idle .grp-bar { opacity: 0; transform: translateY(8px); pointer-events: none; }
+/* As wide as the picture; under a very narrow upright one, still wide enough to use. */
+.grp-bar { position: relative; flex: none; width: min(100%, max(calc(var(--grp-max-h, 100000px) * var(--grp-ratio, 1.7778)), 520px)); display: flex; align-items: flex-end; gap: 6px; padding: 4px 8px 4px 4px; border-radius: 26px; background: #F3F2EC; font-variant-numeric: tabular-nums; }
 .grp.failed .grp-bar { display: none; }
 .grp button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 .grp-b { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 44px; border-radius: 99px; font-weight: 650; }
-.grp-b:hover { background: #F3F2EC !important; }
+.grp-b:hover { background: #fff !important; }
 .grp-play, .grp-play:hover { background: #00401C !important; color: #fff !important; }
 .grp-i { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .gi-play, .gi-pause { fill: currentColor; }
 .grp .gi-pause, .grp.playing .gi-play, .grp .gi-quiet, .grp.muted .gi-sound, .grp .gi-small, .grp.is-full .gi-full { display: none; }
 .grp.playing .gi-pause, .grp.muted .gi-quiet, .grp.is-full .gi-small { display: block; }
 .grp-now, .grp-end { flex: none; min-width: 40px; line-height: 44px; text-align: center; white-space: nowrap; font-weight: 560; }
-.grp .grp-more, .grp .grp-big { display: none; }
+.grp .grp-more { display: none; }
 .grp-rxb { padding: 0 10px !important; }
 .grp-rxb[aria-expanded="true"] { background: #DDE8D8 !important; }
 .grp-rxb b { font-weight: 650; font-size: 13px; }
@@ -36,12 +38,13 @@
 .grp-rx:hover path, .grp-rx:focus-visible path { opacity: .85; }
 .grp-track { position: relative; height: 44px; }
 .grp-slider { position: absolute; inset: 0; cursor: pointer; touch-action: none; }
-.grp-rail { position: absolute; left: 0; right: 0; top: 50%; height: 5px; margin-top: -2.5px; border-radius: 99px; overflow: hidden; background: #E9E7DC; }
+.grp-rail { position: absolute; left: 0; right: 0; top: 50%; height: 5px; margin-top: -2.5px; border-radius: 99px; overflow: hidden; background: #DDDBCF; }
 .grp-rail span { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
 .grp-buffered { background: #CBD6C4; }
 .grp-played { background: #00401C; }
 .grp-knob { position: absolute; top: 50%; left: 0; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: #00401C; box-shadow: 0 0 0 2px #fff; }
 .grp-marks { position: absolute; inset: 0; pointer-events: none; }
+.grp-hover { position: absolute; bottom: 36px; z-index: 2; transform: translateX(-50%); padding: 3px 9px; border-radius: 99px; background: #0E2417; color: #fff; font-size: 12.5px; font-weight: 560; white-space: nowrap; pointer-events: none; }
 /* Told apart by shape, as on the Mac: a question a dot, chat a ring, feedback a diamond, a marked moment a bar. */
 .grp .grp-mark { position: absolute; top: 0; width: 18px; height: 44px; margin-left: -9px; display: grid; place-items: center; pointer-events: auto; }
 .grp-mark i { display: block; width: 11px; height: 11px; border-radius: 50%; background: #0E2417; border: 2px solid #fff; box-sizing: content-box !important; }
@@ -71,29 +74,51 @@
 .grp .grp-menu button:hover, .grp .grp-menu button:focus { background: #F3F2EC; }
 .grp .grp-menu button[aria-checked="true"] { font-weight: 700; background: #DDE8D8; }
 
-.grp-wait { position: absolute; left: 50%; top: 42%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .3); border-top-color: #fff; pointer-events: none; animation: grp-turn .9s linear infinite; }
+.grp-wait { position: absolute; left: 50%; top: 42%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, .45); border-top-color: #fff; background: rgba(6, 24, 13, .35); pointer-events: none; animation: grp-turn .9s linear infinite; }
 @keyframes grp-turn { to { transform: rotate(360deg); } }
 .grp-fail { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: #fff; background: #12291B; overflow: auto; }
 .grp-fail h2 { margin: 0; font-size: 24px; font-weight: 560; }
 .grp-fail p { margin: 0; max-width: 32em; font-size: 16px; }
 .grp .grp-again { min-height: 46px; margin-top: 10px; padding: 0 22px; border-radius: 99px; background: #fff; color: #0E2417; font-weight: 600; }
 
-/* A small picture: one low row, the rest under "More", and before the first play only one big Play. */
-.grp.compact .grp-bar { left: 8px; right: 8px; bottom: 8px; gap: 0; padding: 2px 4px; border-radius: 24px; }
-.grp.compact .grp-now { min-width: 42px; font-size: 13px; }
-.grp.compact .grp-line { min-width: 0; margin: 0 8px 0 6px; }
-.grp.compact .grp-rx { height: 34px; }
-.grp.compact .grp-end, .grp.compact .grp-cc, .grp.compact .grp-rxb, .grp.compact .grp-speed, .grp.compact .grp-mute, .grp.compact .grp-level { display: none; }
-.grp.compact .grp-more { display: inline-flex; }
-.grp.compact.fresh .grp-bar { display: none; }
-.grp.compact.fresh .grp-big { display: inline-flex; position: absolute; left: 50%; top: 50%; width: 68px; height: 68px; margin: -34px 0 0 -34px; background: #fff !important; color: #00401C; box-shadow: 0 8px 26px rgba(0, 20, 8, .35); }
-.grp.failed .grp-big, .grp.compact.fresh .grp-wait:not([hidden]) ~ .grp-big { display: none; }
+/* The one thing over the picture on the page: a big Play before the first play. */
+.grp .grp-big { display: none; }
+.grp.fresh .grp-big { display: inline-flex; position: absolute; left: 50%; top: 50%; width: 68px; height: 68px; margin: -34px 0 0 -34px; background: #fff !important; color: #00401C; box-shadow: 0 8px 26px rgba(0, 20, 8, .35); }
+.grp.failed .grp-big, .grp.fresh .grp-wait:not([hidden]) ~ .grp-big { display: none; }
+.grp.fresh .grp-big .gi-play { display: block; }
 .grp-big .grp-i { width: 30px; height: 30px; }
-.grp.compact .grp-big .gi-play { display: block; }
+
+/* A narrow bar: the timeline on its own row, the rest under "More". */
+.grp.compact .grp-bar { flex-wrap: wrap; align-items: center; gap: 0; padding: 0 4px 4px; border-radius: 22px; }
+.grp.compact .grp-line { order: -1; flex: 0 0 100%; min-width: 0; margin: 0; padding: 0 12px; }
+.grp.compact .grp-hover { bottom: 34px; }
+.grp.compact .grp-now { min-width: 0; margin-left: 8px; font-size: 13px; }
+.grp.compact .grp-end { min-width: 0; margin-right: auto; font-size: 13px; }
+.grp.compact .grp-end::before { content: "\00a0/\00a0"; }
+.grp.compact .grp-rx { height: 34px; }
+.grp.compact .grp-cc, .grp.compact .grp-rxb, .grp.compact .grp-speed, .grp.compact .grp-level { display: none; }
+.grp.compact .grp-more { display: inline-flex; }
+.grp.compact .grp-full { order: 1; }   /* full screen stays at the right end */
 .grp.compact .grp-menu-row { display: flex; flex: none; justify-content: space-between; gap: 2px; }
+.grp.compact .grp-menu-row:empty { display: none; }
 .grp.compact .grp-menu button { padding: 0 10px; min-width: 44px; text-align: center; white-space: nowrap; }
+@media (max-width: 760px), (max-height: 500px) {
+  .grp-stage, .grp:focus-visible { border-radius: 20px; }
+}
+/* A short bar (under an upright picture, a small window): the volume slider's room goes to the timeline. */
+.grp.tight .grp-level { display: none; }
+
+/* Full screen: the picture fills the display on black, the bar lies over its bottom and goes away with the pointer. */
+.grp.is-full { display: block; width: 100%; height: 100%; background: #000; }
+.grp.is-full:focus-visible { outline: 0; }
+.grp.is-full .grp-stage { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; background: #000; }
+.grp.is-full .grp-bar { position: absolute; left: 50%; bottom: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); width: min(1100px, 100% - 32px); background: #fff; box-shadow: 0 10px 30px rgba(0, 20, 8, .28); transform: translateX(-50%); transition: opacity .2s ease, transform .2s ease; }
+.grp.is-full .grp-b:hover { background: #F3F2EC !important; }
+.grp.is-full .grp-play:hover { background: #00401C !important; }
+.grp.is-full.idle, .grp.is-full.idle .grp-video { cursor: none; }
+.grp.is-full.idle .grp-bar { opacity: 0; transform: translate(-50%, 8px); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .grp-bar { transition: none; }
-  .grp.idle .grp-bar { transform: none; }
+  .grp.is-full .grp-bar { transition: none; }
+  .grp.is-full.idle .grp-bar { transform: translateX(-50%); }
   .grp-wait { animation: none; border-color: #fff; }
 }

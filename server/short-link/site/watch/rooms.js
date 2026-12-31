@@ -97,7 +97,8 @@
     name.hidden = true;
     line.textContent = 'Opening\u2026';
     document.title = 'A recording · Greenroom';
-    player = window.GrPlayer.make({ label: 'Recording, video', source });
+    main.style.removeProperty('--grp-ratio');
+    player = window.GrPlayer.make({ label: 'Recording, video', source, shape: (ratio) => main.style.setProperty('--grp-ratio', String(ratio)) });
     box.replaceChildren(player.el);
     player.start();
   }

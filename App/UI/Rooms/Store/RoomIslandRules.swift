@@ -142,7 +142,8 @@ enum RoomIslandRules {
             // A lost connection is left in place, so its coming back is seen.
             let kept = [.offline, .remoteLost, .guestStopped].contains(problem.kind)
             out.append(IslandCard(key: "problem|\(problem.text)", title: problem.text, symbol: problem.kind.symbol,
-                                  tone: .problem, seconds: problem.kind == .guestLost ? 5 : 4,
+                                  tone: problem.kind == .guestLost ? .plain : .problem,
+                                  seconds: problem.kind == .guestLost ? 3 : 4,
                                   after: kept || problem.button != RoomIslandSaid.ok ? nil : .dismissProblem))
         }
         if let take = m.justSaved, !take.failed, !m.isRecording {

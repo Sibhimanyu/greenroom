@@ -71,7 +71,8 @@ function sweep(folder) {
 }
 
 // `flags`: more for Chrome. `seen` collects every address any page asked for.
-async function start(api, { flags = [], prefs = null } = {}) {
+// `files`: {address: a file on disk} for what is not in the site folder (made-up videos).
+async function start(api, { flags = [], prefs = null, files = {} } = {}) {
   const streams = new Set(), waiting = new Map(), errors = [], seen = [];
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -88,7 +89,7 @@ async function start(api, { flags = [], prefs = null } = {}) {
       return;
     }
     let p = path.normalize(u.pathname); if (p.endsWith('/')) p += 'index.html';
-    const f = path.join(SITE, p); if (!f.startsWith(SITE)) return res.writeHead(403).end();
+    const f = files[u.pathname] || path.join(SITE, p); if (!files[u.pathname] && !f.startsWith(SITE)) return res.writeHead(403).end();
     fs.readFile(f, (e, d) => { if (e) return res.writeHead(404).end('no');
       // A video is asked for in parts, and only then can a page seek in it.
       const part = f.endsWith('.mp4') && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');

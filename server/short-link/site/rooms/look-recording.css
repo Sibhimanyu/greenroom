@@ -1,13 +1,18 @@
 /* One recording (/rooms/recording/): the video wide, what was said under it, sending it beside them once asked for (a sheet
    on a phone). The player's own look is shared/player.css. On top of look.css. */
-.watch { padding-top: 24px; }
+.watch { padding-top: 8px; }
 .watch .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .watch.sending .cols { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto 1fr; }
 .watch .sidebox { grid-column: 2; grid-row: 1 / span 2; }
-/* The free width is the picture's; its height stops where the title under it would leave the window. */
-.watch .screen { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: max(420px, 100vh - 230px); border-radius: 34px; overflow: hidden; background: #0C1F13; display: grid; }
-.watch .screen > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
-.watch .screen > iframe { width: 100%; height: 100%; border: 0; background: #000; }
+/* The picture is exactly the video's shape (shared/player.css); its height stops where the bar and the title under it
+   would leave the window, and the title keeps its width. A frame or a "not ready" picture is 16:9 under the same limit. */
+.watch .main { --grp-max-h: max(240px, 100vh - 264px); min-width: 0; }
+@supports (height: 100dvh) { .watch .main { --grp-max-h: max(240px, 100dvh - 264px); } }
+.watch .main:has(.sentyou) { --grp-max-h: max(240px, 100vh - 296px); }
+.watch .main:has(.grp.with-rx) .screen { --grp-max-h: max(240px, 100vh - 304px); }
+.watch .screen { position: relative; }
+.watch .screen > iframe, .watch .screen > .wait { display: flex; width: min(100%, var(--grp-max-h) * 1.7778); aspect-ratio: 16 / 9; margin: 0 auto; border: 0; border-radius: 34px; overflow: hidden; }
+.watch .screen > iframe { display: block; background: #000; }
 .wait { display: flex; flex-direction: column; justify-content: flex-end; padding: 36px; }
 .wait h2 { font-size: 46px; line-height: 1; }
 .wait p { margin-top: 10px; font-size: 17px; letter-spacing: -.01em; max-width: 32em; }
@@ -17,7 +22,7 @@
 .upload progress::-webkit-progress-value { background: #fff; border-radius: 99px; }
 .upload progress::-moz-progress-bar { background: #fff; }
 
-.below { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; padding: 24px 6px 0; }
+.below { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px 24px; width: min(100%, max(var(--grp-max-h) * var(--grp-ratio, 1.7778), 720px)); margin: 0 auto; padding: 16px 6px 0; }
 .below .title { flex: 1 1 340px; min-width: 0; }
 .below h1 { font-size: 44px; line-height: 1.05; }
 .sentyou { margin-top: 8px; color: var(--faint); font-size: 15px; letter-spacing: 0; overflow-wrap: anywhere; }
@@ -82,7 +87,7 @@ button.at { min-height: 32px; min-width: 44px; margin: -6px 0; padding: 0 8px; b
 .watch footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 32px; padding: 0 6px; color: var(--faint); }
 .watch footer p { letter-spacing: 0; }
 
-.watch .ghost.screen { aspect-ratio: 16 / 9; border-radius: 34px; }
+.watch .ghost.screen { width: min(100%, (100vh - 264px) * 1.7778); margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 34px; }
 .watch .ghost.words { height: 90px; margin-top: 24px; width: 60%; }
 
 @media (max-width: 1100px) {
@@ -93,8 +98,8 @@ button.at { min-height: 32px; min-width: 44px; margin: -6px 0; padding: 0 8px; b
 }
 @media (max-width: 760px) {
   .watch { padding-top: 6px; }
-  .watch .screen { border-radius: 22px; max-height: none; }
-  .watch .screen:has(.wait) { aspect-ratio: 4 / 4.2; }
+  .watch .screen > iframe, .watch .screen > .wait, .watch .ghost.screen { border-radius: 20px; }
+  .watch .screen > .wait { width: 100%; aspect-ratio: 4 / 4.2; }
   .wait { padding: 22px; }
   .wait h2 { font-size: 32px; }
   .below { padding-top: 16px; }
@@ -103,11 +108,13 @@ button.at { min-height: 32px; min-width: 44px; margin: -6px 0; padding: 0 8px; b
   .side h2 { font-size: 28px; }
   .lists { margin-top: 0; }
 }
-/* A phone on its side: the whole picture in the window. */
+/* A phone on its side: the whole picture and its bar in the window. */
 @media (max-height: 500px) {
   .watch { padding-top: 6px; }
-  .watch .screen { max-height: calc(100vh - 92px); max-height: calc(100dvh - 92px); border-radius: 22px; }
+  .watch .main, .watch .main:has(.sentyou), .watch .main:has(.grp.with-rx) .screen { --grp-max-h: max(180px, 100vh - 144px); }
+  .watch .screen > iframe, .watch .screen > .wait { border-radius: 20px; }
 }
+@supports (height: 100dvh) { @media (max-height: 500px) { .watch .main, .watch .main:has(.sentyou), .watch .main:has(.grp.with-rx) .screen { --grp-max-h: max(180px, 100dvh - 144px); } } }
 /* On a phone sending is a sheet from the bottom. */
 .veil { position: fixed; inset: 0; z-index: 39; background: rgba(6, 24, 13, .45); display: none; }
 @media (max-width: 860px), (max-height: 500px) and (max-width: 1000px) {

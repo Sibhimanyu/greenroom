@@ -127,7 +127,7 @@ async function roomsLinks() {
     await need(p, `document.querySelector('.w-name').textContent === ${JSON.stringify(NAME)} && document.querySelector('.w-line').textContent === '42:00'`, 'name and length');
     await need(p, `document.querySelectorAll('video').length === 1 && !document.querySelector('video').controls && !document.querySelector('.grp-mark') && !document.querySelector('a, input[type=email]')`, 'no browser controls, marks, links or sign-in');
     await need(p, `getComputedStyle(document.body).fontFamily.includes('Mona Sans') && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.documentElement).backgroundColor === 'rgb(255, 255, 255)'`, 'the Rooms look, white');
-    await need(p, `(() => { const r = document.querySelector('.w-box').getBoundingClientRect(); return r.bottom <= innerHeight && r.width > 300; })()`, 'the whole picture is in view');
+    await need(p, `(() => { const s = document.querySelector('.grp-stage').getBoundingClientRect(), b = document.querySelector('.grp-bar').getBoundingClientRect(); return Math.abs(s.width - s.height * 16 / 9) < 1.5 && s.width > 300 && b.top >= s.bottom + 4 && b.bottom <= innerHeight; })()`, 'the box in the video\u2019s shape, the bar under it, both in view');
     await need(p, fits, 'nothing sticks out');
     checked += 1;
     if (asked !== 1) failures.push(p.name + ': asked the service ' + asked + ' times');

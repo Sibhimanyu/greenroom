@@ -60,11 +60,11 @@ final class RoomNoticeTests: XCTestCase {
     }
 
     func testAPlainLeaveGoesByItself() {
-        XCTAssertEqual(RoomTrouble.goneFor, 8)
+        XCTAssertEqual(RoomTrouble.goneFor, 3)
         XCTAssertNil(at(0, ["Maya"]))
         XCTAssertNotNil(at(1, []))
-        XCTAssertNotNil(at(8, []))
-        XCTAssertNil(at(9, []))
+        XCTAssertNotNil(at(3, []))
+        XCTAssertNil(at(4, []))
     }
 
     // MARK: Every line's OK

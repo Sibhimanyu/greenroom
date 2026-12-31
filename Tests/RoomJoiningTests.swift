@@ -101,7 +101,7 @@ final class RoomJoiningTests: XCTestCase {
             trouble.problem(.init(online: online, up: true, guests: guests, now: now))
         }
         XCTAssertNil(at(0, ["Maya"]))
-        XCTAssertEqual(at(1, [])?.text, "Maya is no longer here. They can come back with the same link.")
+        XCTAssertEqual(at(1, [])?.text, "Maya left")
         XCTAssertNil(at(2, ["Maya"]))
         XCTAssertNotNil(at(3, []))
         XCTAssertNil(at(3 + RoomTrouble.goneFor, []))
@@ -257,20 +257,32 @@ final class RoomJoiningTests: XCTestCase {
         XCTAssertNil(trouble.problem(.init()))
     }
 
+    /// Five in the room, you among them, is the most where someone going is said.
+    func testSomeoneGoingIsNotSaidInAFullRoom() {
+        var trouble = RoomTrouble()
+        func at(_ now: TimeInterval, _ guests: [String]) -> RoomProblem? {
+            trouble.problem(.init(up: true, inCall: true, guests: guests, now: now))
+        }
+        XCTAssertNil(at(0, ["Maya", "Sam", "Ana", "Leo", "Kim"]))
+        XCTAssertNil(at(1, ["Sam", "Ana", "Leo", "Kim"]), "six were here")
+        XCTAssertNil(at(2, ["Sam", "Ana", "Leo", "Kim"]), "nor a moment later")
+        XCTAssertEqual(at(3, ["Ana", "Leo", "Kim"])?.text, "Sam left", "five were")
+    }
+
     func testASilentMicrophoneGoesWhenSoundComesBack() {
         var trouble = RoomTrouble()
         XCTAssertEqual(trouble.problem(.init(micSilent: true))?.button, "It\u{2019}s fine")
         XCTAssertNil(trouble.problem(.init()))
     }
 
-    func testSomeoneGoneIsSaidForAMinuteAndSeveralAreOneLine() {
+    func testSomeoneGoneIsSaidShortlyAndSeveralAreOneLine() {
         var trouble = RoomTrouble()
         func at(_ now: TimeInterval, _ guests: [String], inCall: Bool = true) -> RoomProblem? {
             trouble.problem(.init(up: true, inCall: inCall, guests: guests, now: now))
         }
         XCTAssertNil(at(0, ["Maya", "Sam", "Ana"]))
-        XCTAssertEqual(at(1, [])?.text, "3 people are no longer here. They can come back with the same link.")
-        XCTAssertEqual(at(2, ["Sam", "Ana"])?.text, "Maya is no longer here. They can come back with the same link.")
+        XCTAssertEqual(at(1, [])?.text, "3 people left")
+        XCTAssertEqual(at(2, ["Sam", "Ana"])?.text, "Maya left")
         XCTAssertEqual(at(2, ["Sam", "Ana"])?.button, "OK")
         XCTAssertNil(at(61, ["Sam", "Ana"]))
         XCTAssertNotNil(at(62, ["Sam"]))

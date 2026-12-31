@@ -50,7 +50,9 @@ struct RoomTrouble {
     }
 
     /// How long someone who went is spoken of: news, which goes by itself.
-    static let goneFor: TimeInterval = 8
+    static let goneFor: TimeInterval = 3
+    /// Someone going is said while this many people or fewer were in the room, you among them: in a full one it is noise.
+    static let saysLeftUpTo = 5
     /// How long someone whose going is known must be listed again before a later going is news. The call lists
     /// someone removed for a beat or more, and may list them again.
     static let settles: TimeInterval = 60
@@ -94,7 +96,9 @@ struct RoomTrouble {
                 // Listed again long after they went, or never gone at all (the call refused): forgotten.
                 known[name] = listed.contains(name) && f.now - (left ?? since) >= Self.settles ? nil : (since, left)
             }
-            for name in there.subtracting(now) where known[name] == nil { lost[name] = f.now }
+            if there.count + 1 <= Self.saysLeftUpTo {
+                for name in there.subtracting(now) where known[name] == nil { lost[name] = f.now }
+            }
             for name in listed { lost[name] = nil }
             there = now
         }
@@ -134,9 +138,8 @@ struct RoomTrouble {
         }
         // Why they went is not known, so it is not said. Several at once are one line.
         if !lost.isEmpty {
-            let who = lost.count == 1 ? "\(lost.keys.first ?? "") is" : "\(lost.count) people are"
-            all.append(RoomProblem(kind: .guestLost, text: "\(who) no longer here. They can come back with the same link.",
-                                   button: "OK"))
+            let who = lost.count == 1 ? lost.keys.first ?? "" : "\(lost.count) people"
+            all.append(RoomProblem(kind: .guestLost, text: "\(who) left", button: "OK"))
         }
         if let words = f.guestStopped { all.append(RoomProblem(kind: .guestStopped, text: words, button: "")) }
         if let name = f.echoedPresenter {

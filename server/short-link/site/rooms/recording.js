@@ -71,9 +71,11 @@
       if (key === stageKey) return;
       stageKey = key; noPlayer();
       const box = parts.screen;
+      parts.main.style.removeProperty("--grp-ratio");
       if (st.kind === "youtube") return box.replaceChildren(el("iframe", { src: L.youtube(s.youtubeId), title: "Video", allow: "encrypted-media; picture-in-picture; fullscreen", allowfullscreen: true, referrerpolicy: "strict-origin-when-cross-origin" }));
       if (st.kind !== "cloud") return box.replaceChildren(photoWords(st));
-      player = window.GrPlayer.make({ label: "Video", source });
+      // The title under the picture keeps the picture's width, whatever its shape.
+      player = window.GrPlayer.make({ label: "Video", source, shape: (ratio) => parts.main.style.setProperty("--grp-ratio", String(ratio)) });
       box.replaceChildren(player.el);
       player.start();
     }
@@ -261,7 +263,8 @@
     function draw() {
       if (!parts || !parts.page.isConnected) {
         parts = { screen: el("div", { class: "screen" }), words: el("div", { class: "below" }), side: el("div", { class: "sidebox", hidden: true }), lists: el("div", { class: "lists" }), foot: el("footer", {}), veil: el("div", { class: "veil", hidden: true, onclick: () => showSend(false) }) };
-        parts.page = el("main", { class: "page watch" }, el("div", { class: "cols" }, el("div", { class: "main" }, parts.screen, parts.words), parts.side, parts.lists), parts.foot, parts.veil);
+        parts.main = el("div", { class: "main" }, parts.screen, parts.words);
+        parts.page = el("main", { class: "page watch" }, el("div", { class: "cols" }, parts.main, parts.side, parts.lists), parts.foot, parts.veil);
         stageKey = ""; sending = false;
         app.replaceChildren(header(), parts.page);
       }

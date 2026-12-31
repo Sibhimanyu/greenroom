@@ -1,4 +1,6 @@
-// The video player of /rooms/recording/ and /watch/: a white pill over the picture, as on the Mac. How a page uses it:
+// The video player of /rooms/recording/ and /watch/: the picture in a box of exactly its own shape, a sand pill under it;
+// in full screen the pill lies over the picture and goes away while it plays. A page limits the height with
+// --grp-max-h (the width follows) and learns the shape from opts.shape(width / height). How a page uses it:
 // plans/rooms/briefs/day-28-watch-web-player.md. No dependency and no style attribute in markup (the rooms pages' CSP).
 // Its menu and cards live inside it, so they show in full screen. The top half is data only and runs under node.
 "use strict";
@@ -85,7 +87,7 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const stored = (v) => { try { if (v === undefined) return root.localStorage.getItem(REMEMBER) === "open"; root.localStorage.setItem(REMEMBER, v ? "open" : "shut"); } catch (_) {} return false; };
 
-  // {label, source: async () => ({url, poster?, expiresAt?, captions?} | {words, line?, retry?} | null)}
+  // {label, shape?(ratio), source: async () => ({url, poster?, expiresAt?, captions?} | {words, line?, retry?} | null)}
   P.make = (opts) => {
     const undo = [];
     const listen = (target, type, fn, how) => { target.addEventListener(type, fn, how); undo.push(() => target.removeEventListener(type, fn, how)); };
@@ -107,8 +109,9 @@
     const buffered = el("span", { class: "grp-buffered" }), played = el("span", { class: "grp-played" }), knob = el("span", { class: "grp-knob" });
     const slider = el("div", { class: "grp-slider", role: "slider", tabindex: "0", "aria-label": "Timeline", "aria-valuemin": "0", "aria-valuemax": "0", "aria-valuenow": "0" },
       el("span", { class: "grp-rail" }, buffered, played), knob);
+    const under = el("span", { class: "grp-hover", "aria-hidden": "true", hidden: true });   // the time under the pointer
     const marksBox = el("div", { class: "grp-marks" });
-    const track = el("div", { class: "grp-track" }, slider, marksBox);
+    const track = el("div", { class: "grp-track" }, slider, marksBox, under);
     const strip = el("div", { class: "grp-rx", role: "slider", tabindex: "0", "aria-label": "Reactions over time", "aria-valuemin": "0", "aria-valuemax": "0", "aria-valuenow": "0", hidden: true });
     const said = el("p", { class: "grp-sr" });
     const line = el("div", { class: "grp-line" }, strip, track);
@@ -122,16 +125,21 @@
     const ccB = button("grp-cc", "Captions", () => captions(), "CC");
     ccB.hidden = true; ccB.setAttribute("aria-pressed", "false");
     const fullB = button("grp-full", "Full screen", () => fullscreen(), icon("full"), icon("small"));
-    // A small picture (compact): one low row of play, time left, timeline, full screen and "More", which holds the rest.
+    // A narrow bar (compact): the timeline on a row of its own, and under it play, time, sound, "More" and full screen.
     const moreB = button("grp-more", "More", () => (menu.hidden ? showMore() : hideMenu(true)), icon("more"));
     moreB.setAttribute("aria-haspopup", "menu"); moreB.setAttribute("aria-expanded", "false");
     const bar = el("div", { class: "grp-bar" }, playB, now, line, end, ccB, rxB, speedB, muteB, level, fullB, moreB);
     const bigB = button("grp-big", "Play", () => { toggle(); box.focus({ preventScroll: true }); }, icon("play"));
     const card = el("div", { class: "grp-card", hidden: true, "aria-hidden": "true" });
     const menu = el("div", { class: "grp-menu", role: "menu", "aria-label": "Speed", hidden: true });
-    const box = el("div", { class: "grp", role: "group", "aria-label": "Video player", tabindex: "-1" }, video, wait, bigB, fail, bar, card, menu, said);
-    // Until it has played or been moved, a small picture shows one big Play and no bar.
+    const stage = el("div", { class: "grp-stage" }, video, wait, bigB, fail);
+    const box = el("div", { class: "grp", role: "group", "aria-label": "Video player", tabindex: "-1" }, stage, bar, card, menu, said);
+    // Until it has played or been moved, the picture has one big Play on it.
     box.classList.add("fresh");
+    // Full screen is the whole player, so the bar, the reactions and the captions come too. A phone's Safari has none for a
+    // page's own box: the video's own there. Where there is neither, no button.
+    const boxFull = (box.requestFullscreen || box.webkitRequestFullscreen) && doc.fullscreenEnabled !== false && doc.webkitFullscreenEnabled !== false;
+    if (!boxFull && !video.webkitEnterFullscreen) fullB.remove();
 
     // iOS ignores a level set by a page: no slider where setting it does nothing.
     const probe = doc.createElement("video");
@@ -172,8 +180,18 @@
       wake();
     }
     again.addEventListener("click", () => { box.classList.remove("failed"); load(true).then(() => box.focus({ preventScroll: true })); });
+    // The box takes the video's own shape as soon as it is known (16:9 until then), and the page is told.
+    function shape() {
+      const w = video.videoWidth, h = video.videoHeight;
+      if (!(w > 0 && h > 0)) return;
+      box.style.setProperty("--grp-ratio", String(w / h));
+      box.classList.add("shaped");
+      if (opts.shape) opts.shape(w / h);
+    }
+    video.addEventListener("resize", shape);
     video.addEventListener("loadedmetadata", () => {
       ready = true;
+      shape();
       if (at > 0) video.currentTime = Math.min(at, length() || at);
       if (wanted) video.play().catch(() => {});
       wanted = false;
@@ -216,14 +234,13 @@
       speedB.textContent = s + "\u00d7"; speedB.setAttribute("aria-label", "Speed, " + s + " times");
     }
     let compact = false;
-    const short = root.matchMedia("(max-height: 500px)");
-    // Small: a narrow picture anywhere, or a phone on its side.
     function fit() {
-      const small = box.clientWidth > 0 && (box.clientWidth < 480 || short.matches);
+      box.classList.toggle("tight", bar.clientWidth > 0 && bar.clientWidth < 640);
+      const small = bar.clientWidth > 0 && bar.clientWidth < 440;
       if (small === compact) return;
       compact = small;
       box.classList.toggle("compact", small);
-      hideMenu(false); hideCard(); drawTime();
+      hideMenu(false); hideCard(); drawMarks();
     }
     let opener = speedB;
     const item = (role, words, on, press, label) => {
@@ -249,9 +266,7 @@
       openMenu(speedB, "Speed", Math.max(8, box.getBoundingClientRect().right - speedB.getBoundingClientRect().right - 20), speeds());
     }
     function showMore() {
-      const off = video.muted || video.volume === 0;
-      openMenu(moreB, "More", 8, [el("div", { class: "grp-menu-row", role: "none" },
-        item("menuitem", off ? "Sound on" : "Sound off", null, mute),
+      openMenu(moreB, "More", Math.max(8, box.getBoundingClientRect().right - bar.getBoundingClientRect().right + 8), [el("div", { class: "grp-menu-row", role: "none" },
         graph && item("menuitemcheckbox", "Reactions, " + graph.total, !strip.hidden, () => openGraph(strip.hidden, true)),
         !ccB.hidden && item("menuitemcheckbox", "Captions", ccB.getAttribute("aria-pressed") === "true", captions)),
         el("div", { class: "grp-menu-row", role: "none" }, speeds())]);
@@ -274,22 +289,22 @@
     const fullNow = () => (doc.fullscreenElement || doc.webkitFullscreenElement) === box;
     function fullscreen() {
       if (fullNow()) return (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc);
-      const ask = box.requestFullscreen || box.webkitRequestFullscreen;
-      // An iPhone has no full screen for a page's own box: the video's own.
-      if (!ask) { if (video.webkitEnterFullscreen && ready) video.webkitEnterFullscreen(); return; }
-      const p = ask.call(box);
+      if (!boxFull) { if (video.webkitEnterFullscreen && ready) video.webkitEnterFullscreen(); return; }
+      const p = (box.requestFullscreen || box.webkitRequestFullscreen).call(box);
       if (p && p.catch) p.catch(() => {});
     }
     for (const name of ["fullscreenchange", "webkitfullscreenchange"]) listen(doc, name, () => {
       box.classList.toggle("is-full", fullNow());
       fullB.setAttribute("aria-label", fullNow() ? "Leave full screen" : "Full screen");
-      hideCard(); drawAll(); wake();
+      // The keys stay with the player, and no ring left on a button keeps the bar from going away.
+      if (fullNow()) box.focus({ preventScroll: true });
+      hideMenu(false); hideCard(); fit(); drawAll(); wake();
     });
 
     // ---------- what is drawn
     function drawTime() {
       const total = length(), t = ready ? video.currentTime : at, part = total ? clamp(t / total, 0, 1) * 100 : 0;
-      now.textContent = compact ? "\u2212" + P.clock(total - Math.floor(t)) : P.clock(t); end.textContent = P.clock(total);
+      now.textContent = P.clock(t); end.textContent = P.clock(total);
       played.style.width = part + "%"; knob.style.left = part + "%";
       slider.setAttribute("aria-valuemax", String(Math.floor(total)));
       slider.setAttribute("aria-valuenow", String(Math.floor(t)));
@@ -395,27 +410,46 @@
     // ---------- the timeline
     const secondsAt = (e) => { const r = slider.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * length(); };
     slider.addEventListener("pointerdown", (e) => { if (!length()) return; e.preventDefault(); slider.focus({ preventScroll: true }); dragging = true; slider.setPointerCapture(e.pointerId); seek(secondsAt(e)); });
-    slider.addEventListener("pointermove", (e) => { if (dragging) seek(secondsAt(e)); });
-    for (const name of ["pointerup", "pointercancel"]) slider.addEventListener(name, () => { dragging = false; wake(); });
+    const hover = (e) => {
+      if (!length()) return;
+      const r = slider.getBoundingClientRect(), x = clamp(e.clientX - r.left, 0, r.width);
+      under.textContent = P.clock(secondsAt(e));
+      under.hidden = false;
+      under.style.left = clamp(x, under.offsetWidth / 2, Math.max(under.offsetWidth / 2, r.width - under.offsetWidth / 2)) + "px";
+    };
+    slider.addEventListener("pointermove", (e) => { if (dragging) seek(secondsAt(e)); if (dragging || e.pointerType !== "touch") hover(e); });
+    slider.addEventListener("pointerleave", () => { if (!dragging) under.hidden = true; });
+    for (const name of ["pointerup", "pointercancel"]) slider.addEventListener(name, (e) => { dragging = false; if (e.pointerType === "touch") under.hidden = true; wake(); });
     slider.addEventListener("keydown", (e) => {
       const by = { ArrowLeft: -5, ArrowRight: 5, ArrowDown: -5, ArrowUp: 5, PageDown: -30, PageUp: 30 }[e.key];
       if (by) { e.preventDefault(); e.stopPropagation(); return skip(by); }
       if (e.key === "Home" || e.key === "End") { e.preventDefault(); e.stopPropagation(); seek(e.key === "Home" ? 0 : length()); }
     });
 
-    // ---------- showing and hiding the controls
+    // ---------- showing and hiding the controls, in full screen only: on the page the bar is under the picture and stays
     const idle = (on) => box.classList.toggle("idle", on);
-    function wake() { hideAt = Date.now() + 3000; idle(false); }
+    function wake() { hideAt = Date.now() + 2500; idle(false); }
     const tick = setInterval(() => {
-      if (!box.classList.contains("idle") && !video.paused && !dragging && menu.hidden && card.hidden && Date.now() > hideAt && !box.querySelector(":focus-visible")) idle(true);
+      if (fullNow() && !box.classList.contains("idle") && !video.paused && !dragging && menu.hidden && card.hidden && Date.now() > hideAt && !box.querySelector(":focus-visible")) idle(true);
     }, 250);
-    undo.push(() => clearInterval(tick), () => clearTimeout(cardTimer));
+    undo.push(() => clearInterval(tick), () => clearTimeout(cardTimer), () => clearTimeout(pressTimer));
     for (const name of ["pointermove", "pointerdown", "focusin", "keydown"]) box.addEventListener(name, (e) => { if (!(name === "pointerdown" && e.target === video)) wake(); });
-    box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse" && !video.paused && menu.hidden) hideAt = Date.now() + 600; });
-    // A press on the picture plays or pauses. A finger on a picture with its controls away brings them back first.
-    let touched = false;
-    video.addEventListener("pointerdown", (e) => { touched = e.pointerType !== "mouse" && box.classList.contains("idle"); });
-    video.addEventListener("click", () => { box.focus({ preventScroll: true }); if (!menu.hidden) return hideMenu(false); hideCard(); if (touched) return wake(); toggle(); });
+    // A press on the picture plays or pauses; two are full screen. A mouse's press waits a moment to see which it is, so a
+    // double press never flickers. A finger on a full screen with its controls away brings them back first.
+    let touched = false, pointer = "", pressTimer = 0, pressed = false;
+    video.addEventListener("pointerdown", (e) => { pointer = e.pointerType; touched = e.pointerType !== "mouse" && box.classList.contains("idle"); });
+    video.addEventListener("click", (e) => {
+      box.focus({ preventScroll: true });
+      if (!menu.hidden) return hideMenu(false);
+      hideCard();
+      if (touched) return wake();
+      if (pointer !== "mouse") return toggle();
+      if (e.detail > 1) { clearTimeout(pressTimer); pressTimer = 0; return; }
+      pressed = false;
+      pressTimer = setTimeout(() => { pressTimer = 0; pressed = true; toggle(); }, 250);
+    });
+    // A slow double press has already played or paused: put that back.
+    video.addEventListener("dblclick", () => { if (pointer !== "mouse" || fullB.isConnected === false) return; clearTimeout(pressTimer); pressTimer = 0; if (pressed) toggle(); pressed = false; fullscreen(); });
     listen(doc, "pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !opener.contains(e.target)) hideMenu(false); if (!card.hidden && !bar.contains(e.target)) hideCard(); }, true);
 
     const state = () => {
@@ -455,7 +489,8 @@
       else if (k === "ArrowRight") skip(5);
       else if (k === "ArrowUp") setLevel((video.muted ? 0 : video.volume) + 0.1);
       else if (k === "ArrowDown") setLevel((video.muted ? 0 : video.volume) - 0.1);
-      else if (k === "f") fullscreen();
+      else if (k === "k") toggle();
+      else if (k === "f" && fullB.isConnected) fullscreen();
       else if (k === "m") mute();
       else return;
       e.preventDefault();
@@ -467,10 +502,9 @@
       const seen = new root.ResizeObserver(() => { if (track.clientWidth !== was) { was = track.clientWidth; hideCard(); drawMarks(); } });
       seen.observe(track);
       const sized = new root.ResizeObserver(fit);
-      sized.observe(box);
+      sized.observe(bar);
       undo.push(() => seen.disconnect(), () => sized.disconnect());
     }
-    if (short.addEventListener) listen(short, "change", fit);
     drawTime(); sound(); wake();
 
     return {

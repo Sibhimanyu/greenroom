@@ -30,7 +30,7 @@ async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordere
   const L = '/api/labs/live';
   const s = {
     w, place, laptops: list, ids: list.map((l) => l.id), L, connect,
-    start: (who = 'ada', more = {}, on = w) => on.call(who, 'POST', L, { place, name: 'Checkout test', website: 'https://shop.example.com', tasks: ['Find a bread tin'], laptops: s.ids, ...more }),
+    start: (who = 'ada', more = {}, on = w) => on.call(who, 'POST', L, { place, name: 'Checkout test', website: 'https://shop.example.com', laptops: s.ids, ...more }),
     // Start with Grace as operator and Lin as moderator, who have both opened it.
     async begin(more = {}) {
       s.id = must(await s.start('ada', { crew: [{ email: emailOf('grace'), role: 'operator' }, { email: emailOf('lin'), role: 'moderator' }], ...more })).session;

@@ -29,7 +29,7 @@ test('starting: laptops I may use now, connected and able; all or none', async (
     assert.deepEqual(codes(await s.start('sam', { laptops: [s.ids[1]] })), [409, 'old_agent']);
     w.tick(4 * 60000);
     assert.deepEqual(codes(await s.start('sam', { laptops: [s.ids[1]] })), [409, 'offline']);
-    for (const bad of [{ name: '' }, { website: 'javascript:alert(1)' }, { website: 'https://a:b@example.com' }, { laptops: [] }, { tasks: ['x'.repeat(201)] }, { crew: [{ email: 'x@elsewhere.org', role: 'operator' }] }, { crew: [{ email: emailOf('lin'), role: 'host' }] }]) {
+    for (const bad of [{ name: '' }, { website: 'javascript:alert(1)' }, { website: 'https://a:b@example.com' }, { laptops: [] }, { crew: [{ email: 'x@elsewhere.org', role: 'operator' }] }, { crew: [{ email: emailOf('lin'), role: 'host' }] }]) {
       assert.equal((await s.start('sam', bad)).status, 400, JSON.stringify(bad));
     }
   } finally { await w.close(); }
@@ -39,11 +39,14 @@ test('a start too long for the log is refused, and leaves no session and no held
   const s = await studio({ laptops: 4, hosts: ['sam'] });
   const { w } = s;
   try {
-    const long = { name: '"'.repeat(60), tasks: Array.from({ length: 20 }, () => '"'.repeat(200)), website: `https://shop.example.com/${'a'.repeat(440)}`, laptops: s.ids };
-    const no = await s.start('ada', long);
+    // Nothing a page can send is that long now: a laptop's own record stands in for it.
+    const laptop = w.data('LabLaptop')[0], was = laptop.name;
+    laptop.name = '"'.repeat(5000);
+    const no = await s.start('ada');
     assert.deepEqual([no.status, no.body.error], [400, 'That is too long.'], 'refused by the log, not by an earlier check');
     assert.equal(w.data('LabLive').length, 0);
     assert.equal(w.data('LabLiveSlot').filter((r) => r.slot.startsWith('l:')).length, 0);
+    laptop.name = was;
     assert.equal((await s.start('ada')).status, 200, 'the laptop is free for the next try');
   } finally { await w.close(); }
 });
@@ -56,7 +59,7 @@ test('a started session: the view by role, the invitation mail, and one session 
     assert.equal(w.mails.filter((m) => /invited you to a session/.test(m.subject)).length, 2);
     assert.match(w.mails.at(-1).text, new RegExp(`/live/\\?id=${id}`));
     const host = await s.state('ada');
-    assert.deepEqual([host.name, host.website, host.tasks, host.you.role, host.knocks], ['Checkout test', 'https://shop.example.com/', ['Find a bread tin'], 'host', []]);
+    assert.deepEqual([host.name, host.website, host.you.role, host.knocks], ['Checkout test', 'https://shop.example.com/', 'host', []]);
     assert.deepEqual(host.crew.map((c) => [c.email.split('@')[0], c.role, c.here]), [['ada', 'host', true], ['grace', 'operator', true], ['lin', 'moderator', true]]);
     assert.deepEqual(host.laptops.map((l) => [l.name, l.tester, l.rec.state, l.connected]), [['Lab-01', 'Tester 1', 'off', true]]);
     const lin = await s.state('lin');

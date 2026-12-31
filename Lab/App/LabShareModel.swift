@@ -84,10 +84,9 @@ final class LabShareModel: ObservableObject {
             try await work()
             return true
         } catch {
-            let p = ShareProblemRules.map(error: error)
-            if p == .accessRemoved { gone() }
-            problem = p.message
-            try? await reload()
+            problem = ShareProblemRules.map(error: error).message
+            // Gone only when the session itself cannot be read: a refused address or person is not that.
+            do { try await reload() } catch { if ShareProblemRules.map(error: error) == .accessRemoved { gone() } }
             return false
         }
     }

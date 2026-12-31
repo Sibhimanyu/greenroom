@@ -111,6 +111,24 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |
 | `Assets.xcassets` | Lab's own `AccentColor` (copy of Greenroom's) |
 
+## Account, upload and sharing (docs/specs/lab-web.md LW2, LW3, LW6)
+
+| File | What |
+|---|---|
+| `App/LabCloud.swift` | the three stores wired together, `perform(action…)` (the one place every upload and share press goes), the sheet and confirm requests; `LabModel.cloud` (`.live()`), started after crash recovery |
+| `App/LabService.swift` | the service address (Debug = Development) and the version headers (Lab sends `X-Greenroom-Version: 2.0.0`, or the server's Mac-version gate refuses it) |
+| `App/LabAccountStore.swift` | device link, Lab's own token (Keychain via `Shims/SecretStore`), who is signed in |
+| `App/LabConnectionsStore.swift` | WorkDrive status, connect (browser, then polling), disconnect; YouTube and Zoom state |
+| `App/LabUploadStore.swift` | one upload at a time; records per account in `Application Support/Greenroom Lab/Sharing/shares-<id>.json`; pause, resume, cancel; stops while recording; resumes after quit |
+| `App/LabShareModel.swift` | the Share sheet's people, roles, invitation answers |
+| `App/LabWebCopying.swift` | the seam for the web copies made before an upload (`LabNoWebCopies` until joined; passed to `LabCloud.live(webCopies:)`) |
+| `App/LabCloudRules.swift` | pure: row state, actions (strip and card menu), the steps before an upload, words. Tested |
+| `App/LabAccountViews.swift` | top-bar account button and panel |
+| `App/LabUploadViews.swift` | session page strip, Upload sheet, Share sheet, confirms |
+| `Shared/Account/`, `Shared/Share/` | Lab's copies (cuts listed in `Shared/README.md`): `ServiceClient`, `ShareEngine` (scan, plan, upload, manifest, commit), `CarrierClient` (`/api/lab/…`), `LiveWorkDriveClient` |
+
+Flow of an upload: press → `LabCloud.perform(.upload)` → `LabUploadSheet` (size; sign in and connect if needed) → `LabUploadStore.press` → `LabWebCopying.prepare` → `ShareScanner.scan` (`ShareIncludeRules`) → `ShareEngine.run` → WorkDrive `Greenroom Lab/<session folder>`, manifest last → `package/commit`. Tests: `Tests/LabCloudTests.swift` with `LabCloudFakes.swift` (service and WorkDrive in memory).
+
 ## Net (`Lab/App/Net/`, M4)
 
 | File | Role |

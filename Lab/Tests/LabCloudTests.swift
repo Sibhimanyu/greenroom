@@ -308,6 +308,19 @@ final class LabCloudTests: XCTestCase {
         XCTAssertEqual(AccountRules.deviceName("Asha\u{2019}s Mac"), "Asha\u{2019}s Mac \u{B7} Greenroom Lab")
     }
 
+    func testSigningInFromNothingKeepsAConnectAlive() async throws {
+        tokens.remove()
+        service.connected = false
+        let cloud = makeCloud()
+        cloud.account.signIn()
+        try await until { cloud.account.userID == "u1" && cloud.connections.workdrive != nil }
+        cloud.connections.connect()
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertTrue(cloud.connections.connecting)
+        service.connected = true
+        try await until { cloud.uploadStep == .ready }
+    }
+
     // MARK: Sharing
 
     func testShareAnswers() async throws {

@@ -37,7 +37,10 @@ struct LabAccountPanelValues: Equatable {
         let listed = connections.listing?.row(.workdrive)
         switch (status?.configured, status?.connected) {
         case (false?, _): v.workdriveLine = ShareProblem.notSetUp.message
-        case (_, true?): v.workdriveLine = listed.map { ConnectionsRules.stateLine(.workdrive, row: $0) } ?? "Connected"
+        case (_, true?):
+            // The WorkDrive account is named only when it is not the one signed in.
+            let label = listed?.label ?? ""
+            v.workdriveLine = label.isEmpty || label == v.email ? "Connected" : label
         case (_, false?): v.workdriveLine = "Not connected"
         default: v.workdriveLine = "Checking\u{2026}"
         }

@@ -110,7 +110,13 @@ struct LabSessionCloudStrip: View {
                                                     recording: cloud.uploads.recording, hasTakes: hasTakes)) {
             cloud.perform($0, folder: folder, title: title)
         }
-        .task(id: cloud.uploads.record(path)?.lastUpdated) { await cloud.uploads.checkChanged(path) }
+        // Looked at again now and then: notes and names change while the page is open.
+        .task(id: cloud.uploads.record(path)?.lastUpdated) {
+            while !Task.isCancelled {
+                await cloud.uploads.checkChanged(path)
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+        }
     }
 }
 
@@ -182,7 +188,7 @@ struct LabUploadSheet: View {
             .onChange(of: step) { _, new in
                 guard going else { return }
                 if new == .ready { start() }
-                else if new == .connect { going = false; cloud.connections.connect(); going = true }
+                else if new == .connect { cloud.connections.connect() }
             }
     }
 

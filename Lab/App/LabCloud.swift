@@ -46,6 +46,8 @@ final class LabCloud: ObservableObject {
     private let open: (URL) -> Void
     private let origin: String
     private var bag = Set<AnyCancellable>()
+    /// Whose connectors are held.
+    private var connectionsFor: String?
 
     init(account: LabAccountStore, connections: LabConnectionsStore, uploads: LabUploadStore, origin: String, open: @escaping (URL) -> Void) {
         self.account = account; self.connections = connections; self.uploads = uploads
@@ -93,9 +95,13 @@ final class LabCloud: ObservableObject {
 
     private func accountChanged() {
         uploads.accountChanged()
-        shareRequest = nil
+        // Only another account (or none) empties the connectors: learning who signed in must not stop a Connect.
+        let id = account.userID
+        let other = !account.signedIn || (id != nil && connectionsFor != nil && id != connectionsFor)
+        connectionsFor = account.signedIn ? id ?? connectionsFor : nil
+        if other { shareRequest = nil }
         Task {
-            await connections.forget()
+            if other { await connections.forget() }
             await connections.refresh()
             await uploads.reconcile()
         }

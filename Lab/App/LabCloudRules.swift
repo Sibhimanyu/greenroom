@@ -96,7 +96,7 @@ enum LabCloudRules {
     static func line(_ state: LabUploadState, onCard: Bool = false) -> String {
         switch state {
         case .none: return onCard ? "" : "Only on this Mac"
-        case .waitingAccount(let email): return AccountRules.waitingLine(email)
+        case .waitingAccount(let email): return onCard ? "Waiting for sign-in" : AccountRules.waitingLine(email)
         case .waitingRecording: return "Upload waits for the recording to stop"
         case .queued: return "Waiting to upload"
         case .preparing(let p): return "Preparing to upload \(percent(p))"
@@ -140,7 +140,7 @@ enum LabUploadGate {
     static func buttonTitle(_ step: LabUploadStep) -> String? {
         switch step {
         case .signIn: return "Sign in and upload"
-        case .connect: return "Connect WorkDrive and upload"
+        case .connect: return "Connect and upload"
         case .ready: return "Upload"
         case .waitingBrowser, .checking, .connecting, .notSetUp: return nil
         }

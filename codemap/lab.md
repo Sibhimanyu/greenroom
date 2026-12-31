@@ -68,6 +68,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabLog.swift` | diagnostics: `~/Library/Application Support/Greenroom Lab/lab.log` (1 MB, one old file): talk, Listen, sessions, media streams, device notices; `LabTally` writes packet counts once a second |
 | `LabAnnotationCanvas.swift`, `LabDrawBar.swift`, `LabDrawRules.swift` | hosts Greenroom's pen canvas over a tile with Lab's own draw bar (no whiteboard); turning Draw off, closing the window or losing the link clears the marks on both screens. Draw works in Control too (toolbar, full-screen bar, ⇧⌘D): the session stays, nothing is sent while it is on (`LabDrawControlRules`), and taking or ending control leaves it on |
 | `LabSessionPage.swift` (watch page + its top bar: search, rename, export), `LabPlayerView.swift` (`LabWatchView`: picture, transport), `LabTimelineView.swift` (ruler, lanes, the keys), `LabMomentsPanel.swift` (Moments, Transcript, Heatmaps panel), `LabLaneRules.swift` (speech bars, moment groups, seeking, keys, clip range; tested), `LabPlayerModel.swift`, `LabPlayerComposition.swift` (the AVPlayer composition; holds a late first picture from time zero; leaves hidden layers out; `LabClipExport` saves a stretch as .mp4), `LabTakeLoader.swift`, `LabSpeechAnalyzer.swift` | session page, multi-track player, take reader, post-take speech |
+| `LabWebCopying.swift` (protocol), `LabWebCopies.swift` (the run: plan, skip unchanged, temp then rename, `lab-web.json` last, thumbnail), `LabWebCopyEncoder.swift` (HEVC layer to H.264 at 30 fps on the take's clock, machine sound muxed; hardware), `LabWebCopyRules.swift` (pure: sizes, bitrates, safe names, the manifest; tested) | web copies of a session before upload (docs/specs/lab-web.md LW4) |
 | `LabEventRules.swift`, `LabEventStore.swift`, `LabTakeFiles.swift`, `LabMarkRules.swift`, `LabConsoleRules.swift`, `LabSpeechRules.swift`, `LabTimelineRules.swift` | M2 pure rules, tested
 | `LabReportRules.swift`, `LabReportHTML.swift`, `LabReportCollect.swift` | Export → Report: one self-contained HTML file (summary, notes with screen stills, click and pointer maps, moments, transcript if `Take N.transcript.json` exists). Values, counts and the transcript reader; the escaped HTML with site tokens and A4 print CSS; reading the session folder (never `events.json` keys; hidden screens stay out). Menu and save panel in `LabSessionPage.swift`; `Tests/LabReportTests.swift` (`TEST_RUNNER_LAB_REPORT_SAMPLE=<dir>` keeps a sample) |
 | `LabActionLog.swift` | every action in the take's log: `LabCommand` to event (never typed or clipboard text, only an address's host), categories for the Moments filter, command words |
@@ -214,6 +215,10 @@ Every `hub.run` passes `hub.commandLog` / `stepLog`, which the fleet sets: the c
 ## Ask on a machine
 
 Inspector permission rows, the card's Setting up state and refused-permission toasts → `LabCommand.askPermission` (capability `permissions.ask`). `control.denied` for Accessibility sets `tile.deniedPermission` / `awaitingAccessibility`; `notePermissions` takes control again once `status.permissions.accessibility` is true.
+
+## Data flow (web copies, LW4)
+
+`LabWebCopies.prepare(session:)` → takes via `LabTakeRules.takeNames`, devices via `lab-session.json` (else the take's folders) → `LabTakeLoader` (what the player plays; layers the watcher hid are left out) → `web/Take N - <Device>.mp4`, `web/cameras/…`, `thumbnail.jpg`, `lab-web.json`. `web/` belongs to it: an .mp4 there that the plan does not name is deleted. `web/.lab-web-state.json` remembers source sizes and dates. The recording is never written to. An audio `offset` is the empty stretch its track opens with (0 for every file Lab records).
 
 ## Data flow (M2)
 

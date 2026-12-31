@@ -97,6 +97,11 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   page checks the laptop's signed answer; crew entries get `starter: true`, who cannot be changed or removed; `/record` takes `camera: false`, and the signed order then carries `"camera": false`; changing
   or removing a crew member moves the email from the address to the body. The laptop's half of the connection is `Lab/Agent/PROTOCOL-live.md`.
 - **CR38.** Sections in a web session: LW9 in `lab-web.md`. The server's log keeps them (who, which laptop and take, the server's time, the name), and they go into the recording's package when it is finished. The start page asks for no tasks.
+- **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
+  - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.
+  - The server checks the booking and signs a short-lived permit for that Mac's certificate, that laptop, session and role, and gives the Mac the laptop's public key. Each side checks the other; the connection is today's direct one, on the same network.
+  - The permit is renewed while the booking or role allows it; when it ends or is taken away the laptop closes the connection.
+  - Step 1: the Mac connects this way. Step 2: a Mac host and web crew in one session at once (today the laptop is held by one or the other).
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).

@@ -55,7 +55,7 @@ private struct LabMachineContent: View {
     @State private var actualPixels = false
     /// Under this width the toolbar's apps, sound, display and power become one Machine menu, so nothing overflows.
     @State private var narrow = false
-    private static let fullToolbarWidth: CGFloat = 1100
+    private static let fullToolbarWidth: CGFloat = 1150
     @FocusState private var focused: Bool
 
     init(model: LabModel, hub: LabDeviceHub, fleet: LabControlRoomModel, tile: LabTile) {
@@ -86,6 +86,8 @@ private struct LabMachineContent: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            // Only for a laptop being recorded, with a list to work through (LW9).
+            LabTaskStripView(fleet: fleet, tile: tile, narrow: narrow)
             HStack(spacing: 0) {
                 LabNewbieFrame(state: newbie.state(on: tile.id), aspect: tile.screenAspect, actualPixels: actualPixels,
                                 actions: newbie.actions(on: tile.id, again: { sheet = .newbie }), collapsed: $newbieSmall) {
@@ -260,6 +262,7 @@ private struct LabMachineContent: View {
             }
         } trailing: {
             record
+            LabTasksButton(fleet: fleet, narrow: narrow)
             HStack(spacing: 0) {
                 if hub.offers(.talk, on: tile.id) { talk }
                 if hub.offers(.listen, on: tile.id) {

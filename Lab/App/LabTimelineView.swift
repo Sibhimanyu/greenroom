@@ -18,6 +18,7 @@ extension LabMomentGroup {
         case .problem: return LabColor.amber
         case .other: return LabColor.muted
         case .trouble: return LabColor.muted
+        case .task: return LabColor.act
         }
     }
 }
@@ -30,16 +31,19 @@ struct LabTimelineView: View {
     @ObservedObject var player: LabPlayerModel
     @State private var hover: CGPoint?
 
-    private enum Lane: String { case moments = "Moments", clicks = "Clicks", speech = "Speech", sound = "Mac sound", pointer = "Pointer" }
+    private enum Lane: String { case tasks = "Tasks", moments = "Moments", clicks = "Clicks", speech = "Speech", sound = "Mac sound", pointer = "Pointer" }
 
     private static let labelWidth: CGFloat = 76
     private static let gap: CGFloat = 10
     private static let rulerHeight: CGFloat = 22
     private static let laneHeight: CGFloat = 22
+    private static let taskLaneHeight: CGFloat = 26
     private static let spacing: CGFloat = 4
 
+    private static func height(of lane: Lane) -> CGFloat { lane == .tasks ? taskLaneHeight : laneHeight }
+
     private var lanes: [Lane] {
-        var out: [Lane] = [.moments]
+        var out: [Lane] = player.taskSpans.isEmpty ? [.moments] : [.tasks, .moments]
         if !player.testerClicks.isEmpty { out.append(.clicks) }
         out.append(.speech)
         if !player.soundSpans.isEmpty { out.append(.sound) }
@@ -47,7 +51,19 @@ struct LabTimelineView: View {
         return out
     }
 
-    private var height: CGFloat { Self.rulerHeight + CGFloat(lanes.count) * (Self.laneHeight + Self.spacing) }
+    private var height: CGFloat { lanes.reduce(Self.rulerHeight) { $0 + Self.height(of: $1) + Self.spacing } }
+
+    /// Where a lane begins, from the top of the track.
+    private func top(of lane: Lane) -> CGFloat {
+        lanes.prefix { $0 != lane }.reduce(Self.rulerHeight + Self.spacing) { $0 + Self.height(of: $1) + Self.spacing }
+    }
+
+    private func lane(atY y: CGFloat) -> Lane? { lanes.last { y >= top(of: $0) } }
+
+    private func task(at x: CGFloat, _ width: CGFloat) -> LabTaskSpan? {
+        let at = ms(at: x, width)
+        return player.taskSpans.first { at >= Int($0.from * 1000) && at < Int($0.to * 1000) }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: Self.gap) {
@@ -55,7 +71,7 @@ struct LabTimelineView: View {
                 Color.clear.frame(height: Self.rulerHeight)
                 ForEach(lanes, id: \.self) { lane in
                     Text(lane == .sound ? LabPlatformCopy.soundLane(player.selectedFamily) : lane.rawValue).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
-                        .frame(height: Self.laneHeight)
+                        .frame(height: Self.height(of: lane))
                 }
             }
             .frame(width: Self.labelWidth, alignment: .trailing)
@@ -80,7 +96,7 @@ struct LabTimelineView: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LabColor.surface)
                         marks(lane, width)
                     }
-                    .frame(width: width, height: Self.laneHeight)
+                    .frame(width: width, height: Self.height(of: lane))
                 }
             }
             // The playhead, over every lane.
@@ -89,7 +105,14 @@ struct LabTimelineView: View {
             Circle().fill(LabColor.ink).frame(width: 9, height: 9).offset(x: x(player.currentMs, width) - 3.5, y: 12)
         }
         .contentShape(Rectangle())
-        .gesture(DragGesture(minimumDistance: 0).onChanged { player.seek(toMs: ms(at: $0.location.x, width)) })
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { player.seek(toMs: ms(at: $0.location.x, width)) }
+            // A press on a task, without dragging, goes to where it began.
+            .onEnded { value in
+                guard abs(value.translation.width) < 3, lane(atY: value.startLocation.y) == .tasks,
+                      let span = task(at: value.startLocation.x, width) else { return }
+                player.seek(toMs: Int((span.from * 1000).rounded()))
+            })
         .onContinuousHover { phase in
             if case .active(let p) = phase { hover = p } else { hover = nil }
         }
@@ -115,6 +138,20 @@ struct LabTimelineView: View {
 
     @ViewBuilder private func marks(_ lane: Lane, _ width: CGFloat) -> some View {
         switch lane {
+        case .tasks:
+            ForEach(player.taskSpans, id: \.from) { span in
+                let from = Int(span.from * 1000), to = Int(span.to * 1000)
+                let now = player.currentMs >= from && player.currentMs < to
+                let wide = max(2, x(to, width) - x(from, width))
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Text("\(span.n). \(span.name)").font(.lab(.small, .semibold)).lineLimit(1)
+                    .padding(.horizontal, min(8, wide / 4))
+                    .frame(width: wide, height: Self.taskLaneHeight, alignment: .leading)
+                    .background(now ? LabColor.liveSoft : LabColor.quietDeep, in: shape)
+                    .overlay { if now { shape.strokeBorder(LabColor.act, lineWidth: 1.5) } }
+                    .clipShape(shape)
+                    .offset(x: x(from, width))
+            }
         case .moments:
             ForEach(player.timelineItems) { item in
                 if item.group == .trouble {
@@ -123,7 +160,8 @@ struct LabTimelineView: View {
                         .offset(x: min(width - 6, max(0, x(item.ms, width) - 3)))
                 } else {
                     let big = item.group == .note || item.group == .tag || item.group == .problem
-                    Capsule().fill(item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
+                    // The task lane above says what these are, so their ticks stay quiet.
+                    Capsule().fill(item.group == .task ? LabColor.muted : item.color).frame(width: big ? 4 : 2.5, height: big ? 18 : 12)
                         .offset(x: min(width - 4, max(0, x(item.ms, width) - (big ? 2 : 1.25))))
                 }
             }
@@ -153,22 +191,25 @@ struct LabTimelineView: View {
     /// What is under the pointer: the lane's thing there, else just the time.
     @ViewBuilder private func tip(_ width: CGFloat) -> some View {
         if let hover {
-            let row = Int((hover.y - Self.rulerHeight - Self.spacing) / (Self.laneHeight + Self.spacing))
-            let lane = hover.y > Self.rulerHeight && lanes.indices.contains(row) ? lanes[row] : nil
+            let lane = hover.y > Self.rulerHeight ? lane(atY: hover.y) : nil
             let at = ms(at: hover.x, width)
-            Text(words(lane, at: at, width: width)).font(.lab(.caption)).lineLimit(1)
+            Text(words(lane, at: at, x: hover.x, width: width)).font(.lab(.caption)).lineLimit(1)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .labFloating()
                 .fixedSize()
-                .offset(x: min(max(0, hover.x - 30), max(0, width - 220)), y: (lane == nil ? 0 : CGFloat(row) * (Self.laneHeight + Self.spacing) + Self.rulerHeight) - 24)
+                .offset(x: min(max(0, hover.x - 30), max(0, width - 220)), y: (lane.map { top(of: $0) - Self.spacing } ?? 0) - 24)
                 .allowsHitTesting(false)
         }
     }
 
-    private func words(_ lane: Lane?, at: Int, width: CGFloat) -> String {
+    private func words(_ lane: Lane?, at: Int, x: CGFloat, width: CGFloat) -> String {
         let time = ChatLogRules.clock(ms: at)
         let slack = Int(Double(player.totalMs) * 6 / Double(max(1, width)))
         switch lane {
+        case .tasks:
+            if let span = task(at: x, width) {
+                return "\(span.n). \(span.name)  \(ChatLogRules.clock(ms: Int(span.from * 1000))) to \(ChatLogRules.clock(ms: Int(span.to * 1000)))"
+            }
         case .moments:
             if let item = player.timelineItems.min(by: { abs($0.ms - at) < abs($1.ms - at) }), abs(item.ms - at) <= slack {
                 return ChatLogRules.clock(ms: item.ms) + "  " + item.text + (item.group == .trouble ? " (suggested)" : "")

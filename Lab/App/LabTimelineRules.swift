@@ -66,6 +66,16 @@ enum LabTimelineRules {
             .map(\.element)
     }
 
+    /// "Task 1 started" and "Task 1 ended" for one tester's times. They are the take's own file, not logged events.
+    static func taskItems(_ spans: [LabTaskSpan], device: String?) -> [LabTimelineItem] {
+        spans.enumerated().flatMap { index, span in
+            [("started", span.from), ("ended", span.to)].map { word, seconds in
+                LabTimelineItem(id: "task-\(index)-\(word)", ms: Int((seconds * 1000).rounded()), symbol: "list.number",
+                                text: "Task \(span.n) \(word)", device: device, isNote: false, category: .task, group: .task)
+            }
+        }
+    }
+
     /// A command's glyph is its category's.
     static func symbol(for event: LabEvent) -> String {
         guard event.kind == .command else { return symbol(for: event.kind) }

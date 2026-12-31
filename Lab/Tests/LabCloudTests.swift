@@ -23,7 +23,8 @@ final class LabCloudTests: XCTestCase {
         service = LabFakeService()
         drive = LabFakeDrive()
         tokens = LabMemoryTokens(String(repeating: "c", count: 64))
-        suite = "lab-cloud-tests-" + UUID().uuidString
+        suite = "lab-cloud-tests"
+        UserDefaults().removePersistentDomain(forName: suite)
         defaults = UserDefaults(suiteName: suite)
         opened = []
         try write("session.json", "{}")

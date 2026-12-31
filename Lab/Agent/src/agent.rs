@@ -24,6 +24,7 @@ use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
 use crate::framing::{read_frame, write_frame, Frame};
 use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
+use crate::indicator::{self, Indicator};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, LocalListener, LocalStream, MediaStream, PairingState, ToHelper};
 use crate::identity::Identity;
 use crate::media::{self, MediaText};
@@ -174,6 +175,8 @@ struct Session {
 }
 
 struct HelperLink {
+    /// The last `indicator` this helper was told.
+    indicator: Indicator,
     tx: mpsc::UnboundedSender<Frame>,
     capabilities: Capabilities,
     permissions: Option<Permissions>,
@@ -247,6 +250,8 @@ struct Shared {
     media: broadcast::Sender<MediaItem>,
     /// A web session has this computer (`agent_live.rs`).
     live_on: AtomicBool,
+    /// The capture streams the helper says are running.
+    captured: Mutex<Vec<StreamKind>>,
     /// What the helper says that only a web session hears.
     live_says: mpsc::UnboundedSender<LiveSays>,
     bus: broadcast::Sender<Bus>,
@@ -445,7 +450,35 @@ impl Shared {
         self.session.lock().unwrap().as_ref().is_some_and(|s| s.preview)
     }
 
+    /// Tells the helper what its menu bar item says, when that has changed (CR35).
+    fn sync_indicator(&self) {
+        let session: Vec<StreamKind> = self.session.lock().unwrap().as_ref().map(|s| s.streams.clone()).unwrap_or_default();
+        let captured: Vec<StreamKind> = self.captured.lock().unwrap().iter().copied().filter(|k| session.contains(k)).collect();
+        let now = indicator::indicator(self.live_on.load(Ordering::SeqCst), self.recorder.take_now(), &captured);
+        if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.indicator != now) {
+            let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
+            if h.tx.send(Frame::Text(message.to_json())).is_ok() {
+                h.indicator = now;
+            }
+        }
+    }
+
+    fn captured_now(&self, device: &str, running: bool) {
+        let kind = [("screen", StreamKind::Screen), ("camera", StreamKind::Camera), ("mic", StreamKind::Mic), ("sound", StreamKind::Sound)].into_iter().find(|k| k.0 == device);
+        if let Some((_, kind)) = kind {
+            let mut captured = self.captured.lock().unwrap();
+            captured.retain(|k| *k != kind);
+            if running {
+                captured.push(kind);
+            }
+        }
+    }
+
     fn send_to_helper(&self, m: &ToHelper) -> bool {
+        // A new capture has nothing running until the helper says so.
+        if matches!(m, ToHelper::CaptureStart { .. } | ToHelper::CaptureStop {}) {
+            self.captured.lock().unwrap().clear();
+        }
         match self.helper.lock().unwrap().as_ref() {
             Some(h) => h.tx.send(Frame::Text(m.to_json())).is_ok(),
             None => false,
@@ -794,6 +827,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         taken_control: AtomicBool::new(false),
         media,
         live_on: AtomicBool::new(false),
+        captured: Mutex::default(),
         live_says,
         bus,
         next_conn: AtomicU64::new(1),
@@ -891,6 +925,18 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         let (tx, rx) = mpsc::unbounded_channel();
         *shared.net_requests.lock().unwrap() = Some(tx);
         tasks.push(tokio::spawn(network_loop(shared.clone(), keeper, rx, shutdown_rx.clone())));
+    }
+
+    // The tester's menu bar item follows what is true, whatever changed it.
+    {
+        let shared = shared.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut t = tokio::time::interval(Duration::from_millis(200));
+            loop {
+                t.tick().await;
+                shared.sync_indicator();
+            }
+        }));
     }
 
     // Link watchdog: a host that stays silent for 10 s ends the session (nobody is watching the screen any more).
@@ -2199,7 +2245,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     // A helper that comes back knows nothing of its predecessor's Chrome.
     shared.close_web(web::Control::HelperLost);
     let hang_up = Arc::new(Notify::new());
-    let replaced = shared.helper.lock().unwrap().replace(HelperLink { tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
+    let replaced = shared.helper.lock().unwrap().replace(HelperLink { indicator: Indicator::default(), tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
     // Nothing starts a second bundled helper on purpose, and one left behind would go on capturing.
     if let (true, Some(old)) = (shared.this_mac(), replaced) {
         old.hang_up.notify_one();
@@ -2257,6 +2303,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     if h.as_ref().map(|l| l.tx.same_channel(&my_tx)).unwrap_or(false) {
         *h = None;
         drop(h);
+        shared.captured.lock().unwrap().clear();
         shared.care_wait.lock().unwrap().take();
         shared.close_web(web::Control::HelperLost);
         // Nothing can be set any more: a host that showed levels is told there are none.
@@ -2314,10 +2361,12 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
         }
         FromHelper::CaptureState { device, status, detail, code, resuming } => match status {
             CaptureStatus::Running => {
+                shared.captured_now(&device, true);
                 shared.record_capture_state(&device, true, code.as_deref());
                 shared.send_to_host(Message::DeviceConnected { device, detail, code })
             }
             other => {
+                shared.captured_now(&device, false);
                 shared.record_capture_state(&device, false, code.as_deref());
                 let reason = detail.unwrap_or_else(|| format!("{other:?}").to_lowercase());
                 if let Some(c) = &code {

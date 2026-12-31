@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(unix)]
 use tokio::net::UnixListener;
 
+use crate::indicator::IndicatorState;
 use crate::media::MediaText;
 use crate::protocol::{Message, Permissions, StreamKind};
 
@@ -161,6 +162,15 @@ pub enum ToHelper {
         state: PairingState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tries_left: Option<u32>,
+    },
+    /// The tester's menu bar item (CR35): sent on every change, and to a helper that connects while there is one.
+    #[serde(rename = "indicator")]
+    Indicator {
+        state: IndicatorState,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        streams: Vec<StreamKind>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unrecorded: Vec<StreamKind>,
     },
     /// Show the identify card: this device's name and the tester's label, for 3 seconds.
     #[serde(rename = "identify")]

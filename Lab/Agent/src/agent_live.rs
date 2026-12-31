@@ -335,7 +335,6 @@ impl Live {
         let was_on = self.shared.live_on();
         let free = was_on || self.shared.begin_live();
         if free && !was_on {
-            self.shared.say_live("Session on");
             // The first order after being busy opens the site.
             if let Some(s) = &mut self.session {
                 s.round = None;
@@ -871,7 +870,6 @@ impl Live {
             }
             if was_on {
                 shared.release_live();
-                shared.say_live("Session ended");
             }
             Done::Signalled
         });
@@ -964,15 +962,6 @@ impl Live {
             for h in happened {
                 self.happened(h);
             }
-        }
-    }
-}
-
-impl Shared {
-    /// The tester is told on the identify card the helper has. Never a name, a task or a label (CR35).
-    fn say_live(&self, words: &str) {
-        if !self.recorder.is_recording() {
-            self.send_to_helper(&ToHelper::Identify { device_name: card_text(&self.device_name()), tester_label: words.into() });
         }
     }
 }

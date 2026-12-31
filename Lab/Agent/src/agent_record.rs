@@ -53,11 +53,6 @@ impl Shared {
         self.send_to_helper(&self.start_capture_message(&session.id, has(StreamKind::Screen), has(StreamKind::Camera), has(StreamKind::Mic), Some(FPS), Some(MAX_SIDE), false, has(StreamKind::Sound)));
     }
 
-    /// The person at the computer is told on the card the helper has; macOS shows its own recording marks as well.
-    fn say_recording(&self, words: &str) {
-        self.send_to_helper(&ToHelper::Identify { device_name: card_text(&self.device_name()), tester_label: words.into() });
-    }
-
     /// After a take stops: the capture goes too, unless a host's session is using it.
     pub(super) fn release_capture(&self) {
         let own = self.session.lock().unwrap().as_ref().filter(|s| s.local).map(|s| s.id.clone());
@@ -69,7 +64,6 @@ impl Shared {
                 self.send_to_helper(&ToHelper::HostGone {});
             }
         }
-        self.say_recording("Recording stopped");
     }
 
     fn start_recording(&self, mut request: StartRequest) -> Result<(), String> {
@@ -121,7 +115,6 @@ impl Shared {
                 self.start_own_capture(&own);
             }
         }
-        self.say_recording("Recording");
         Ok(())
     }
 
@@ -244,6 +237,35 @@ mod tests {
         drop(claim);
         shared.record(again).unwrap();
         shared.record(Command::Stop).unwrap();
+        agent.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_helper_that_connects_during_a_take_is_told_what_to_show() {
+        let (dir, agent, mut helper) = recording_agent().await;
+        let admin = crate::config::StateDir::new(dir.path()).admin_socket();
+        let start = serde_json::json!({"cmd": "record.start", "take": 1});
+        // A fake disk this full refuses; give it room.
+        agent.shared.cfg.record_faults.free_bytes.store(u64::MAX, Ordering::SeqCst);
+        let reply = admin_ask(&admin, start).await.unwrap();
+        assert!(reply.ok, "{:?}", reply.error);
+        async fn next_indicator(helper: &mut helper_ipc::LocalStream) -> String {
+            let read = async {
+                loop {
+                    if let Some(Frame::Text(t)) = read_frame(helper).await.unwrap() {
+                        if t.contains(r#""type":"indicator""#) {
+                            return t;
+                        }
+                    }
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), read).await.expect("an indicator")
+        }
+        assert_eq!(next_indicator(&mut helper).await, r#"{"type":"indicator","state":"recording"}"#);
+        let mut again = helper_ipc::connect(&agent.shared.cfg.helper_socket).await.unwrap();
+        assert_eq!(next_indicator(&mut again).await, r#"{"type":"indicator","state":"recording"}"#);
+        assert!(admin_ask(&admin, serde_json::json!({"cmd": "record.stop"})).await.unwrap().ok);
+        assert_eq!(next_indicator(&mut again).await, r#"{"type":"indicator","state":"none"}"#);
         agent.shutdown().await;
     }
 }

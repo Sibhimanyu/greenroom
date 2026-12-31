@@ -336,6 +336,11 @@ final class LabControlRoomModel: ObservableObject {
     /// How long a talk (held or latched) waits for a machine that stopped answering, after the link rules have said so.
     static let talkLinkGrace = 3.0
     private var talkLostAt: [String: Double] = [:]
+    /// The tasks of a test (LW9): one list for every laptop, kept for the next tester, and each recorded laptop's own
+    /// times in the running take, by device id. Nothing about them is ever sent to a laptop or logged.
+    @Published private(set) var taskList = LabTaskList()
+    @Published private(set) var taskTrackers: [String: LabTaskTracker] = [:]
+    private let taskStore: LabTaskListStore
     /// True in an off-screen render: nothing is connected, no timer runs, and the state is set by hand (`applyPreview`).
     let isPreview: Bool
 
@@ -407,7 +412,12 @@ final class LabControlRoomModel: ObservableObject {
     init(hub: LabDeviceHub, store: LabSessionStore = LabSessionStore(), preview: Bool = false,
          options: @escaping () -> LabSessionOptions = { LabSessionOptions() },
          talkMic: LabTalkMicSource = LabTalkMic(), connections: ((String) -> LabAgentConnection?)? = nil,
-         freeBytes: @escaping () -> Int64? = { LabRecorder.freeBytes(at: LabIdentity.recordingsDirectory()) }) {
+         freeBytes: @escaping () -> Int64? = { LabRecorder.freeBytes(at: LabIdentity.recordingsDirectory()) },
+         taskStore: LabTaskListStore? = nil) {
+        // Beside `devices.json`; a test's own sessions folder keeps its own list.
+        let tasks = taskStore ?? LabTaskListStore(directory: store.root == LabIdentity.recordingsDirectory() ? LabIdentity.supportDirectory() : store.root)
+        self.taskStore = tasks
+        self.taskList = tasks.load()
         self.freeBytes = freeBytes
         self.talkMic = talkMic
         self.connectionOverride = connections
@@ -1028,6 +1038,7 @@ final class LabControlRoomModel: ObservableObject {
         let host = LabTakeClock.hostNow()
         if let clock, state.isRunning { clockMs = Int((clock.position(at: host) * 1000).rounded()) }
         pointerLog?.flush()
+        expireTaskUndo(now: host)
         for (id, until) in suspended where until <= Date() { suspended[id] = nil; applyStreams() }
         for tile in tiles {
             lookAtGaze(tile, nowMs: Int((host * 1000).rounded()))
@@ -1208,6 +1219,7 @@ final class LabControlRoomModel: ObservableObject {
         }
         self.clock = clock; self.recorder = recorder
         takeName = name
+        taskTrackers = [:]
         takeGaze = [:]
         takeStartHostMs = Int((LabTakeClock.hostNow() * 1000).rounded())
         let away = recording.filter { !isAnswering($0) }
@@ -1399,6 +1411,86 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    // MARK: Tasks (LW9)
+
+    /// The strip belongs to a laptop of the running take, and only while there are tasks.
+    func showsTaskStrip(for tile: LabTile) -> Bool { tile.recorded && state.isRunning && !taskList.isEmpty }
+
+    /// What this laptop's strip says now.
+    func taskStrip(for tile: LabTile, now: Double = LabTakeClock.hostNow()) -> LabTaskStrip? {
+        guard showsTaskStrip(for: tile) else { return nil }
+        return LabTaskStrip.make(list: taskList, tracker: taskTrackers[tile.id] ?? LabTaskTracker(), at: Double(clockMs) / 1000, now: now)
+    }
+
+    /// The main button (start, next, end the last) or the quiet End task, for one laptop. Pause holds the take's time,
+    /// so a press in a pause lands where the pause began.
+    func pressTask(_ press: LabTaskTracker.Press, on tile: LabTile, now: Double = LabTakeClock.hostNow()) {
+        guard showsTaskStrip(for: tile), let clock else { return }
+        var tracker = taskTrackers[tile.id] ?? LabTaskTracker()
+        guard tracker.press(press, list: taskList, at: clock.position(at: now), now: now) else { return }
+        clockMs = Int((clock.position(at: now) * 1000).rounded())
+        taskTrackers[tile.id] = tracker
+        saveTasks(of: tile.id)
+    }
+
+    func undoTask(on tile: LabTile, now: Double = LabTakeClock.hostNow()) {
+        guard state.isRunning, var tracker = taskTrackers[tile.id], tracker.takeBack(now: now) else { return }
+        taskTrackers[tile.id] = tracker
+        saveTasks(of: tile.id)
+    }
+
+    func addTask(_ name: String) {
+        guard taskList.add(name) else { return }
+        taskStore.save(taskList)
+    }
+
+    /// Renames it in the list and in the take being recorded, never in earlier takes.
+    func renameTask(_ id: String, to raw: String) {
+        guard let name = taskList.rename(id, to: raw) else { return }
+        taskStore.save(taskList)
+        for device in taskTrackers.keys {
+            taskTrackers[device]?.rename(id, to: name)
+            saveTasks(of: device)
+        }
+    }
+
+    func moveTask(_ id: String, to index: Int) {
+        taskList.move(id, to: index)
+        taskStore.save(taskList)
+    }
+
+    /// Removing asks first only when the take being recorded has a time for it.
+    func taskRemovalLosesTime(_ id: String) -> Bool { state.isRunning && taskTrackers.values.contains { $0.run.has(id) } }
+
+    func removeTask(_ id: String) {
+        taskList.remove(id)
+        taskStore.save(taskList)
+        for device in taskTrackers.keys {
+            taskTrackers[device]?.remove(id)
+            saveTasks(of: device)
+        }
+    }
+
+    private func saveTasks(of device: String) {
+        guard let folder, let takeName, let tile = tile(device), let run = taskTrackers[device]?.run else { return }
+        run.save(to: LabTakeFiles.tasksURL(device: tile.folderName, for: LabTakeFiles.takeURL(name: takeName, in: folder)))
+    }
+
+    /// Stop ends every running task and keeps the times with the take.
+    private func stopTasks(at seconds: Double) {
+        for device in taskTrackers.keys {
+            taskTrackers[device]?.stop(at: seconds)
+            saveTasks(of: device)
+        }
+        taskTrackers = [:]
+    }
+
+    private func expireTaskUndo(now: Double) {
+        for device in taskTrackers.keys where taskTrackers[device]?.undo != nil && !(taskTrackers[device]?.canUndo(now: now) ?? false) {
+            taskTrackers[device]?.expire(now: now)
+        }
+    }
+
     func stop() { stop(reason: nil) }
 
     private func stop(reason: String?) {
@@ -1409,6 +1501,7 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { endTalk() }
         for tile in tiles where tile.recorded && (tile.inControl || tile.controlPending) { setControl(false, on: tile) }
         log(LabEventRules.simple(.recordingStop, at: nowMs(), reason: reason))
+        stopTasks(at: clock.position(at: host))
         lastMark = nil
         router.webLog.stop(at: host)
         pointerLog?.finish()
@@ -1698,8 +1791,11 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     /// Off-screen renders: sets what a live fleet would have learned from the agents. Not used by the app.
-    func applyPreview(state: LabTakeState = .idle, clockMs: Int = 0, takeName: String? = nil, notes: [ScreenroomNote] = [], storage: StorageEstimateRules.Line? = nil) {
+    func applyPreview(state: LabTakeState = .idle, clockMs: Int = 0, takeName: String? = nil, notes: [ScreenroomNote] = [], storage: StorageEstimateRules.Line? = nil,
+                      tasks: LabTaskList? = nil, trackers: [String: LabTaskTracker]? = nil) {
         guard isPreview else { return }
+        if let tasks { taskList = tasks }
+        if let trackers { taskTrackers = trackers }
         self.state = state; self.clockMs = clockMs; self.takeName = takeName
         takeNotes = notes
         storageLine = storage

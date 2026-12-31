@@ -22,6 +22,8 @@ struct LabWebManifest: Codable, Equatable {
         var sound: Audio?
         /// "pointer", "events", "web", "gaze", "screens", "activity", "newbie" to their files.
         var data: [String: String]?
+        /// This laptop's tasks in this take (LW9), written only when it has some.
+        var tasks: [LabTaskSpan]?
 
         var isEmpty: Bool { screen == nil && camera == nil && mic == nil && sound == nil && (data ?? [:]).isEmpty }
     }
@@ -138,6 +140,8 @@ enum LabWebCopyRules {
                 device.mic = clean(device.mic)
                 device.sound = clean(device.sound)
                 if device.data?.isEmpty == true { device.data = nil }
+                let tasks = (device.tasks ?? []).map { LabTaskSpan(name: $0.name, n: $0.n, from: rounded($0.from), to: rounded($0.to)) }
+                device.tasks = tasks.isEmpty ? nil : tasks
                 return device.isEmpty ? nil : device
             }
             return take

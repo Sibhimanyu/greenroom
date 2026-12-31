@@ -85,7 +85,7 @@ Drawings: `.context/lab-admin-look/s11*.html` and `png/11*.png`. It replaces the
   `x` and `y` are 0..1 of the screen picture, 3 decimals. `ms` is from the take's zero. `name` is the page's title as the app already cleans it, or "Page 2" without one; never an address.
   `places` is empty when no website was recorded: the map is then for the whole take. A click with no position is left out. At most 20 000 pointer points (thinned evenly).
   Gaze keeps coming from its own file, which everyone may already read. The answer is `private, no-store`.
-- **Tasks:** a device in a take of `lab-web.json` may have `tasks: [{"name": "...", "from": 12.4, "to": 80.1}]` (seconds from the take's zero, in order, not overlapping). Each tester has
+- **Tasks:** a device in a take of `lab-web.json` may have `tasks: [{"name": "...", "n": 1, "from": 12.4, "to": 80.1}]` (seconds from the take's zero, in order, not overlapping). Each tester has
   their own times (owner, 2026-12-31). `view` passes them on with the device; the page shows those of the device being watched. Without them the Tasks row is not drawn.
 - Everything else on the page comes from `view` and `file` as they are. What a recording does not have is not shown: no empty row, no dead tab.
 - Only what is really known is said. Without an upload percentage the "Still uploading" page says "Still uploading", with no number.

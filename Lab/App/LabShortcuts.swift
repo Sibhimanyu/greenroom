@@ -127,6 +127,8 @@ enum LabShortcuts {
     static let recordAll = LabShortcut(id: "recordAll", group: .recording, title: "Record all machines", chords: [key("r", .command)], places: LabPlace.menus)
     static let pause = LabShortcut(id: "pause", group: .recording, title: "Pause or resume", chords: [key("p", .command)], places: LabPlace.menus)
     static let stop = LabShortcut(id: "stop", group: .recording, title: "Stop", chords: [key(".", .command)], places: LabPlace.menus)
+    static let task = LabShortcut(id: "task", group: .recording, title: "Start the task, or go to the next one", chords: [key("return", .command)],
+                                  places: [.machine, .drawing, .fullScreen])
     static let tags = LabShortcut(id: "tags", group: .recording, title: "Tag this moment: " + LabTag.named.map(\.defaultName).joined(separator: ", "),
                                   chords: LabTag.named.map { key($0.keyLabel) }, places: LabPlace.menus)
     static let mark = LabShortcut(id: "mark", group: .recording, title: "Mark a moment with no tag", chords: [key(LabTag.moment.keyLabel)], places: LabPlace.menus)
@@ -184,7 +186,7 @@ enum LabShortcuts {
 
     static let all: [LabShortcut] = [
         help, addMachine, search, talk, settings,
-        recordAll, pause, stop, tags, mark,
+        recordAll, pause, stop, task, tags, mark,
         gridMove, gridExtend, selectAll, openMachine, quickLook, clearSelection,
         talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard, drawInControl,
         drawTools, drawRest, drawUndo, drawDone,

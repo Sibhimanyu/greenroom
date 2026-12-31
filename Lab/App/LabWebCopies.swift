@@ -270,6 +270,7 @@ private final class LabWebCopyRun {
                 data["activity"] = existing(LabTakeFiles.activityURL(device: folderName, for: take))
                 data["newbie"] = existing(LabTakeFiles.newbieURL(device: folderName, for: take))
                 device.data = data
+                device.tasks = LabTaskRun.load(from: LabTakeFiles.tasksURL(device: folderName, for: take))?.spans(takeEnd: seconds)
 
                 let layers = LabTakeFiles.layersFolder(device: folderName, for: take)
                 let document = LayerStore.readFinal(in: layers)

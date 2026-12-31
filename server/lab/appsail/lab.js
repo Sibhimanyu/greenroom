@@ -232,10 +232,10 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       const soundOf = (s) => (s ? media(s.file, 'a', { offset: s.offset }) : undefined);
       // JSON leaves out whatever is undefined: a missing thing is left out, never null.
       const takes = plan.takes.map((t) => ({
-        no: t.no, name: t.name, seconds: t.seconds, tasks: t.tasks, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
+        no: t.no, name: t.name, seconds: t.seconds, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
         devices: t.devices.map((d) => {
           const kept = Object.fromEntries(Object.entries(d.data || {}).map(([k, f]) => [k, data(f)]).filter(([, v]) => v));
-          return { name: d.name, screen: media(d.screen, 'v'), camera: media(d.camera, 'v'), mic: soundOf(d.mic), sound: soundOf(d.sound), data: Object.keys(kept).length ? kept : undefined };
+          return { name: d.name, screen: media(d.screen, 'v'), camera: media(d.camera, 'v'), mic: soundOf(d.mic), sound: soundOf(d.sound), data: Object.keys(kept).length ? kept : undefined, tasks: d.tasks };
         }),
       }));
       if (unsigned) return err(503, "Previews aren't set up on the server yet.", 'not_configured');

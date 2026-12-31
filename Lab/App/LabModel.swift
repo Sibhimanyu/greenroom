@@ -57,12 +57,13 @@ final class LabModel: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static let arrangementKey = "labMachinesArrangement"
 
-    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore(), cloud: LabCloud? = nil) {
+    /// `preview`: off-screen renders, whose fleet is filled by hand (`LabControlRoomModel.applyPreview`).
+    init(hub: LabDeviceHub? = nil, sessionStore: LabSessionStore = LabSessionStore(), cloud: LabCloud? = nil, preview: Bool = false) {
         let hub = hub ?? LabDeviceHub(thisMac: .bundled())
         self.hub = hub
         self.sessionStore = sessionStore
         self.cloud = cloud ?? .live()
-        self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, options: { LabRecordingPrefs.options() })
+        self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()

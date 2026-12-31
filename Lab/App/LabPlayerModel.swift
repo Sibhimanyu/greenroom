@@ -33,6 +33,8 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var items: [LabTimelineItem] = []
     /// What may be trouble for this tester (R51). Suggestions, read from the take and never part of its log.
     @Published var troubleItems: [LabTimelineItem] = []
+    /// The watched laptop's task times in this take (LW9).
+    @Published private(set) var taskRun: LabTaskRun?
     @Published private(set) var currentMs = 0
     /// The moment last jumped to, until the playhead is moved some other way.
     @Published private var anchor: LabMomentAnchor?
@@ -167,7 +169,8 @@ final class LabPlayerModel: ObservableObject {
 
     /// Off-screen renders: the picture, the tester's data and the playhead, set by hand.
     func applyPreview(heat: LabHeatmapData?, mode: LabPlayerHeatMode = .off, source: LabHeatmapMode = .clicks, still: CGImage?,
-                      testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = []) {
+                      testerClicks: [Int] = [], sound: [(start: Int, end: Int)] = [], tasks: LabTaskRun? = nil) {
+        self.taskRun = tasks
         self.heatData = heat
         forgetScreenCaches()
         self.heatMode = mode
@@ -196,7 +199,14 @@ final class LabPlayerModel: ObservableObject {
     var selectedDeviceID: String? { deviceIDs[selected] }
 
     /// Everything logged for this tester and for everybody, with this tester's trouble spots among them.
-    var deviceItems: [LabTimelineItem] { LabScreenShowRules.merged(LabTimelineRules.filtered(items, device: selectedDeviceID), troubleItems) }
+    var deviceItems: [LabTimelineItem] {
+        let logged = LabTimelineRules.filtered(items, device: selectedDeviceID)
+        let tasks = LabTimelineRules.taskItems(taskSpans, device: selectedDeviceID)
+        return LabScreenShowRules.merged(LabScreenShowRules.merged(logged, tasks), troubleItems)
+    }
+
+    /// The finished stretches. A task still open (the app never got to Stop) ends where the take does.
+    var taskSpans: [LabTaskSpan] { taskRun?.spans(takeEnd: Double(totalMs) / 1000) ?? [] }
 
     /// The list beside the video: the tester's lines, narrowed by the chip, the types menu and the search.
     var visibleItems: [LabTimelineItem] {
@@ -285,6 +295,7 @@ final class LabPlayerModel: ObservableObject {
         player.pause(); isPlaying = false
         if screens.device != folderName { screens.close() }
         heatData = nil; heatmapError = nil; testerClicks = []; troubleItems = []; keysMs = []
+        taskRun = LabTaskRun.load(from: LabTakeFiles.tasksURL(device: folderName, for: takeURL))
         forgetScreenCaches()
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {

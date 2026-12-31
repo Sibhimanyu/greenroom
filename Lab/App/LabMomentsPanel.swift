@@ -62,7 +62,7 @@ struct LabWatchPanel: View {
     private var chips: some View {
         LabFlowRow(spacing: 6) {
             chip("All", group: nil)
-            ForEach([LabMomentGroup.note, .trouble, .control, .talk, .problem], id: \.self) { g in
+            ForEach([LabMomentGroup.task, .note, .trouble, .control, .talk, .problem], id: \.self) { g in
                 if player.deviceItems.contains(where: { $0.matches(g) }) { chip(g.title, group: g) }
             }
         }

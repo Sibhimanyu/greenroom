@@ -84,16 +84,21 @@ test('tasks: checked, bad ones left out, and passed on by view', async () => {
   const good = { name: ' Sign up ', from: 0, to: 10, extra: 'x' };
   const raw = [good, null, { name: 'overlaps', from: 5, to: 20 }, { name: '', from: 11, to: 12 }, { name: 'x'.repeat(201), from: 11, to: 12 }, { name: 'back', from: 14, to: 13 },
     { name: 'text', from: '11', to: 12 }, { name: 'none', from: 11 }, { name: 'negative', from: -1, to: 12 }, { name: 'x'.repeat(200), from: 10, to: 12.5 }, { name: 'earlier', from: 1, to: 2 }];
-  const tasksOf = (tasks) => LR.parse({ v: 1, takes: [{ no: 1, tasks }] }, []).takes[0].tasks;
+  const tasksOf = (tasks) => LR.parse({ v: 1, takes: [{ no: 1, devices: [{ name: 'Lab-01', tasks }] }] }, []).takes[0].devices[0].tasks;
   assert.deepEqual(tasksOf(raw), [{ name: 'Sign up', from: 0, to: 10 }, { name: 'x'.repeat(200), from: 10, to: 12.5 }]);
   assert.equal(tasksOf('no'), undefined);
   assert.equal(tasksOf(Array.from({ length: 300 }, (_, i) => ({ name: 'n', from: i, to: i + 1 }))).length, 100);
+  // The number a task had when it began is kept when it is one; anything else is dropped, not the task.
+  const numbered = [3, 0, 1000, 1.5, '2'].map((n, i) => ({ name: 'n', n, from: i, to: i + 1 }));
+  assert.deepEqual(tasksOf(numbered).map((t) => t.n), [3, undefined, undefined, undefined, undefined]);
+  // Tasks on a take are not read: they belong to a device.
+  assert.equal(LR.parse({ v: 1, takes: [{ no: 1, tasks: [good], devices: [] }] }, []).takes[0].tasks, undefined);
   const m = MANIFEST();
-  m.takes[0].tasks = [good];
+  m.takes[0].devices[0].tasks = [{ ...good, n: 2 }];
   const s = setup();
   const p = await published(s, { files: contents(m) });
   await share(s, p.id, VIC, 'view');
-  assert.deepEqual((await s.call(VIC, 'GET', `/api/lab/sessions/${p.id}/view`)).body.takes[0].tasks, [{ name: 'Sign up', from: 0, to: 10 }]);
+  assert.deepEqual((await s.call(VIC, 'GET', `/api/lab/sessions/${p.id}/view`)).body.takes[0].devices[0].tasks, [{ name: 'Sign up', from: 0, to: 10, n: 2 }]);
 });
 
 // Every field of every raw file that the answer must not carry holds a marker; only page titles are allowed through.

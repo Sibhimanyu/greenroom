@@ -75,6 +75,8 @@ enum LabMomentGroup: String, CaseIterable, Hashable {
     case note, tag, control, talk, problem, other
     /// Suggestions found when a take is read (`LabTroubleRules`), never from an event. `problem` is technical.
     case trouble
+    /// A task starting or ending, from the take's task times, never from an event.
+    case task
 
     var title: String {
         switch self {
@@ -85,6 +87,7 @@ enum LabMomentGroup: String, CaseIterable, Hashable {
         case .problem: return "Problems"
         case .other: return "Other"
         case .trouble: return "Trouble spots"
+        case .task: return "Tasks"
         }
     }
 

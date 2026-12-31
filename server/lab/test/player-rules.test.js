@@ -79,6 +79,8 @@ test('rows, jumps and tasks', () => {
   assert.deepEqual(t, [{ no: 1, name: 'A', ms: 0, end: 10_000 }, { no: 2, name: 'C', ms: 30_000, end: 60_000 }]);
   assert.equal(P.taskAt(t, 30_000).name, 'C');
   assert.equal(P.taskAt(t, 15_000), null);
+  // The number it had when it began, whatever its place among this tester's tasks.
+  assert.deepEqual(P.tasks([{ name: 'B', n: 2, from: 0, to: 10 }, { name: 'A', n: 1, from: 10, to: 20 }, { name: 'C', n: 'x', from: 30, to: 40 }], 60_000).map((x) => x.no), [2, 1, 3]);
   assert.deepEqual([P.fraction(30, 60), P.fraction(90, 60), P.fraction(1, 0)], [0.5, 1, 0]);
 });
 

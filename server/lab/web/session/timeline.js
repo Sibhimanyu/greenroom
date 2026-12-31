@@ -70,7 +70,8 @@
         for (const h of heads) h.style.left = left;
         const sec = String(Math.round(ms / 1000));
         if (slider.getAttribute("aria-valuenow") !== sec) { slider.setAttribute("aria-valuenow", sec); slider.setAttribute("aria-valuetext", P.clock(ms) + " of " + P.clock(total)); }
-        const cur = P.taskAt(o.tasks, ms), i = cur ? cur.no - 1 : -1;
+        // By its place in the list, not its number: numbers can have gaps or repeat (LW9).
+        const i = o.tasks.indexOf(P.taskAt(o.tasks, ms));
         if (i !== task) {
           task = i;
           taskNodes.forEach((n, k) => { n.classList.toggle("now", k === i); if (k === i) n.setAttribute("aria-current", "step"); else n.removeAttribute("aria-current"); });

@@ -65,10 +65,22 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR20.** Every command is checked by the agent too: a short-lived, signed permission naming the laptop, person, role and expiry. A stolen page address or the server's word alone is not enough
   to control a laptop.
 
+## Building live sessions (decided 2026-12-31: laptop recording comes with them)
+The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web record on the laptop from their first version.
+- **CR30.** A host who dropped out comes back as an Operator if someone took over, and may take hosting back with one press. If nobody took over they are still the host.
+- **CR31. Live picture and sound.** The laptop's helper already makes H.264 and Opus. The agent passes those same frames into WebRTC; nothing is encoded twice. Connected straight on the same
+  network; the server only carries the introductions. The trial (its own crate, not shipped) measures delay, loss and what Chrome and Safari ask of the person before anything is built on it.
+- **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
+  A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
+- **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
+  or when an admin or the host says so. "Reset for next tester" never deletes one.
+- **CR34. Permissions.** The server signs each permission (laptop, session, person, role, expiry of at most 2 minutes, renewed while connected). The agent checks it itself, and checks the browser's
+  connection fingerprint is the one named in it. Roles are enforced in the agent as well as on the server.
+- **CR35.** The person at the laptop always sees that a session is on, and that it is being recorded.
+
 ## Order
-1. Lab's web app, sign-in, upload and recordings (being built).
-2. Labs, people, laptops joining, requests, calendar, admin panel: [lab-admin.md](lab-admin.md) (screens approved, being built).
-3. Sessions with crew, chat and feedback, the Mac app as host.
-4. The WebRTC trial, then watching and control on the web.
-5. Recording on the laptop, hosting fully from the web.
-Screens are shown to the owner before each of 2 to 5.
+1. Lab's web app, sign-in, upload and recordings (built, on Development).
+2. Labs, people, laptops joining, requests, calendar, admin panel, looking after laptops: [lab-admin.md](lab-admin.md) (built, on Development).
+3. At the same time, apart from each other: (a) the WebRTC trial; (b) recording to the laptop's disk; (c) sessions, crew, chat and notes on the server.
+4. The laptop's upload, the live pages, watching, talking and control from the web, on top of 3.
+5. A new agent release and Production, each with the owner's own yes.

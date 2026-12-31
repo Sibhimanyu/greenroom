@@ -73,7 +73,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
 - **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere, also when the host uses the Lab app on a Mac. It uploads to the WorkDrive of whoever is
-  the host when that recording starts; a later take-over does not move it (proposed). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
+  the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
 - **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
   or when an admin or the host says so. "Reset for next tester" never deletes one.

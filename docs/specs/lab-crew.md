@@ -48,7 +48,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR16.** Testers never see the chat, notes or names of the crew.
 - **CR17.** Every chat message and note carries laptop, tester, recording and time.
 
-## Settled after the first drawings (proposed, waiting for the owner)
+## Settled after the first drawings (approved 2026-12-31)
 - **CR21.** One request may name several laptops; an admin may approve some of them. One session may hold several laptops: crew, chat, website and tasks are shared; tester, recording, control,
   talk and Next tester are per laptop. "Record both" starts them together. You hear only the laptop you have open; the others show when their tester talks.
 - **CR22.** Adding someone by email gives access at once and emails them; they can leave. Becoming an admin, or the owner, must be accepted.
@@ -67,7 +67,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (being built).
-2. Labs, people, laptops joining, requests, calendar, admin panel.
+2. Labs, people, laptops joining, requests, calendar, admin panel: [lab-admin.md](lab-admin.md) (screens approved, being built).
 3. Sessions with crew, chat and feedback, the Mac app as host.
 4. The WebRTC trial, then watching and control on the web.
 5. Recording on the laptop, hosting fully from the web.

@@ -1,0 +1,64 @@
+# Greenroom Lab: labs, laptops, requests and the admin panel (step 2)
+
+Screens approved by the owner 2026-12-31. Being built. Rules: [lab-crew.md](lab-crew.md) (CR1 to CR9, CR21 to CR25, CR28, CR29). Server: `server/lab/` ([lab-web.md](lab-web.md)).
+Out of scope here: sessions, chat, control, recording from the web (steps 3 to 5). Until step 3 a booking is a plan: it does not yet stop somebody who paired a Mac directly with a laptop.
+
+## LA1. Tables (made by hand in Catalyst, with the owner)
+Every id below is our own random text, never a ROWID. Times are bigint milliseconds.
+- `LabPlace`: `place`, `name`, `owner_id`, `owner_email`, `created`, `state` (`open`, `deleted`).
+- `LabMember`: `place`, `email`, `user_id` (empty until they first sign in), `name`, `role` (`owner`, `admin`, `host`), `offered` (a role waiting for their yes: `admin` or `owner`),
+  `laptops` (Long Text, JSON list; empty = all), `until` (0 = no end date), `added_by`, `updated`. The owner has a row too.
+- `LabLaptop`: `laptop`, `place`, `name`, `kind`, `os`, `version`, `fingerprint`, `public_key` (Long Text), `seen`, `state` (`linked`, `removed`), `created`.
+- `LabBooking`: `booking`, `request` (shared by the laptops asked for together), `place`, `laptop`, `email`, `user_id`, `name`, `starts`, `ends`,
+  `state` (`asked`, `held`, `declined`, `cancelled`, `ended`), `about`, `decided_by`, `updated`. "Mon to Fri, 10:00 to 13:00" is one row per day and laptop.
+- `LabHistory`: `place`, `at`, `who_email`, `what` (a fixed word), `about` (JSON: the names and ids the sentence needs, never what is being tested).
+- `LabJoin`: `code_hash`, `fingerprint`, `public_key`, `name`, `kind`, `os`, `version`, `expires`, `place`, `state` (`waiting`, `claimed`, `joined`, `refused`), `tries`.
+
+## LA2. Who may do what
+Every page route: signed in (else 401), `mayUseLabs` with the email of the signed-in account (else 403, code `labs_domain`), then the role in that lab. The page never decides. Someone who is not an admin gets 404 on admin routes.
+Access counts only while `until` is 0 or in the future. A person is matched by `user_id`, or by email while the row has none, and the id is filled in then.
+
+## LA3. Bookings cannot overlap
+Only `held` rows hold time. To hold: under an in-process lock per laptop, write the row, read all `held` rows of that laptop that overlap, and keep it only when no other was there first
+(lowest `updated`, then lowest `booking`); otherwise put it back to what it was and answer 409 with the times that are taken. This stays right when two servers run. Approving a request answers, per laptop,
+which were held and which were not. An end equal to the next start is not an overlap.
+
+## LA4. Routes under `/api/labs`
+| Route | Who | What |
+|---|---|---|
+| `GET /` | anyone allowed | labs, my role in each, offers waiting for me; laptops with name, kind, `free` / `in_use` / `not_ready`, and when next free. Never names of people or what is tested |
+| `POST /` | anyone allowed | create a lab |
+| `PATCH`, `DELETE /:place` | owner | rename; delete (the name must be sent and match) |
+| `POST /:place/requests`; `DELETE /:place/requests/:id` | anyone allowed; own | ask for laptops, days, hours, `about`; cancel. A host with no end date holds free time at once (CR23), within their laptops |
+| `GET /:place/mine` | anyone allowed | my requests and bookings |
+| `GET /:place/requests`; `POST .../:id/approve`, `/decline` | admin | approve some or all laptops, optionally with other days or hours. Approving makes the person a host for those laptops until the last booking ends; it never shortens access they already have |
+| `GET /:place/calendar?from=` | admin | one week: held and asked bookings with names |
+| `GET /:place/laptops`; `POST .../claim`; `PATCH`, `DELETE .../:laptop`; `POST .../:laptop/free` | admin | list, add by code, rename, remove, free up (ends the booking running now) |
+| `GET`, `POST /:place/people`; `PATCH`, `DELETE .../:email` | admin (admin roles: owner) | add, change role, laptops or end date, remove. Nobody can change or remove the owner |
+| `POST /:place/accept`, `/refuse`, `/leave` | the person | an offered role; leaving (not the owner) |
+| `GET /:place/history` | admin | newest first, in pages |
+
+Writes have the same-site checks and rate limits of the other Lab routes. Only emails in the allowed domain can be added. Mail (the existing invitation sender): to admins for a new request; to the person for
+approved, declined, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
+
+## LA5. A laptop joins (CR8), and says it is there
+The agent already has an ECDSA P-256 key and certificate; the server keeps its public key (SPKI DER, base64) and fingerprint (SHA-256 of that SPKI, lower-case hex). JSON over HTTPS, at most 8 KB, no redirects followed.
+1. `sudo grlab join` (administrator only): `POST /api/labs/agent/join` `{key, fingerprint, name, kind, os, version}`, signed. Answer `{code, expires}`: six digits, once, 10 minutes. The laptop shows the code.
+2. An admin types it: `POST /:place/laptops/claim {code}`. Wrong codes count against the person and the address (as Greenroom's code guard); the code is stored only as a keyed hash.
+3. The agent asks `POST /api/labs/agent/joined` `{fingerprint}`, signed, every 3 seconds: `{state: "waiting"}`, `{state: "expired"}` or `{state: "claimed", lab}`. It shows "Join <lab>? (y/n)" and sends
+   `POST /api/labs/agent/confirm` `{fingerprint, yes}`, signed. Only a yes makes the `LabLaptop` row, and answers `{laptop}`. The admin's page waits, and then shows "Laptop added".
+4. The service sends `POST /api/labs/agent/here` `{laptop, version}`, signed, every 60 seconds with some jitter, slower after failures (to 10 minutes). Online = seen in the last 3 minutes.
+   Answer `{state: "linked"}`, or `{state: "removed"}`: the agent forgets the lab. Any other answer or error changes nothing on the laptop.
+5. `sudo grlab leave`: `POST /api/labs/agent/leave` `{laptop}`, signed, and forgets it here even when the server cannot be reached. `grlab status` shows the lab.
+
+**Signature.** Headers `x-lab-time` (ms), `x-lab-nonce` (16 random bytes, hex), `x-lab-signature` (base64; ECDSA P-256 with SHA-256, ASN.1 DER) over this UTF-8 text, joined with `\n` and no trailing newline:
+`greenroom-lab-agent-v1`, method, path, time, nonce, lower-case hex SHA-256 of the body. The server refuses a time more than 5 minutes off (its own time is in the answer) and a nonce already seen in that window, and
+checks with the stored key, except in step 1, where the key in the body must verify the signature and match the fingerprint.
+
+The server's address is a build constant with a placeholder until it exists (`https://greenroom-lab.invalid`): `join` then says "Labs are not available yet" and nothing is sent. A hidden `--server` works in debug builds only.
+Nothing here lets the server control a laptop: the agent sends these five requests and takes no commands from the answers. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
+
+## LA6. Pages
+As drawn: the lab and its laptops, ask, waiting, other account; create a lab (small link) in three steps; Admin with Requests, Calendar, Laptops, People, History. Today shows my bookings and recordings. Lab's tokens and
+shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: buttons that belong to step 3 (Start session, Record) are left out, not greyed.
+"Add laptop" shows two commands: the install command, then `sudo grlab join` (Windows: `grlab join` as administrator).

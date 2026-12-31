@@ -59,7 +59,7 @@ checks with the stored key, except in step 1, where the key in the body must ver
 On the laptop (PROTOCOL.md 14): `kind` is the model ("MacBook Air", `SystemFamily` on a PC; else `Mac` / `PC`) and `os` the readable version ("macOS 15.2", "Windows 11"). The service makes the requests, since only it can read the key on Windows; `grlab join` and `leave` ask it, so the agent must be running. `uninstall` asks the running service to send one leave first, waiting at most 5 seconds; if it cannot, it uninstalls all the same.
 
 The server's address is a build constant with a placeholder until it exists (`https://greenroom-lab.invalid`): `join` then says "Labs are not available yet" and nothing is sent. A hidden `--server` works in debug builds only.
-Nothing here lets the server control a laptop: the agent sends these five requests and takes no commands from the answers. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
+Joining gives the server no control of a laptop. What an admin may ask of one later is the fixed list in LA7: it travels in the answer to `here`, and the agent answers with `did`. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
 
 ## LA6. Pages
 As drawn: the lab and its laptops, ask, waiting, other account; create a lab (small link) in three steps; Admin with Requests, Calendar, Laptops, People, History. Today shows my bookings and recordings. Lab's tokens and

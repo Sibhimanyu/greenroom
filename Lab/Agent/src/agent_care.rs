@@ -29,13 +29,13 @@ impl Drop for Claim {
     }
 }
 
-/// None while a session or an update runs. A preview is not a session, and is ended.
-fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
+/// None while a session, a recording or an update runs. A preview is not a session, and is ended.
+pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
     {
         let session = shared.session.lock().unwrap();
         let in_test = session.as_ref().is_some_and(|s| !s.preview);
         let installing = shared.updating.load(Ordering::SeqCst) || shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if in_test || installing || shared.caring.load(Ordering::SeqCst) {
+        if in_test || installing || shared.caring.load(Ordering::SeqCst) || shared.recorder.is_recording() {
             return None;
         }
         shared.caring.store(true, Ordering::SeqCst);

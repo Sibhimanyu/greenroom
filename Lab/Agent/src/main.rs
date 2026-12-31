@@ -16,6 +16,7 @@ use labagent::network::NetworkKeeper;
 use labagent::service::{self, InstallOptions};
 use labagent::commands::{CommandRunner, SystemRunner};
 use labagent::protocol::Permissions;
+use labagent::record::{Command, StartRequest, Want};
 use labagent::transport::BindSpec;
 use labagent::update::UpdateEnv;
 
@@ -81,6 +82,9 @@ enum Cmd {
     },
     /// Leave the lab this computer is in. Needs sudo (an administrator on Windows).
     Leave,
+    /// Record to this computer's disk, and look after what is there. Needs sudo (an administrator on Windows).
+    #[command(subcommand)]
+    Record(RecordCmd),
     /// Print the end of the agent's log.
     Logs {
         #[arg(short, default_value_t = 100)]
@@ -133,6 +137,70 @@ enum Cmd {
         #[arg(long)]
         console_uid: Option<u32>,
     },
+}
+
+#[derive(Subcommand)]
+enum RecordCmd {
+    /// Start a take.
+    Start {
+        #[arg(long)]
+        take: u32,
+        #[arg(long, default_value = "local")]
+        session: String,
+        /// The take's title.
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        no_screen: bool,
+        #[arg(long)]
+        no_camera: bool,
+        #[arg(long)]
+        no_mic: bool,
+        #[arg(long)]
+        no_sound: bool,
+    },
+    Pause,
+    Resume,
+    /// Stop and finish the take.
+    Stop,
+    /// What is being recorded or finished.
+    State,
+    /// The takes on this computer.
+    List,
+    /// Delete one take for good.
+    Delete {
+        #[arg(long, default_value = "local")]
+        session: String,
+        #[arg(long)]
+        take: u32,
+    },
+    /// Try again to finish takes a crash or a full disk left.
+    Finish,
+}
+
+impl RecordCmd {
+    fn command(&self) -> Command {
+        match self {
+            RecordCmd::Start { take, session, name, no_screen, no_camera, no_mic, no_sound } => Command::Start(StartRequest {
+                session: session.clone(),
+                take: *take,
+                name: name.clone(),
+                want: Want { screen: !no_screen, camera: !no_camera, mic: !no_mic, sound: !no_sound },
+            }),
+            RecordCmd::Pause => Command::Pause,
+            RecordCmd::Resume => Command::Resume,
+            RecordCmd::Stop => Command::Stop,
+            RecordCmd::State => Command::State,
+            RecordCmd::List => Command::List,
+            RecordCmd::Delete { session, take } => Command::Delete { session: session.clone(), take: *take },
+            RecordCmd::Finish => Command::Finish,
+        }
+    }
+}
+
+/// The installed session helper, which converts sound and takes thumbnails.
+fn media_tool() -> Option<PathBuf> {
+    Some(PathBuf::from(service::DEFAULT_HELPER)).filter(|p| p.is_file())
 }
 
 struct Target {
@@ -275,8 +343,8 @@ async fn real_main() -> Result<()> {
                     .block_on(agent::admin_request(&admin, "status", None))
                     .ok()
                     .and_then(|r| r.data)
-                    .is_some_and(|d| !d["session"].is_null() || d["updating"].as_bool().unwrap_or(false) || d["care"].as_bool().unwrap_or(false));
-                if busy { Err("A session or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
+                    .is_some_and(|d| !d["session"].is_null() || ["updating", "care", "recording"].iter().any(|k| d[*k].as_bool().unwrap_or(false)));
+                if busy { Err("A session, a recording or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
             };
             tokio::task::spawn_blocking(move || {
                 idle()?;
@@ -411,6 +479,11 @@ async fn real_main() -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Record(ref record) => {
+            let d = ok_data(agent::admin_ask(&t.admin_socket, serde_json::to_value(record.command())?).await?)?;
+            println!("{}", serde_json::to_string_pretty(&d)?);
+            Ok(())
+        }
         Cmd::Logs { n } => {
             let path = [PathBuf::from(config::SERVICE_LOG), t.state.log_file()].into_iter().find(|p| p.exists()).ok_or_else(|| anyhow!("no log file yet"))?;
             let text = std::fs::read_to_string(&path)?;
@@ -447,6 +520,8 @@ async fn real_main() -> Result<()> {
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),
+                    record_tool: media_tool(),
+                    record_faults: Default::default(),
                 }
             } else if *loopback {
                 let mut c = AgentConfig::loopback(t.state);
@@ -455,6 +530,7 @@ async fn real_main() -> Result<()> {
                 c.admin_socket = t.admin_socket;
                 c.device_name = name.clone();
                 c.lab = Some(std::sync::Arc::new(LabClient::system()));
+                c.record_tool = std::env::var_os("GRLAB_MEDIA_TOOL").map(PathBuf::from).or_else(media_tool);
                 c
             } else {
                 bail!("choose --service (installed daemon) or --loopback (development)");

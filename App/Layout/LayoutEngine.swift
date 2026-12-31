@@ -467,6 +467,8 @@ final class LayoutEngine {
     /// is mirrored (no second slot then; `RoomScreenRules.placement`). A display coming back opens it again,
     /// unless the owner closed it; one the owner moved by hand is put back only by an explicit pass.
     private func placeRoomScreen(_ r: Resolution, frames: [UUID: LayoutFrames], layoutHidden: Bool, trigger: PlacementTrigger) {
+        // An open room says which display (`RoomScreenPlan`); a layout neither moves nor closes its window.
+        guard !RoomScreen.placedByRoom else { return }
         guard let room = r.roomScreen, let frame = frames[room.piece.id]?.ns else {
             // No slot for it right now: only a pass that places, or a display change, closes it.
             if LayoutPlacementRules.isExplicit(trigger) || trigger == .displaysConnectedOrDisconnected { RoomScreen.close() }

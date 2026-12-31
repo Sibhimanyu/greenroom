@@ -195,16 +195,30 @@ import XCTest
         XCTAssertNil(opening(nil, ["laptop": laptop]))
     }
 
-    func testItComesBackWhereItWasAlsoAfterAReplugAndOnAnotherDisplay() {
+    func testItComesBackAtTheSamePlaceOnItsOwnDisplay() {
         let at = CGRect(x: 1500, y: 100, width: 700, height: 500)
         let kept = RoomMineWindowRules.Kept(at: RoomChatPlacement.saved(at, screen: room), full: true, on: "room")
         XCTAssertEqual(RoomMineWindowRules.Kept(stored: kept.stored), kept)
         XCTAssertEqual(opening(kept, free), at)
         let dragged = CGRect(x: 100, y: 80, width: 600, height: 400)
         let onLaptop = RoomMineWindowRules.Kept(at: RoomChatPlacement.saved(dragged, screen: laptop), on: "laptop")
-        XCTAssertEqual(opening(onLaptop, free), dragged)
-        let gone = opening(onLaptop, ["room": room])!
-        XCTAssertTrue(room.contains(gone))
+        // Left on another display: the same place on its own, not that display.
+        let again = opening(onLaptop, free)!
+        XCTAssertTrue(room.contains(again))
+        XCTAssertEqual(again, opening(onLaptop, ["room": room]))
+    }
+
+    func testOnlyYourOwnMovesAreKeptAndMacOSsArePutBack() {
+        XCTAssertFalse(RoomMineWindowRules.byYou(liveResize: false, mouseDown: false))
+        XCTAssertTrue(RoomMineWindowRules.byYou(liveResize: true, mouseDown: false))
+        XCTAssertTrue(RoomMineWindowRules.byYou(liveResize: false, mouseDown: true))
+        XCTAssertTrue(RoomMineWindowRules.byYou(liveResize: false, mouseDown: false, clicked: true))
+        let onLaptop = CGRect(x: 100, y: 80, width: 600, height: 400)
+        let screens = [laptop, room]
+        XCTAssertEqual(RoomMineWindowRules.rescued(onLaptop, own: room, screens: screens, movedByYou: false), room)
+        XCTAssertNil(RoomMineWindowRules.rescued(onLaptop, own: room, screens: screens, movedByYou: true))
+        XCTAssertNil(RoomMineWindowRules.rescued(CGRect(x: 1600, y: 0, width: 800, height: 600), own: room,
+                                                  screens: screens, movedByYou: false))
     }
 
     func testAnOpenWindowIsMovedOnlyWhenNoDisplayShowsIt() {

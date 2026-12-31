@@ -50,7 +50,8 @@ extension CoordinatorController {
     private func roomScreenPlaceChanged() {
         refreshRoomScreen()
         let place = HopProjector.shared.place
-        if RoomScreenChoice.opensOnChoosing(place: place, display: roomDisplayState, windowOpen: RoomScreen.isOpen) {
+        if RoomScreenChoice.opensOnChoosing(place: place, display: roomDisplayState, windowOpen: RoomScreen.isOpen,
+                                            roomPlaces: RoomScreen.placedByRoom) {
             RoomScreen.toggleOnSecondDisplay()
         }
         objectWillChange.send()

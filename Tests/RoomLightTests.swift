@@ -117,11 +117,11 @@ import XCTest
             let count = source.components(separatedBy: "RoomsSeenTicks").count - 1
             if count > 0 { asking[file.lastPathComponent] = count }
         }
-        XCTAssertEqual(Set(asking.keys), ["LiveRoomPeopleScreen.swift", "LiveRoomAudience.swift",
+        XCTAssertEqual(Set(asking.keys), ["LiveRoomPeopleScreen.swift", "RoomAudienceCopies.swift",
                                           "LiveRoomFaces.swift", "LiveRoomGallery.swift"])
-        // In the audience\u{2019}s own file it is the card\u{2019}s small copy alone.
-        XCTAssertEqual(asking["LiveRoomAudience.swift"], 1)
-        let audience = try String(contentsOf: app.appendingPathComponent("UI/Rooms/Live/LiveRoomAudience.swift"), encoding: .utf8)
+        // In the audience windows\u{2019} own file it is the card\u{2019}s small copy alone.
+        XCTAssertEqual(asking["RoomAudienceCopies.swift"], 1)
+        let audience = try String(contentsOf: app.appendingPathComponent("UI/Rooms/Live/RoomAudienceCopies.swift"), encoding: .utf8)
         let preview = try XCTUnwrap(audience.range(of: "final class AudiencePreviewView"))
         XCTAssertTrue(audience[preview.upperBound...].contains("RoomsSeenTicks.isSeen("))
     }

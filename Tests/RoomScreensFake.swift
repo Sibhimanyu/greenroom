@@ -24,6 +24,7 @@ extension ScreenAnswer {
     var mirrors: [ScreenMirror] = []
     var lidOpen = true
     var window = "lap"
+    var raised = false
     var roomIsOpen = false
     var now: TimeInterval = 100
     var mainDisplayAsleep = false
@@ -46,17 +47,76 @@ extension ScreenAnswer {
         let seen = present.enumerated().map { at, id in
             ScreenSeen(identity: Self.identity(id), x: Double(at) * 1920, size: id == "b" ? 200 : 100)
         }
+        let frames = Dictionary(uniqueKeysWithValues: present.enumerated().map { at, id in
+            (id, CGRect(x: CGFloat(at) * 1920, y: 0, width: 1920, height: 1080))
+        })
         return RoomDesk(screens: seen, window: present.contains(window) ? window : present.first, bar: nil,
-                        builtIn: lidOpen ? "lap" : nil, mirrored: mirrored.intersection(present), mirrors: mirrors)
+                        builtIn: lidOpen ? "lap" : nil, mirrored: mirrored.intersection(present), mirrors: mirrors,
+                        frames: frames, roomRaised: raised)
     }
 
-    func isThere(_ id: String) -> Bool { present.contains(id) }
-    func openProjector(on id: String) { projector = RoomProjectorWindow(isOpen: true, screen: id, isFullScreen: true) }
-    func closeProjector() { projector = RoomProjectorWindow() }
-    func showCopies(on ids: [String]) { copies = ids.filter(present.contains) }
+    /// What each external display showed, one entry a change.
+    private(set) var seen: [String: [String]] = [:]
+    /// The draws and the audience window\u{2019}s openings and closings, in order.
+    var ops: [String] = []
+    /// The picture on the feed, as the room last made it.
+    private(set) var drawn: (revision: Int, layout: String)?
+    /// The audience windows\u{2019} gates, by display.
+    private var gates: [String: RoomRevealGate] = [:]
+
+    func draw(_ revision: Int, _ layout: String) {
+        drawn = (revision, layout)
+        ops.append("draw")
+        note()
+    }
+
+    /// What the display shows now: nothing ("-", a window out of sight too), the plain ground, a picture, or yours.
+    func shows(_ id: String) -> String {
+        if projector.screen == id || copies.contains(id), let gate = gates[id] {
+            switch gate.seen(drawn: drawn?.revision, now: now) {
+            case .hidden: return "-"
+            case .ground: return "ground"
+            case .picture: return "audience:\(drawn?.layout ?? "?")"
+            }
+        }
+        if let display = mine.first(where: { $0.id == id }) { return "mine:\(display.pieces.map(\.rawValue).joined(separator: ","))" }
+        return "-"
+    }
+
+    private func note() {
+        for id in Self.externals where present.contains(id) {
+            let now = shows(id)
+            if seen[id]?.last ?? "-" != now { seen[id, default: []].append(now) }
+        }
+    }
+
+    func forgetSeen() {
+        seen = [:]
+        for id in Self.externals where present.contains(id) && shows(id) != "-" { seen[id] = [shows(id)] }
+    }
+
+    func openProjector(on id: String, revision: Int, groundAtOnce: Bool) {
+        ops.append("audience \(id)")
+        gates[id] = RoomRevealGate(needed: revision, since: now, groundAtOnce: groundAtOnce)
+        projector = RoomProjectorWindow(isOpen: true, screen: id, isFullScreen: true)
+        note()
+    }
+    func closeProjector() {
+        if let id = projector.screen { ops.append("no audience \(id)") }
+        projector = RoomProjectorWindow()
+        note()
+    }
+    func showCopies(on ids: [String], revision: Int, groundAtOnce: Set<String>) {
+        for id in ids where !copies.contains(id) {
+            gates[id] = RoomRevealGate(needed: revision, since: now, groundAtOnce: groundAtOnce.contains(id))
+        }
+        copies = ids.filter(present.contains)
+        note()
+    }
     func showPeople(_ displays: [RoomMineDisplay]) {
         mine = displays.filter { present.contains($0.id) }
         people = mine.first?.id
+        note()
     }
     func showNumbers(_ numbers: [String: Int], asked: String?) { self.numbers = numbers }
     func keepRoomInSight() {

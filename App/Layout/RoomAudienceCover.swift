@@ -18,6 +18,8 @@ import AppKit
     let window: NSPanel
     let view: RoomScreenView
     private let log: @MainActor (String) -> Void
+    /// The display the room\u{2019}s plan has it on, asked at every look; its own memory only without one.
+    var planned: (() -> String?)?
     private var display = ""
     private var hidden = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -72,6 +74,11 @@ import AppKit
 
     /// Right again, with one line in the log only when something was wrong.
     func keep() {
+        if let planned {
+            // Nothing planned: it is being taken off.
+            guard let wanted = planned() else { return }
+            display = wanted
+        }
         guard !hidden, !display.isEmpty else { return }
         guard let screen = DisplayResolver.screen(forUUID: display) else {
             // Out of sight until its display is back: macOS would put it on another one.
@@ -95,6 +102,37 @@ import AppKit
         looks = []
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
+    }
+}
+
+extension RoomScreenView {
+    /// An audience window just made: out of sight, then the page\u{2019}s plain ground, until a picture made for
+    /// `revision` is there. Never an older picture or another layout\u{2019}s. Looked at now and then 60 times a second.
+    func holdsBack(until revision: Int, groundAtOnce: Bool, window: NSWindow) {
+        let gate = RoomRevealGate(needed: revision, since: ProcessInfo.processInfo.systemUptime, groundAtOnce: groundAtOnce)
+        displayLayer.isHidden = true
+        window.alphaValue = 0
+        let look: (Timer?) -> Void = { [weak self, weak window] timer in
+            MainActor.assumeIsolated {
+                guard let self, let window else { timer?.invalidate(); return }
+                switch gate.seen(drawn: RoomAudienceFeed.shared.drawnRevision, now: ProcessInfo.processInfo.systemUptime) {
+                case .hidden: return
+                case .ground: window.alphaValue = 1
+                case .picture:
+                    // Already there, or the feeder\u{2019}s own newer one.
+                    if self.displayLayer.contents == nil, let frame = RoomAudienceFeed.shared.lastFrame(atLeast: revision) {
+                        self.displayLayer.contents = CVPixelBufferGetIOSurface(frame)?.takeUnretainedValue()
+                    }
+                    self.displayLayer.isHidden = false
+                    window.alphaValue = 1
+                    timer?.invalidate()
+                }
+            }
+        }
+        // The first look is at once: a picture that is ready is seen in the same turn.
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true, block: look)
+        RunLoop.main.add(timer, forMode: .common)
+        look(timer)
     }
 }
 

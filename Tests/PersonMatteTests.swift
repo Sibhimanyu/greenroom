@@ -131,11 +131,21 @@ final class PersonMatteTests: XCTestCase {
     /// Day 31: 30 frames a second look for the person 15 times, each frame between has a mask, and a restart looks at once.
     func testThePersonIsLookedForAtMostFifteenTimesASecond() {
         let camera = Camera()
+        camera.matte.clock = { 0 }   // a busy Mac is no slow look
         camera.show(drawn(Scene(screen: 0..<0)), seconds: 2) { XCTAssertNotNil($0.mask) }
         XCTAssertEqual(camera.finder.asked, 30)
         camera.matte.reset()
         camera.show(drawn(Scene(screen: 0..<0)), seconds: 1.0 / 30)
         XCTAssertEqual(camera.finder.asked, 31)
+    }
+
+    /// A look that takes over 20 ms is had 10 times a second, and every frame still has a mask.
+    func testASlowLookIsHadTenTimesASecond() {
+        let camera = Camera()
+        var time = 0.0
+        camera.matte.clock = { time += 0.03; return time }
+        camera.show(drawn(Scene(screen: 0..<0)), seconds: 2) { XCTAssertNotNil($0.mask) }
+        XCTAssertEqual(camera.finder.asked, 20)
     }
 
     // MARK: Plain removal (studio-recording R67.9)

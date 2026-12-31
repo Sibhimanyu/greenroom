@@ -65,6 +65,7 @@ import SwiftUI
         reactions.audience = { [weak picture] in picture?.rise($0) }
         Self.current = self
         CoordinatorController.findRoomPictures()
+        RoomScreen.planned = { [weak self] in self?.screens.applied.projector }
         people.talking = { [weak self] in self?.talking() ?? [] }; people.changed = { [weak self] in self?.changed() }
         AudiencePanel.livePreview = { AnyView(AudiencePreview()) }
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
@@ -121,12 +122,13 @@ import SwiftUI
         let bar = RoomsWindows.all(.bar).first { $0.isVisible }
         let builtIn = NSScreen.screens.first { DisplayResolver.displayID(of: $0).map { CGDisplayIsBuiltin($0) != 0 } ?? false }
         let mirrors = Self.mirroredDisplays()
+        let frames = NSScreen.screens.compactMap { screen in Self.uuid(screen).map { ($0, screen.frame) } }
         return RoomDesk(screens: seen, window: Self.uuid(window?.screen), bar: Self.uuid(bar?.screen),
-                        builtIn: Self.uuid(builtIn), mirrored: Set(mirrors.map(\.id)), mirrors: mirrors)
+                        builtIn: Self.uuid(builtIn), mirrored: Set(mirrors.map(\.id)), mirrors: mirrors,
+                        frames: Dictionary(frames, uniquingKeysWith: { a, _ in a }), roomRaised: Self.raised)
     }
 
-    func isThere(_ id: String) -> Bool { DisplayResolver.screen(forUUID: id) != nil }
-    func openProjector(on id: String) {
+    func openProjector(on id: String, revision: Int, groundAtOnce: Bool) {
         guard let screen = DisplayResolver.screen(forUUID: id) else { return }
         if HopProjector.shared.place != .thisMac {
             oldPlace = HopProjector.shared.place
@@ -134,13 +136,17 @@ import SwiftUI
             RoomSettingsSnapshot.mark([HopRules.Place.defaultsKey], in: coordinator.defaults)
         }
         if RoomScreen.isOpen { RoomScreen.close() }
+        RoomScreen.reveal = (revision, groundAtOnce)
+        RoomAudienceFeed.shared.forgetLast()
         RoomScreen.place(frame: screen.frame, rect: .full, screenID: id, hidden: false)
     }
 
     func closeProjector() { RoomScreen.close() }
 
     func showPeople(_ displays: [RoomMineDisplay]) { people.show(displays) }
-    func showCopies(on ids: [String]) { copies.show(on: ids) }
+    func showCopies(on ids: [String], revision: Int, groundAtOnce: Set<String>) {
+        copies.show(on: ids, revision: revision, groundAtOnce: groundAtOnce, log: { [weak self] in self?.log($0) })
+    }
 
     func keepRoomInSight() { Self.keepRoomInSight() }
 
@@ -387,6 +393,8 @@ import SwiftUI
                       laptopChat: laptopShowsChat, display: NSScreen.screens.first { Self.uuid($0) == on }?.frame.size,
                       laptop: laptopPicture)
         screens.follow(layout: picture.show.layout.word)
+        // The picture is up to date: a window made for this revision may be seen.
+        RoomAudienceFeed.shared.stamp(screens.pictureRevision)
         overlay(&audience, m, hasCode: askReason == nil, questionUp: facts.questionUp)
         // Before any window of this pass is put up. An empty private display is a plain desktop, and ours open there.
         RoomFloatingWindow.keepOff(audience: screens.audienceScreens,
@@ -433,67 +441,4 @@ import SwiftUI
 
     /// The second display draws the room as it is now, with the room's own presses.
     func present(_ m: RoomModel, actions: RoomActions) { people.update(m, actions: actions) }
-}
-
-/// The other audience displays: each a window filling it with the Projector\u{2019}s own picture.
-@MainActor private final class RoomAudienceCopies {
-    private var windows: [String: NSWindow] = [:]
-
-    func keepLevel() { for window in windows.values { window.level = RoomAudienceCover.level } }
-    func show(on ids: [String]) {
-        defer { keepLevel() }
-        for (id, window) in windows where !ids.contains(id) {
-            window.orderOut(nil)
-            window.contentView = nil
-            windows[id] = nil
-        }
-        for id in ids {
-            guard let screen = DisplayResolver.screen(forUUID: id) else { continue }
-            if let window = windows[id] {
-                if window.frame != screen.frame { window.setFrame(screen.frame, display: true) }
-                continue
-            }
-            let window = RoomsWindows.window(.audienceCopy, contentRect: screen.frame, styleMask: .borderless)
-            window.identifier = NSUserInterfaceItemIdentifier("rooms.audienceCopy")
-            // Over the menu bar and the Dock (the table's level): the whole display is the audience\u{2019}s.
-            window.backgroundColor = .black
-            window.contentView = AudiencePreviewView(frame: NSRect(origin: .zero, size: screen.frame.size), every: 1.0 / 30)
-            window.setFrame(screen.frame, display: false)
-            window.orderFrontRegardless()
-            windows[id] = window
-        }
-    }
-}
-
-/// The card's live view: the last picture put on the audience screen.
-private struct AudiencePreview: NSViewRepresentable {
-    func makeNSView(context: Context) -> AudiencePreviewView { AudiencePreviewView() }
-    func updateNSView(_ view: AudiencePreviewView, context: Context) {}
-}
-
-private final class AudiencePreviewView: NSView {
-    private var timer: Timer?
-    private var every: TimeInterval = 0.1
-
-    convenience init(frame: NSRect, every: TimeInterval) {
-        self.init(frame: frame)
-        self.every = every
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-        layer?.contentsGravity = .resizeAspect
-        timer?.invalidate()
-        timer = window == nil ? nil : Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                // A copy rests while unseen; the Projector itself never does.
-                guard let self, RoomsSeenTicks.isSeen(self.window) else { return }
-                guard let frame = RoomAudienceFeed.shared.lastFrame else { self.layer?.contents = nil; return }
-                guard let surface = CVPixelBufferGetIOSurface(frame)?.takeUnretainedValue() else { return }
-                self.layer?.contents = surface
-            }
-        }
-    }
 }

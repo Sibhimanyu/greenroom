@@ -72,6 +72,10 @@ enum RoomScreen {
     private static var watcher: RoomWindowWatcher?
     /// Set when the window is a room\u{2019}s.
     private static var cover: RoomAudienceCover?
+    /// A room\u{2019}s: the display its plan has this window on. The window\u{2019}s own repairs ask it.
+    static var planned: (() -> String?)?
+    /// A room\u{2019}s: what the next window waits for before it is seen (`RoomRevealGate`).
+    static var reveal = (revision: 0, groundAtOnce: false)
     /// The owner's changes vs ours (R46); a fresh window starts as Greenroom's again.
     fileprivate static var ownership = RoomScreenRules.Ownership()
     /// A frame to set once our own exit from full screen ends (it is ignored mid-animation).
@@ -98,9 +102,13 @@ enum RoomScreen {
             observer = nil
         }
     }
+    /// The page\u{2019}s plain ground, for a window made later and still waiting for its picture.
+    private(set) static var edge: CGColor?
     /// What shows around the picture on a screen that is not 16 by 9, in a room: the page's own colour.
     static func setEdge(_ color: CGColor) {
-        guard placedByRoom, let view = window?.contentView as? RoomScreenView else { return }
+        guard placedByRoom else { return }
+        edge = color
+        guard let view = window?.contentView as? RoomScreenView else { return }
         view.layer?.backgroundColor = color
         view.displayLayer.backgroundColor = color
     }
@@ -237,6 +245,9 @@ enum RoomScreen {
         let panel: NSWindow
         if placedByRoom, let screen = DisplayResolver.screen(forUUID: roomScreenID) {
             let made = RoomAudienceCover(screen: screen, log: log)
+            made.planned = planned
+            if let edge { made.view.layer?.backgroundColor = edge; made.view.displayLayer.backgroundColor = edge }
+            made.view.holdsBack(until: reveal.revision, groundAtOnce: reveal.groundAtOnce, window: made.window)
             cover = made
             (panel, view) = (made.window, made.view)
         } else {

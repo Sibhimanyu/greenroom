@@ -82,7 +82,8 @@ struct ScreenWorld: Equatable {
 enum RoomMineWindowRules {
     static let smallest = CGSize(width: 480, height: 320)
 
-    /// Where it was: its place as a share of a display\u{2019}s free part (`RoomChatPlacement.saved`), and which display.
+    /// Where it was: its place as a share of a display\u{2019}s free part (`RoomChatPlacement.saved`). Only a place: `on`,
+    /// the display it was on then, is still stored for older builds and decides nothing.
     struct Kept: Equatable {
         var at: [Double]
         var full = false
@@ -100,17 +101,26 @@ enum RoomMineWindowRules {
 
     static func key(room: UUID, role: String, display: String) -> String { "\(room.uuidString)|\(role)|\(display)" }
 
-    /// Where it opens. `free`: each display\u{2019}s free part. The first time it fills its own display\u{2019}s; after that it is
-    /// where it was, on the display it was on, else at the same place on its own.
+    /// Where it opens. `free`: each display\u{2019}s free part. Always on its own display, the one the rules give it: the
+    /// first time it fills it, after that it is at the same place on it.
     static func opening(_ kept: Kept?, own: String, free: [String: CGRect]) -> CGRect? {
         guard let mine = free[own] else { return nil }
         guard let kept else { return mine }
-        return RoomChatPlacement.frame(saved: kept.at, screen: free[kept.on] ?? mine, size: mine.size, smallest: smallest)
+        return RoomChatPlacement.frame(saved: kept.at, screen: mine, size: mine.size, smallest: smallest)
     }
 
-    /// An open window is moved only when no display shows any of it: then onto its own. Nil: leave it.
-    static func rescued(_ frame: CGRect, own: CGRect, screens: [CGRect]) -> CGRect? {
-        screens.contains { $0.intersects(frame) } ? nil : own
+    /// A move or a size is yours, and worth keeping, only while you are doing it. macOS moves windows as displays
+    /// change. `clicked`: this window was just pressed (its green button, a tiling menu).
+    static func byYou(liveResize: Bool, mouseDown: Bool, clicked: Bool = false) -> Bool {
+        liveResize || mouseDown || clicked
+    }
+
+    /// Where an open window is to be put back, nil to leave it. One you dragged to another display stays for this
+    /// visit; one macOS moved goes back to its own; one no display shows any of comes back either way.
+    static func rescued(_ frame: CGRect, own: CGRect, screens: [CGRect], movedByYou: Bool = true) -> CGRect? {
+        if !screens.contains(where: { $0.intersects(frame) }) { return own }
+        if movedByYou || own.contains(CGPoint(x: frame.midX, y: frame.midY)) { return nil }
+        return own
     }
 }
 

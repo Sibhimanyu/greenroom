@@ -62,6 +62,8 @@ final class RoomScreenChoiceTests: XCTestCase {
         XCTAssertFalse(R.opensOnChoosing(place: .thisMac, display: .none, windowOpen: false))
         XCTAssertFalse(R.opensOnChoosing(place: .thisMac, display: .mirrored, windowOpen: false))
         XCTAssertFalse(R.opensOnChoosing(place: .thisMac, display: .ready, windowOpen: true))
+        XCTAssertFalse(R.opensOnChoosing(place: .thisMac, display: .ready, windowOpen: false, roomPlaces: true),
+                       "an open room puts it on the chosen display, not the first second one")
         XCTAssertFalse(R.opensOnChoosing(place: .hopDevice, display: .ready, windowOpen: false))
         XCTAssertFalse(R.opensOnChoosing(place: .presenterLaptop, display: .ready, windowOpen: false))
     }

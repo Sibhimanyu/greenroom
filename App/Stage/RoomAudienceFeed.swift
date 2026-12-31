@@ -110,6 +110,8 @@ final class RoomAudienceFeed {
     private let lock = NSLock()
     private var held: Content?
     private var frame: CVPixelBuffer?
+    /// The revision (`RoomScreenPlan`) what is held is up to date with, and the one `frame` was made for.
+    private var stamped: Int?, framed: Int?
     private var ownFrame: CVPixelBuffer?
     private var key = ""
     private var last: CIImage?
@@ -122,10 +124,11 @@ final class RoomAudienceFeed {
         get { lock.lock(); defer { lock.unlock() }; return held }
         set {
             lock.lock()
+            // A page without an own layout keeps none of its pictures, and one layout\u{2019}s are never another\u{2019}s: an
+            // old one must not flash up later.
+            if newValue?.showsOwn != true || newValue?.key != held?.key { ownFrame = nil }
             held = newValue
-            // A page without an own layout keeps none of its pictures: an old one must not flash up later.
-            if newValue?.showsOwn != true { ownFrame = nil }
-            if newValue == nil { frame = nil; last = nil; from = nil; key = "" }
+            if newValue == nil { frame = nil; last = nil; from = nil; key = ""; stamped = nil; framed = nil }
             let wake = Array(listeners.values)
             let over = newValue == nil ? laid : nil
             lock.unlock()
@@ -173,7 +176,27 @@ final class RoomAudienceFeed {
 
     /// The last picture put on the audience screen, for the card's live view.
     var lastFrame: CVPixelBuffer? { lock.lock(); defer { lock.unlock() }; return frame }
-    func drew(_ buffer: CVPixelBuffer) { lock.lock(); if held != nil { frame = buffer }; lock.unlock() }
+    func drew(_ buffer: CVPixelBuffer, revision: Int? = nil) {
+        lock.lock(); if held != nil { frame = buffer; framed = revision }; lock.unlock()
+    }
+    /// What is held is what this revision wants; a change of it is drawn at once.
+    func stamp(_ revision: Int) {
+        lock.lock()
+        let wake = stamped == revision || held == nil ? [] : Array(listeners.values)
+        if held != nil { stamped = revision }
+        lock.unlock()
+        wake.forEach { $0() }
+    }
+    /// What is to be drawn, with its revision, read together.
+    var snapshot: (content: Content?, revision: Int?) { lock.lock(); defer { lock.unlock() }; return (held, stamped) }
+    var drawnRevision: Int? { lock.lock(); defer { lock.unlock() }; return framed }
+    /// The last picture, only if it was made for this revision or a later one.
+    func lastFrame(atLeast revision: Int) -> CVPixelBuffer? {
+        lock.lock(); defer { lock.unlock() }
+        return framed.map { $0 >= revision } == true ? frame : nil
+    }
+    /// A window is about to be made: its first picture does not fade in from what another one showed.
+    func forgetLast() { lock.lock(); last = nil; from = nil; key = ""; lock.unlock() }
 
     /// A page as a picture, drawn into pixels of our own that are cleared first. `ImageRenderer.cgImage` must not be
     /// used here: for a view that draws nothing it hands back whatever it drew last (day 19: People's name tags stayed

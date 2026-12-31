@@ -69,8 +69,10 @@ enum RoomScreenChoice {
     }
 
     /// Whether choosing This Mac opens the Projector window now (a usable, extended second display is there).
-    static func opensOnChoosing(place: HopRules.Place, display: DisplayState, windowOpen: Bool) -> Bool {
-        place == .thisMac && display == .ready && !windowOpen
+    /// `roomPlaces`: an open room says which display, so nothing is opened here (on the first second display).
+    static func opensOnChoosing(place: HopRules.Place, display: DisplayState, windowOpen: Bool,
+                                roomPlaces: Bool = false) -> Bool {
+        place == .thisMac && display == .ready && !windowOpen && !roomPlaces
     }
 
     // MARK: The bar

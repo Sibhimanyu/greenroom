@@ -147,13 +147,23 @@ import SwiftUI
     fileprivate let state = State()
     private var window: NSWindow?
     private lazy var keeper = Keeper(self)
-    /// Where this window\u{2019}s place is kept (`RoomMineWindowRules.key`).
-    private var placeKey = ""
+    /// Where this window\u{2019}s place is kept (`RoomMineWindowRules.key`): the screen the display has now.
+    private var placeKey: String {
+        guard let model = latest?.model else { return "" }
+        let role = model.audience?.known.first { $0.id == display.id }?.role ?? ""
+        return RoomMineWindowRules.key(room: model.room.id, role: role, display: display.id)
+    }
+    /// You moved or sized it yourself this time: it is left where you have it.
+    private var movedByYou = false
+    /// A drag of yours began: its last move can be said after the mouse is up.
+    fileprivate var dragging = false
     private static let placesKey = "rooms.myScreen.places"
     var closedByPerson: () -> Void = {}
     static let bar: CGFloat = 44
     private var clock: RoomsSeenTicks?
     private var screen: NSScreen?
+    /// You are leaving full screen yourself: only then is that kept.
+    fileprivate var leftByYou = false
     /// Set while a kept full screen is being put back: what macOS does to the window meanwhile is not remembered.
     private var restoring: Task<Void, Never>?
     fileprivate var enteredFull = false
@@ -224,8 +234,9 @@ import SwiftUI
             // Yours to move and size: only one that no display shows any of is brought back.
             if !window.styleMask.contains(.fullScreen),
                let back = RoomMineWindowRules.rescued(window.frame, own: screen.visibleFrame,
-                                                      screens: NSScreen.screens.map(\.frame)) {
+                                                      screens: NSScreen.screens.map(\.frame), movedByYou: movedByYou) {
                 window.setFrame(back, display: true)
+                CoordinatorController.sessionLog("Screens: had to put my screen back on its display.")
             }
             name(window, model)
         } else {
@@ -244,8 +255,7 @@ import SwiftUI
     }
 
     private func open(on screen: NSScreen, _ model: RoomModel) {
-        let role = model.audience?.known.first { $0.id == display.id }?.role ?? ""
-        placeKey = RoomMineWindowRules.key(room: model.room.id, role: role, display: display.id)
+        (movedByYou, dragging) = (false, false)
         let kept = RoomMineWindowRules.Kept(stored: Self.places[placeKey])
         var free: [String: CGRect] = [:]
         for one in NSScreen.screens {
@@ -253,7 +263,7 @@ import SwiftUI
         }
         free[display.id] = screen.visibleFrame
         // Kept full: an ordinary window filling the display it was on, until it is asked into full screen.
-        let filled = kept.flatMap { $0.full ? free[$0.on] ?? screen.visibleFrame : nil }
+        let filled = kept.flatMap { $0.full ? screen.visibleFrame : nil }
         let frame = filled ?? RoomMineWindowRules.opening(kept, own: display.id, free: free) ?? screen.visibleFrame
         let made = RoomsWindows.window(.myScreen, contentRect: frame,
                                        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
@@ -345,6 +355,19 @@ import SwiftUI
         makingOwn = false
     }
 
+    /// A move or a size just said: kept only if it is yours.
+    fileprivate func changed() {
+        guard let window else { return }
+        let event = NSApp.currentEvent
+        let clicked = event.map { $0.window === window && [.leftMouseDown, .leftMouseUp, .keyDown].contains($0.type)
+            && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 } ?? false
+        guard RoomMineWindowRules.byYou(liveResize: window.inLiveResize, mouseDown: NSEvent.pressedMouseButtons != 0,
+                                        clicked: clicked || dragging) else { return }
+        if NSEvent.pressedMouseButtons == 0 { dragging = false }
+        movedByYou = true
+        remember()
+    }
+
     /// Where it was left, for the next time. `full` nil: as it is kept, with the place it now has.
     fileprivate func remember(full: Bool? = nil) {
         if restoring != nil && full != true { return }
@@ -380,25 +403,33 @@ import SwiftUI
             owner?.closedByPerson()
             return false
         }
-        func windowDidMove(_ notification: Notification) { owner?.remember() }
-        func windowDidResize(_ notification: Notification) { owner?.remember() }
+        func windowDidMove(_ notification: Notification) { owner?.changed() }
+        func windowDidResize(_ notification: Notification) { owner?.changed() }
+        func windowDidEndLiveResize(_ notification: Notification) { owner?.changed() }
         func windowWillEnterFullScreen(_ notification: Notification) { owner?.state.isFull = true }
         func windowDidEnterFullScreen(_ notification: Notification) {
             owner?.enteredFull = true
             owner?.remember(full: true)
         }
         func windowDidFailToEnterFullScreen(_ window: NSWindow) { owner?.state.isFull = false }
-        func windowWillMove(_ notification: Notification) { owner?.stopRestoring() }
+        func windowWillMove(_ notification: Notification) {
+            // Said only for a move of yours.
+            owner?.stopRestoring()
+            owner?.dragging = true
+        }
         func windowWillStartLiveResize(_ notification: Notification) { owner?.stopRestoring() }
         func windowWillExitFullScreen(_ notification: Notification) {
             owner?.state.isFull = false
+            owner?.leftByYou = false
             // A press or a key just now: your own leaving, not macOS dropping it.
             if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp, .keyDown].contains(event.type),
                ProcessInfo.processInfo.systemUptime - event.timestamp < 1 {
                 owner?.stopRestoring()
+                owner?.leftByYou = true
             }
         }
         func windowDidExitFullScreen(_ notification: Notification) {
+            guard owner?.leftByYou == true else { return }
             owner?.remember(full: false)
             owner?.remember()
         }

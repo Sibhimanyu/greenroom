@@ -74,6 +74,8 @@ final class PersonMatte {
     private var lastFound: (mask: CVPixelBuffer, width: Int, height: Int)?
     private var findGate = IntervalGate()
     private var findTook: TimeInterval = 0
+    /// What a look is timed with; a test sets its own.
+    var clock: () -> TimeInterval = { CFAbsoluteTimeGetCurrent() }
     /// Looks no closer together than this; the slack lets a camera's own clock wobble without losing a turn.
     static let findInterval: TimeInterval = 1.0 / 15 - 0.005, slowFindInterval: TimeInterval = 1.0 / 10 - 0.005
     static let slowFind: TimeInterval = 0.020
@@ -156,9 +158,9 @@ final class PersonMatte {
         let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
         let due = findGate.due(now: now, interval: findTook > Self.slowFind ? Self.slowFindInterval : Self.findInterval)
         if !due, let last = lastFound, last.width == width, last.height == height { return last.mask }
-        let began = CFAbsoluteTimeGetCurrent()
+        let began = clock()
         let found = finder.find(frame)
-        findTook = CFAbsoluteTimeGetCurrent() - began
+        findTook = clock() - began
         RoomPictureCount.shared.add(.matte)
         lastFound = found.map { ($0, width, height) }
         return found

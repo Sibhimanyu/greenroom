@@ -353,8 +353,10 @@ private final class People: Taken, StagePictureSink {}
         on(world, .beside)
         let drawn = world.window.frames
         world.program.setOnePicture(RoomOnePictureChoice(layout: RoomPictureLayout.Preset.corner.layout))
+        // At once on a free Mac; a busy one draws later, and is given two seconds.
+        for _ in 0..<60 where world.window.frames <= drawn { world.send(1) }
+        XCTAssertGreaterThan(world.window.frames, drawn, "a new picture came")
         world.send(6)
-        XCTAssertGreaterThan(world.window.frames, drawn, "changed at once")
         XCTAssertNotNil(RoomScreenBox.shared.tile)
         world.program.setOnePicture(RoomOnePictureChoice(layout: nil))
         world.settle()

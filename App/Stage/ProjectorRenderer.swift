@@ -157,7 +157,9 @@ final class ProjectorRenderer {
         flagLock.lock(); drawn += 1; flagLock.unlock()
         waitTimer?.cancel(); waitTimer = nil   // a draw already served the picture a pending wait was for
         // Greenroom Rooms says what its audience screen holds; nil outside a room.
-        var room = RoomAudienceFeed.shared.content
+        var (room, revision) = RoomAudienceFeed.shared.snapshot
+        // A layout of the room\u{2019}s own with no picture of its own yet: what is up stays until it has one.
+        if holds(room, at: now) { return }
         flagLock.lock(); let cameAt = screenCameAt; screenCameAt = nil; flagLock.unlock()
         guard let program, var raw = program.previewInputs(), let buffer = pagePool(room?.size)?.make() else { return }
         // The picture comes from the Stage now, not from the tick that built `raw` (up to 33 ms older); the layout still
@@ -202,13 +204,23 @@ final class ProjectorRenderer {
         if !(whole.map { RoomAudienceFeed.copy($0, into: buffer) } ?? false) {
             context.render(image, to: buffer, bounds: canvas, colorSpace: sRGB)
         }
-        if room != nil { RoomAudienceFeed.shared.drew(buffer); RoomPictureCount.shared.add(.audience) }
+        if room != nil { RoomAudienceFeed.shared.drew(buffer, revision: revision); RoomPictureCount.shared.add(.audience) }
         onFrame?(buffer, CMClockGetTime(CMClockGetHostTimeClock()))
         guard room != nil else { meter = AudienceScreenMeter(); guests = [:]; return }
         let done = ProcessInfo.processInfo.systemUptime
         if let line = meter.drew(at: done, age: cameAt.map { done - $0 }) { report(line) }
         room = nil
         pace()   // the next steady tick, when something moves
+    }
+
+    private var ownMissingSince: TimeInterval?   // queue only
+
+    /// For `RoomRevealGate.wait` at most; then the plain ground is drawn.
+    private func holds(_ page: RoomAudienceFeed.Content?, at now: TimeInterval) -> Bool {
+        guard let page, page.showsOwn, page.own?() == nil else { ownMissingSince = nil; return false }
+        let since = ownMissingSince ?? now
+        ownMissingSince = since
+        return now - since < RoomRevealGate.wait
     }
 
     private var roomPool: (size: CGSize, pool: StageBufferPool?)?   // queue only

@@ -410,6 +410,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomScreensRules.swift
       - path: App/UI/Rooms/Store/RoomDisplayPlan.swift
       - path: App/UI/Rooms/Store/RoomScreenFeed.swift
+      - path: App/UI/Rooms/Store/RoomScreenPlan.swift
       - path: App/UI/Rooms/Live/RoomAudienceScreens.swift
       - path: App/UI/Rooms/Store/RoomAudienceLayout.swift
       - path: App/Stage/RoomAudienceFeed.swift

@@ -8,18 +8,6 @@
 
 import Foundation
 
-/// The Mac's displays and where the room itself is.
-struct RoomDesk: Equatable {
-    var screens: [ScreenSeen] = []
-    /// The displays the room's window and its folded bar are on.
-    var window: String?
-    var bar: String?
-    var builtIn: String?
-    var mirrored: Set<String> = []
-    /// Which set each is in; a mirrored display not told of here is left out.
-    var mirrors: [ScreenMirror] = []
-}
-
 /// The audience screen's window as it is.
 struct RoomProjectorWindow: Equatable {
     var isOpen = false
@@ -34,11 +22,12 @@ struct RoomProjectorWindow: Equatable {
     var mainDisplayAsleep: Bool { get }
     var projector: RoomProjectorWindow { get }
     func read() -> RoomDesk
-    func isThere(_ id: String) -> Bool
-    func openProjector(on id: String)
+    /// `revision`: the window is seen once a picture made for it is there (`RoomRevealGate`). `groundAtOnce`: the
+    /// display held a window of ours a moment ago, so it is plain ground until then.
+    func openProjector(on id: String, revision: Int, groundAtOnce: Bool)
     func closeProjector()
-    /// Other audience displays, showing the Projector\u{2019}s picture.
-    func showCopies(on ids: [String])
+    /// Other audience displays, showing the Projector\u{2019}s picture. The last two as for the Projector.
+    func showCopies(on ids: [String], revision: Int, groundAtOnce: Set<String>)
     func showPeople(_ displays: [RoomMineDisplay])
     func showNumbers(_ numbers: [String: Int], asked: String?)
     func keepRoomInSight()
@@ -66,6 +55,10 @@ struct RoomProjectorWindow: Equatable {
     /// The card was opened by hand.
     private(set) var isCardOpen = false
     private(set) var note: String?
+    /// What was last put on the displays. Every repair asks this.
+    private(set) var applied = RoomScreenPlan()
+    /// Goes up when the audience\u{2019}s picture must be made again: its layout, or the screen turned on.
+    private(set) var pictureRevision = 1
     /// The screen the Projector was last put on.
     private var placed: String?
     private var placedAt: TimeInterval = 0
@@ -122,8 +115,9 @@ struct RoomProjectorWindow: Equatable {
         send(.close)
         desk.showNumbers([:], asked: nil)
         desk.showPeople([])
-        desk.showCopies(on: [])
+        desk.showCopies(on: [], revision: pictureRevision, groundAtOnce: [])
         desk.closeProjector()
+        applied = RoomScreenPlan()
         roomID = nil; note = nil; placed = nil
         isCardOpen = false; isUp = false
         heldByLaptop = false; upOnLaptop = false
@@ -223,6 +217,7 @@ struct RoomProjectorWindow: Equatable {
             if let question = rules.question, question != asked { desk.callAttention() }
         }
         for line in rules.handle(event) { desk.log(line) }
+        if rules.layout != layout || (!hadAudience && rules.on != nil) { pictureRevision += 1 }
         if rules.isOpen, let roomID {
             // A press on a display chose the audience\u{2019}s layout.
             var chosen: RoomAudienceLayout?
@@ -250,22 +245,36 @@ struct RoomProjectorWindow: Equatable {
 
     // MARK: The windows
 
-    /// Makes the windows and the numbers match what the rules say.
+    /// Puts the plan on the displays in one turn: what no longer belongs is taken off, then what is new is placed
+    /// and shown. The only place a window of the audience\u{2019}s or of yours is opened or closed.
     private func reconcile() {
         guard roomID != nil, isUp, desk.roomIsOpen else {
+            applied = RoomScreenPlan()
             desk.showPeople([])
-            desk.showCopies(on: [])
+            desk.showCopies(on: [], revision: pictureRevision, groundAtOnce: [])
             return desk.showNumbers([:], asked: nil)
         }
+        // First: it may put the room\u{2019}s window in front, which the plan says.
         desk.keepRoomInSight()
         desk.showNumbers(rules.numbers, asked: rules.question)
-        desk.showPeople(rules.mine)
-        desk.showCopies(on: heldByLaptop ? [] : Array(rules.audienceOn.dropFirst()))
-        guard !heldByLaptop, let id = rules.on, desk.isThere(id) else {
-            // Also lets go of the engine's own wait for the screen to come back.
-            if placed != nil || desk.projector.isOpen { placed = nil; desk.closeProjector() }
-            return
+        let was = applied
+        let plan = RoomScreenPlan.make(rules, heldByLaptop: heldByLaptop, desk: desk.read(), revision: pictureRevision)
+        applied = plan
+
+        // Take off.
+        if placed != nil && placed != plan.projector || plan.projector == nil && desk.projector.isOpen {
+            // Also lets go of the engine\u{2019}s own wait for the screen to come back.
+            placed = nil
+            desk.closeProjector()
         }
+        let had = Set(was.displays.filter { $0.shows != .nothing }.map(\.id))
+        desk.showCopies(on: was.copies.filter(plan.copies.contains), revision: plan.revision, groundAtOnce: had)
+        // Takes off before it puts up.
+        desk.showPeople(plan.mine)
+
+        // Place and show.
+        desk.showCopies(on: plan.copies, revision: plan.revision, groundAtOnce: had)
+        guard let id = plan.projector else { return }
         if placed == id {
             // Not while it is still going full screen.
             guard desk.now - placedAt > 4 else { return }
@@ -273,12 +282,14 @@ struct RoomProjectorWindow: Equatable {
             guard RoomScreenFeed.misplaced(wanted: id, open: window.isOpen, on: window.screen,
                                            fullScreen: window.isFullScreen, goes: goes) else { return }
             goes += 1
+            desk.log("had to put the audience window right: open \(window.isOpen), on its display "
+                        + "\(window.screen == id), filling it \(window.isFullScreen), go \(goes)")
         } else {
             goes = 0
         }
         placed = id
         placedAt = desk.now
-        desk.openProjector(on: id)
+        desk.openProjector(on: id, revision: plan.revision, groundAtOnce: had.contains(id))
         changed()
     }
 
@@ -342,6 +353,8 @@ struct RoomProjectorWindow: Equatable {
         desk.later(0) { [weak self] in
             guard let self, self.roomID != nil, word != self.rules.layout else { return }
             self.send(.layout(word))
+            // The picture has this layout already: it is told it is the one wanted.
+            self.changed()
         }
     }
 

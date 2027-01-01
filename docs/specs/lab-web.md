@@ -111,7 +111,7 @@ Nothing is prepared and nothing is switched on: a host adds a section while reco
 - **Recordings** is one list of a person's recordings wherever they are: in WorkDrive (the normal case, no badge), on the laptop and waiting or uploading, or only on this Mac (older ones, This Mac, and laptops paired directly). One in WorkDrive plays from there, without a full download.
   - A recording both on this Mac and in WorkDrive is one row, and plays from this Mac. A percentage is shown only when it is known.
   - One still on its way shows its sections; crew notes appear with the upload.
-  - Delete says from where: "Move to Trash on This Mac" and "Delete from WorkDrive" are separate, and both ask. WorkDrive keeps it in Recently deleted for 30 days.
+  - Delete says from where: "Move to Trash on This Mac" and "Delete from WorkDrive" are separate: the first has Undo, the second asks first. WorkDrive keeps it in Recently deleted for 30 days.
   - A streamed recording is read in ranges and held in memory. Its signed addresses are never given to the player, logged or stored.
 - **No "Add machine" in the Mac app (owner, 2027-01-01).** Laptops are added by a lab's owner or admins, in Admin, by the code the laptop shows. Every laptop belongs to a lab. Laptops paired directly before keep working; no new ones are paired that way once this is built.
 - **Admin in the Mac app**, for a lab's owner and admins only: the same as the web panel (Requests, Calendar, Laptops, People, History) over the same routes of `lab-admin.md`, drawn for the Mac. Hosts book and ask for laptops in the app too. The server decides who may do what, as on the web.

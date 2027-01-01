@@ -49,6 +49,7 @@ As API-labs.md, plus:
 | 409 | `offline`, `old_agent` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
 | 409 | `gone` | that laptop is not (or no longer) in this session |
 | 409 | `host_workdrive` | record: the host has not connected WorkDrive (whoever pressed). Stopping is never refused |
+| 409 | `host_upload` | record: the host has not allowed uploads ("Uploading"). Stopping is never refused |
 | 409 | `finishing` | the laptop is being freed up, or its time has ran out: nothing new starts on it |
 | 409 | `stopping` | record: the last recording is still being saved |
 | 409 | `changed` | next tester: somebody else already did it |
@@ -72,8 +73,9 @@ As API-labs.md, plus:
 ### `GET /api/labs/live/laptops?place=`: what I may start on
 
 ```json
-{"laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "online": true, "ready": true, "why": "", "until": 1798725600000}], "workdrive": true}
+{"laptops": [{"laptop": "1a…", "name": "Lab-01", "kind": "MacBook Air", "online": true, "ready": true, "why": "", "until": 1798725600000}], "workdrive": true, "uploads": true}
 ```
+`uploads` false: I have not allowed uploads ("Uploading"), so the same applies.
 `workdrive` false: I have not connected WorkDrive, so as host I could start a session but not a recording.
 Only laptops I may use now (a booking of mine running now, or my role and nobody else's booking). `ready` false, `why`: `busy`, `offline`,
 `old_agent`. `until`: when my booking runs out, 0 when my role gives it.
@@ -285,6 +287,62 @@ row and one read-back), and one "seen" update per person or laptop every 10 seco
 ## Whose recording it is
 
 Recordings are made on the laptop. Each take keeps its `owner` (the host when Record was pressed) in the session's log, and the recording goes to
-that person's WorkDrive (CR15). Uploading is not built: when it is, it goes by the take's stored owner, never by the `person` of an order (that is
-whoever hosts now) and never by anything a page or laptop sends. "Connected" is the account's `WorkDriveLink` row, as on the status page; a
-connection revoked at Zoho is found only when a token is next asked for, so an upload must still cope with that.
+that person's WorkDrive (CR15). The upload goes by the take's stored owner, never by the `person` of an order (that is whoever hosts now) and never
+by anything a page or laptop sends. "Connected" is the account's `WorkDriveLink` row, as on the status page.
+
+## Uploading (CR40)
+
+### The host's second permission
+
+A "create files only" WorkDrive permission beside the main connection, asked for once on the live pages ("Allow uploads"). Its scopes are
+`SCOPES` in `appsail/upload-permission-rules.js`. Same Zoho client and redirect address as the trial
+(`<LAB_ORIGIN>/api/labs/upload-permission/callback`, to be registered in the Zoho API console).
+
+| Route (`/api/labs/upload-permission`) | What |
+|---|---|
+| `POST /start` `{"lasting": true, "next": "/live/?…"}` | `{"url"}`: Zoho's consent page, and a cookie tying the answer to this browser. `next` is a live page, else `/live/` |
+| `GET /callback` | Zoho's. 302 to `next` with `allow=finish`, `declined`, `blocked`, `failed`, `expired` or `other` |
+| `POST /finish` | `{"ok": true}`: checks it is the connected WorkDrive account, and stores it. 409 `other_account`, 410 `expired`, 502 `refused` |
+
+The refresh token is stored encrypted (`LabUploadPermission`, README). The permission is removed when next looked at (and by the daily purge) once
+that person's WorkDrive is disconnected, reconnected or another account. Zoho is not asked to revoke it. The state of a consent under way is in
+one server's memory: with several servers, `finish` may answer `expired` and the press is made again.
+
+### The laptop: `POST /api/labs/agent/upload`
+
+Signed as the other laptop calls. Body `{"laptop", "session", "take", "do", …}`; every answer also has `"state": "linked"` (or is only
+`{"state": "removed"}`). Every call may be repeated.
+
+| `do` | Body | Answer |
+|---|---|---|
+| `start` | `bytes` (of all files) | `{"folder"}`: the recording's own new folder in the owner's `Greenroom Lab`. Or `{"done": true}` |
+| `file` | `path`, `size` | `{"have": true}`, or `{"folder", "name", "pass", "expires_in", "dc", "api", "upload_host"}` with `"whole": true` (under 64 MiB) or `"upload", "chunk"` (an upload session) |
+| `pass` | `fresh`? | `{"pass", "expires_in", "dc", "api", "upload_host"}` |
+| `commit` | `path`, `size`, `upload` | `{}`: the session is committed with the main connection and the file is in its place |
+| `progress` | `done`, `total` (bytes) | `{}` |
+| `fail` | | `{}` |
+| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
+
+A whole file is `POST <api>/workdrive/api/v1/upload` (multipart, `override-name-exist=false`); a chunk is
+`POST <upload_host>/workdrive-api/v1/stream/upload`. Both carry the pass and nothing else of the account. Files are sent under `name` into
+`folder`; the server moves each into `web/`, `web/cameras/` or `Take N voices/` and gives it its name. The pass can replace or copy a file, make
+folders and share links if an id is known: **the only WorkDrive ids a laptop is ever told are that folder and its own uploads**.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | |
+| 404 | `no_take` | not this laptop's recording in this session, or none (one answer for both) |
+| 409 | `host_workdrive`, `host_upload` | the owner has disconnected, or not allowed uploads. The recording waits on the laptop |
+| 409 | `deleted` | the recording is in Recently deleted |
+| 409 | `not_started` | send `start` first |
+| 409 | `incomplete`, `expired` | at `commit`: chunks are missing; or the upload session is over (7 days), ask `file` again |
+| 409 | `size`, `missing`, `verify` | a file arrived with another size (trashed), is not there, or the package check failed: send again |
+| 503 | `unavailable` | Zoho or the Data Store. Try later |
+
+The package is Greenroom's (`packages.js`), key `w-<session>-<laptop>-<take>`, mode `record`.
+
+### What the pages are told
+
+In `ended.takes` and in the snapshot's `recordings` (there once a take has ended), each take has
+`"upload": {"state": "waiting" | "uploading" | "done" | "problem", "percent"?, "why"?: "workdrive" | "permission" | "stalled" | "failed",
+"recording"?}`. `recording` (the id for `/session/?id=`) is only for the take's owner. Read from the package rows, kept 5 seconds.

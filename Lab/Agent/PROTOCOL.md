@@ -985,7 +985,7 @@ This is not a network interface; the host never uses it.
 `{"cmd":"record.start","take":1,"session":"local","name":null,"screen":true,"camera":true,"mic":true,"sound":true}`,
 `record.pause`, `record.resume`, `record.stop`, `record.state`, `record.list`,
 `{"cmd":"record.delete","session":"local","take":1}`, `record.finish`. `status` includes `recording` (true or false).
-No host message starts or stops one. `grlab install`, `uninstall` and `update` ask `status` first and refuse while it
+No host message starts or stops one, and one made this way is never uploaded (a web session's is: `server/lab/API-live.md`, "Uploading"). `grlab install`, `uninstall` and `update` ask `status` first and refuse while it
 says `recording`. `record.list` marks a finished take that has raw files left with `kept` and `problems`; `record.state`'s
 `last` has the same two. A recording with no host session runs a capture of its own: `capture.start` to the
 helper with no `session.started` to any host, and its `input.event`s go to the file only. A `session.start` then takes

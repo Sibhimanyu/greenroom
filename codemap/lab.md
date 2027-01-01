@@ -303,7 +303,16 @@ A second AppSail app, `greenroom-lab`, beside Greenroom's (spec `docs/specs/lab-
 `web/`. The labs pages (spec `docs/specs/lab-admin.md` LA6, API `server/lab/API-labs.md`): `index.html` + `today.js` (labs and laptops, or Today), `request/`, `new/` (create a lab; `lab-join.js` adds a laptop by its code, `lab-people.js` adds a person), `admin/` (requests, calendar with cancel, laptops, one laptop's page `laptop.js`, people, history), `/recordings/` (`list.js`). `frame.js` is the bar, `Sh.boot` (asks `/api/labs` first; 403 `labs_domain` shows the refused page on every page); `lab-rules.js` is the pure words and sums (`test/pages-rules.test.js`); `lab-ui.js`, `lab.css`. The recording page `session/` (LW8): `session.js` (the page, its states, Share / Rename / Delete), `media.js` (screen, camera and voices on one clock, drift, new signed addresses), `timeline.js` (Sections from the data's `tasks`, Marks, Voices, the slider), `panel.js` (Notes, Transcript, Activity, Heatmap), `heat.js` (the still and the map drawn on it, Save picture), `player-rules.js` (pure words and sums, the data files' formats, the heat grid and colours of `LabHeatmapRules.swift`; `test/player-rules.test.js`), `session.css`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
 those in `server/questions/appsail` and `server/short-link/site`, never the copies, and run both test suites.
 
-The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (memory only; the part to keep), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+
+### A laptop's recording going to WorkDrive (CR40)
+
+Every call and rule: `server/lab/API-live.md` "Uploading". Server (`server/lab/appsail/`): `upload-permission.js` (the host's consent) → `upload-grant.js`
+(`LabUploadPermission`, passes) → `recording-upload.js` (the laptop's `upload` call via `labs-agent.js`: folder, package through `packages.js`, upload
+sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`). `live.js`
+refuses Record without the permission (`host_upload`). Pages: `web/live/` (`R.upload` words, "Allow uploads"). Laptop: `Lab/Agent/src/upload.rs`
+(state in `<session>/uploads/Take N.json`; `agent_live.rs` marks a web session's take, `agent.rs` `upload_loop` sends when nothing is on).
+Tests: `server/lab/test/recording-upload.test.js`, `Lab/Agent/tests/upload.rs`, and the whole way in `Lab/Agent/tests/live.rs`.
 
 ### Labs, laptops and the admin panel (`/api/labs/`, the server half)
 
@@ -330,7 +339,7 @@ agent code yet. The snapshot carries each laptop's public key (copied into the `
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
-| `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload to come), limits, the night end |
+| `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload), limits, the night end |
 | `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |
 

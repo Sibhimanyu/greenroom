@@ -36,6 +36,7 @@ pub mod this_mac;
 pub mod transport;
 pub mod trust;
 pub mod update;
+pub mod upload;
 pub mod web;
 #[cfg(windows)]
 pub mod win;

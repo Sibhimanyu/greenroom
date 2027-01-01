@@ -128,11 +128,11 @@ enum LabAdminRules {
     }
     static func hoursLabel(_ rows: [LabAdminRow]) -> String {
         let all = unique(rows.map { time($0.starts) + " to " + time($0.ends) })
-        return all.count > 1 ? "Different each day" : all.first ?? ""
+        return all.count > 1 ? "different each day" : all.first ?? ""
     }
     static func hoursLabel(_ slots: [LabSlot]) -> String {
         let all = unique(slots.map { time($0.starts) + " to " + time($0.ends) })
-        return all.count > 1 ? "Different each day" : all.first ?? ""
+        return all.count > 1 ? "different each day" : all.first ?? ""
     }
     static func list(_ names: [String]) -> String {
         names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
@@ -557,17 +557,23 @@ enum LabAdminRules {
         return "Scheduled by " + (!me.isEmpty && email.lowercased() == me.lowercased() ? "you" : person(name, email))
     }
 
-    /// Why nothing was scheduled: who has what when. `held`: the booking in the way, as far as the calendar shows it.
-    static func scheduleTaken(_ taken: [LabTakenSlot], nameOf: (String) -> String, held: (LabTakenSlot) -> LabAdminBooking?) -> String {
-        guard let t = taken.first else { return "Nothing was scheduled: some of that time is taken. Change the laptops, days or hours." }
+    /// Why nothing was scheduled or changed (`done`): who has what when.
+    static func scheduleTaken(_ taken: [LabAdminTaken], done: String = "scheduled", nameOf: (String) -> String) -> String {
+        guard let t = taken.first else { return "Nothing was \(done): some of that time is taken. Change the laptops, days or hours." }
         let lap = nameOf(t.laptop ?? "")
-        let other = held(t)
-        let starts = other?.starts ?? t.starts, ends = other?.ends ?? t.ends
+        let starts = t.held?.starts ?? t.starts, ends = t.held?.ends ?? t.ends
         let when: String = "\(day(starts)), \(time(starts)) to \(time(ends))"
-        let first: String = other.map { "\($0.who) has \(lap) on \(when)." } ?? "\(lap) is taken on \(when)."
+        let first: String = t.held.map { "\($0.who) has \(lap) on \(when)." } ?? "\(lap) is taken on \(when)."
         var more = ""
         if taken.count > 1 { more = taken.count == 2 ? " 1 more time is taken too." : " \(taken.count - 1) more times are taken too." }
-        return "Nothing was scheduled. " + first + more + " Change the laptops, days or hours."
+        return "Nothing was \(done). " + first + more + " Change the laptops, days or hours."
+    }
+
+    /// A booking whose days are not in a row or not at the same hours, so one From, To and Hours cannot say it.
+    static func uneven(_ days: [LabSlot]) -> Bool {
+        let sorted = days.sorted { $0.starts < $1.starts }
+        return hoursLabel(sorted) == "different each day"
+            || sorted.indices.dropFirst().contains { addDays(dayStart(sorted[$0 - 1].starts), 1) != dayStart(sorted[$0].starts) }
     }
 
     /// Who hears of a booking that is given on. An admin is not mailed about their own.
@@ -598,9 +604,14 @@ enum LabAdminRules {
         case "cancelled": return a.person != nil ? "cancelled a booking of \(who)\(on)" : "cancelled a booking" + on
         case "approved": return "approved \(who)\(on)"
         case "declined": return "declined \(who)\(on)"
-        case "scheduled": return "scheduled \(who)\(on)" + historyDays(a)
-        case "given": return "gave \(a.fromName.map { $0.isEmpty ? "a" : $0 + "’s" } ?? "a") booking\(on) to \(who)" + historyDays(a)
-        case "laptop_claimed": return "typed the code of laptop " + lap
+        case "scheduled": return "scheduled \(laps.isEmpty ? "laptops" : laps) for \(who)" + historyDays(a.days)
+        case "given":
+            let from = [a.fromName, a.from].compactMap { $0 }.first { !$0.isEmpty } ?? "someone"
+            return "gave a booking\(on) from \(from) to \(who)" + historyDays(a.days)
+        case "changed":
+            let was = list((a.wasLaptops ?? []).filter { !$0.isEmpty })
+            return "changed a booking of \(who): now \(laps)" + historyDays(a.days) + " (was \(was)" + historyDays(a.wasDays) + ")"
+        case "laptop_claimed": return "entered the code for " + lap
         case "laptop_added": return "added laptop " + lap
         case "laptop_removed": return "removed laptop " + lap
         case "laptop_left": return "Laptop \(lap) left the lab"
@@ -626,9 +637,9 @@ enum LabAdminRules {
         default: return "changed something"
         }
     }
-    private static func historyDays(_ a: LabAdminHistoryAbout) -> String {
-        guard let days = a.days, !days.isEmpty else { return "" }
-        return ", " + dateRange(days.map(\.starts))
+    private static func historyDays(_ days: [LabSlot]?) -> String {
+        guard let days, !days.isEmpty else { return "" }
+        return ", " + dateRange(days.map(\.starts)) + ", " + hoursLabel(days)
     }
 }
 

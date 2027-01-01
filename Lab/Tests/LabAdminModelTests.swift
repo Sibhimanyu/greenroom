@@ -121,11 +121,12 @@ final class LabAdminModelTests: XCTestCase {
     func testTakenScheduleSaysWhich() async {
         let stub = LabAdminSample.stub()
         stub.answer("POST /p1/schedule", 409, LabAdminSample.json(["error": "Some of those times are taken.", "code": "taken",
-            "taken": [["laptop": "l2", "starts": at(1, 4, 14), "ends": at(1, 4, 17)]]]))
+            "taken": [["laptop": "l2", "starts": at(1, 4, 14), "ends": at(1, 4, 17),
+                       "held": ["name": "Ravi", "email": "ravi@example.com", "starts": at(1, 4, 15), "ends": at(1, 4, 16)]]]]))
         let model = LabAdminSample.model(stub)
         await model.load(.calendar)
         let said = await model.schedule(email: "divya@example.com", laptops: ["l2"], days: [LabSlot(starts: at(1, 4, 14), ends: at(1, 4, 17))], about: "")
-        XCTAssertEqual(said, "Nothing was scheduled. Lab-02 is taken on Mon 4 Jan, 14:00 to 17:00. Change the laptops, days or hours.")
+        XCTAssertEqual(said, "Nothing was scheduled. Ravi has Lab-02 on Mon 4 Jan, 15:00 to 16:00. Change the laptops, days or hours.")
         let bad = await model.schedule(email: "nobody", laptops: ["l2"], days: [], about: "")
         XCTAssertEqual(bad, "Type one email address.")
     }
@@ -140,6 +141,26 @@ final class LabAdminModelTests: XCTestCase {
         let said = await model.give(booking, to: "lin@example.com")
         XCTAssertNil(said)
         XCTAssertEqual(model.toast?.words, "That booking had already ended, or was cancelled or given on.")
+    }
+
+    func testChangingABooking() async {
+        let stub = LabAdminSample.stub()
+        stub.answer("POST /p1/requests/r10/change", 200, #"{"request":"r10","email":"ravi@example.com","name":"Ravi","rows":[],"mail":"sent"}"#)
+        let model = LabAdminSample.model(stub)
+        await model.load(.calendar)
+        guard let booking = model.bookings.first(where: { $0.booking == "b10" }), let days = booking.whole?.days else { return XCTFail("no booking") }
+        let said = await model.change(booking, laptops: ["l2", "l3"], days: days, about: "")
+        XCTAssertNil(said)
+        XCTAssertEqual(model.toast?.words, "Changed. Ravi gets an email.")
+        let sent = stub.calls.first { $0.path == "/p1/requests/r10/change" }?.body ?? ""
+        XCTAssertTrue(sent.contains(#""about":"""#), "an emptied What for is sent, so it clears")
+        XCTAssertTrue(sent.contains(#""laptops":["l2","l3"]"#))
+
+        stub.answer("POST /p1/requests/r10/change", 409, LabAdminSample.json(["code": "taken", "error": "Taken.",
+            "taken": [["laptop": "l3", "starts": at(1, 1, 10), "ends": at(1, 1, 12)]]]))
+        let refused = await model.change(booking, laptops: ["l3"], days: days, about: "")
+        XCTAssertEqual(refused, "Nothing was changed. Lab-03 is taken on Fri 1 Jan, 10:00 to 12:00. Change the laptops, days or hours.")
+        XCTAssertEqual(model.taken.map(\.laptop), ["l3"])
     }
 
     func testDeletingNeedsTheName() async {

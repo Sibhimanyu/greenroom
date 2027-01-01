@@ -55,6 +55,7 @@ enum LabAdminSheet: Identifiable {
     case renameLaptop(id: String, name: String)
     case addPerson
     case schedule
+    case change(LabAdminBooking)
     case give(LabAdminBooking)
     case changeAccess(LabPerson)
     case handOver
@@ -68,6 +69,7 @@ enum LabAdminSheet: Identifiable {
         case .addLaptop: return "addLaptop"
         case .renameLaptop(let id, _): return "rename " + id
         case .schedule: return "schedule"
+        case .change(let b): return "change " + b.booking
         case .give(let b): return "give " + b.booking
         case .addPerson: return "addPerson"
         case .changeAccess(let p): return "access " + p.email
@@ -115,6 +117,8 @@ final class LabAdminModel: ObservableObject {
 
     @Published private(set) var week: LabMs
     @Published private(set) var bookings: [LabAdminBooking] = []
+    /// What was in the way of the last Schedule or Change, until its sheet is changed.
+    @Published private(set) var taken: [LabAdminTaken] = []
 
     @Published private(set) var laptops: [LabAdminLaptopInfo] = []
     @Published private(set) var joining: [LabAdminJoining] = []
@@ -614,27 +618,57 @@ final class LabAdminModel: ObservableObject {
 
     // MARK: Schedule and give (LA8)
 
+    func clearTaken() { if !taken.isEmpty { taken = [] } }
+
     /// nil: booked.
     func schedule(email: String, laptops chosen: [String], days: [LabSlot], about: String) async -> String? {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard LabAdminRules.isEmail(email) else { return "Type one email address." }
-        if chosen.isEmpty { return "Choose at least one laptop." }
+        if let problem = laptopsProblem(chosen) { return problem }
+        clearTaken()
         return await press {
-            switch await client.schedule(place, email: email, laptops: chosen, days: days, about: about.trimmingCharacters(in: .whitespacesAndNewlines)) {
-            case .success(let r):
-                let told = r.mail == "sent" ? " \(LabAdminRules.person(r.name, r.email)) gets an email." : LabAdminRules.mailWords(r.mail)
-                say("Scheduled." + told, bad: r.mail == "not_sent")
-                await loadCalendar()
-                return nil
-            case .failure(let f):
-                if f.code == "taken" { 
-                    return LabAdminRules.scheduleTaken(f.taken, nameOf: laptopName) { t in
-                        bookings.first { $0.laptop == t.laptop && $0.state == "held" && $0.starts < t.ends && $0.ends > t.starts }
-                    }
-                }
-                return f.words("Couldn’t schedule it.")
-            }
+            let answer = await client.schedule(place, email: email, laptops: chosen, days: days, about: about.trimmingCharacters(in: .whitespacesAndNewlines))
+            return await booked(answer, days: days, done: "Scheduled", else: "Couldn’t schedule it.")
         }
+    }
+
+    /// nil: changed, or there is no booking left to change.
+    func change(_ b: LabAdminBooking, laptops chosen: [String], days: [LabSlot], about: String) async -> String? {
+        if let problem = laptopsProblem(chosen) { return problem }
+        clearTaken()
+        return await press {
+            let answer = await client.change(place, request: b.request, laptops: chosen, days: days, about: about.trimmingCharacters(in: .whitespacesAndNewlines))
+            if case .failure(let f) = answer {
+                if f.error.status == 404 { await bookingGone(); return nil }
+                if f.error.code == "changed" || f.error.code == "running" { await loadCalendar() }
+            }
+            return await booked(answer, days: days, done: "Changed", else: "Couldn’t change it.")
+        }
+    }
+
+    private func laptopsProblem(_ chosen: [String]) -> String? {
+        chosen.isEmpty ? "Choose at least one laptop." : chosen.count > 20 ? "Choose 20 laptops at most." : nil
+    }
+
+    private func booked(_ answer: Result<LabAdminScheduled, LabAdminBookFailure>, days: [LabSlot], done: String, else fallback: String) async -> String? {
+        switch answer {
+        case .success(let r):
+            let told = r.mail == "sent" ? " \(LabAdminRules.person(r.name, r.email)) gets an email." : LabAdminRules.mailWords(r.mail)
+            say(done + "." + told, bad: r.mail == "not_sent")
+            // The week the booking starts in, when it is not the one on screen.
+            if let first = days.map(\.starts).min(), LabAdminRules.weekStart(first) != week { await show(week: LabAdminRules.weekStart(first)) }
+            else { await loadCalendar() }
+            return nil
+        case .failure(let f):
+            guard f.error.code == "taken" else { return f.error.words(fallback) }
+            taken = f.taken
+            return LabAdminRules.scheduleTaken(f.taken, done: done.lowercased(), nameOf: laptopName)
+        }
+    }
+
+    private func bookingGone() async {
+        say("That booking had already ended, or was cancelled or given on.", bad: true)
+        await loadCalendar()
     }
 
     func give(_ b: LabAdminBooking, to email: String) async -> String? {
@@ -652,8 +686,7 @@ final class LabAdminModel: ObservableObject {
                 return nil
             case .failure(let f):
                 if f.status == 404 {
-                    say("That booking had already ended, or was cancelled or given on.", bad: true)
-                    await loadCalendar()
+                    await bookingGone()
                     return nil
                 }
                 if f.code == "changed" || f.code == "running" { await loadCalendar() }

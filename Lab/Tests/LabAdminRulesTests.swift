@@ -152,11 +152,24 @@ final class LabAdminRulesTests: XCTestCase {
         let page: LabAdminHistoryPage = try decode(LabAdminSample.history)
         XCTAssertEqual(page.items.map(R.history), [
             "approved Meera on Lab-01 and Lab-02", "reset Lab-05. Done.", "locked Lab-05. Done.",
-            "scheduled Divya on Lab-02 and Lab-03, Mon 4 to Tue 5 Jan", "added Ravi as a host", "updated Lab-05. Done.", "added laptop Lab-04",
+            "scheduled Lab-02 and Lab-03 for Divya, Mon 4 to Tue 5 Jan, 14:00 to 17:00", "added Ravi as a host", "updated Lab-05. Done.", "added laptop Lab-04",
         ])
         let given = LabAdminHistoryItem(at: now, who: "a@example.com", what: "given",
                                         about: LabAdminHistoryAbout(name: "Lin", laptops: ["Lab-01"], fromName: "Ravi"))
-        XCTAssertEqual(R.history(given), "gave Ravi’s booking on Lab-01 to Lin")
+        XCTAssertEqual(R.history(given), "gave a booking on Lab-01 from Ravi to Lin")
+        let changed = LabAdminHistoryItem(at: now, who: "a@example.com", what: "changed",
+                                          about: LabAdminHistoryAbout(name: "Lin", laptops: ["Lab-02"], days: [LabSlot(starts: at(1, 5, 10), ends: at(1, 5, 12))],
+                                                                      wasLaptops: ["Lab-01"], wasDays: [LabSlot(starts: at(1, 4, 10), ends: at(1, 4, 12))]))
+        XCTAssertEqual(R.history(changed), "changed a booking of Lin: now Lab-02, Tue 5 Jan, 10:00 to 12:00 (was Lab-01, Mon 4 Jan, 10:00 to 12:00)")
+        let claimed = LabAdminHistoryItem(at: now, who: "a@example.com", what: "laptop_claimed", about: LabAdminHistoryAbout(name: "Lab-06"))
+        XCTAssertEqual(R.history(claimed), "entered the code for Lab-06")
+    }
+
+    func testUnevenDays() {
+        func day(_ d: Int, _ from: Int = 10) -> LabSlot { LabSlot(starts: at(1, d, from), ends: at(1, d, 13)) }
+        XCTAssertFalse(R.uneven([day(5), day(4)]))
+        XCTAssertTrue(R.uneven([day(4), day(6)]))
+        XCTAssertTrue(R.uneven([day(4), day(5, 11)]))
     }
 
     func testBookingWords() {

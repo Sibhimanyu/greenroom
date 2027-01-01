@@ -75,11 +75,35 @@ extension LabLabsClient {
         await result(path(place, "requests", request), "DELETE", ["booking": .text(booking)])
     }
 
-    func schedule(_ place: String, email: String, laptops: [String], days: [LabSlot], about: String) async -> LabAdminResult<LabAdminScheduled> {
+    func schedule(_ place: String, email: String, laptops: [String], days: [LabSlot], about: String) async -> Result<LabAdminScheduled, LabAdminBookFailure> {
         var body: [String: LabAdminValue] = ["email": .text(email), "laptops": .list(laptops), "days": .days(days),
                                              "tz": .text(TimeZone.current.identifier)]
         if !about.isEmpty { body["about"] = .text(about) }
-        return await result(path(place, "schedule"), "POST", body)
+        return await book(path(place, "schedule"), body)
+    }
+
+    /// The whole booking as it should be now, for the same person. An empty `about` clears it.
+    func change(_ place: String, request: String, laptops: [String], days: [LabSlot], about: String) async -> Result<LabAdminScheduled, LabAdminBookFailure> {
+        await book(path(place, "requests", request, "change"), ["laptops": .list(laptops), "days": .days(days), "about": .text(about),
+                                                              "tz": .text(TimeZone.current.identifier)])
+    }
+
+    /// Schedule and Change keep the whole `taken` of a refusal, so the call is made here and not by `send`.
+    private func book(_ path: String, _ body: [String: LabAdminValue]) async -> Result<LabAdminScheduled, LabAdminBookFailure> {
+        func fail(_ error: LabLabsError) -> Result<LabAdminScheduled, LabAdminBookFailure> { .failure(.init(error: error)) }
+        guard available else { return fail(.unavailable) }
+        guard let json = try? JSONEncoder().encode(body) else { return fail(.badAnswer) }
+        switch await service.call(path, method: "POST", json: json) {
+        case .ok(let data):
+            guard let value = try? JSONDecoder().decode(LabAdminScheduled.self, from: data) else { return fail(.badAnswer) }
+            return .success(value)
+        case .signedOut: return fail(.signedOut)
+        case .unreachable: return fail(.unreachable)
+        case .refused(let status, let data):
+            struct Body: Decodable { var taken: [LabAdminTaken]? }
+            let taken = (try? JSONDecoder().decode(Body.self, from: data))?.taken ?? []
+            return .failure(.init(error: Self.refusal(status: status, data: data), taken: taken))
+        }
     }
 
     /// The whole booking moves: every laptop and day that has not ended.

@@ -169,6 +169,9 @@ struct LabAdminHistoryAbout: Codable, Equatable {
     /// Scheduled and given bookings: their times.
     var days: [LabSlot]?
     var fromName: String?
+    /// A changed booking: what it was before.
+    var wasLaptops: [String]?
+    var wasDays: [LabSlot]?
 }
 
 struct LabAdminHistoryItem: Codable, Equatable {
@@ -192,6 +195,26 @@ struct LabAdminUpdatedAll: Decodable, Equatable {
 }
 
 /// What scheduling or giving a booking did.
+/// One time in the way of Schedule or Change, with the booking that has it. The shared client's `LabTakenSlot` drops `held`.
+struct LabAdminTaken: Decodable, Equatable {
+    struct Held: Decodable, Equatable {
+        var name: String?
+        var email: String
+        var starts: LabMs
+        var ends: LabMs
+        var who: String { LabAdminRules.person(name, email) }
+    }
+    var laptop: String?
+    var starts: LabMs
+    var ends: LabMs
+    var held: Held?
+}
+
+struct LabAdminBookFailure: Error, Equatable {
+    var error: LabLabsError
+    var taken: [LabAdminTaken] = []
+}
+
 struct LabAdminScheduled: Decodable, Equatable {
     var request: String
     var email: String

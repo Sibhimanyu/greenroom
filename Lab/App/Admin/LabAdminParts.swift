@@ -304,6 +304,8 @@ struct LabAdminHoursField: View {
 /// A tick with its words in a pill that rings when ticked.
 struct LabAdminChip: View {
     let title: String
+    /// A line under the title, as "Taken by Ravi".
+    var note = ""
     @Binding var on: Bool
 
     var body: some View {
@@ -313,10 +315,14 @@ struct LabAdminChip: View {
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(on ? LabColor.act : LabColor.controlLine, lineWidth: 1.5))
                     .overlay { if on { Image(systemName: "checkmark").labIcon(11, .bold).foregroundStyle(LabColor.onAct) } }
                     .frame(width: 22, height: 22)
-                Text(title).font(.lab(.small, .semibold)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.lab(.small, .semibold))
+                    if !note.isEmpty { Text(note).font(.lab(.caption)).foregroundStyle(LabColor.amber) }
+                }
+                .lineLimit(1)
             }
             .padding(.leading, 9).padding(.trailing, 14)
-            .frame(height: 40)
+            .frame(height: note.isEmpty ? 40 : 48)
             // The ring is one capsule inside another: a stroked capsule leaves ticks at its ends.
             .background {
                 Capsule().fill(on ? LabColor.act : LabColor.quiet)
@@ -325,7 +331,7 @@ struct LabAdminChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityRepresentation { Toggle(title, isOn: $on) }
+        .accessibilityRepresentation { Toggle(note.isEmpty ? title : title + ", " + note, isOn: $on) }
     }
 }
 

@@ -72,6 +72,7 @@ final class LabAdminRenderTests: XCTestCase {
                 .overlay(RoundedRectangle(cornerRadius: LabRadius.card).strokeBorder(LabColor.line))
                 .shadow(color: LabColor.shadow, radius: 18, y: 10)
         })
+        try draw("26c-change-booking", page, over(model, LabAdminSheetView(model: model, sheet: .change(booking))))
         try draw("26b-give", page, over(model, LabAdminSheetView(model: model, sheet: .give(booking))))
 
         model.tab = .laptops

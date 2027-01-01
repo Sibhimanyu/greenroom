@@ -21,6 +21,7 @@ struct LabAdminSheetView: View {
                     await model.rename(laptop: id, to: $0)
                 }
             case .schedule: LabAdminScheduleSheet(model: model)
+            case .change(let booking): LabAdminScheduleSheet(model: model, booking: booking)
             case .give(let booking): LabAdminGiveSheet(model: model, booking: booking)
             case .addPerson: LabAdminAddPersonSheet(model: model)
             case .changeAccess(let p): LabAdminAccessSheet(model: model, person: p)
@@ -190,8 +191,11 @@ struct LabAdminChangeDatesSheet: View {
     }
 }
 
+/// Schedule for somebody, or with `booking` (a row of it) change its time or laptops: the same sheet, the person fixed
+/// and the present values filled in.
 struct LabAdminScheduleSheet: View {
-    let model: LabAdminModel
+    @ObservedObject var model: LabAdminModel
+    private let booking: LabAdminBooking?
     @State private var email: String
     @State private var chosen: Set<String>
     @State private var from: LabMs
@@ -200,27 +204,39 @@ struct LabAdminScheduleSheet: View {
     @State private var end: Int
     @State private var about: String
     @State private var said = ""
+    /// Dates and hours nobody touched stay as they are, also days left out between two others and hours that differ.
+    @State private var touched = false
 
-    init(model: LabAdminModel, email: String = "", chosen: Set<String> = [], from: LabMs? = nil, to: LabMs? = nil,
-         hours: (Int, Int) = (10 * 60, 13 * 60), about: String = "") {
+    init(model: LabAdminModel, booking: LabAdminBooking? = nil, email: String = "", chosen: Set<String> = [], from: LabMs? = nil,
+         to: LabMs? = nil, hours: (Int, Int) = (10 * 60, 13 * 60), about: String = "") {
         self.model = model
+        self.booking = booking
         let tomorrow = LabAdminRules.addDays(LabAdminRules.dayStart(model.now()), 1)
-        _email = State(initialValue: email)
-        _chosen = State(initialValue: chosen)
-        _from = State(initialValue: from ?? tomorrow)
-        _to = State(initialValue: to ?? from ?? tomorrow)
-        _start = State(initialValue: hours.0)
-        _end = State(initialValue: hours.1)
-        _about = State(initialValue: about)
+        let was = booking?.whole?.days.sorted { $0.starts < $1.starts } ?? []
+        let first = was.first.map { LabAdminRules.dayStart($0.starts) } ?? from ?? max(tomorrow, model.week)
+        var times = hours
+        if let slot = was.first {
+            let end = LabAdminRules.minutes(slot.ends)
+            times = (LabAdminRules.minutes(slot.starts), end == 0 ? 24 * 60 : end)
+        }
+        _email = State(initialValue: booking?.email ?? email)
+        _chosen = State(initialValue: booking?.whole.map { Set($0.laptops) } ?? chosen)
+        _from = State(initialValue: first)
+        _to = State(initialValue: was.last.map { LabAdminRules.dayStart($0.starts) } ?? to ?? first)
+        _start = State(initialValue: times.0)
+        _end = State(initialValue: times.1)
+        _about = State(initialValue: booking?.about ?? about)
     }
 
+    private var was: [LabSlot] { booking?.whole?.days ?? [] }
+
     var body: some View {
-        LabDialog(title: "Schedule for somebody", width: 640) {
-            LabAdminField(label: "Who", text: $email, focus: true)
+        LabDialog(title: booking == nil ? "Schedule for somebody" : "Change time or laptop", width: 640) {
+            if let booking { person(booking) } else { LabAdminField(label: "Who", text: $email, focus: true) }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Laptops").font(.lab(.small, .semibold))
                 LabAdminFlow(spacing: 8) {
-                    ForEach(model.laptops) { lap in LabAdminChip(title: lap.name, on: binding(lap.laptop)) }
+                    ForEach(model.laptops) { lap in LabAdminChip(title: lap.name, note: takenWords(lap.laptop), on: binding(lap.laptop)) }
                 }
             }
             HStack(alignment: .top, spacing: 10) {
@@ -228,13 +244,55 @@ struct LabAdminScheduleSheet: View {
                 LabAdminDateField(label: "To", day: $to)
                 LabAdminHoursField(start: $start, end: $end)
             }
-            .onChange(of: from) { _, new in if to < new { to = new } }
+            .onChange(of: from) { _, new in
+                if to < new { to = new }
+                timed()
+            }
+            .onChange(of: to) { timed() }
+            .onChange(of: start) { timed() }
+            .onChange(of: end) { timed() }
+            if !was.isEmpty && LabAdminRules.uneven(was) {
+                Text("Now: \(LabAdminRules.dateRange(was.map(\.starts))), \(LabAdminRules.hoursLabel(was)). If you change a date or the hours, every day from From to To gets the same hours.")
+                    .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
+            }
             LabAdminField(label: "What for", hint: "(if you like)", text: $about)
-            Text("It is booked at once, and they get an email.").font(.lab(.small)).foregroundStyle(LabColor.muted)
+            if booking == nil { Text("It is booked at once, and they get an email.").font(.lab(.small)).foregroundStyle(LabColor.muted) }
             LabAdminSaid(words: said)
         } buttons: {
-            LabAdminButtons(model: model, yes: "Schedule", run: run, said: $said)
+            LabAdminButtons(model: model, yes: booking == nil ? "Schedule" : "Change", run: run, said: $said)
         }
+        .onAppear { model.clearTaken() }
+        .onChange(of: chosen) { clear() }
+    }
+
+    private func person(_ b: LabAdminBooking) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Who").font(.lab(.small, .semibold))
+            HStack(spacing: 10) {
+                LabAdminAvatar(name: b.name, email: b.email, size: 32)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(b.who).font(.lab(.small, .semibold))
+                    if b.name?.isEmpty == false { Text(b.email).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Taken by Ravi" on a laptop that was in the way.
+    private func takenWords(_ laptop: String) -> String {
+        guard let t = model.taken.first(where: { $0.laptop == laptop }) else { return "" }
+        return t.held.map { "Taken by \($0.who)" } ?? "Taken"
+    }
+
+    private func clear() {
+        model.clearTaken()
+        said = ""
+    }
+
+    private func timed() {
+        touched = true
+        clear()
     }
 
     private func binding(_ id: String) -> Binding<Bool> {
@@ -242,11 +300,16 @@ struct LabAdminScheduleSheet: View {
     }
 
     private func run() async -> String? {
-        switch LabAdminRules.days(from: from, to: to, startMinute: start, endMinute: end, now: model.now()) {
-        case .failure(let problem): return problem.words
-        case .success(let days):
-            return await model.schedule(email: email, laptops: model.laptops.map(\.laptop).filter { chosen.contains($0) }, days: days, about: about)
+        let laptops = model.laptops.map(\.laptop).filter { chosen.contains($0) }
+        var days = was
+        if booking == nil || touched {
+            switch LabAdminRules.days(from: from, to: to, startMinute: start, endMinute: end, now: model.now()) {
+            case .failure(let problem): return problem.words
+            case .success(let list): days = list
+            }
         }
+        if let booking { return await model.change(booking, laptops: laptops, days: days, about: about) }
+        return await model.schedule(email: email, laptops: laptops, days: days, about: about)
     }
 }
 

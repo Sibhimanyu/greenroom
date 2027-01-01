@@ -1,7 +1,7 @@
 //
 //  LabMachineActions.swift
 //
-//  What the grid, the machine window and the menu bar share: a card's state, opening a machine's window (with or without
+//  What the Laptops place, the session window and the menu bar share: a laptop's state, opening the session window (with or without
 //  taking control) and the faded items that wait for a newer agent.
 //
 import AppKit
@@ -63,7 +63,8 @@ extension OpenWindowAction {
             let preference = LabControlOpens(rawValue: UserDefaults.standard.string(forKey: LabControlOpens.key) ?? "") ?? .fullScreen
             model.fleet.controlRequests[id] = LabControlOpens.opensFullScreen(preference, optionHeld: NSEvent.modifierFlags.contains(.option))
         }
-        callAsFunction(id: LabModel.machineWindowID, value: id)
+        model.shownMachine = id
+        callAsFunction(id: LabModel.machineWindowID)
         NSApp.activate()
     }
 }

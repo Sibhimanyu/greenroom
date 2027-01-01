@@ -13,6 +13,7 @@ struct LabStage: View {
     let size: CGSize
     /// Where the AI tester is about to click (`LabNewbieViewState.mark`).
     var aim: LabNewbieAim? = nil
+    var showsCamera = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGSize = .zero
 
@@ -27,7 +28,7 @@ struct LabStage: View {
                 }
                 .frame(width: size.width, height: size.height)
                 LabLiveHeatLayer(fleet: fleet, tile: tile).frame(width: size.width, height: size.height)
-                camera(in: rect)
+                if showsCamera { camera(in: rect) }
                 LabPenLayer(tile: tile, annotation: tile.annotation, reference: reference, done: { fleet.closeDrawing(on: tile) }).frame(width: size.width, height: size.height)
                 if tile.inControl { LabControlCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }
                 if tile.pointing { LabPointerCapture(tile: tile, model: fleet).frame(width: size.width, height: size.height) }

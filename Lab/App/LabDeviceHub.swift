@@ -97,7 +97,13 @@ final class LabDeviceHub: ObservableObject {
     private func device(_ id: String) -> LabPairedDevice? { machines.first { $0.id == id } }
 
     /// Whether the machine has this at all (`LabThisMac`): a screen leaves out what it does not.
-    func offers(_ feature: LabMachineFeature, on id: String) -> Bool { LabThisMac.offers(feature, id, capabilities: capabilities(for: id)) }
+    func offers(_ feature: LabMachineFeature, on id: String) -> Bool {
+        if feature == .update, isByPermit(id) { return false }
+        return LabThisMac.offers(feature, id, capabilities: capabilities(for: id))
+    }
+
+    /// Reached by a permit, not by pairing: its agent refuses restart, shut down, sleep, log out, network and update.
+    func isByPermit(_ id: String) -> Bool { lab.contains { $0.id == id } }
 
     private func isThisMac(_ id: String) -> Bool { LabThisMac.isThisMac(id, capabilities: capabilities(for: id)) }
 
@@ -270,6 +276,7 @@ final class LabDeviceHub: ObservableObject {
     /// Whether the menus leave this command out for the machine (`LabPlatformCopy.hides`).
     func hides(_ command: LabCommand, on id: String) -> Bool {
         if isThisMac(id), !LabThisMac.allows(command) { return true }
+        if isByPermit(id), LabPermitRules.refuses(command) { return true }
         return LabPlatformCopy.hides(command, family(for: id), capabilities(for: id))
     }
 
@@ -294,6 +301,7 @@ final class LabDeviceHub: ObservableObject {
     }
 
     func updateDisplay(for id: String) -> LabUpdateDisplay {
+        if isByPermit(id) { return .none }
         // Its agent is the one inside this Lab.
         guard offers(.update, on: id) else { return .none }
         return LabUpdateRules.display(installed: paired.first { $0.id == id }?.agentVersion, latest: latestRelease?.version,
@@ -429,7 +437,7 @@ final class LabDeviceHub: ObservableObject {
     /// The take's log hears of every request.
     var networkLog: (@MainActor (LabNetworkRequest, String) -> Void)?
 
-    func network(for id: String) -> LabNetworkReport? { statuses[id]?.network }
+    func network(for id: String) -> LabNetworkReport? { isByPermit(id) ? nil : statuses[id]?.network }
 
     func networkBlockReason(for id: String) -> String? {
         guard offers(.wifi, on: id) else { return LabThisMac.why }

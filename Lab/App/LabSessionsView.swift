@@ -48,7 +48,7 @@ struct LabSessionsPage: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Text("Sessions").labHeading(.page).accessibilityAddTraits(.isHeader)
+            Text("Recordings").labHeading(.page).accessibilityAddTraits(.isHeader)
             Text("\(recorded) recorded").foregroundStyle(LabColor.muted).padding(.top, 6)
             Spacer()
         }
@@ -98,7 +98,7 @@ struct LabSessionsPage: View {
                 Text("No sessions yet").labHeading(.section)
                 Text("A session is what you record from your machines. Press Record on a machine, or Record all.")
                     .foregroundStyle(LabColor.muted).multilineTextAlignment(.center).frame(maxWidth: 360)
-                Button("Show Machines", action: showMachines).buttonStyle(.labPill(.main))
+                Button("Show Laptops", action: showMachines).buttonStyle(.labPill(.main))
             }
         } else {
             VStack(spacing: 10) {
@@ -237,7 +237,7 @@ struct LabSessionsView: View {
             open: { id in model.openSession = model.sessions.first { $0.folderName == id } },
             showInFinder: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.showInFinder(s) } },
             trash: { id in if let s = model.sessions.first(where: { $0.folderName == id }) { model.trash(s) } },
-            showMachines: { model.tab = .machines },
+            showMachines: { model.tab = .laptops },
             rename: { id, name in if let s = model.sessions.first(where: { $0.folderName == id }) { model.rename(s, to: name) } },
             cloudItems: { id in
                 guard let s = session(id) else { return [] }

@@ -66,7 +66,7 @@ struct LabMenuBarView: View {
             } else {
                 entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.recordAllIDs) }
             }
-            entry("Add machine\u{2026}", "plus") { showMain(); model.showingAddMachine = true }
+            entry("Book a laptop\u{2026}", "calendar") { showMain(); model.tab = .laptops; model.sheet = .book(nil) }
             entry("Open Greenroom Lab", "macwindow") { showMain() }
         }
         .padding(14)

@@ -10,11 +10,34 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The main window's switcher.
+/// The main window's three places. Admin is a lab's owner's and admins' only.
 enum LabTab: String, CaseIterable, Identifiable {
-    case machines, sessions
+    case laptops, recordings, admin
     var id: String { rawValue }
-    var title: String { self == .machines ? "Machines" : "Sessions" }
+    var title: String {
+        switch self {
+        case .laptops: return "Laptops"
+        case .recordings: return "Recordings"
+        case .admin: return "Admin"
+        }
+    }
+}
+
+/// The main window's sheets for labs and bookings.
+enum LabAppSheet: Identifiable, Equatable {
+    case book(String?), myBookings, cancelRequest(String), refuse(String), leaveLab, createLab
+    case start([LabStartLaptop])
+    var id: String {
+        switch self {
+        case .book: return "book"
+        case .myBookings: return "bookings"
+        case .cancelRequest: return "cancel"
+        case .refuse: return "refuse"
+        case .leaveLab: return "leave"
+        case .createLab: return "create"
+        case .start: return "start"
+        }
+    }
 }
 
 /// Settings' recording option.
@@ -28,11 +51,14 @@ enum LabRecordingPrefs {
 
 @MainActor
 final class LabModel: ObservableObject {
-    @Published var tab: LabTab = .machines { didSet { publishVisibility() } }
-    /// The sheets: Add machine, and the three-step setup guide (also from Help).
-    @Published var showingAddMachine = false
-    @Published var showingGuide = false
-    /// The toolbar search (machines, or sessions).
+    @Published var tab: LabTab = .laptops { didSet { publishVisibility() } }
+    @Published var sheet: LabAppSheet?
+    /// The laptop the session window shows.
+    @Published var shownMachine: String?
+    /// What the start sheet asked for, until the recording has a name and the laptop can open a website.
+    private var pendingName: String?
+    private var pendingWebsite: (url: String, ids: Set<String>)?
+    /// The toolbar search (recordings).
     @Published var search = ""
     @Published var selection = Set<String>()
     @Published var arrangement: LabArrangement { didSet { if arrangement != oldValue { save() } } }
@@ -51,6 +77,8 @@ final class LabModel: ObservableObject {
     let cloud: LabCloud
     /// Sessions on the lab's laptops without a pairing code (CR39); the screens observe it.
     let laptops: LabLaptopSessions
+    /// The labs of this account, their laptops and my bookings.
+    let labs: LabLabsStore
     private let sessionStore: LabSessionStore
     private var mainWindowVisible = false
     /// The card menus' and action bar's commands, their sheets and the result toast.
@@ -66,6 +94,7 @@ final class LabModel: ObservableObject {
         self.sessionStore = sessionStore
         self.cloud = cloud ?? .live()
         self.laptops = LabLaptopSessions(account: self.cloud.account, hub: hub)
+        self.labs = LabLabsStore(account: self.cloud.account)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
@@ -80,6 +109,9 @@ final class LabModel: ObservableObject {
         }.store(in: &bag)
         fleet.$tiles.sink { [weak self] tiles in
             DispatchQueue.main.async { self?.selection.formIntersection(tiles.map(\.id)); self?.objectWillChange.send() }
+        }.store(in: &bag)
+        fleet.$session.compactMap { $0 }.sink { [weak self] session in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.nameSession(session) } }
         }.store(in: &bag)
         fleet.$lastSaved.compactMap { $0 }.sink { [weak self] _ in
             DispatchQueue.main.async { self?.reloadSessions() }
@@ -110,9 +142,55 @@ final class LabModel: ObservableObject {
     }
 
     private func publishVisibility() {
-        let showing = mainWindowVisible && tab == .machines
+        let showing = mainWindowVisible && tab == .laptops
         if showing { hub.devicesOpened() }
         fleet.setGridVisible(showing)
+    }
+
+    // MARK: The session (drawings 11 to 17)
+
+    /// Start on the booked laptops. The name goes on the first recording; the website opens once a laptop can.
+    func startSession(name: String, website: String, ids: [String]) {
+        pendingName = LabRenameRules.cleaned(name)
+        let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingWebsite = site.isEmpty ? nil : (site, Set(ids))
+        objectWillChange.send()
+        for id in ids where laptops.rows.contains(where: { $0.id == id && !$0.paired }) { Task { await laptops.start(id) } }
+    }
+
+    func sessionEnded() {
+        pendingName = nil
+        pendingWebsite = nil
+    }
+
+    /// "Checkout test · Design lab".
+    func sessionSubtitle() -> String {
+        [pendingName ?? fleet.session?.title, labs.current?.name].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
+    private func nameSession(_ session: LabSessionSummary) {
+        guard let name = pendingName else { return }
+        pendingName = nil
+        if sessionStore.rename(session.folderName, to: name) { reloadSessions() }
+    }
+
+    func openPendingWebsite(on id: String) {
+        guard var pending = pendingWebsite, pending.ids.contains(id), fleet.web.openBlockReason([id]) == nil else { return }
+        let refused = fleet.web.open(pending.url, on: [id])
+        pending.ids.remove(id)
+        pendingWebsite = pending.ids.isEmpty ? nil : pending
+        if let why = refused.first { notice = why }
+    }
+
+    /// The lab's id of the laptop behind a hub id.
+    func labLaptopID(_ id: String) -> String? { laptops.rows.first { $0.id == id }?.lab?.laptop }
+
+    /// When my time on this laptop is over, in ms.
+    func bookingEnds(_ id: String) -> Double? {
+        guard let row = laptops.rows.first(where: { $0.id == id }), let lab = row.lab else { return nil }
+        let now = LabLaptopsRules.milliseconds(Date())
+        if let span = LabLaptopsRules.current(labs.spans, now: now).first(where: { $0.laptops.contains(lab.laptop) }) { return span.ends }
+        return lab.until > 0 ? lab.until : nil
     }
 
     func noteUsed(_ id: String) { arrangement.lastUsed[id] = Date().timeIntervalSince1970 }

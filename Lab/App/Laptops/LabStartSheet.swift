@@ -1,0 +1,98 @@
+//
+//  LabStartSheet.swift
+//
+//  Start a session (drawing 11): its name, the website to test and which of my booked laptops. The crew of the drawing
+//  is not here: a Mac cannot host a crew yet (docs/specs/lab-crew.md CR39 step 2).
+//
+import SwiftUI
+
+struct LabStartLaptop: Identifiable, Equatable {
+    /// The hub's id.
+    var id: String
+    var name: String
+    var line: String
+    /// Why it cannot be used now.
+    var why: String?
+}
+
+struct LabStartSheet: View {
+    let laptops: [LabStartLaptop]
+    let start: (_ name: String, _ website: String, _ ids: [String]) -> Void
+    let cancel: () -> Void
+
+    @State private var name: String
+    @State private var website: String
+    @State private var chosen: Set<String>
+
+    static let nameLimit = 80
+
+    init(laptops: [LabStartLaptop], name: String = "", website: String = "",
+         start: @escaping (String, String, [String]) -> Void, cancel: @escaping () -> Void) {
+        self.laptops = laptops; self.start = start; self.cancel = cancel
+        _name = State(initialValue: name)
+        _website = State(initialValue: website)
+        _chosen = State(initialValue: Set(laptops.filter { $0.why == nil }.prefix(1).map(\.id)))
+    }
+
+    private var site: String { website.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var siteProblem: String? {
+        guard !site.isEmpty else { return nil }
+        if case .refused(let why) = LabWebLink.check(site) { return why }
+        return nil
+    }
+    private var why: String? { chosen.isEmpty ? "Choose a laptop." : siteProblem }
+
+    var body: some View {
+        LabDialog(title: "Start a session", width: 520) {
+            VStack(alignment: .leading, spacing: 14) {
+                labelled("Name") {
+                    TextField("Checkout test", text: $name).textFieldStyle(.lab)
+                        .onChange(of: name) { _, new in if new.count > Self.nameLimit { name = String(new.prefix(Self.nameLimit)) } }
+                }
+                labelled("Website to test") {
+                    TextField("https://shop.example.com (optional)", text: $website).textFieldStyle(.lab)
+                    if let siteProblem { Text(siteProblem).font(.lab(.caption)).foregroundStyle(LabColor.red) }
+                }
+                labelled("Laptops") {
+                    ForEach(laptops) { pick($0) }
+                }
+            }
+        } buttons: {
+            Spacer()
+            Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
+            Button { start(name.trimmingCharacters(in: .whitespacesAndNewlines), site, laptops.map(\.id).filter(chosen.contains)) } label: {
+                LabIconLabel(title: "Start session", symbol: "play")
+            }
+            .buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
+            .unavailable(because: why).help(why ?? "")
+        }
+    }
+
+    private func labelled<C: View>(_ title: String, @ViewBuilder _ inside: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.lab(.small, .semibold))
+            inside()
+        }
+    }
+
+    private func pick(_ laptop: LabStartLaptop) -> some View {
+        let on = chosen.contains(laptop.id)
+        return Button { if on { chosen.remove(laptop.id) } else { chosen.insert(laptop.id) } } label: {
+            HStack(spacing: 12) {
+                LabCheck(on: on)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(laptop.name).font(.lab(.small, .semibold)).lineLimit(1)
+                    Text(laptop.why ?? laptop.line).font(.lab(.caption)).foregroundStyle(laptop.why == nil ? LabColor.muted : LabColor.amber).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 12).frame(height: 54)
+            .background(on ? LabColor.surface : LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous))
+            .overlay { if on { RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous).strokeBorder(LabColor.act, lineWidth: 2) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .unavailable(because: laptop.why)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}

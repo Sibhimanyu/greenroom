@@ -1,0 +1,128 @@
+//
+//  LabLabsStore.swift
+//
+//  The labs this account sees, the chosen one and my bookings there, read from the server (`LabLabsClient`). The screens
+//  observe it. Nothing is kept on disk but which lab was chosen.
+//
+import Combine
+import Foundation
+
+@MainActor
+final class LabLabsStore: ObservableObject {
+    @Published private(set) var signedIn = false
+    /// The list has been read at least once.
+    @Published private(set) var loaded = false
+    @Published private(set) var failure: String?
+    @Published private(set) var orgs: [LabOrg] = []
+    @Published private(set) var offers: [LabOffer] = []
+    @Published private(set) var me: LabOrgs.Me?
+    @Published private(set) var mine: [LabRequestOfMine] = []
+    /// Requests waiting for an answer in the chosen lab: an admin's only.
+    @Published private(set) var waiting = 0
+    @Published private(set) var selectedID: String?
+
+    let client: LabLabsClient
+    private let account: LabAccountStore
+    private let defaults: UserDefaults
+    static let selectedKey = "labSelectedLab"
+    private var bag = Set<AnyCancellable>()
+    /// Answers of an older read are thrown away.
+    private var reading = 0
+
+    init(account: LabAccountStore, available: Bool = LabService.hasLabServer(LabService.labOrigin), defaults: UserDefaults = .standard) {
+        self.account = account
+        self.defaults = defaults
+        var client = LabLabsClient(service: account.client)
+        client.available = available
+        self.client = client
+        signedIn = account.signedIn
+        selectedID = defaults.string(forKey: Self.selectedKey)
+        account.$signedIn.removeDuplicates().dropFirst().sink { [weak self] signedIn in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self else { return }
+                self.signedIn = signedIn
+                if signedIn { Task { await self.refresh() } } else { self.forget() }
+            } }
+        }.store(in: &bag)
+    }
+
+    var current: LabOrg? {
+        orgs.first { $0.place == selectedID } ?? orgs.first { $0.role != .none } ?? orgs.first
+    }
+
+    var spans: [LabSpan] { LabLaptopsRules.spans(mine) }
+
+    func select(_ place: String) {
+        guard place != current?.place else { return }
+        selectedID = place
+        defaults.set(place, forKey: Self.selectedKey)
+        mine = []; waiting = 0
+        Task { await refresh() }
+    }
+
+    func refresh() async {
+        signedIn = account.signedIn
+        guard signedIn else { return forget() }
+        reading += 1
+        let read = reading
+        do {
+            let answer = try await client.labs()
+            guard read == reading else { return }
+            me = answer.me; orgs = answer.labs; offers = answer.offers
+            var rows: [LabRequestOfMine] = [], count = 0
+            if let org = current {
+                rows = try await client.mine(org.place).requests
+                if org.role.isAdmin { count = (try? await client.waitingCount(org.place)) ?? 0 }
+            }
+            guard read == reading else { return }
+            mine = rows; waiting = count
+            loaded = true; failure = nil
+        } catch {
+            guard read == reading else { return }
+            failure = (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again."
+            // What was read stays on screen; a first read that failed says why.
+        }
+    }
+
+    private func forget() {
+        reading += 1
+        loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0
+    }
+
+    // MARK: Writes. Each reads again when done.
+
+    func ask(_ ask: LabLabsClient.Ask) async throws -> LabAskAnswer {
+        guard let org = current else { throw LabLabsError.badAnswer }
+        let answer = try await client.ask(org.place, ask)
+        await refresh()
+        return answer
+    }
+
+    /// One booking of mine, or a whole request.
+    func cancel(request: String, bookings: [String]) async throws {
+        guard let org = current else { return }
+        if bookings.isEmpty { try await client.cancel(org.place, request: request) }
+        else { for booking in bookings { try await client.cancel(org.place, request: request, booking: booking) } }
+        await refresh()
+    }
+
+    func create(name: String) async throws -> String {
+        let made = try await client.create(name: name)
+        selectedID = made.place
+        defaults.set(made.place, forKey: Self.selectedKey)
+        mine = []; waiting = 0
+        await refresh()
+        return made.place
+    }
+
+    func accept(_ place: String) async throws { try await client.accept(place); await refresh() }
+    func refuse(_ place: String) async throws { try await client.refuse(place); await refresh() }
+    func leave(_ place: String) async throws { try await client.leave(place); await refresh() }
+
+    // MARK: Off-screen renders only
+
+    func preview(signedIn: Bool = true, orgs: [LabOrg], mine: [LabRequestOfMine] = [], offers: [LabOffer] = [], waiting: Int = 0) {
+        self.signedIn = signedIn; self.orgs = orgs; self.mine = mine; self.offers = offers; self.waiting = waiting
+        loaded = true; selectedID = orgs.first?.place
+    }
+}

@@ -129,6 +129,12 @@ struct LabLabsClient: Sendable {
 
     func mine(_ place: String) async throws -> LabMine { try await get(path(place, "mine")) }
 
+    /// How many requests wait for an admin.
+    func waitingCount(_ place: String) async throws -> Int {
+        struct List: Decodable { struct Row: Decodable {}; var requests: [Row] }
+        return try await get(path(place, "requests"), as: List.self).requests.count
+    }
+
     // MARK: Setting a new lab up (admins; Admin uses these too)
 
     func claim(_ place: String, code: String) async throws -> LabJoin {

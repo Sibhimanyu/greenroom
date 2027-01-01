@@ -1,6 +1,6 @@
 'use strict';
 // Pure rules for a laptop's upload of one recording (API-live.md "Uploading"): what may be in it, its names, and the two files the server
-// writes itself (lab-web.json, greenroom-share.json, notes.jsonl).
+// writes itself (lab-web.json, greenroom-share.json, notes.jsonl, chat.jsonl).
 const crypto = require('node:crypto');
 const R = require('./packages-rules');
 
@@ -10,6 +10,7 @@ const BIG = 64 * 1024 * 1024;               // CR40: Zoho makes no upload sessio
 const MANIFEST = 'greenroom-share.json';
 const WEB = 'lab-web.json';
 const NOTES = 'notes.jsonl';
+const CHAT = 'chat.jsonl';                   // CR42: written beside the notes, named by nothing and served by no route (lab-rules.js)
 const DATA_KEYS = ['pointer', 'events', 'web', 'activity'];
 
 // One recording's own key: LabPackage.pkg_key.
@@ -23,7 +24,7 @@ function allowed(path, take) {
   if (!R.safePath(path) || baseOf(path).length > 200 || /["]/.test(path)) return false;
   if (path === 'thumbnail.jpg') return true;
   const dir = dirOf(path), base = baseOf(path);
-  if (base === MANIFEST || base === WEB) return false;
+  if (base === MANIFEST || base === WEB || base === NOTES || base === CHAT) return false;
   const name = `Take ${take}`;
   if (dir === name + ' voices') return true;
   return ['', 'web', 'web/cameras'].includes(dir) && (base.startsWith(name + '.') || base.startsWith(name + ' '));
@@ -77,14 +78,17 @@ function labWeb(entry, take, files, tasks, notes = false) {
 
 // notes.jsonl (LW4) of one recording, as the Mac app writes it (Lab/Shared/Screenroom/ScreenroomNote.swift; `timedFrom` is the take its files are
 // named after), with who wrote each and about whom beside it. '' when there are none. `notes`: live-fold.js takeNotes. The ids depend only on
-// the recording and the note, so writing the file again gives the same one.
-function notesFile(notes, key, take) {
-  return notes.map((n) => {
+// the recording and the message, so writing the file again gives the same one.
+function linesOf(messages, key, take, more) {
+  return messages.map((n) => {
     const h = crypto.createHash('sha256').update(key + ':' + n.n).digest('hex');
     const id = [h.slice(0, 8), h.slice(8, 12), '4' + h.slice(13, 16), '8' + h.slice(17, 20), h.slice(20, 32)].join('-').toUpperCase();
-    return JSON.stringify({ v: 2, id, atMs: Math.round(n.ms), text: n.text, markedAt: new Date(n.at).toISOString().slice(0, 19) + 'Z', timedFrom: 'Take ' + take, author: n.author, laptop: n.laptop, tester: n.tester }) + '\n';
+    return JSON.stringify({ v: 2, id, atMs: Math.round(n.ms), text: n.text, markedAt: new Date(n.at).toISOString().slice(0, 19) + 'Z', timedFrom: 'Take ' + take, author: n.author, ...more(n) }) + '\n';
   }).join('');
 }
+const notesFile = (notes, key, take) => linesOf(notes, key, take, (n) => ({ laptop: n.laptop, tester: n.tester }));
+// chat.jsonl (CR42): the same lines. `chat`: live-fold.js takeChat.
+const chatFile = (chat, key, take) => linesOf(chat, key, take, () => ({}));
 
 // greenroom-share.json, the Mac's format (Lab/Shared/Share/ShareManifestRules.swift).
 function manifest({ title: name, owner, zuid, started, seconds, files }) {
@@ -99,4 +103,4 @@ function mainVideo(files) {
   return mp4.find((f) => dirOf(f.path) === 'web') || mp4[0] || null;
 }
 
-module.exports = { MAX_FILES, BIG, MANIFEST, WEB, NOTES, notesFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };
+module.exports = { MAX_FILES, BIG, MANIFEST, WEB, NOTES, CHAT, notesFile, chatFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };

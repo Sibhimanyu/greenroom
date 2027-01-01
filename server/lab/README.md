@@ -57,7 +57,7 @@ with `catalyst appsail:add --name greenroom-lab --source "$PWD/appsail" --stack 
 `LAB_ORIGIN` and deploy once more, and give it to the Lab Mac app (`Lab/App/LabService.swift`, `labOrigin`, now a placeholder).
 
 Then, in the console: make the tables below, add `<LAB_ORIGIN>/api/labs/upload-permission/callback` to the Zoho client's redirect addresses, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
-`x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days and settles WorkDrive edit grants. (Both also happen
+`x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days, settles WorkDrive edit grants and removes chat and notes that are safely with their recording (CR42). (Both also happen
 while the app has traffic.) Greenroom's `/api/internal/library-purge` does nothing for Lab.
 
 ## The upload trial (CR40)

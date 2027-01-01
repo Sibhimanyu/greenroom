@@ -22,6 +22,9 @@ const SIGNAL_MAX = 8000;
 const SIGNALS_WAITING = 40;
 const SIGNALS_AN_ANSWER = 5;
 const KINDS = ['offer', 'answer', 'address'];
+const WORDS_AT_ONCE = 100;         // CR42: messages emptied when a session ends or an upload does; the sweep takes the rest
+const WORDS_A_SWEEP = 500;
+const SESSIONS_A_SWEEP = 20;
 
 const out = (status, body) => ({ status, body });
 const err = (status, error, code, extra = {}) => out(status, { error, code, ...extra });
@@ -91,9 +94,38 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const c = log.entry(id, clock());
     if (c.tidied || !c.state.ended) return;
     const row = await v.one('LabLive', { live_id: id });
-    if (row && row.state !== 'ended') await v.lib.update('LabLive', row.id, { state: 'ended', host_email: c.state.host, ended_ms: c.state.ended });
+    if (row && row.state === 'open') await v.lib.update('LabLive', row.id, { state: 'ended', host_email: c.state.host, ended_ms: c.state.ended });
     await log.clear(v, id, c.state.place);
     c.tidied = true;
+    await tried(() => scrub(v, id, WORDS_AT_ONCE));
+  }
+
+  // ---- CR42: the words leave the log once their recording is checked in WorkDrive (live-fold.js removable). The row of each message stays,
+  // with its number; only its text is emptied. Safe to do twice, and by two servers at once.
+  async function scrub(v, id, max) {
+    const s = (await log.refresh(v, id, { fresh: true })).state;
+    const done = [];
+    try {
+      for (const n of F.removable(s, clock()).slice(0, max)) {
+        for (const row of await v.lib.select('LabLiveEvent', { slot: id + ':' + n })) {
+          if (row.event !== 'say') continue;
+          const about = JSON.parse(row.about);
+          if (about.text) await v.lib.update('LabLiveEvent', row.id, { about: JSON.stringify({ ...about, text: '' }) });
+        }
+        done.push(n);
+      }
+    } finally {
+      // So that a server holding the log in memory lets go of them too.
+      if (done.length) await system(v, id, () => ({ event: 'blank', about: { ns: done } }));
+    }
+    return done.length;
+  }
+  // The words can wait: what asked for this has done its own work.
+  const tried = async (fn) => { try { await fn(); } catch (e) { console.error('lab words not removed', e && (e.code || e.name) ? e.code || e.name : 'unknown'); } };
+  // A recording's files are checked in WorkDrive (recording-upload.js). The fact must be written: a failure is the caller's.
+  async function filed(v, id, laptop, take, upto, till) {
+    await system(v, id, (s) => { const f = s.filed.get(laptop + ':' + take); return f && f.upto >= upto && f.till >= till ? null : { event: 'filed', about: { laptop, take, upto, till } }; });
+    await tried(() => scrub(v, id, WORDS_AT_ONCE));
   }
 
   async function settle(v, id, { sweep = false } = {}) {
@@ -750,13 +782,29 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return full ? { status: full.status, ...full.body } : null;
   }
 
-  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks(take, seconds), notes(take, seconds)} | null.
+  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks, notes, chat (take, seconds), upto, till(seconds), filed} | null.
   async function takeFor(v, id, laptop, take) {
     const s = (await log.refresh(v, id, { fresh: true })).state;
     const found = s.n ? F.takeOf(s, laptop, take) : null;
     if (!found || !found.started) return null;
     const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
-    return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds) };
+    return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
+  }
+
+  // The scheduled and hourly sweep's share of CR42: ended sessions, a few at a time, going round. One that ended a day ago and has nothing left to
+  // lose is marked 'clean' and not looked at again. It stops at the first failure; the next run takes it up.
+  let sweptTo = 0;
+  async function sweepWords(req) {
+    const v = store(req);
+    await openSessions(v);         // one that nobody looked at since it ran out is ended now
+    const rows = (await v.lib.select('LabLive', { state: 'ended' })).sort((a, b) => num(a.started_ms) - num(b.started_ms));
+    let left = WORDS_A_SWEEP;
+    for (let i = 0; i < Math.min(rows.length, SESSIONS_A_SWEEP) && left > 0; i++) {
+      const row = rows[sweptTo++ % rows.length];
+      left -= await scrub(v, row.live_id, left);
+      const s = (await log.refresh(v, row.live_id)).state;
+      if (s.ended && clock() - s.ended >= F.WORDS_WAIT && !F.wordsLeft(s)) await v.lib.update('LabLive', row.id, { state: 'clean' });
+    }
   }
 
   // ---- what the list of recordings reads (recording-list.js). An ended session's log only changes when a recording is deleted.
@@ -866,7 +914,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, recordings, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

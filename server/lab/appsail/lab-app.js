@@ -89,7 +89,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const zohoMail = makeZohoMail({ tokenFor, ...net });
   const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
   // live sessions are made below; the list of recordings asks them at the time of a request.
-  const recordings = { session: (...x) => live.recordings.session(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x) };
+  const recordings = { session: (...x) => live.recordings.session(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x), sweepWords: (req) => live.sweepWords(req) };
   const lab = makeLab({ auth, libFor, workdrive, env, clock, live: recordings, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
 
   // CR42: laptops' status goes to the cache only when there is a real one; else every check-in is written to its row.
@@ -106,7 +106,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o),
     mayUpload: grant.has, statuses: (req, session, takes) => uploads.statuses(req, session, takes),
   });
-  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
+  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, filed: live.filed, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
   const labs = makeLabs({ auth, store: labsStore, care, codes, live, env, clock, deliver: (o) => sessions.deliver(o) });
   const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock });
 

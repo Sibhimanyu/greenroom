@@ -142,7 +142,7 @@ each runs until the next.
 
 ### `GET /api/labs/live/:session/log`
 
-Crew while open; after the end only the starter, the last host and whoever owns a recording. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
+Crew while open; after the end only the starter, the last host and whoever owns a recording. Messages whose words have left the log (CR42, "Uploading") are not among `items`. `{"items": [Message], "talk": [{"email", "name", "laptop", "take", "t", "from", "to"}], "takes": [...]}`.
 Each take here also has `tasks`: its sections as a recording stores them (LW8), earlier takes' too.
 
 ### Writes
@@ -344,7 +344,7 @@ Signed as the other laptop calls. Body `{"laptop", "session", "take", "do", …}
 | `commit` | `path`, `size`, `upload` | `{}`: the session is committed with the main connection and the file is in its place |
 | `progress` | `done`, `total` (bytes) | `{}` |
 | `fail` | | `{}` |
-| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `notes.jsonl` (when the take has notes, see below), `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
+| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `notes.jsonl` and `chat.jsonl` (when the take has any, see below), `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
 
 A whole file is `POST <api>/workdrive/api/v1/upload` (multipart, `override-name-exist=false`); a chunk is
 `POST <upload_host>/workdrive-api/v1/stream/upload`. Both carry the pass and nothing else of the account. Files are sent under `name` into
@@ -372,6 +372,18 @@ was recording that take, oldest first; no chat. One line each:
 length; `author` is the name shown in the session, never the email; `id` stays the same when `finish` is sent again, and the file is replaced,
 so nothing doubles. A take without notes has no file and no `notes` key. **A note written after the recording stopped belongs to no recording
 and is not added, before or after `finish`.**
+
+**The chat (CR42).** `chat.jsonl` is written beside it: every chat message written while that recording ran, whichever laptop it was written
+about, so recordings made at once each have the messages of their own span. The same lines without `laptop` and `tester`. `lab-web.json` and
+`greenroom-share.json` do not name it, the file route answers 404 for it and `package/access` never lists or links it, for anyone. It goes when
+the recording's folder does. People given Can edit on the recording have the folder in WorkDrive, and see it there.
+
+**Words leaving the log (CR42).** When the session has ended, the text of a chat message or note is emptied in its `LabLiveEvent` row (the row
+and its number stay) once every recording it is part of is committed with that file in it (the log's `filed` event). Chat in no recording goes
+24 hours after the end; a note in none is kept. A recording deleted for good before it was uploaded counts as none. While an upload waits, or
+for a recording uploaded before this, the words stay. Run at the end of an upload, at the end of a session, and by the hourly and scheduled
+purge (a capped number each run). A message so emptied is left out of every answer. If the server stopped between committing and writing
+`filed`, the laptop's next `upload` call looks in the folder and writes it then.
 
 ### What the pages are told
 

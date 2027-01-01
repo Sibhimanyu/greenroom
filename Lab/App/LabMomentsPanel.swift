@@ -398,6 +398,7 @@ struct LabNoteCard: View {
                         .background(LabColor.quiet, in: Capsule())
                     }
                     Spacer(minLength: 0)
+                    if let author = item.author, !author.isEmpty { Text(author).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
                 }
                 if !words.isEmpty { Text(words).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
             }

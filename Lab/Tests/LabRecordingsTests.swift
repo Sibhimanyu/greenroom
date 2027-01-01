@@ -304,12 +304,14 @@ final class LabCloudTakeTests: XCTestCase {
 
     func testOnlyThisTakesNotes() {
         let lines = """
-        {"id":"\(UUID().uuidString)","atMs":5000,"text":"Missed the basket","timedFrom":"Take 2","v":2,"markedAt":"2027-01-01T10:00:00Z","tag":"confused"}
+        {"id":"\(UUID().uuidString)","atMs":5000,"text":"Missed the basket","timedFrom":"Take 2","v":2,"markedAt":"2027-01-01T10:00:00Z","tag":"confused","author":"Ada"}
         {"id":"\(UUID().uuidString)","atMs":100,"text":"Other take","timedFrom":"Take 1","v":2,"markedAt":"2027-01-01T10:00:00Z"}
         """
         let (notes, marks) = LabCloudTakeRules.notes(Data(lines.utf8), take: "Take 2", takeCount: 2)
         XCTAssertEqual(notes.map(\.text), ["Missed the basket"])
         XCTAssertEqual(marks.count, 1)
+        let items = LabTimelineRules.items(events: [], notes: notes, deviceNames: [:], marks: marks)
+        XCTAssertEqual(items.map(\.author), ["Ada"])
     }
 
     func testHeatKeepsOnlyPointsOnTheScreen() {

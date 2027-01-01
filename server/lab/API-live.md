@@ -356,7 +356,8 @@ folders and share links if an id is known: **the only WorkDrive ids a laptop is 
 | 400 | `bad_request` | |
 | 404 | `no_take` | not this laptop's recording in this session, or none (one answer for both) |
 | 409 | `host_workdrive`, `host_upload` | the owner has disconnected, or not allowed uploads. The recording waits on the laptop |
-| 409 | `deleted` | the recording is in Recently deleted, or was deleted for good |
+| 409 | `deleted` | the recording is in Recently deleted |
+| 409 | `deleted_for_good` | it was deleted for good: the laptop removes its copy (agents after 0.1.14; an older one keeps it and asks again) |
 | 409 | `not_started` | send `start` first |
 | 409 | `incomplete`, `expired` | at `commit`: chunks are missing; or the upload session is over (7 days), ask `file` again |
 | 409 | `size`, `missing`, `verify` | a file arrived with another size (trashed), is not there, or the package check failed: send again |
@@ -394,4 +395,4 @@ In `ended.takes` and in the snapshot's `recordings` (there once a take has ended
 | `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload: {"state": "waiting"}}]`: the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
 
 A recording deleted for good (`DELETE`, or the purge after 30 days) writes `gone {take, laptop}` to its session's log: it is not listed in
-`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted`. No table has a new column.
+`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`. No table has a new column.

@@ -32,6 +32,7 @@ struct Cloud {
     asked: Vec<String>,
     upload_host: Option<String>,
     refuse_finish: Option<&'static str>,
+    refuse_start: Option<&'static str>,
     done: bool,
 }
 
@@ -56,6 +57,7 @@ impl Server for Lab {
         let no = |code: &str| Some((409, json!({"state": "linked", "code": code})));
         let name = |path: &str| path.replace(['/', ' '], "-");
         match what.as_str() {
+            "start" if c.refuse_start.is_some() => no(c.refuse_start.expect("just checked")),
             "start" if c.done => ok(json!({"done": true})),
             "start" => ok(json!({"folder": "FOLDER1"})),
             "progress" => ok(json!({})),
@@ -332,6 +334,18 @@ fn nothing_is_sent_while_something_is_on() {
     assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
     assert!(rig.package(SCREEN).exists());
     rig.clean();
+}
+
+#[test]
+fn one_deleted_for_good_goes_from_here_too_and_one_in_recently_deleted_stays() {
+    let rig = Rig::new();
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted");
+    rig.uploader().step();
+    assert!(rig.package(SCREEN).exists(), "it can still be put back");
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted_for_good");
+    rig.uploader().step();
+    assert!(!rig.package(SCREEN).exists());
+    assert!(rig.cloud.lock().unwrap().files.is_empty());
 }
 
 #[test]

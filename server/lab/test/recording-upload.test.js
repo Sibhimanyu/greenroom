@@ -403,6 +403,6 @@ test('the list of recordings says where each one is: on the laptop, going up, in
     s.w.tick(2000);
     got = await list();
     assert.deepStrictEqual([got.sessions, got.waiting], [[], []]);
-    assert.equal(JSON.parse((await s.up(n, 'start', { bytes: total })).text).code, 'deleted', 'the laptop does not send it again');
+    assert.equal(JSON.parse((await s.up(n, 'start', { bytes: total })).text).code, 'deleted_for_good', 'the laptop does not send it again');
   } finally { await s.close(); }
 });

@@ -68,6 +68,9 @@ struct ScreenroomNote: Codable, Identifiable, Hashable {
     /// skips it like any unknown key.
     var timedFrom: String? = nil
 
+    /// Lab: who wrote it, on a note the crew took in a web session (lab-crew.md CR17). Never written by this app.
+    var author: String? = nil
+
     /// Still 2, though v2's `author` field is gone again.
     ///
     /// v2 added an author so more than one evaluator could write into one

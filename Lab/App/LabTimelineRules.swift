@@ -21,6 +21,8 @@ struct LabTimelineItem: Equatable, Identifiable {
     var hasWords = true
     /// A talk to several machines: the ones it was to. The line is shown for those only.
     var targets: [String]? = nil
+    /// Who wrote a note of a web session's crew.
+    var author: String? = nil
 
     /// Whether the chip for `group` shows this line. A tagged note with words is also a note.
     func matches(_ focus: LabMomentGroup) -> Bool {
@@ -60,7 +62,7 @@ enum LabTimelineRules {
             let mark = marks[n.id]
             out.append(LabTimelineItem(id: n.id.uuidString, ms: n.atMs, symbol: mark?.tag.symbol ?? "note.text", text: mark?.line(n.text) ?? n.text,
                                        device: noteDevice[n.id.uuidString], isNote: true, group: mark == nil ? .note : .tag, mark: mark,
-                                       hasWords: !n.text.isEmpty))
+                                       hasWords: !n.text.isEmpty, author: n.author))
         }
         return out.enumerated().sorted { $0.element.ms != $1.element.ms ? $0.element.ms < $1.element.ms : $0.offset < $1.offset }
             .map(\.element)

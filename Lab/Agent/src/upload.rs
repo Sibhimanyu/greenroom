@@ -320,7 +320,13 @@ impl Uploader {
         let total: u64 = list.iter().map(|f| f.2).sum();
         let laptop = state.laptop.clone();
 
-        let began = self.ask(&laptop, session, take, "start", json!({ "bytes": total }))?;
+        let began = match self.ask(&laptop, session, take, "start", json!({ "bytes": total })) {
+            // Its owner deleted it and nobody can bring it back: no copy stays on a tester's laptop.
+            Err(Stop::Later(why)) if why == "deleted_for_good" => {
+                return self.recorder.delete(session, take).or_else(|_| later("the copy here could not be removed yet"));
+            }
+            other => other?,
+        };
         if began["done"] == true {
             return self.finished(session, take, &path, state, &summary);
         }

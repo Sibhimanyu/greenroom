@@ -378,11 +378,12 @@ In `ended.takes` and in the snapshot's `recordings` (there once a take has ended
 |---|---|
 | `length`? | seconds: the package's, else `ended - started` |
 | `device`?, `sections`? | the laptop's name and how many sections, for a laptop's recording (package key `w-…`), read from the session's log |
+| `parts`? | only while there is no copy to play: the sections themselves, `[{n, name, from, to}]`, seconds from the start |
 | `upload`? | only while there is no copy to play: `{"state": "waiting" \| "uploading" \| "stalled" \| "failed", "percent"?}`. `percent` only once the server has been told one |
 
 | Beside `sessions` | |
 |---|---|
-| `waiting` | `[{id, title, started, ended, length, device, sections, upload: {"state": "waiting"}}]`: the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
+| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload: {"state": "waiting"}}]`: the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
 
 A recording deleted for good (`DELETE`, or the purge after 30 days) writes `gone {take, laptop}` to its session's log: it is not listed in
 `waiting` again, and the laptop's `upload` calls for it answer 409 `deleted`. No table has a new column.

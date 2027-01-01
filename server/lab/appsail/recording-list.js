@@ -23,14 +23,16 @@ async function takeOfPackage(live, req, pkg) {
 }
 
 function makeRecordingList({ live = null, clock = Date.now } = {}) {
-  const sectionsOf = (take, now) => F.sectionTasks(take.sections, take.started, take.ended || now).length;
+  const partsOf = (take, now) => F.sectionTasks(take.sections, take.started, take.ended || now);
+  // The count, and, while there is no copy to play (so nothing else can say them), the sections themselves.
+  const sectionsOf = (take, now, named) => { const parts = partsOf(take, now); return named ? { sections: parts.length, parts } : { sections: parts.length }; };
 
-  // {device, sections} of the laptop's recording behind a package, or {}.
+  // {device, sections, parts?} of the laptop's recording behind a package, or {}.
   async function about(req, pkg) {
     if (!live || !pkg) return {};
     try {
       const found = await takeOfPackage(live, req, pkg);
-      return found ? { device: found.take.laptopName, sections: sectionsOf(found.take, clock()) } : {};
+      return found ? { device: found.take.laptopName, ...sectionsOf(found.take, clock(), !S.isLive(pkg)) } : {};
     } catch (_) { return {}; }
   }
 
@@ -57,7 +59,7 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
         if (have.has(key)) continue;
         out.push({
           id: key, title: U.title(s.name, t.tester), started: t.started, ended: t.ended, length: Math.max(0, Math.round((t.ended - t.started) / 1000)),
-          device: t.laptopName, sections: sectionsOf(t, now), upload: { state: 'waiting' },
+          device: t.laptopName, ...sectionsOf(t, now, true), upload: { state: 'waiting' },
         });
       }
     }

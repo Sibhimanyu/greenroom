@@ -299,6 +299,7 @@ test('the list of recordings says where each one is: on the laptop, going up, in
     assert.equal(got.waiting.length, 1);
     const w = got.waiting[0];
     assert.match(w.id, /^w-[0-9a-f]{32}-[0-9a-f]{32}-\d+$/);
+    assert.deepStrictEqual(w.parts.map((p) => [p.n, p.from, p.to, typeof p.name]), [[1, w.parts[0].from, 20, 'string']]);
     assert.deepStrictEqual({ device: w.device, sections: w.sections, length: w.length, upload: w.upload }, { device: 'Lab-01', sections: 1, length: 20, upload: { state: 'waiting' } });
     assert.deepStrictEqual((await list('grace')).waiting, [], 'only the person whose recording it is');
 
@@ -320,6 +321,7 @@ test('the list of recordings says where each one is: on the laptop, going up, in
     got = await list();
     const [done] = got.sessions;
     assert.equal(done.upload, undefined);
+    assert.strictEqual(done.parts, undefined, 'the copy says its own sections');
     assert.deepStrictEqual({ hasPackage: done.hasPackage, device: done.device, sections: done.sections, length: done.length }, { hasPackage: true, device: 'Lab-01', sections: 1, length: 20 });
     assert.equal(must(await s.w.call('ada', 'GET', '/api/lab/sessions/' + done.id)).session.device, 'Lab-01');
 

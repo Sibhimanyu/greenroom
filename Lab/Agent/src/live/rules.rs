@@ -40,6 +40,8 @@ pub enum Act {
     Input(Message),
     /// Draw this on the overlay (`mark.*`).
     Mark(Message),
+    /// Volume or brightness, from the host or an operator.
+    Device(Message),
     Denied { of: String, reason: &'static str },
     /// A renewed permit, to be checked.
     Permit(String),
@@ -167,9 +169,13 @@ impl Link {
             return self.control(kind, &m, now_ms, standing, late);
         }
         match kind {
-            "mark.begin" | "mark.points" | "mark.end" | "mark.clear" | "calibrate" | "permission.ask" if !crew => self.denied(now_ms, kind, "role"),
-            "mark.begin" | "mark.points" | "mark.end" | "mark.clear" => match serde_json::from_value::<Message>(m.clone()) {
+            "mark.begin" | "mark.points" | "mark.end" | "mark.erase" | "mark.clear" | "calibrate" | "permission.ask" | "device.set_volume" | "device.set_brightness" if !crew => self.denied(now_ms, kind, "role"),
+            "mark.begin" | "mark.points" | "mark.end" | "mark.erase" | "mark.clear" => match serde_json::from_value::<Message>(m.clone()) {
                 Ok(mark) if mark.validate().is_ok() && !matches!(mark, Message::MarkBegin { tool: Tool::Pointer, .. }) => vec![Act::Mark(mark)],
+                _ => Vec::new(),
+            },
+            "device.set_volume" | "device.set_brightness" => match serde_json::from_value::<Message>(m.clone()) {
+                Ok(set) if set.validate().is_ok() => vec![Act::Device(set)],
                 _ => Vec::new(),
             },
             "calibrate" => vec![Act::Calibrate],
@@ -331,6 +337,30 @@ mod tests {
         assert_eq!(send(&mut l, 2_100, other, key("a", true)), [Act::PollNow], "one denial a second");
         assert!(!l.holds_anything());
         assert!(matches!(send(&mut l, 4_000, HOST, key("a", true))[..], [Act::Input(Message::ControlKey { down: true, .. })]));
+    }
+
+    #[test]
+    fn only_the_host_and_an_operator_undo_a_mark_or_set_the_levels() {
+        let sets = [
+            json!({"type": "mark.erase", "id": "0123456789abcdef0123456789abcdef"}),
+            json!({"type": "mark.begin", "id": "0123456789abcdef0123456789abcdef", "tool": "eraser", "color": "#FF4A4F", "points": [{"x": 0.5, "y": 0.5}]}),
+            json!({"type": "device.set_volume", "level": 0.4, "muted": false}),
+            json!({"type": "device.set_brightness", "level": 0.7}),
+        ];
+        for m in &sets {
+            let of = m["type"].as_str().unwrap().to_string();
+            let moderator = Standing { role: "moderator", controller: true, talker: false };
+            assert_eq!(send(&mut Link::default(), 0, moderator, m.clone()), [Act::Denied { of, reason: "role" }]);
+            for role in ["host", "operator"] {
+                // Neither asks for control of the laptop.
+                let s = Standing { role, controller: false, talker: false };
+                assert!(matches!(send(&mut Link::default(), 0, s, m.clone())[..], [Act::Mark(_) | Act::Device(_)]), "{role} {m}");
+            }
+        }
+        // Out of range, half a message, and what the page may not set at all.
+        for m in [json!({"type": "device.set_volume", "level": 1.5, "muted": false}), json!({"type": "device.set_volume", "level": 0.5}), json!({"type": "device.set_brightness", "level": -1}), json!({"type": "device.set_bluetooth", "on": false})] {
+            assert!(send(&mut Link::default(), 0, HOST, m.clone()).is_empty(), "{m}");
+        }
     }
 
     #[test]

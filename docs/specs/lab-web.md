@@ -105,3 +105,5 @@ Nothing is prepared and nothing is switched on: a host adds a section while reco
 ## LW10. Lab's own sign-in and first screen (owner, 2027-01-01)
 - The Mac app signs in on a page of Lab's own server, with Lab's name. Nothing on the way leads to Greenroom's rooms. The account behind it is the same one.
 - The Machines page with no machine yet, and the laptop's set-up from install to joined, are redrawn and shown to the owner before they are built.
+- The whole Mac app is redrawn with it (owner, 2027-01-01: it needs visual rethinking). **Machines** becomes **Laptops**, **Sessions** becomes **Recordings**.
+- **Recordings** is one list of a person's recordings wherever they are: in WorkDrive (the normal case, no badge), on the laptop and waiting or uploading, or only on this Mac (older ones, This Mac, and laptops paired directly). One in WorkDrive plays from there, without a full download.

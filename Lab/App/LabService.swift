@@ -30,7 +30,7 @@ enum LabService {
 
     /// Which of the two a route belongs to; nil for any other, which is not sent at all.
     static func origin(for path: String, account: String, lab: String) -> String? {
-        if path.hasPrefix("/api/lab/") || path.hasPrefix("/api/labs/") { return hasLabServer(lab) ? lab : nil }
+        if path.hasPrefix("/api/lab/") || path == "/api/labs" || path.hasPrefix("/api/labs/") { return hasLabServer(lab) ? lab : nil }
         if path.hasPrefix("/api/workdrive/") || path == "/api/account/connections" { return account }
         if signInPaths.contains(path) || path.hasPrefix("/api/account/link/") { return hasLabServer(lab) ? lab : account }
         return nil

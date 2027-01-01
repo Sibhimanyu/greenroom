@@ -14,6 +14,8 @@ struct LabSectionsBar: View {
     @ObservedObject var tile: LabTile
     var narrow = false
     var floating = false
+    /// Inside a container that draws its own surface (the session window's row).
+    var bare = false
     static let height: CGFloat = 56
     static let floatingHeight: CGFloat = 52
     @State private var surface = UUID()
@@ -36,7 +38,7 @@ struct LabSectionsBar: View {
         .padding(.leading, floating ? 4 : narrow ? 20 : 22).padding(.trailing, floating ? 4 : 18)
         .frame(height: floating ? Self.floatingHeight : Self.height)
         .labCardPopover(isPresented: naming, name: "Section name", above: floating) { LabSectionNameCard(fleet: fleet) }
-        .modifier(LabSectionsSurface(floating: floating))
+        .modifier(LabSectionsSurface(floating: floating, bare: bare))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sections for \(tile.label)")
     }
@@ -130,10 +132,13 @@ struct LabSectionNameCard: View {
 
 private struct LabSectionsSurface: ViewModifier {
     let floating: Bool
+    var bare = false
 
     @ViewBuilder func body(content: Content) -> some View {
         if floating {
             content.fixedSize().labFloating()
+        } else if bare {
+            content.frame(maxWidth: .infinity, alignment: .leading)
         } else {
             content.frame(maxWidth: .infinity, alignment: .leading)
                 .background(LabColor.surface)

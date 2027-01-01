@@ -140,3 +140,13 @@ enum LabLaptopRules {
         return rows
     }
 }
+
+/// What a laptop reached by a permit refuses (the agent's `agent_mac.rs` `forbidden`): left out of the menus.
+enum LabPermitRules {
+    static func refuses(_ command: LabCommand) -> Bool {
+        switch command {
+        case .sleep, .restart, .shutDown, .logOut: return true
+        default: return false
+        }
+    }
+}

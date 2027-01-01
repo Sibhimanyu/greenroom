@@ -2,14 +2,22 @@
 //  GreenroomLabApp.swift
 //
 //  Greenroom Lab: the host app of the UX-testing sibling of Greenroom (docs/specs/lab.md, docs/specs/lab-machines.md).
-//  Its own bundle id, defaults domain, Keychain services and folders (LabIdentity). Scenes: the main window (Machines and
-//  Sessions), one window per machine, Settings and the menu bar extra; the app stays up with every window closed.
+//  Its own bundle id, defaults domain, Keychain services and folders (LabIdentity). Scenes: the main window (Laptops,
+//  Recordings and Admin), the session window, Settings and the menu bar extra; the app stays up with every window closed.
 //
 import SwiftUI
 
 final class LabAppDelegate: NSObject, NSApplicationDelegate {
     /// Lab is light only; the dark places are drawn dark by name.
-    func applicationWillFinishLaunching(_ notification: Notification) { NSApp.appearance = NSAppearance(named: .aqua) }
+    /// The unit tests run inside the app: then it shows nothing and takes no focus.
+    static let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .aqua)
+        if Self.underTest { NSApp.setActivationPolicy(.prohibited) }
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if Self.underTest { NSApp.windows.forEach { $0.orderOut(nil) } }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
@@ -20,18 +28,20 @@ struct GreenroomLabApp: App {
 
     var body: some Scene {
         Window("Greenroom Lab", id: LabModel.mainWindowID) {
-            LabRootView(model: model, fleet: model.fleet)
-                .onAppear { LabFieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
+            if LabAppDelegate.underTest { Color.clear } else {
+                LabRootView(model: model, fleet: model.fleet)
+                    .onAppear { LabFieldFocusRelease.install(); LabTalkKey.shared.install(model.fleet) }
+            }
         }
         .windowStyle(.hiddenTitleBar)   // the window draws its own bar (LabTopBar)
-        .defaultSize(width: 1200, height: 760)
+        .defaultSize(width: 1512, height: 884)
         .commands { LabCommands(model: model, fleet: model.fleet) }
 
-        WindowGroup(id: LabModel.machineWindowID, for: String.self) { $id in
-            LabMachineWindow(model: model, deviceID: id)
-        }
+        // One session window: two laptops are switched at its top.
+        Window("Session", id: LabModel.machineWindowID) { LabMachineWindow(model: model) }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 740)
+        .defaultSize(width: 1512, height: 884)
+        .commandsRemoved()
 
         Settings { LabSettingsView() }
 

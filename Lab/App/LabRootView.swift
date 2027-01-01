@@ -1,8 +1,8 @@
 //
 //  LabRootView.swift
 //
-//  The main window (docs/specs/lab-machines.md, "Structure"): no sidebar. The top bar (Machines | Sessions, search,
-//  Record all and Add machine on Machines) over the Machines grid or the Sessions grid. The Trash's Undo floats at the bottom.
+//  The main window (docs/specs/lab-web.md LW10): no sidebar. The top bar (the lab, Laptops | Recordings | Admin) over the
+//  chosen place. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
 
@@ -14,45 +14,24 @@ struct LabRootView: View {
     @State private var window: NSWindow?
 
     var body: some View {
-        VStack(spacing: 0) {
-            // A session being watched draws its own bar.
-            if model.tab == .machines || model.openSession == nil { topBar }
-            switch model.tab {
-            case .machines: LabMachinesView(model: model, fleet: fleet, hub: model.hub, actions: model.actions)
-            case .sessions:
-                if let session = model.openSession { LabSessionPage(model: model, session: session) }
-                else { LabSessionsView(model: model) }
-            }
-        }
-        .background(LabColor.surface)
-        .overlay(alignment: .bottom) { undoBar }
-        .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); if model.tab != .machines { LabMarkPill(fleet: fleet) } }.padding(.top, LabSpace.topBar) }
-        .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
-        // Leaving the machines ends what its card's Start began.
-        .onChange(of: model.tab) { _, tab in if tab != .machines { fleet.stopThisMac() } }
-        .onAppear { LabNewbie.shared.showMachine = { [openWindow, model] id in openWindow.machine(id, model: model) } }
-        .frame(minWidth: 960, minHeight: 620)
-        .navigationTitle("Greenroom Lab")
-        .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: { fleet.stopThisMac() }))
-        .labBase()
-        .labWindowChrome()
-        .labCloudSheets(model.cloud)
-        .sheet(isPresented: $model.showingAddMachine) { LabAddMachineSheet(hub: model.hub) { model.showingAddMachine = false } }
-        .sheet(isPresented: $model.showingGuide) {
-            VStack(spacing: 0) {
-                LabSetupGuide().padding([.horizontal, .top], 28)
-                HStack { Spacer(); Button("Done") { model.showingGuide = false }.buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction) }.padding(20)
-            }
-            .frame(width: 540)
-            .labPopover()
-        }
+        LabRootContent(model: model, fleet: fleet, labs: model.labs, window: $window)
+            .overlay(alignment: .bottom) { undoBar }
+            .overlay(alignment: .top) { VStack(spacing: 6) { LabTalkPill(fleet: fleet); LabMarkPill(fleet: fleet) }.padding(.top, LabSpace.topBar) }
+            .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
+            .onAppear { LabNewbie.shared.showMachine = { [openWindow, model] id in openWindow.machine(id, model: model) } }
+            .frame(minWidth: 960, minHeight: 620)
+            .navigationTitle("Greenroom Lab")
+            .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: {}))
+            .labBase()
+            .labWindowChrome()
+            .labCloudSheets(model.cloud)
     }
 
     /// 1 to 4 and 0 in the main window mean the selected machines, or every recorded one.
     private func registerMarkKeys(_ window: NSWindow?) {
         guard let window else { return }
         LabMarkKeys.shared.register(window, fleet: fleet) { [weak model] in
-            MainActor.assumeIsolated { .grid(model?.tab == .machines ? model?.selection ?? [] : []) }
+            MainActor.assumeIsolated { .grid(model?.selection ?? []) }
         }
     }
 
@@ -67,30 +46,6 @@ struct LabRootView: View {
         }
     }
 
-    private var topBar: some View {
-        LabTopBar {
-            // In a narrow window the mark stands alone.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) {
-                    LabBrandMark()
-                    Text("Greenroom Lab").font(.lab(.title, .semibold)).tracking(-0.5).fixedSize()
-                }
-                LabBrandMark().accessibilityElement().accessibilityLabel("Greenroom Lab")
-            }
-        } center: {
-            LabPageSwitcher(model: model)
-        } trailing: {
-            LabRecordingControls(model: model, fleet: fleet)
-            if model.tab == .machines {
-                Button { model.showingAddMachine = true } label: { LabIconLabel(title: "Add machine", symbol: "plus") }
-                    .buttonStyle(.labPill()).help("Add a machine (\u{2318}N)")
-            }
-            // The search field belongs to the two grids, not to a session being watched.
-            LabToolbarSearch(text: $model.search, prompt: "Search", label: model.tab == .machines ? "Search machines" : "Search sessions")
-            LabAccountButton(cloud: model.cloud)
-        }
-    }
-
     @ViewBuilder private var undoBar: some View {
         if let t = model.trashed {
             LabFloatingBar(text: "\u{201C}\(t.session.title)\u{201D} moved to the Trash", actionTitle: "Undo",
@@ -101,19 +56,114 @@ struct LabRootView: View {
     }
 }
 
-/// Machines | Sessions.
-struct LabPageSwitcher: View {
+/// The top bar and the chosen place.
+private struct LabRootContent: View {
     @ObservedObject var model: LabModel
+    @ObservedObject var fleet: LabControlRoomModel
+    @ObservedObject var labs: LabLabsStore
+    @Binding var window: NSWindow?
+
+    private var isAdmin: Bool { labs.current?.role.isAdmin == true }
+    private var tab: LabTab { model.tab == .admin && !isAdmin ? .laptops : model.tab }
 
     var body: some View {
-        LabSegmented("Page", selection: $model.tab, options: LabTab.allCases) { Text($0.title) }
+        VStack(spacing: 0) {
+            // A session being watched draws its own bar.
+            if tab != .recordings || model.openSession == nil { topBar }
+            switch tab {
+            case .laptops:
+                LabLaptopsView(model: model, fleet: fleet, hub: model.hub, labs: labs, laptops: model.laptops, account: model.cloud.account)
+            case .recordings:
+                if let session = model.openSession { LabSessionPage(model: model, session: session) }
+                else { LabSessionsView(model: model) }
+            case .admin:
+                if let org = labs.current { LabAdminView(lab: org, client: labs.client).id(org.place) }
+            }
+        }
+        .background(LabColor.surface)
+        .sheet(item: $model.sheet) { LabAppSheetView(sheet: $0, model: model, labs: labs) }
+    }
+
+    private var topBar: some View {
+        LabTopBar {
+            HStack(spacing: 14) {
+                LabBrandMark().accessibilityElement().accessibilityLabel("Greenroom Lab")
+                // In a narrow window the mark stands alone.
+                ViewThatFits(in: .horizontal) {
+                    Text("Greenroom Lab").font(.lab(.title, .semibold)).tracking(-0.5).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                labPicker
+            }
+        } center: {
+            LabPageSwitcher(model: model)
+        } trailing: {
+            LabRecordingControls(model: model, fleet: fleet)
+            if tab == .recordings {
+                LabToolbarSearch(text: $model.search, prompt: "Search recordings", label: "Search recordings")
+            }
+            LabAccountButton(cloud: model.cloud)
+        }
+    }
+
+    @ViewBuilder private var labPicker: some View {
+        if labs.signedIn, let current = labs.current {
+            LabMenuButton(name: "Lab", rows: {
+                let choices = labs.orgs.map { org in
+                    LabMenuRow.choice(org.name, id: org.place, chosen: org.place == current.place) { labs.select(org.place) }
+                }
+                var rows = [LabMenuRow("Create a lab\u{2026}") { model.sheet = .createLab }]
+                if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin }) }
+                if current.role == .host || current.role == .admin { rows.append(LabMenuRow("Leave lab\u{2026}") { model.sheet = .leaveLab }) }
+                return LabMenuRules.groups([choices, rows])
+            }) {
+                HStack(spacing: 6) {
+                    Text(current.name).font(.lab(.body, .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.down").labIcon(9, .semibold)
+                }
+                .foregroundStyle(LabColor.muted)
+                .padding(.leading, 12).frame(height: 34)
+                .overlay(alignment: .leading) { Rectangle().fill(LabColor.line).frame(width: 1) }
+                .frame(maxWidth: 200, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
     }
 }
 
-/// While something records: its clock, Pause and Stop. Otherwise, over the machines, Record all.
+/// Laptops | Recordings | Admin.
+struct LabPageSwitcher: View {
+    @ObservedObject var model: LabModel
+
+    var body: some View { Switcher(model: model, labs: model.labs) }
+
+    private struct Switcher: View {
+        @ObservedObject var model: LabModel
+        @ObservedObject var labs: LabLabsStore
+
+        var body: some View {
+            let admin = labs.current?.role.isAdmin == true
+            LabSegmented("Page", selection: $model.tab, options: admin ? LabTab.allCases : [.laptops, .recordings]) { tab in
+                HStack(spacing: 6) {
+                    Text(tab.title)
+                    if tab == .admin, labs.waiting > 0 {
+                        Text("\(labs.waiting)").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.onAct)
+                            .padding(.horizontal, 6).background(LabColor.act, in: Capsule())
+                            .accessibilityLabel("\(labs.waiting) waiting")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// While something records: its clock, Pause and Stop.
 struct LabRecordingControls: View {
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
+    @State private var askingStop = false
 
     var body: some View {
         if fleet.state != .idle {
@@ -126,20 +176,14 @@ struct LabRecordingControls: View {
             .buttonStyle(.labPill(.quiet, .large, round: true))
             .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
             .help("Pause or resume the recording (\u{2318}P)")
-            Button { fleet.stop() } label: { Text("Stop") }
+            Button { askingStop = true } label: { Text("Stop") }
                 .buttonStyle(.labPill(.stop))
                 .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                 .help("Stop the recording (\u{2318}.)")
-        } else if model.tab == .machines, !fleet.recordAllIDs.isEmpty {
-            let why = fleet.recordAllBlockReason
-            Button { model.record(fleet.recordAllIDs) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "record.circle").labIcon(15, .semibold).foregroundStyle(LabColor.red)
-                    Text("Record all")
-                }
-            }
-            .buttonStyle(.labPill())
-            .unavailable(because: why).help(why ?? "Record every connected machine (\u{2318}R)")
+                .background(Color.clear.sheet(isPresented: $askingStop) {
+                    LabAskDialog(title: "Stop the recording?", message: "It is saved, and you can record again.", confirm: "Stop recording",
+                                 destructive: true, cancel: { askingStop = false }) { askingStop = false; fleet.stop() }
+                })
         }
     }
 

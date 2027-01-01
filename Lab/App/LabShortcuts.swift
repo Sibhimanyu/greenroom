@@ -66,8 +66,7 @@ enum LabPlace: CaseIterable {
 enum LabShortcutGroup: String, CaseIterable {
     case everywhere = "Everywhere"
     case recording = "Recording"
-    case grid = "Machines grid"
-    case machine = "Machine window"
+    case machine = "Session window"
     case drawing = "While drawing"
     case fullScreen = "Full screen"
     case player = "Session player"
@@ -76,10 +75,10 @@ enum LabShortcutGroup: String, CaseIterable {
     var note: String? {
         switch self {
         case .recording: return "Tags work while a take runs and you are not typing."
-        case .everywhere: return "Right \u{2325} does not talk while you type or a machine has your keyboard."
-        case .machine: return "While you control a machine, your keys go to it."
-        case .fullScreen: return "While you control a machine, use Talk and Listen in the bar at the top."
-        case .grid, .drawing, .player: return nil
+        case .everywhere: return "Right \u{2325} does not talk while you type or a laptop has your keyboard."
+        case .machine: return "While you control a laptop, your keys go to it."
+        case .fullScreen: return "While you control a laptop, use Talk and Listen in the bar at the top."
+        case .drawing, .player: return nil
         }
     }
 }
@@ -117,14 +116,14 @@ private func key(_ k: String, _ modifiers: LabChord.Modifier...) -> LabChord { L
 enum LabShortcuts {
     // MARK: Everywhere
     static let help = LabShortcut(id: "help", group: .everywhere, title: "Keyboard shortcuts", chords: [key("/", .command)], places: LabPlace.menus)
-    static let addMachine = LabShortcut(id: "addMachine", group: .everywhere, title: "Add a machine", chords: [key("n", .command)], places: LabPlace.menus)
+    static let book = LabShortcut(id: "book", group: .everywhere, title: "Book a laptop", chords: [key("n", .command)], places: LabPlace.menus)
     static let search = LabShortcut(id: "search", group: .everywhere, title: "Search, in the main window", chords: [key("f", .command)], places: LabPlace.mainWindow)
-    static let talk = LabShortcut(id: "talk", group: .everywhere, title: "Talk to the selected machines, or all", chords: [key("rightOption")], hold: true,
+    static let talk = LabShortcut(id: "talk", group: .everywhere, title: "Talk to the connected laptops", chords: [key("rightOption")], hold: true,
                                   places: [.grid, .sessionList, .player, .machine, .drawing, .fullScreen])
     static let settings = LabShortcut(id: "settings", group: .everywhere, title: "Settings", chords: [key(",", .command)], places: LabPlace.menus)
 
     // MARK: Recording
-    static let recordAll = LabShortcut(id: "recordAll", group: .recording, title: "Record all machines", chords: [key("r", .command)], places: LabPlace.menus)
+    static let recordAll = LabShortcut(id: "recordAll", group: .recording, title: "Record all laptops", chords: [key("r", .command)], places: LabPlace.menus)
     static let pause = LabShortcut(id: "pause", group: .recording, title: "Pause or resume", chords: [key("p", .command)], places: LabPlace.menus)
     static let stop = LabShortcut(id: "stop", group: .recording, title: "Stop", chords: [key(".", .command)], places: LabPlace.menus)
     static let section = LabShortcut(id: "section", group: .recording, title: "Add a section to the recording", chords: [key("return", .command)],
@@ -133,23 +132,14 @@ enum LabShortcuts {
                                   chords: LabTag.named.map { key($0.keyLabel) }, places: LabPlace.menus)
     static let mark = LabShortcut(id: "mark", group: .recording, title: "Mark a moment with no tag", chords: [key(LabTag.moment.keyLabel)], places: LabPlace.menus)
 
-    // MARK: Machines grid
-    static let gridMove = LabShortcut(id: "gridMove", group: .grid, title: "Move between machines", chords: [key("left"), key("right"), key("up"), key("down")], places: [.grid])
-    static let gridExtend = LabShortcut(id: "gridExtend", group: .grid, title: "Add to the selection",
-                                        chords: [key("left", .shift), key("right", .shift), key("up", .shift), key("down", .shift)], places: [.grid])
-    static let selectAll = LabShortcut(id: "selectAll", group: .grid, title: "Select all", chords: [key("a", .command)], places: [.grid])
-    static let openMachine = LabShortcut(id: "openMachine", group: .grid, title: "Open its window", chords: [key("return")], places: [.grid])
-    static let quickLook = LabShortcut(id: "quickLook", group: .grid, title: "Quick Look", chords: [key("space")], places: [.grid])
-    static let clearSelection = LabShortcut(id: "clearSelection", group: .grid, title: "Close Quick Look, then clear the selection", chords: [key("escape")], places: [.grid])
-
-    // MARK: Machine window
-    static let talkMachine = LabShortcut(id: "talkMachine", group: .machine, title: "Talk to this machine", chords: [key("space")], hold: true, places: [.machine])
+    // MARK: Session window
+    static let talkMachine = LabShortcut(id: "talkMachine", group: .machine, title: "Talk to this laptop", chords: [key("space")], hold: true, places: [.machine])
     static let listen = LabShortcut(id: "listen", group: .machine, title: "Listen, or stop listening", chords: [key("m")], places: [.machine])
     static let draw = LabShortcut(id: "draw", group: .machine, title: "Draw on its screen", chords: [key("d")], places: [.machine])
     static let pointer = LabShortcut(id: "pointer", group: .machine, title: "Point at its screen", chords: [key("p")], places: [.machine])
     static let fullScreen = LabShortcut(id: "fullScreen", group: .machine, title: "Full screen, in and out", chords: [key("f", .control, .command)],
                                         places: [.machine, .drawing, .inControl, .fullScreen, .fullScreenControl])
-    static let inspector = LabShortcut(id: "inspector", group: .machine, title: "Show or hide the inspector", chords: [key("i", .option, .command)],
+    static let inspector = LabShortcut(id: "inspector", group: .machine, title: "Show or hide the laptop's details", chords: [key("i", .option, .command)],
                                        places: [.machine, .drawing])
     static let releaseKeyboard = LabShortcut(id: "releaseKeyboard", group: .machine, title: "In control: take your keyboard back",
                                              chords: [key("controlOption")], places: [.inControl, .fullScreenControl])
@@ -167,7 +157,7 @@ enum LabShortcuts {
     // MARK: Full screen
     static let leaveFullScreen = LabShortcut(id: "leaveFullScreen", group: .fullScreen, title: "Leave full screen", chords: [key("escape")], hold: true,
                                              places: [.fullScreen, .fullScreenControl])
-    static let fullScreenTalk = LabShortcut(id: "fullScreenTalk", group: .fullScreen, title: "Talk to this machine, while viewing", chords: [key("space")], hold: true, places: [.fullScreen])
+    static let fullScreenTalk = LabShortcut(id: "fullScreenTalk", group: .fullScreen, title: "Talk to this laptop, while viewing", chords: [key("space")], hold: true, places: [.fullScreen])
     static let fullScreenListen = LabShortcut(id: "fullScreenListen", group: .fullScreen, title: "Listen, or stop listening, while viewing", chords: [key("m")], places: [.fullScreen])
     static let fullScreenPointer = LabShortcut(id: "fullScreenPointer", group: .fullScreen, title: "Point at its screen, while viewing", chords: [key("p")], places: [.fullScreen])
     static let fullScreenDraw = LabShortcut(id: "fullScreenDraw", group: .fullScreen, title: "Draw on its screen, while viewing", chords: [key("d")], places: [.fullScreen])
@@ -182,12 +172,11 @@ enum LabShortcuts {
     /// ⌘1 to ⌘9, in the switcher's order. The arrows are the moments'.
     static let tester = LabShortcut(id: "tester", group: .player, title: "Show that tester, in the switcher's order",
                                     chords: (1...9).map { key("\($0)", .command) }, places: [.player])
-    static let backToSessions = LabShortcut(id: "backToSessions", group: .player, title: "Back to Sessions", chords: [key("[", .command), key("escape")], places: [.player])
+    static let backToSessions = LabShortcut(id: "backToSessions", group: .player, title: "Back to Recordings", chords: [key("[", .command), key("escape")], places: [.player])
 
     static let all: [LabShortcut] = [
-        help, addMachine, search, talk, settings,
+        help, book, search, talk, settings,
         recordAll, pause, stop, section, tags, mark,
-        gridMove, gridExtend, selectAll, openMachine, quickLook, clearSelection,
         talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard, drawInControl,
         drawTools, drawRest, drawUndo, drawDone,
         leaveFullScreen, fullScreenTalk, fullScreenListen, fullScreenPointer, fullScreenDraw,

@@ -15,7 +15,7 @@ struct LabShortcutsView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 32) {
-            column([.everywhere, .recording, .grid, .fullScreen])
+            column([.everywhere, .recording, .fullScreen])
             column([.machine, .drawing, .player])
         }
         .padding(24)

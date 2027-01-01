@@ -109,8 +109,8 @@ final class LabShortcutsTests: XCTestCase {
                 XCTAssertTrue(line.contains("LabShortcuts.") || line.contains(".defaultAction") || line.contains(".cancelAction"), "\(file): \(line)")
             }
         }
-        // The grid's arrows, Return and Space, and the machine window's keys. A new one needs its rows in the table.
-        XCTAssertEqual(keyPressFiles, ["LabMachinesView.swift", "LabMachineWindow.swift"])
+        // The session window's keys. A new one needs its rows in the table.
+        XCTAssertEqual(keyPressFiles, ["LabMachineWindow.swift"])
     }
 
     func testTheDocsTableIsTheCodesTable() throws {

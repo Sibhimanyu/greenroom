@@ -12,7 +12,7 @@ Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to ever
 
 ## Principles
 
-- **LX1. One place for each job.** **+ Add machine** pairs. The Machines grid and the machine windows run a session. Sessions reviews.
+- **LX1. One place for each job.** **Laptops** books and starts, the session window runs it, **Recordings** reviews, **Admin** adds laptops and people.
 - **LX2. The screens are the content.** The testers' screens get the space: card previews in the grid, the whole of a machine's window. Controls are small and in a fixed order.
 - **LX3. Status is always visible, never loud.** Recording, the take clock and each device's connection are on screen at all times in the toolbar and tile headers. A problem shows on the tile it belongs to, in amber, and names what to do.
 - **LX4. The keyboard runs a session.** Every action in a running session has a shortcut, listed in the menu bar.
@@ -20,11 +20,13 @@ Design plan, written 2026-12-22. Applies to the host app (`Lab/App`) and to ever
 
 ## The host app today
 
-One main window (the **Machines** grid and the **Sessions** tab, a switcher in the toolbar) and one window per opened machine. [lab-machines.md](lab-machines.md) has the grid, the cards and the plan behind them.
+One main window with three places, a switcher in its top bar: **Laptops**, **Recordings** and **Admin** (a lab's owner and admins only), and one session window ([lab-web.md](lab-web.md) LW10).
 
-**Main toolbar:** Machines / Sessions, search, **Record all** (while a recording runs: the clock, **Pause** and **Stop** instead), **+ Add machine**.
+**Main bar:** the lab (switch, create, settings, leave); the three places; the recording's clock, **Pause** and **Stop** while one runs; search on Recordings; the account.
 
-**Machine window toolbar:** **View / Control** in the middle; then Talk, Listen, Draw, Pointer, Calibrate gaze, Record (Stop while recording); then Send keys (only in control), Apps, Volume, Brightness, Power; then Full screen and Inspector.
+**Laptops:** your booking on top with **Start session**, the lab's laptops as free, in use or offline (never who), **Book a laptop**, **My bookings**, and the laptops paired with this Mac and This Mac. A free laptop shows no picture. Without access the same page asks for it.
+
+**Session window:** one laptop at a time, two switched at the top. The bar has **View / Control**, the recording's clock, the camera and notes panel, Full screen, **End session**. Under the screen: sections, then Talk, Listen, Draw, Point, **More** and Record (**Stop** while recording; it asks first). **More** has gaze, Newbie (Beta), keys, apps, sound, display, Wi-Fi, power, picture and the laptop's details. Five minutes before a booking ends a notice offers more time.
 
 **Sections** (lab-web.md LW9): while the laptop records, a row under the toolbar has **Add section** (⌘↩), the current section's name and time (press the name to rename) and, once there is something in it, its menu. It is a row of its own so that the name has room and the recording clock stays whole in a narrow window. In full screen the same row floats under the picture. The name is typed in a card: Return or a press outside saves, Esc leaves it as it was.
 
@@ -67,14 +69,14 @@ Rules: one key has one meaning in any one place. Lab never takes ⌘Q, ⌘W, ⌘
 
 ### Everywhere
 
-Right ⌥ does not talk while you type or a machine has your keyboard.
+Right ⌥ does not talk while you type or a laptop has your keyboard.
 
 | Keys | What it does |
 |---|---|
 | ⌘/ | Keyboard shortcuts |
-| ⌘N | Add a machine |
+| ⌘N | Book a laptop |
 | ⌘F | Search, in the main window |
-| Hold right ⌥ | Talk to the selected machines, or all |
+| Hold right ⌥ | Talk to the connected laptops |
 | ⌘, | Settings |
 
 ### Recording
@@ -83,36 +85,25 @@ Tags work while a take runs and you are not typing.
 
 | Keys | What it does |
 |---|---|
-| ⌘R | Record all machines |
+| ⌘R | Record all laptops |
 | ⌘P | Pause or resume |
 | ⌘. | Stop |
 | ⌘↩ | Add a section to the recording |
 | 1 2 3 4 | Tag this moment: Confused, Bug, Quote, Delight |
 | 0 | Mark a moment with no tag |
 
-### Machines grid
+### Session window
+
+While you control a laptop, your keys go to it.
 
 | Keys | What it does |
 |---|---|
-| ← → ↑ ↓ | Move between machines |
-| ⇧← ⇧→ ⇧↑ ⇧↓ | Add to the selection |
-| ⌘A | Select all |
-| ↩ | Open its window |
-| Space | Quick Look |
-| Esc | Close Quick Look, then clear the selection |
-
-### Machine window
-
-While you control a machine, your keys go to it.
-
-| Keys | What it does |
-|---|---|
-| Hold Space | Talk to this machine |
+| Hold Space | Talk to this laptop |
 | M | Listen, or stop listening |
 | D | Draw on its screen |
 | P | Point at its screen |
 | ⌃⌘F | Full screen, in and out |
-| ⌥⌘I | Show or hide the inspector |
+| ⌥⌘I | Show or hide the laptop's details |
 | ⌃⌥ | In control: take your keyboard back |
 | ⇧⌘D | In control: draw on its screen, or stop |
 
@@ -127,12 +118,12 @@ While you control a machine, your keys go to it.
 
 ### Full screen
 
-While you control a machine, use Talk and Listen in the bar at the top.
+While you control a laptop, use Talk and Listen in the bar at the top.
 
 | Keys | What it does |
 |---|---|
 | Hold Esc | Leave full screen |
-| Hold Space | Talk to this machine, while viewing |
+| Hold Space | Talk to this laptop, while viewing |
 | M | Listen, or stop listening, while viewing |
 | P | Point at its screen, while viewing |
 | D | Draw on its screen, while viewing |
@@ -148,7 +139,7 @@ While you control a machine, use Talk and Listen in the bar at the top.
 | → | Next moment |
 | ⇧← or ⇧→ | Step 1 second |
 | ⌘1 to ⌘9 | Show that tester, in the switcher's order |
-| ⌘[ or Esc | Back to Sessions |
+| ⌘[ or Esc | Back to Recordings |
 
 ## On the tester's screen
 

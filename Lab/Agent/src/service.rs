@@ -23,6 +23,42 @@ pub const WATCH_LABEL: &str = "com.sibhimanyu.greenroom.lab.update";
 pub const WATCH_PLIST: &str = "/Library/LaunchDaemons/com.sibhimanyu.greenroom.lab.update.plist";
 pub const DEFAULT_HELPER: &str = "/usr/local/libexec/greenroomlab/GreenroomLabHelper.app/Contents/MacOS/GreenroomLabHelper";
 
+/// "Greenroom Lab" in Applications: the way a person opens the set-up window again. The helper itself is a program
+/// with no Dock icon, where nobody would look.
+pub const OPENER_APP: &str = "/Applications/Greenroom Lab.app";
+const OPENER_ID: &str = "com.sibhimanyu.greenroom.lab.agent.open";
+
+/// Writes the opener at `app`, unless something else has that name (Greenroom Lab itself, on the Mac of somebody who
+/// runs tests): only our own is ever written over.
+pub fn write_opener(app: &Path, helper: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if app.symlink_metadata().is_ok() && !is_opener(app) {
+        return Ok(());
+    }
+    let contents = app.join("Contents");
+    std::fs::create_dir_all(contents.join("MacOS"))?;
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n    <key>CFBundleIdentifier</key>\n    <string>{OPENER_ID}</string>\n    <key>CFBundleName</key>\n    <string>Greenroom Lab</string>\n    <key>CFBundlePackageType</key>\n    <string>APPL</string>\n    <key>CFBundleExecutable</key>\n    <string>open</string>\n    <key>LSUIElement</key>\n    <true/>\n    <key>LSArchitecturePriority</key>\n    <array>\n        <string>arm64</string>\n        <string>x86_64</string>\n    </array>\n</dict>\n</plist>\n"
+    );
+    std::fs::write(contents.join("Info.plist"), plist)?;
+    let run = contents.join("MacOS/open");
+    std::fs::write(&run, format!("#!/bin/sh\nexec '{helper}' --show-setup\n"))?;
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755))
+}
+
+/// Ours, by the bundle id in it. A link is never followed.
+fn is_opener(app: &Path) -> bool {
+    let real = app.symlink_metadata().is_ok_and(|m| m.is_dir());
+    real && std::fs::read_to_string(app.join("Contents/Info.plist")).is_ok_and(|p| p.contains(OPENER_ID))
+}
+
+pub fn remove_opener(app: &Path) -> std::io::Result<()> {
+    if is_opener(app) {
+        std::fs::remove_dir_all(app)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct InstallOptions {
     /// The grlab binary to copy into place (normally `current_exe`). Not copied when it already is `BIN_PATH`.
@@ -45,6 +81,9 @@ pub enum Step {
     RemoveDir { path: PathBuf },
     /// Puts back what the network lock changed (6.21).
     ReleaseNetworkLock,
+    /// `OPENER_APP`, written or removed only when it is ours.
+    WriteOpener,
+    RemoveOpener,
     Run(Command),
 }
 
@@ -62,6 +101,8 @@ impl Step {
             Step::CopyFile { from, to, mode } => format!("copy {} -> {} (mode {:o})", from.display(), to.display(), mode),
             Step::RemoveFile { path } => format!("rm -f {}", path.display()),
             Step::RemoveDir { path } => format!("rm -rf {}", path.display()),
+            Step::WriteOpener => format!("write {OPENER_APP}, which opens the set-up window (left alone if another app has the name)"),
+            Step::RemoveOpener => format!("rm -rf {OPENER_APP} if it is the set-up opener"),
             Step::ReleaseNetworkLock => "restore the Wi-Fi settings the network lock changed".into(),
             Step::Run(c) => c.display(),
         }
@@ -174,6 +215,7 @@ pub fn install_plan(o: &InstallOptions) -> Vec<Step> {
         Step::WriteFile { path: PathBuf::from(AGENT_PLIST), contents: helper_plist(o), mode: 0o644 },
         Step::Run(Command::new("launchctl", &["bootstrap", "system", DAEMON_PLIST])),
         Step::Run(Command::new("launchctl", &["bootstrap", &format!("gui/{}", o.console_uid), AGENT_PLIST])),
+        Step::WriteOpener,
     ]);
     steps
 }
@@ -203,6 +245,7 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         Step::RemoveFile { path: PathBuf::from(AGENT_PLIST) },
         Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) },
         Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
+        Step::RemoveOpener,
         Step::RemoveFile { path: PathBuf::from(BIN_PATH) },
         // The computer leaves its lab, whether or not the rest of the state is kept.
         Step::RemoveFile { path: crate::config::StateDir::service().lab_file() },
@@ -250,6 +293,17 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
                 Err(e) => return Err(anyhow!("removing {}: {e}", path.display())),
             },
             Step::ReleaseNetworkLock => crate::netlock::release_installed(),
+            // Not worth failing an install or uninstall over.
+            Step::WriteOpener => {
+                if let Err(e) = write_opener(Path::new(OPENER_APP), DEFAULT_HELPER) {
+                    eprintln!("could not write {OPENER_APP}: {e}");
+                }
+            }
+            Step::RemoveOpener => {
+                if let Err(e) = remove_opener(Path::new(OPENER_APP)) {
+                    eprintln!("could not remove {OPENER_APP}: {e}");
+                }
+            }
             Step::Run(c) => {
                 runner.run(c)?;
             }
@@ -344,6 +398,41 @@ mod tests {
         assert_eq!(bundled_helper_next_to(&bin), None);
         std::fs::create_dir(dir.path().join("GreenroomLabHelper.app")).unwrap();
         assert_eq!(bundled_helper_next_to(&bin), Some(dir.path().join("GreenroomLabHelper.app")));
+    }
+
+    #[test]
+    fn the_opener_runs_the_helper_and_never_touches_another_app_of_that_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Greenroom Lab.app");
+        write_opener(&app, DEFAULT_HELPER).unwrap();
+        write_opener(&app, DEFAULT_HELPER).unwrap();
+        let script = std::fs::read_to_string(app.join("Contents/MacOS/open")).unwrap();
+        assert_eq!(script, format!("#!/bin/sh\nexec '{DEFAULT_HELPER}' --show-setup\n"));
+        assert_eq!(std::fs::metadata(app.join("Contents/MacOS/open")).unwrap().permissions().mode() & 0o777, 0o755);
+        remove_opener(&app).unwrap();
+        assert!(!app.exists());
+
+        // The Mac app of the same name stays as it is.
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), "<string>com.sibhimanyu.greenroom.lab</string>").unwrap();
+        write_opener(&app, DEFAULT_HELPER).unwrap();
+        assert!(!app.join("Contents/MacOS/open").exists());
+        remove_opener(&app).unwrap();
+        assert!(app.join("Contents/Info.plist").exists());
+
+        // Nor is a link of that name followed.
+        let link = dir.path().join("Linked.app");
+        std::os::unix::fs::symlink(&app, &link).unwrap();
+        write_opener(&link, DEFAULT_HELPER).unwrap();
+        remove_opener(&link).unwrap();
+        assert!(app.join("Contents/Info.plist").exists() && link.exists());
+    }
+
+    #[test]
+    fn install_writes_the_opener_and_uninstall_removes_it() {
+        assert!(install_plan(&opts()).contains(&Step::WriteOpener));
+        assert!(uninstall_plan(501, false).contains(&Step::RemoveOpener));
     }
 
     #[test]

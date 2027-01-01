@@ -1,7 +1,7 @@
 //! `grlab` command line. See README.md.
 
 use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Result};
@@ -436,7 +436,8 @@ async fn real_main() -> Result<()> {
                     if !ok {
                         return Err(e);
                     }
-                    println!("Asked the helper to open the setup window (it stays closed when nothing is missing).");
+                    // The Mac's window opens whenever a person asks; Windows takes no such request.
+                    println!("Asked the helper to open the setup window.");
                     Ok(())
                 }
             }
@@ -546,6 +547,13 @@ async fn real_main() -> Result<()> {
             };
             if *service && !is_root() {
                 bail!("--service needs root (use sudo)");
+            }
+            // A laptop that updated gets the opener too: its install did not write one.
+            #[cfg(target_os = "macos")]
+            if *service && Path::new(service::DEFAULT_HELPER).exists() {
+                if let Err(e) = service::write_opener(Path::new(service::OPENER_APP), service::DEFAULT_HELPER) {
+                    eprintln!("[grlab] could not write {}: {e}", service::OPENER_APP);
+                }
             }
             let running = agent::start(cfg.clone()).await?;
             println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);

@@ -667,9 +667,9 @@ final class LabControlRoomModel: ObservableObject {
     func open() {
         guard !opened, !isPreview else { return }
         opened = true
-        hub.$paired.receive(on: RunLoop.main).sink { [weak self] paired in
+        hub.$paired.combineLatest(hub.$lab).receive(on: RunLoop.main).sink { [weak self] paired, lab in
             guard let self else { return }
-            self.syncTiles(self.hub.machines(paired)); self.syncLinks()
+            self.syncTiles(self.hub.machines(paired, lab: lab)); self.syncLinks()
         }.store(in: &bag)
         // A status can change what a card says (a permission taken away) without changing any link.
         hub.$statuses.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncLinks() }.store(in: &bag)

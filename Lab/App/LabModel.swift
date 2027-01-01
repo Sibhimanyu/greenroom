@@ -49,6 +49,8 @@ final class LabModel: ObservableObject {
     let fleet: LabControlRoomModel
     /// The Greenroom account, uploads and sharing (docs/specs/lab-web.md).
     let cloud: LabCloud
+    /// Sessions on the lab's laptops without a pairing code (CR39); the screens observe it.
+    let laptops: LabLaptopSessions
     private let sessionStore: LabSessionStore
     private var mainWindowVisible = false
     /// The card menus' and action bar's commands, their sheets and the result toast.
@@ -63,6 +65,7 @@ final class LabModel: ObservableObject {
         self.hub = hub
         self.sessionStore = sessionStore
         self.cloud = cloud ?? .live()
+        self.laptops = LabLaptopSessions(account: self.cloud.account, hub: hub)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
@@ -85,6 +88,7 @@ final class LabModel: ObservableObject {
         LabNewbieService(fleet: fleet).connect(to: .shared)   // Newbie's screens, and its engine (R53)
         // A take the app never got to end (a crash, a power cut) is finished at launch (R26).
         let root = sessionStore.root
+        Task { [laptops] in await laptops.refresh() }
         Task { [weak self] in
             let recovered = await LabCrashRecovery.run(root: root)
             // After recovery, so a resumed upload reads finished files.

@@ -12,59 +12,63 @@ import SwiftUI
 enum SetupRender {
     struct Shot {
         var name: String
-        var snapshot: SetupSnapshot
-        var editing = false
+        var flow: SetupFlow
+        var renaming = false
     }
 
+    /// The approved drawings by their numbers (11 and 19 are macOS's password box over 10 and 18: the window beneath
+    /// is what is ours), then the states the drawings leave out.
     static var shots: [Shot] {
-        var none = SetupSnapshot()
-        none.paired = false
-        none.deviceName = "Lab Mac 2"
-        var partly = none
-        partly.permissions = HelperPermissions(screen: false, camera: true, mic: true)
-        partly.waiting = .screen
-        partly.walking = true
-        var asking = none
-        asking.waiting = .camera
-        asking.walking = true
-        var repair = none
-        repair.permissions = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true)
-        repair.waiting = .inputMonitoring
-        var optional = none
-        optional.permissions = HelperPermissions(screen: true, camera: true, mic: true)
-        var restarting = partly
+        let none = HelperPermissions()
+        let two = HelperPermissions(camera: true, mic: true)
+        let three = HelperPermissions(screen: true, camera: true, mic: true)
+        let four = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true)
+        let all = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: true)
+        func facts(_ p: HelperPermissions, lab: String? = nil, denied: Set<SetupPermission> = []) -> SetupFacts {
+            SetupFacts(permissions: p, denied: denied, lab: lab, labKnown: true, paired: false, deviceName: "Window desk")
+        }
+        let lab = "Northside Lab"
+        let inLab = facts(all, lab: lab)
+        func page(_ page: SetupPage, _ f: SetupFacts) -> SetupFlow { .showing(page, facts: f) }
+        let ends = CardRender.now.addingTimeInterval(581)
+        var restarting = page(.permission(.screen), facts(two))
         restarting.restarting = true
-        var waiting = none
-        waiting.permissions = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: true)
-        var long = waiting
+        var mac = page(.ready, facts(all))
+        mac.thisMac = true
+        var long = inLab
         long.deviceName = CardRender.longName
-        var code = waiting
-        code.pairing = PairingCard(code: "482913", hostName: "Control Room Mac", expiresAt: CardRender.now.addingTimeInterval(292))
-        var wrong = code
-        wrong.pairing?.triesLeft = 2
-        wrong.pairing?.hostName = CardRender.longName
-        var paired = code
-        paired.pairing?.phase = .paired
-        var expired = code
-        expired.pairing?.phase = .closed
-        var done = waiting
-        done.paired = true
+        long.lab = CardRender.longName
         return [
-            Shot(name: "tester-setup-none", snapshot: none),
-            Shot(name: "tester-setup-asking", snapshot: asking),
-            Shot(name: "tester-setup-partial", snapshot: partly),
-            Shot(name: "tester-setup-restarting", snapshot: restarting),
-            Shot(name: "tester-setup-repair", snapshot: repair),
-            Shot(name: "tester-setup-optional", snapshot: optional),
-            Shot(name: "tester-setup-pair", snapshot: waiting),
-            Shot(name: "tester-setup-pair-long", snapshot: long),
-            Shot(name: "tester-setup-pair-editing", snapshot: waiting, editing: true),
-            Shot(name: "tester-setup-expired", snapshot: expired),
-            Shot(name: "tester-setup-code", snapshot: code),
-            Shot(name: "tester-setup-code-wrong", snapshot: wrong),
-            Shot(name: "tester-setup-paired", snapshot: paired),
-            Shot(name: "tester-setup-done", snapshot: done),
-        ]
+            Shot(name: "01-name", flow: page(.name, facts(none))),
+            Shot(name: "02-camera", flow: page(.permission(.camera), facts(none))),
+            Shot(name: "03-microphone", flow: page(.permission(.microphone), facts(HelperPermissions(camera: true)))),
+            Shot(name: "04-screen-recording", flow: page(.permission(.screen), facts(two))),
+            Shot(name: "05-screen-recording-done", flow: page(.screenDone, facts(three))),
+            Shot(name: "06-accessibility", flow: page(.permission(.accessibility), facts(three))),
+            Shot(name: "07-input-monitoring", flow: page(.permission(.inputMonitoring), facts(four))),
+            Shot(name: "08-add-to-lab", flow: page(.addToLab, facts(all))),
+            Shot(name: "09-code", flow: .showing(.code, facts: facts(all), codeEnds: ends)),
+            Shot(name: "10-join-question", flow: .showing(.question, facts: facts(all), claimed: lab)),
+            Shot(name: "11-join-password", flow: .showing(.question, facts: facts(all), claimed: lab, busy: true)),
+            Shot(name: "12-ready", flow: page(.ready, inLab)),
+            Shot(name: "13-later", flow: page(.later, facts(all))),
+            Shot(name: "14-permission-refused", flow: page(.refused(.camera), facts(none, denied: [.camera]))),
+            Shot(name: "15-offline", flow: page(.problem(.offline), facts(all))),
+            Shot(name: "16-code-expired", flow: .showing(.expired, facts: facts(all))),
+            Shot(name: "17-opened-again", flow: page(.overview, inLab)),
+            Shot(name: "18-leave-question", flow: .showing(.overview, facts: inLab, leaving: true)),
+            Shot(name: "19-leave-password", flow: .showing(.overview, facts: inLab, leaving: true, busy: true)),
+            Shot(name: "20-permission-lost-later", flow: page(.lost(.screen), facts(HelperPermissions(camera: true, mic: true, accessibility: true, input: true), lab: lab))),
+            Shot(name: "extra-restarting", flow: restarting),
+            Shot(name: "extra-code-quiet", flow: .showing(.code, facts: facts(all), codeEnds: ends, note: SetupFlow.serverQuiet)),
+            Shot(name: "extra-password-refused", flow: .showing(.question, facts: facts(all), claimed: lab, note: SetupFlow.needsPassword)),
+            Shot(name: "extra-busy-terminal", flow: page(.problem(.busy), facts(all))),
+            Shot(name: "extra-left-not-told", flow: .showing(.later, facts: facts(all), note: SetupFlow.notTold)),
+            Shot(name: "extra-optional-off", flow: page(.overview, facts(three, lab: lab))),
+            Shot(name: "extra-renaming", flow: page(.overview, inLab), renaming: true),
+            Shot(name: "extra-long-names", flow: page(.overview, long)),
+            Shot(name: "extra-this-mac-ready", flow: mac),
+        ].map { $0 }
     }
 
     /// The one-permission cards (`tester-ask-*`) and the drag tile.
@@ -82,14 +86,14 @@ enum SetupRender {
     static func renderAll(to directory: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return try renderCards(to: directory) + shots.flatMap { shot in
-            try write(shot.name, NSHostingView(rootView: HelperSetupView(snapshot: shot.snapshot, clock: .fixed(CardRender.now),
-                                                                         startsEditing: shot.editing)), to: directory)
+            try write("tester-setup-" + shot.name, NSHostingView(rootView: HelperSetupView(flow: shot.flow, clock: .fixed(CardRender.now),
+                                                                                          startsRenaming: shot.renaming)), to: directory)
         }
     }
 
     private static func write<V: View>(_ name: String, _ host: NSHostingView<V>, to directory: URL) throws -> [URL] {
         let size = host.fittingSize
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = SetupRules.windowTitle
         window.contentView = host
         HelperLook.dress(window)

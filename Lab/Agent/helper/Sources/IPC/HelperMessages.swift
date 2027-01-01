@@ -317,6 +317,33 @@ enum ToHelper: Equatable {
     /// A website under test (6.23): open the test Chrome, and end it and delete its profile.
     case webLaunch(testID: String)
     case webQuit(testID: String)
+    /// News of the lab, for the set-up window (only after `lab.watch`).
+    case lab(HelperLabNews)
+}
+
+/// `lab`: `event` is `state`, `code`, `waiting`, `claimed`, `expired`, `joined`, `declined`, `left` or `failed`.
+struct HelperLabNews: Codable, Equatable {
+    var event: String
+    var lab: String?
+    var code: String?
+    var expiresInS: Int?
+    var trouble: Bool?
+    var told: Bool?
+    var what: String?
+    var reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case event, lab, code, trouble, told, what, reason
+        case expiresInS = "expires_in_s"
+    }
+}
+
+/// What the set-up window asks of the service about the lab. `auth`: an authorisation's external form in hex, which
+/// the service asks an administrator's password with.
+enum HelperLabRequest: Equatable {
+    case watch, join, check, cancel
+    case confirm(yes: Bool, auth: String?)
+    case leave(auth: String)
 }
 
 extension ToHelper: Codable {
@@ -348,6 +375,7 @@ extension ToHelper: Codable {
         case "host.gone": self = .hostGone
         case "web.launch": self = .webLaunch(testID: try c.decode(String.self, forKey: key("test_id")))
         case "web.quit": self = .webQuit(testID: try c.decode(String.self, forKey: key("test_id")))
+        case "lab": self = .lab(try HelperLabNews(from: decoder))
         case "device.state": self = .deviceState(name: try c.decode(String.self, forKey: key("name")), paired: try c.decode(Bool.self, forKey: key("paired")))
         case "indicator":
             self = .indicator(state: try c.decode(HelperIndicatorState.self, forKey: key("state")), streams: try c.decodeIfPresent([String].self, forKey: key("streams")) ?? [],
@@ -385,6 +413,7 @@ extension ToHelper: Codable {
         case .hostGone: try put("type", "host.gone")
         case let .webLaunch(testID): try put("type", "web.launch"); try put("test_id", testID)
         case let .webQuit(testID): try put("type", "web.quit"); try put("test_id", testID)
+        case let .lab(news): try put("type", "lab"); try news.encode(to: encoder)
         case let .deviceState(name, paired): try put("type", "device.state"); try put("name", name); try put("paired", paired)
         case let .indicator(state, streams, unrecorded):
             try put("type", "indicator"); try put("state", state)
@@ -451,6 +480,7 @@ enum FromHelper: Equatable {
     /// The command names this Mac can carry out.
     case controls([String])
     /// Clear this Mac's old privacy entry for the helper before it asks again.
+    case lab(HelperLabRequest)
     case permissionReset(permission: String)
     /// The test Chrome is up, with its debugging port on 127.0.0.1 (6.23).
     case webLaunched(testID: String, port: Int, pid: Int32, version: String)
@@ -482,6 +512,12 @@ extension FromHelper: Codable {
         case "device.rename": self = .rename(name: try c.decode(String.self, forKey: key("name")))
         case "helper.controls": self = .controls(try c.decode([String].self, forKey: key("controls")))
         case "permission.reset": self = .permissionReset(permission: try c.decode(String.self, forKey: key("permission")))
+        case "lab.watch": self = .lab(.watch)
+        case "lab.join": self = .lab(.join)
+        case "lab.check": self = .lab(.check)
+        case "lab.cancel": self = .lab(.cancel)
+        case "lab.confirm": self = .lab(.confirm(yes: try c.decode(Bool.self, forKey: key("yes")), auth: try c.decodeIfPresent(String.self, forKey: key("auth"))))
+        case "lab.leave": self = .lab(.leave(auth: try c.decode(String.self, forKey: key("auth"))))
         case "relay": self = .relay(try c.decode(HostMessage.self, forKey: key("message")))
         case "web.launched":
             self = .webLaunched(testID: try c.decode(String.self, forKey: key("test_id")), port: try c.decode(Int.self, forKey: key("port")),
@@ -515,6 +551,14 @@ extension FromHelper: Codable {
         case let .rename(name): try put("type", "device.rename"); try put("name", name)
         case let .controls(list): try put("type", "helper.controls"); try put("controls", list)
         case let .permissionReset(permission): try put("type", "permission.reset"); try put("permission", permission)
+        case .lab(.watch): try put("type", "lab.watch")
+        case .lab(.join): try put("type", "lab.join")
+        case .lab(.check): try put("type", "lab.check")
+        case .lab(.cancel): try put("type", "lab.cancel")
+        case let .lab(.confirm(yes, auth)):
+            try put("type", "lab.confirm"); try put("yes", yes)
+            if let auth { try put("auth", auth) }
+        case let .lab(.leave(auth)): try put("type", "lab.leave"); try put("auth", auth)
         case let .webLaunched(testID, port, pid, version):
             try put("type", "web.launched"); try put("test_id", testID); try put("port", port); try put("pid", pid); try put("version", version)
         case let .webFailed(testID, reason): try put("type", "web.failed"); try put("test_id", testID); try put("reason", reason)

@@ -123,6 +123,12 @@ protocol PermissionSetup: AnyObject {
     var onPermissionReset: ((SetupPermission) -> Void)? { get set }
     /// The service's `permission.reset_done`.
     func permissionResetDone(_ permission: SetupPermission, ok: Bool)
+    /// What the window asks of the service about the lab. The newest controller takes it over.
+    var onLabRequest: ((HelperLabRequest) -> Void)? { get set }
+    /// The service's `lab` news.
+    func labNews(_ news: HelperLabNews)
+    /// Whether the window shows the lab at all (the control-room Mac's helper never does).
+    var watchesLab: Bool { get }
     /// What the agent says about this Mac.
     func setDevice(name: String, paired: Bool)
     /// The pairing in progress (nil: none). True: the window shows it, so no overlay card is needed.

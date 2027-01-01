@@ -436,7 +436,8 @@ async fn real_main() -> Result<()> {
                     if !ok {
                         return Err(e);
                     }
-                    println!("Asked the helper to open the setup window (it stays closed when nothing is missing).");
+                    // The Mac's window opens whenever a person asks; Windows takes no such request.
+                    println!("Asked the helper to open the setup window.");
                     Ok(())
                 }
             }
@@ -526,6 +527,7 @@ async fn real_main() -> Result<()> {
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),
+                    admin_auth: std::sync::Arc::new(labagent::admin_auth::SystemAuthorizer),
                     record_tool: media_tool(),
                     record_faults: Default::default(),
                     live_bind: (std::net::Ipv4Addr::UNSPECIFIED, labagent::live::PORT).into(),
@@ -545,6 +547,13 @@ async fn real_main() -> Result<()> {
             };
             if *service && !is_root() {
                 bail!("--service needs root (use sudo)");
+            }
+            // A laptop that updated gets the opener too: its install did not write one.
+            #[cfg(target_os = "macos")]
+            if *service && std::path::Path::new(service::DEFAULT_HELPER).exists() {
+                if let Err(e) = service::write_opener(std::path::Path::new(service::OPENER_APP), service::DEFAULT_HELPER) {
+                    eprintln!("[grlab] could not write {}: {e}", service::OPENER_APP);
+                }
             }
             let running = agent::start(cfg.clone()).await?;
             println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);

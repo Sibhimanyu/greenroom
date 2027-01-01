@@ -88,6 +88,9 @@ Cross-compile check from a Mac: `cargo clippy --all-targets --target x86_64-pc-w
 ## Command line
 
 With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (the admin socket is root-only); `--user` mode needs none.
+`install` writes `/Applications/Greenroom Lab.app`, a small opener for the set-up window (the helper has no Dock
+icon); an updated laptop gets it when the service starts, `uninstall` removes it, and an app of that name that is not
+the opener is left alone.
 `install` skips copying `grlab` onto itself and copies a `GreenroomLabHelper.app` found beside the binary.
 
 ```sh
@@ -96,6 +99,7 @@ grlab pair                                                             # fallbac
 grlab status
 grlab join                                                             # sudo; join a lab (its admins can then update, restart, lock and reset this computer)
 grlab leave                                                            # sudo; leave it
+                                                                       # both also from the set-up window, behind an administrator's password (PROTOCOL.md 14)
 grlab unpair "Control room A"                                          # by name, id or fingerprint
 grlab config
 grlab logs [-n 100]

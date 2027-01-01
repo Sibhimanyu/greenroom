@@ -122,4 +122,22 @@ final class HelperCardMessagesTests: XCTestCase {
         XCTAssertEqual(try HelperJSON.decode(ToHelper.self, from: #"{"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}"#), .identify(deviceName: "Lab-04", testerLabel: "Tester 2"))
         XCTAssertEqual(try HelperJSON.decode(HostMessage.self, from: #"{"type":"gaze.skipped","calibration_id":"g1"}"#), .gazeSkipped(calibrationID: "g1"))
     }
+
+    /// The same JSON as `helper_ipc.rs` reads and writes.
+    func testTheLabMessagesAreTheAgentsShapes() throws {
+        let news = try HelperJSON.decode(ToHelper.self, from: #"{"type":"lab","event":"code","code":"482913","expires_in_s":600}"#)
+        XCTAssertEqual(news, .lab(HelperLabNews(event: "code", code: "482913", expiresInS: 600)))
+        XCTAssertEqual(try HelperJSON.decode(ToHelper.self, from: #"{"type":"lab","event":"state"}"#), .lab(HelperLabNews(event: "state")))
+        let requests: [(HelperLabRequest, [String])] = [
+            (.watch, [#""type":"lab.watch""#]), (.join, [#""type":"lab.join""#]), (.check, [#""type":"lab.check""#]), (.cancel, [#""type":"lab.cancel""#]),
+            (.confirm(yes: true, auth: "abab"), [#""type":"lab.confirm""#, #""yes":true"#, #""auth":"abab""#]),
+            (.confirm(yes: false, auth: nil), [#""yes":false"#]), (.leave(auth: "cdcd"), [#""type":"lab.leave""#, #""auth":"cdcd""#]),
+        ]
+        for (request, parts) in requests {
+            let json = HelperJSON.encode(FromHelper.lab(request))
+            for part in parts { XCTAssertTrue(json.contains(part), "\(part) in \(json)") }
+            XCTAssertEqual(try HelperJSON.decode(FromHelper.self, from: json), .lab(request))
+        }
+        XCTAssertFalse(HelperJSON.encode(FromHelper.lab(.confirm(yes: false, auth: nil))).contains("auth"))
+    }
 }

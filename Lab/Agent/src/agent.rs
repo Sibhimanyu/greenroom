@@ -33,6 +33,7 @@ use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::this_mac;
+use crate::admin_auth::{Authorize, SystemAuthorizer};
 use crate::lab::{self, LabClient, LabService};
 use crate::transport::{self, BindSpec};
 use crate::trust::{TrustStore, TrustedPeer};
@@ -48,6 +49,8 @@ mod record_run;
 mod mac_run;
 #[path = "agent_live.rs"]
 mod live_run;
+#[path = "agent_lab.rs"]
+mod lab_run;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const FIRST_MESSAGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -78,6 +81,8 @@ pub struct AgentConfig {
     pub this_mac: Option<TrustedPeer>,
     /// How this agent talks to a lab's server (`lab.rs`). None (the default) means it is in no lab and joins none.
     pub lab: Option<Arc<LabClient>>,
+    /// Who says an administrator allowed a join or a leave asked for in the set-up window (`admin_auth.rs`).
+    pub admin_auth: Arc<dyn Authorize>,
     /// The program that turns a recording's sound into AAC and takes its thumbnail (the session helper). None: takes
     /// stay unfinished until there is one.
     pub record_tool: Option<PathBuf>,
@@ -106,6 +111,7 @@ impl AgentConfig {
             network: None,
             this_mac: None,
             lab: None,
+            admin_auth: Arc::new(SystemAuthorizer),
             record_tool: None,
             record_faults: Arc::default(),
             live_bind: (std::net::Ipv4Addr::LOCALHOST, 0).into(),
@@ -294,6 +300,10 @@ struct Shared {
     updating: AtomicBool,
     /// A lab's request is being carried out; no session may start. Set only while the `session` lock is held.
     caring: AtomicBool,
+    /// The set-up window shows the lab, and is told when it changes.
+    lab_watched: AtomicBool,
+    /// The window's password box or join is under way.
+    lab_busy: AtomicBool,
     /// Where the helper's answer to a lab's request goes, by its `request_id`.
     care_wait: Mutex<Option<(String, mpsc::UnboundedSender<Message>)>>,
     /// The step of the running update, repeated to a host that reconnects during it.
@@ -876,6 +886,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         updating: AtomicBool::new(false),
         caring: AtomicBool::new(false),
         care_wait: Mutex::new(None),
+        lab_watched: AtomicBool::new(false),
+        lab_busy: AtomicBool::new(false),
         update_step: Mutex::new(None),
         said_hello: Notify::new(),
         mac: Default::default(),
@@ -965,6 +977,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         #[cfg(not(any(target_os = "macos", windows)))]
         drop(live_hears);
         tasks.push(tokio::spawn(care_run::care_loop(shared.clone(), lab.clone(), asks, shutdown_rx.clone())));
+        tasks.push(tokio::spawn(lab_run::watch_loop(shared.clone(), lab.clone(), shutdown_rx.clone())));
         if shared.cfg.this_mac.is_none() {
             tasks.push(tokio::spawn(upload_loop(shared.clone(), lab.clone(), shutdown_rx.clone())));
         }
@@ -2318,6 +2331,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     shared.care_wait.lock().unwrap().take(); // the old one will not answer
     shared.taken_control.store(false, Ordering::SeqCst);
     shared.levels.lock().unwrap().take(); // the new helper says its own
+    shared.lab_watched.store(false, Ordering::SeqCst); // and asks about the lab if it shows it
     my_tx.send(Frame::Text(ToHelper::ServiceHello { v: helper_ipc::IPC_VERSION }.to_json()))?;
     shared.recorder.note("device.connected", serde_json::json!({}));
     shared.send_to_host(Message::DeviceConnected { device: "helper".into(), detail: None, code: None });
@@ -2485,6 +2499,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             shared.send_to_helper(&ToHelper::PermissionResetDone { permission, ok: false });
         }
         FromHelper::PermissionReset { permission } => reset_permission(shared, permission),
+        m @ (FromHelper::LabWatch {} | FromHelper::LabJoin {} | FromHelper::LabCheck {} | FromHelper::LabCancel {} | FromHelper::LabConfirm { .. } | FromHelper::LabLeave { .. }) => lab_run::request(shared, m),
         // Volume and brightness are the person's own here.
         FromHelper::Relay { message: Message::DeviceLevels { .. } } if shared.this_mac() => {}
         FromHelper::Relay { message: message @ Message::DeviceLevels { .. } } => match message.validate() {

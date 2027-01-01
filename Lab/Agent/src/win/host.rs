@@ -124,6 +124,7 @@ fn serve() -> Result<()> {
         network: Some(NetworkKeeper::system()),
         this_mac: None,
         lab: Some(Arc::new(crate::lab::LabClient::system())),
+        admin_auth: std::sync::Arc::new(crate::admin_auth::SystemAuthorizer),
         // The Windows helper does not convert yet: takes stay unfinished until it does.
         record_tool: None,
         record_faults: Default::default(),

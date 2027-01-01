@@ -47,6 +47,8 @@ str0m = { version = "=0.26.0", default-features = false }
 
 # The operating system's own crypto for DTLS and SRTP: no C library to build, and none of aws-lc.
 [target.'cfg(target_os = "macos")'.dependencies]
+# Already in the tree: the dictionary that describes our administrator right (admin_auth.rs).
+core-foundation = "0.10"
 plist = "1"
 str0m-apple-crypto = "0.7"
 

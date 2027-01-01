@@ -196,15 +196,18 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 
 ## Setting up a tester Mac
 
-The one exception to "nothing on the tester's screen": a normal, focused window, only while there is something to set up, never during a session. A small header shows the three steps.
+The one exception to "nothing on the tester's screen": a normal window, never during a session. A small header shows the four steps: **Name, Allow, Lab, Ready** (screens approved, lab-web.md LW10).
 
-1. **Allow.** "Allow Greenroom Lab on this Mac", one sentence why, and a row per permission with its symbol, one line of why and its state: Allow, "Waiting for Settings…", or a green "✓ Allowed". **Allow all** walks camera, microphone, screen, accessibility, input monitoring, opening the System Settings pane only where a switch is needed, with the hint "Switch on Greenroom Lab Helper in System Settings, then come back." Camera, microphone and screen are required; the other two are marked Optional and have **Skip for now**. The helper restarts itself when macOS needs it to.
-2. **Pair.** "Now pair this Mac", naming the button to press in Greenroom Lab, a small picture of it, and "This Mac appears as: <name>" with Edit. The code is shown large in this window.
-3. **Ready.** "This Mac is ready." It closes by itself after 5 s.
+1. **Name.** What the lab sees this laptop as.
+2. **Allow.** One page per permission: camera, microphone, screen recording, Accessibility, Input Monitoring, each with one line of why and five small marks for where you are. The first two are macOS's own box; the others are a switch in System Settings. Camera, microphone and screen are required; the last two can be skipped. A refused permission gets its own page. The helper restarts itself when macOS needs it to and carries on where it was.
+3. **Lab.** Get a code, give it to the lab's admin, then "Join <lab>?" with what its admins will be able to do. **Yes, join** needs an administrator's password, asked by macOS. **Later** and **No** leave "Not in a lab yet". Offline retries by itself; a code that ran out offers a new one.
+4. **Ready.**
 
-A Mac that is already allowed and paired never sees it. `grlab setup` and **Show setup on <device>** open it again.
+Opened again (Greenroom Lab in Applications): the name, the lab and the permissions, with Rename and **Leave lab…** (asks first, then the administrator's password). A permission lost later opens one page about that one. A laptop already joined or paired is not taken through the steps again.
 
-The control room's half: the setup guide (install, click Allow all, press Pair, with a small picture of the tester's window) and **+ Add machine**, whose nearby rows say "Setting up permissions…" or "Ready to pair"; a paired machine with something off says so on its card, with **Show setup** (faded with a reason during a recording or when the Mac is away) and **Ask on <machine>** for the one permission. Both Macs take their words from `HelperSetupRules.swift`.
+The tester no longer starts pairing from this window; a pairing code still shows on the overlay card.
+
+The control room's half: the setup guide (install, allow, press Pair, with a small picture of the tester's window) and **+ Add machine**, whose nearby rows say "Setting up permissions…" or "Ready to pair"; a paired machine with something off says so on its card, with **Show setup** (faded with a reason during a recording or when the Mac is away) and **Ask on <machine>** for the one permission. Both Macs take their words from `HelperSetupRules.swift`.
 
 ## New to DESIGN.md
 

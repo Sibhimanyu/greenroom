@@ -195,6 +195,58 @@ pub enum ToHelper {
     /// helper then tries itself.
     #[serde(rename = "permission.reset_done")]
     PermissionResetDone { permission: String, ok: bool },
+    /// The lab, for the set-up window (PROTOCOL.md 14): only after `lab.watch`.
+    #[serde(rename = "lab")]
+    Lab(LabNews),
+}
+
+/// One piece of news about the lab. `event`: `state`, `code`, `waiting`, `claimed`, `expired`, `joined`, `declined`,
+/// `left`, `failed`.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
+pub struct LabNews {
+    pub event: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lab: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_s: Option<u64>,
+    /// `waiting`: the lab's server did not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<bool>,
+    /// `left`: the lab's server heard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<bool>,
+    /// `failed`: `join`, `confirm` or `leave`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    /// `failed`: `offline`, `clock`, `too_many`, `refused`, `server`, `unavailable`, `busy`, `not_allowed`, `expired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl LabNews {
+    pub fn of(event: &str) -> LabNews {
+        LabNews { event: event.into(), ..Default::default() }
+    }
+}
+
+/// The join code is never in a log, not even by way of a debug print.
+impl std::fmt::Debug for LabNews {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LabNews").field("event", &self.event).field("what", &self.what).field("reason", &self.reason).finish_non_exhaustive()
+    }
+}
+
+/// An authorisation's external form (`admin_auth`), as hex. Never printed.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(transparent)]
+pub struct AuthForm(pub String);
+
+impl std::fmt::Debug for AuthForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AuthForm(..)")
+    }
 }
 
 /// The outcome the pairing card shows (`pairing.update.state`).
@@ -263,6 +315,27 @@ pub enum FromHelper {
     /// `accessibility` or `input`.
     #[serde(rename = "permission.reset")]
     PermissionReset { permission: String },
+    /// The set-up window shows the lab: say which it is in now, and again when that changes.
+    #[serde(rename = "lab.watch")]
+    LabWatch {},
+    /// Ask the lab's server for a code.
+    #[serde(rename = "lab.join")]
+    LabJoin {},
+    /// Has an admin typed the code?
+    #[serde(rename = "lab.check")]
+    LabCheck {},
+    /// Give up on the code or the question.
+    #[serde(rename = "lab.cancel")]
+    LabCancel {},
+    /// The answer to "Join <lab>?". A yes carries the authorisation the service asks an administrator's password with.
+    #[serde(rename = "lab.confirm")]
+    LabConfirm {
+        yes: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auth: Option<AuthForm>,
+    },
+    #[serde(rename = "lab.leave")]
+    LabLeave { auth: AuthForm },
 }
 
 fn yes() -> bool {
@@ -376,6 +449,20 @@ mod tests {
         assert_eq!(ToHelper::PairingUpdate { state: PairingState::Closed, tries_left: None }.to_json(), r#"{"type":"pairing.update","state":"closed"}"#);
         let i = ToHelper::Identify { device_name: "Lab-04".into(), tester_label: "Tester 2".into() };
         assert_eq!(i.to_json(), r#"{"type":"identify","device_name":"Lab-04","tester_label":"Tester 2"}"#);
+    }
+
+    #[test]
+    fn the_lab_messages_have_the_documented_shape_and_hide_their_secrets() {
+        let news = LabNews { code: Some("482913".into()), expires_in_s: Some(600), ..LabNews::of("code") };
+        let sent = ToHelper::Lab(news.clone());
+        assert_eq!(sent.to_json(), r#"{"type":"lab","event":"code","code":"482913","expires_in_s":600}"#);
+        assert!(!format!("{sent:?}").contains("482913"));
+        let yes = FromHelper::from_json(r#"{"type":"lab.confirm","yes":true,"auth":"abab"}"#).unwrap();
+        assert_eq!(yes, FromHelper::LabConfirm { yes: true, auth: Some(AuthForm("abab".into())) });
+        assert!(!format!("{yes:?}").contains("abab"));
+        assert_eq!(FromHelper::from_json(r#"{"type":"lab.confirm","yes":false}"#).unwrap(), FromHelper::LabConfirm { yes: false, auth: None });
+        assert!(FromHelper::from_json(r#"{"type":"lab.leave"}"#).is_err(), "leaving needs an authorisation");
+        assert_eq!(FromHelper::from_json(r#"{"type":"lab.watch"}"#).unwrap(), FromHelper::LabWatch {});
     }
 
     #[test]

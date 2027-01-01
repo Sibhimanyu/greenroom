@@ -884,6 +884,7 @@ Service to helper:
   A forwarded `control.click` may carry `modifiers`, pressed around it.
 * `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
+* `lab`: news for the set-up window about the lab (section 14, "The set-up window"), in answer to the helper's `lab.*`.
 * `permissions.ask` (6.19) comes as a `forward`ed `command`; on `capture.start` without `preview` and on `control.start` the helper asks by itself.
 * `capture.start.sound:true` (left out otherwise): capture what this Mac plays with ScreenCaptureKit (48 kHz stereo,
   `excludesCurrentProcessAudio`), send it as `audio` text + Opus blocks on stream `5`, report it as `capture.state` device `sound`.
@@ -935,6 +936,7 @@ Helper to service:
   `helper.permissions` says that one is missing, only on the helper's own bundle id, and answers `permission.reset_done`
   (`ok:false`: refused or `tccutil` failed). The Windows helper never sends it.
 * `helper.permissions`: sent after `helper.hello` and on every change.
+* `lab.watch | join | check | cancel | confirm | leave` (macOS helper only; section 14, "The set-up window").
 * `device.rename`: the name typed in the set-up window; the agent saves it in its config, re-announces itself and answers with `device.state`.
 * `capture.state.status`: `running|stopped|denied|unavailable`; the service turns these into `device.connected` / `device.lost`, passing `code` and `resuming` (6.20) through.
 * `stream.text.text` is any section-8 text message (`config`, `audio`, `audioOff`); the service keeps the latest per stream and
@@ -1118,6 +1120,38 @@ failure the gap doubles, to 10 minutes. Only a `200` changes anything: `{"state"
 **Terminal.** `join` shows the code, asks `joined` every 3 s, says that the lab's admins will be able to update,
 restart, lock and reset this Mac (or PC), then asks `Join <lab>? (y/n)`. Ctrl-C exits 130 and, at the
 question, answers no. No input is a no. Ten minutes unanswered ends it.
+
+**The set-up window** (macOS) does the same over the helper link. The service makes the requests, exactly as for Terminal.
+
+```json
+-> {"type":"lab.watch"}
+<- {"type":"lab","event":"state","lab":"Northside Lab"}          no "lab": in none. Again on every join and leave, whoever made it
+-> {"type":"lab.join"}
+<- {"type":"lab","event":"code","code":"482913","expires_in_s":600}
+-> {"type":"lab.check"}                                           every 3 s while the code shows
+<- {"type":"lab","event":"waiting","trouble":true}                or "expired", or {"event":"claimed","lab":"Northside Lab"}
+-> {"type":"lab.confirm","yes":true,"auth":"<64 hex digits>"}     "No": yes false, no auth
+<- {"type":"lab","event":"joined","lab":"Northside Lab"}          or "declined"
+-> {"type":"lab.leave","auth":"<64 hex digits>"}
+<- {"type":"lab","event":"left","told":true}
+-> {"type":"lab.cancel"}                                          the window's join is dropped; no answer
+<- {"type":"lab","event":"failed","what":"join","reason":"offline"}
+```
+
+`what` is `join`, `confirm` or `leave`. `reason`: `offline`, `clock`, `too_many`, `refused`, `server`, `unavailable` (no
+labs in this build, the control-room Mac, not a Mac), `busy` (a Terminal join is going, or a password box is up),
+`not_allowed` (no administrator's password), `expired`.
+
+**An administrator's password.** The helper is any program of the person logged in, so nothing it says is believed.
+`lab.join`, `lab.check` and `lab.cancel` join nothing and need none. A yes to `lab.confirm`, and `lab.leave`, are
+carried out only after the service (root) has asked macOS itself (`src/admin_auth.rs`): the helper makes an empty
+authorisation in the person's session (`AuthorizationMakeExternalForm`, 32 bytes, `auth`), and the service asks for the
+right `com.sibhimanyu.greenroom.lab.agent.membership` on it. macOS shows its password box, checks the name and password
+and answers yes or no; no password reaches Lab. The service writes the right again before each use (group `admin`, not
+shared, no timeout), because any user may add a right that is not there yet. A service that is not root allows nothing.
+The join being confirmed and the lab named in the box are fixed before the password is asked; if another join replaced
+it meanwhile, nothing is joined. A window join never takes the place of a Terminal join; Terminal takes anybody's.
+The code is sent to the helper only, and neither it nor `auth` is logged.
 
 ### What a lab may ask of a laptop (LA7)
 

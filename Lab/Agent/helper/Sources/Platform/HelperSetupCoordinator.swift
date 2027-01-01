@@ -1,23 +1,27 @@
 //
 //  HelperSetupCoordinator.swift
 //
-//  The one window the helper ever opens: "Allow Greenroom Lab on this Mac", then pairing, then "ready". It is the
-//  exception to "nothing on the tester's screen": it opens only while something is still to do, and never during a
-//  session (a session closes it). macOS does not let an app grant itself anything, so each row asks in the one way macOS
-//  offers: a prompt (camera, microphone) or a prompt plus the right System Settings pane (the other three), then watches.
-//  Before a prompt for one of those three, a leftover entry from an earlier build is cleared (`PermissionResetRules`),
-//  and a small tile beside System Settings offers the app to drag into the list (`DragTileView`).
+//  The one window the helper ever opens, and the one-permission card. The window's pages and what leads where are
+//  `SetupFlow` (pure); this carries out its effects: macOS's prompts and System Settings panes, the lab requests to
+//  the service, the administrator authorisation, the restart. It opens by itself only while something is left to do
+//  (and once set up, only when something a test needs is off), and never during a session (a session closes it).
+//  Opening Greenroom Lab on the Mac shows it again.
+//
+//  macOS does not let an app grant itself anything, so each permission is asked in the one way macOS offers: a prompt
+//  (camera, microphone) or a prompt plus the right System Settings pane (the other three), then watched. Before a
+//  prompt for one of those three, a leftover entry from an earlier build is cleared (`PermissionResetRules`), and a
+//  small tile beside System Settings offers the app to drag into the list (`DragTileView`).
 //
 //  Screen Recording and Input Monitoring are only picked up by a new process. A short-lived child of the helper
 //  (`--permission-probe`, same app, so same privacy identity) reads the current answer; when it says yes and this
 //  process still says no, the helper restarts itself (its LaunchAgent, or a plain relaunch; the helper bundled in
 //  Greenroom Lab asks LaunchServices for a new instance, so macOS counts the permissions as its own, not Lab's).
 //
-//  The other thing it can show is the card: one permission, when a test needs it and it is missing
-//  (`PermissionAsker`, PROTOCOL.md 6.19). That one may come up during a session, in a panel that never takes focus.
+//  The card: one permission, when a test needs it and it is missing (`PermissionAsker`, PROTOCOL.md 6.19). That one
+//  may come up during a session, in a panel that never takes focus.
 //
 //  All state lives on the main thread; `permissions` is also readable from the controller's queue. Untested on a real
-//  Mac: the prompts, the deep links, the restart.
+//  Mac: the prompts, the deep links, the restart, the password box.
 //
 import AppKit
 import ApplicationServices
@@ -74,8 +78,9 @@ enum HelperLaunchJob {
 
 final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem, NSWindowDelegate, @unchecked Sendable {
     static let showNotification = Notification.Name("com.sibhimanyu.greenroom.lab.setup.show")
-    /// Reopen the window (and carry on "Allow all") after a restart, if it was this recent.
-    private static let resumeKey = "setup.resume", resumeWalkKey = "setup.resumeWalk", lastRestartKey = "setup.lastRestart"
+    /// Reopen the window where it was after a restart, if it was this recent.
+    private static let resumeKey = "setup.resume", resumeAfterKey = "setup.resumeAfter", lastRestartKey = "setup.lastRestart"
+    private static let doneKey = "setup.done", laterKey = "setup.later", namedKey = "setup.named"
 
     private let lock = NSLock()
     private var reported = HelperPermissions()
@@ -83,18 +88,16 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     private var renameHandler: ((String) -> Void)?
     private var placeHandler: (() -> Void)?
     private var resetHandler: ((SetupPermission) -> Void)?
-    private var showingCode = false
+    private var labHandler: ((HelperLabRequest) -> Void)?
 
     // Main thread.
-    private var snapshot = SetupSnapshot()
+    private var flow = SetupFlow()
+    /// Kept while the service asks for the password on it.
+    private var authorization: HelperAuthorization?
     private var window: NSWindow?
     private var hosting: NSHostingView<HelperSetupView>?
     private var sessionActive = false
-    private var asked: Set<SetupPermission> = []
-    /// The camera or microphone whose prompt is up (a refusal there moves "Allow all" on).
-    private var prompted: SetupPermission?
     private var timer: Timer?
-    private var closeWork: DispatchWorkItem?
     private var probing = false
     private var ticks = 0
     private var startDecided = false
@@ -122,7 +125,25 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         self.thisMacArguments = thisMacArguments
         super.init()
         reported = HelperProbe.current()
-        snapshot.permissions = reported
+        flow.thisMac = thisMacArguments != nil
+        flow.facts.permissions = reported
+        flow.facts.denied = Self.denied()
+        flow.memory = Self.storedMemory()
+    }
+
+    private static func storedMemory() -> SetupMemory {
+        let d = UserDefaults.standard
+        return SetupMemory(done: d.bool(forKey: doneKey), later: d.bool(forKey: laterKey), named: d.bool(forKey: namedKey))
+    }
+
+    /// The camera and microphone macOS will not ask about again.
+    private static func denied() -> Set<SetupPermission> {
+        var out: Set<SetupPermission> = []
+        for (permission, media) in [(SetupPermission.camera, AVMediaType.video), (.microphone, .audio)] {
+            let status = AVCaptureDevice.authorizationStatus(for: media)
+            if status == .denied || status == .restricted { out.insert(permission) }
+        }
+        return out
     }
 
     // MARK: PermissionSetup (any thread)
@@ -142,6 +163,20 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         set { lock.lock(); placeHandler = newValue; lock.unlock() }
     }
 
+    var onLabRequest: ((HelperLabRequest) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return labHandler }
+        set { lock.lock(); labHandler = newValue; lock.unlock() }
+    }
+    var watchesLab: Bool { thisMacArguments == nil }
+
+    func labNews(_ news: HelperLabNews) {
+        main {
+            if ["joined", "left", "failed", "declined", "expired"].contains(news.event) { self.authorization = nil }
+            self.run(self.flow.news(news))
+            self.decideStart()
+        }
+    }
+
     var onPermissionReset: ((SetupPermission) -> Void)? {
         get { lock.lock(); defer { lock.unlock() }; return resetHandler }
         set { lock.lock(); resetHandler = newValue; lock.unlock() }
@@ -153,7 +188,10 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         }
     }
 
-    func show() { main { self.request() } }
+    /// The control room or `grlab setup` asked.
+    func show() { main { self.request(.agent) } }
+    /// A person opened Greenroom Lab on this Mac.
+    func openedByPerson() { main { self.request(.person) } }
 
     @discardableResult
     func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
@@ -268,7 +306,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
 
     private func refreshCard(restarting: Bool = false, done: Bool = false) {
         cardDone = done
-        if !restarting, !done { cardQueue.removeAll { $0.allowed(snapshot.permissions) } }
+        if !restarting, !done { cardQueue.removeAll { $0.allowed(permissions) } }
         guard let permission = cardQueue.first else { closeCard(); return }
         let view = PermissionCardView(permission: permission, restarting: restarting, done: done,
                                       open: { [weak self] in self?.openSettings(permission) },
@@ -313,102 +351,101 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     func setSessionActive(_ active: Bool) {
         main {
             self.sessionActive = active
-            if active { self.closeTile(); self.close(remember: false) }
+            if active { self.closeTile(); self.run(self.flow.close()) }
         }
     }
 
     func setDevice(name: String, paired: Bool) {
         main {
-            self.snapshot.deviceName = name
-            self.snapshot.paired = paired
+            var facts = self.flow.facts
+            facts.deviceName = name
+            facts.paired = paired
+            self.run(self.flow.update(facts))
             self.decideStart()
-            self.refresh()
         }
     }
 
-    func presentPairing(_ card: PairingCard?) -> Bool {
-        lock.lock(); let here = showingCode; lock.unlock()
-        main {
-            let was = self.snapshot.pairing
-            self.snapshot.pairing = card
-            self.refresh()
-            // A new code: bring the window up where it can be read.
-            if card != nil, was?.code != card?.code { self.window?.orderFrontRegardless() }
-        }
-        return here
-    }
+    /// A pairing code has its own card on the screen: the window has no step for it.
+    func presentPairing(_ card: PairingCard?) -> Bool { false }
 
     // MARK: Start (main thread)
 
-    /// Called once from main. The window opens when the agent says whether this Mac is paired, or after a few seconds.
+    /// Called once from main. The window opens when enough is known (the service says the lab and the pairing), or
+    /// after a few seconds with what there is.
     func start() {
-        // `grlab setup` speaks to an installed helper only.
+        // `grlab setup` and the Greenroom Lab opener speak to an installed helper only.
         if thisMacArguments == nil {
-            DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in self?.request() }
+            DistributedNotificationCenter.default().addObserver(forName: Self.showNotification, object: nil, queue: .main) { [weak self] _ in self?.request(.person) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.decideStart() }
+        DispatchQueue.main.async { self.resume() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.decideStart(force: true) }
         schedule()
     }
 
-    /// Opens at start when something is left to do (or it just restarted itself). Until the agent has said whether
-    /// this Mac is paired, the answer stays open.
-    private func decideStart() {
-        guard !startDecided, !sessionActive else { return }
+    /// Straight back to where it was, when the helper restarted itself.
+    private func resume() {
         let defaults = UserDefaults.standard
-        let resume = (defaults.object(forKey: Self.resumeKey) as? Date).map { Date().timeIntervalSince($0) < 600 } ?? false
-        let opens = resume || SetupRules.opensAtStart(snapshot.permissions, paired: snapshot.paired)
-        startDecided = opens || snapshot.paired != nil
-        guard opens else { return }
-        let walk = resume && defaults.bool(forKey: Self.resumeWalkKey)
+        let recent = (defaults.object(forKey: Self.resumeKey) as? Date).map { Date().timeIntervalSince($0) < 600 } ?? false
+        let after = defaults.string(forKey: Self.resumeAfterKey).flatMap(SetupPermission.init(rawValue:))
         defaults.removeObject(forKey: Self.resumeKey)
-        open()
-        if walk { allowAll() }
+        guard recent, !startDecided, !sessionActive else { return }
+        startDecided = true
+        run(flow.open(.resumed(after)))
     }
 
-    private func request() {
+    private func decideStart(force: Bool = false) {
+        guard !startDecided, !sessionActive, force || flow.canDecide else { return }
+        startDecided = true
+        run(flow.open(.start))
+    }
+
+    private func request(_ why: SetupOpening) {
         guard !sessionActive else { return }
         update(with: HelperProbe.current())
-        guard SetupRules.opensOnRequest(snapshot.permissions, paired: snapshot.paired) else { return }
         startDecided = true
-        open()
+        run(flow.open(why))
+        if window != nil, why == .person {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
     }
 
     // MARK: Window
 
-    private func open() {
-        guard !sessionActive else { return }
-        if window == nil {
-            snapshot.skippedOptional = false
-            asked = []
-            let host = NSHostingView(rootView: view())
-            let w = NSWindow(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.titled, .closable, .miniaturizable],
-                             backing: .buffered, defer: false)
-            w.title = SetupRules.windowTitle
-            w.contentView = host
-            HelperLook.dress(w)
-            w.isReleasedWhenClosed = false
-            w.delegate = self
-            w.center()
-            window = w
-            hosting = host
+    private func run(_ effects: [SetupEffect]) {
+        for effect in effects {
+            switch effect {
+            case .prompt(let permission): promptMedia(permission)
+            case .openSettings(let permission): askFor(permission)
+            case .restart: restart()
+            case .rename(let name): onRename?(name)
+            case .askCode: onLabRequest?(.join)
+            case .checkCode: onLabRequest?(.check)
+            case .cancelJoin: onLabRequest?(.cancel)
+            case .decline: onLabRequest?(.confirm(yes: false, auth: nil))
+            case .confirmJoin: authorise { .confirm(yes: true, auth: $0) }
+            case .confirmLeave: authorise { .leave(auth: $0) }
+            case .close: closeWindow()
+            }
         }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        window?.orderFrontRegardless()
         refresh()
-        schedule()
-        onPairingPlaceChange?()
     }
 
-    private func close(remember: Bool) {
-        closeWork?.cancel(); closeWork = nil
-        if !remember { UserDefaults.standard.removeObject(forKey: Self.resumeKey) }
+    /// A new authorisation for the service to ask the password on. The helper must be in front, so the box is.
+    private func authorise(_ request: (String) -> HelperLabRequest) {
+        authorization = HelperAuthorization()
+        guard let form = authorization?.externalForm else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        onLabRequest?(request(form))
+    }
+
+    private func closeWindow() {
+        UserDefaults.standard.removeObject(forKey: Self.resumeKey)
+        closeTile()
         guard let w = window else { return }
         window = nil; hosting = nil
-        snapshot.walking = false; snapshot.waiting = nil; snapshot.restarting = false
         w.delegate = nil
         w.orderOut(nil)
-        setShowingCode(false)
         schedule()
     }
 
@@ -419,109 +456,75 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
             return false
         }
         if sender === card { closeTile(); closeCard(); return false }
-        close(remember: false)
+        run(flow.close())
         return false
     }
 
     private func view() -> HelperSetupView {
-        HelperSetupView(snapshot: snapshot, actions: SetupActions(
-            allow: { [weak self] in self?.askFromRow($0) },
-            allowAll: { [weak self] in self?.allowAll() },
-            skip: { [weak self] in self?.skip() },
-            restart: { [weak self] in self?.restart() },
-            rename: { [weak self] name in self?.onRename?(name) }))
+        HelperSetupView(flow: flow, press: { [weak self] press in
+            guard let self else { return }
+            self.run(self.flow.press(press))
+        })
     }
 
-    private func setShowingCode(_ here: Bool) {
-        lock.lock(); let changed = showingCode != here; showingCode = here; lock.unlock()
-        if changed { onPairingPlaceChange?() }
-    }
-
+    /// The window follows the flow: opened when there is a page, closed when there is none.
     private func refresh() {
-        guard let w = window, let host = hosting else { setShowingCode(false); return }
-        host.rootView = view()
-        let size = host.fittingSize
-        if w.contentLayoutRect.size != size {
-            var frame = w.frameRect(forContentRect: CGRect(origin: .zero, size: size))
-            frame.origin = CGPoint(x: w.frame.minX, y: w.frame.maxY - frame.height)     // the top edge stays put
-            w.setFrame(frame, display: true)
+        keep()
+        guard flow.page != nil, !sessionActive else { return }
+        if let host = hosting {
+            host.rootView = view()
+            return
         }
-        setShowingCode(snapshot.step == .pair)
-        if snapshot.step == .ready {
-            if closeWork == nil {
-                let work = DispatchWorkItem { [weak self] in self?.close(remember: false) }
-                closeWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + SetupRules.readySeconds, execute: work)
-            }
-        } else {
-            closeWork?.cancel(); closeWork = nil
+        let host = NSHostingView(rootView: view())
+        let w = NSWindow(contentRect: CGRect(x: 0, y: 0, width: HelperSetupView.width, height: HelperSetupView.height),
+                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = SetupRules.windowTitle
+        w.contentView = host
+        HelperLook.dress(w)
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.center()
+        window = w
+        hosting = host
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless()
+        schedule()
+    }
+
+    private func keep() {
+        let defaults = UserDefaults.standard
+        defaults.set(flow.memory.done, forKey: Self.doneKey)
+        defaults.set(flow.memory.later, forKey: Self.laterKey)
+        defaults.set(flow.memory.named, forKey: Self.namedKey)
+        // macOS may offer "Quit & Reopen" once a switch is on: come back to where we were.
+        switch flow.page {
+        case .permission(let p) where p.needsSwitch: remember(p)
+        case .lost(let p) where p.needsSwitch: remember(p)
+        default: break
         }
     }
 
     // MARK: Asking
 
-    private func skip() {
-        snapshot.skippedOptional = true
-        snapshot.walking = false
-        snapshot.waiting = nil
-        refresh()
-    }
-
-    private func askFromRow(_ permission: SetupPermission) {
-        snapshot.walking = false
-        ask(permission)
-    }
-
-    private func allowAll() {
-        asked = []
-        snapshot.walking = true
-        advance()
-    }
-
-    private func advance() {
-        guard snapshot.walking else { return }
-        if let current = snapshot.waiting, !SetupRules.walkMovesOn(from: current, snapshot.permissions, refused: refused(current)) { return }
-        guard let next = SetupRules.next(snapshot.permissions, asked: asked) else {
-            snapshot.walking = false
-            snapshot.waiting = nil
-            refresh()
+    private func promptMedia(_ permission: SetupPermission) {
+        let media: AVMediaType = permission == .camera ? .video : .audio
+        guard AVCaptureDevice.authorizationStatus(for: media) == .notDetermined else {
+            DispatchQueue.main.async { self.tick() }          // refused before: the flow hears it and says so
             return
         }
-        ask(next)
+        watchUntil = Date().addingTimeInterval(600)
+        NSApp.activate(ignoringOtherApps: true)
+        AVCaptureDevice.requestAccess(for: media) { _ in DispatchQueue.main.async { self.tick() } }
     }
 
-    private func refused(_ permission: SetupPermission) -> Bool {
-        let media: AVMediaType
-        switch permission {
-        case .camera: media = .video
-        case .microphone: media = .audio
-        default: return false
-        }
-        guard prompted == permission else { return false }
-        let status = AVCaptureDevice.authorizationStatus(for: media)
-        return status == .denied || status == .restricted
-    }
-
-    private func ask(_ permission: SetupPermission) {
-        asked.insert(permission)
-        prompted = nil
-        snapshot.waiting = permission
-        // macOS may offer "Quit & Reopen" once a switch is on: come back to where we were.
-        if permission.needsSwitch { remember() }
-        refresh()
-        switch permission {
-        case .camera, .microphone:
-            let media: AVMediaType = permission == .camera ? .video : .audio
-            if AVCaptureDevice.authorizationStatus(for: media) == .notDetermined {
-                prompted = permission
-                NSApp.activate(ignoringOtherApps: true)
-                AVCaptureDevice.requestAccess(for: media) { _ in DispatchQueue.main.async { self.tick() } }
-            } else {
-                remember()
-                openSettings(permission)          // refused before: macOS will not ask again
-            }
-        case .screen, .accessibility, .inputMonitoring:
+    /// "Open Settings": macOS's own prompt where there is one, then the pane.
+    private func askFor(_ permission: SetupPermission) {
+        if permission.needsSwitch {
+            remember(permission)
             systemPrompt(permission) { [weak self] in self?.openSettings(permission) }
+        } else {
+            openSettings(permission)
         }
     }
 
@@ -602,7 +605,11 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     /// The tester got to System Settings another way (macOS's own prompt has a button too): offer the tile there.
     private func offerTile() {
         let asked = Date() < watchUntil ? SetupPermission.allCases.first { awaiting.contains($0) && DragTileRules.offered(for: $0) } : nil
-        guard tile == nil, let wanted = cardQueue.first ?? snapshot.waiting ?? asked, !tileDismissed.contains(wanted),
+        let onPage: SetupPermission? = switch flow.page {
+        case .permission(let p), .lost(let p): p
+        default: nil
+        }
+        guard tile == nil, let wanted = cardQueue.first ?? onPage ?? asked, !tileDismissed.contains(wanted),
               resetting[wanted] == nil, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.settingsBundleID else { return }
         showTile(wanted)
     }
@@ -625,6 +632,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         ticks += 1
         let now = HelperProbe.current()
         update(with: now)
+        if window != nil { run(flow.tick()) }
         offerTile()
         schedule()
         // A grant this process cannot see yet: ask a fresh one (every other second while something is on screen).
@@ -652,10 +660,13 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         let handler = changeHandler
         lock.unlock()
         if changed { handler?(now) }
-        if snapshot.permissions != now, !snapshot.restarting {
-            snapshot.permissions = now
-            if let waiting = snapshot.waiting, waiting.allowed(now) { snapshot.waiting = nil; if window != nil { NSApp.activate(ignoringOtherApps: true) } }
-            refresh()
+        var facts = flow.facts
+        facts.permissions = now
+        facts.denied = Self.denied()
+        if facts != flow.facts, !flow.restarting, !sessionActive {
+            let had = window != nil
+            run(flow.update(facts))
+            if had, window != nil { NSApp.activate(ignoringOtherApps: true) }
         }
         if let shown = tilePermission, shown.allowed(now) { closeTile() }
         if card != nil, !cardDone, let first = cardQueue.first, first.allowed(now) {
@@ -663,13 +674,12 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { if self.cardDone { self.refreshCard() } }
         }
         awaiting = awaiting.filter { !$0.allowed(now) }
-        advance()
     }
 
-    private func remember() {
+    private func remember(_ permission: SetupPermission?) {
         let defaults = UserDefaults.standard
         defaults.set(Date(), forKey: Self.resumeKey)
-        defaults.set(snapshot.walking, forKey: Self.resumeWalkKey)
+        if let permission { defaults.set(permission.rawValue, forKey: Self.resumeAfterKey) }
     }
 
     /// The automatic restart, at most once in two minutes so a disagreement between the two processes cannot loop.
@@ -679,8 +689,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         defaults.set(Date(), forKey: Self.lastRestartKey)
         if window != nil || card != nil {
             if window != nil {
-                snapshot.permissions = fresh
-                snapshot.restarting = true
+                flow.restarting = true
                 refresh()
             }
             if card != nil { refreshCard(restarting: true) }
@@ -693,7 +702,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     private func restart() {
         // During a session only for something this Mac was just asked for; the service sends `capture.start` again.
         guard !sessionActive || !awaiting.isEmpty else { return }
-        if window != nil { remember() }
+        if window != nil { remember(nil) }
         UserDefaults.standard.synchronize()
         if let thisMacArguments {
             let configuration = NSWorkspace.OpenConfiguration()

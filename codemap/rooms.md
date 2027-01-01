@@ -297,6 +297,8 @@ Off means off (`RoomMicKeeper`, `RoomOffWatch` in `App/Recording/RoomMute.swift`
 
 While the shared sound rides in your microphone (rooms only), Mute silences your voice here and leaves the call unmuted (`App/Recording/RoomSoundMute.swift`, meeting-audio R11.12). One voice-processing engine for that microphone and for guests by link: `App/GuestLink/VoiceHub.swift`; those guests also hear the shared sound (`GuestShareFeed`). Retries after a loss: `RoomRetry`, `sharedSoundWentOut` (`CoordinatorController+Channels.swift`), `GuestSound.open`. No voice reaching the call through our microphone: `OwnSoundMicWatch` (1.5 s settle first) and `RoomSoundTries` (3 per share), `sharedSoundNotHeard` / `retryRoomSound` (the line's "Try again"); the line is `RoomLines.unheard`.
 
+**Shared sound in the log (1 Jan, `plans/rooms/reports/j1-N.md`):** `App/Audio/SharedSoundReport.swift` (pure, test-compiled; tests `Tests/SharedSoundReportTests.swift`): `SharedSoundMeter` counts blocks and the loudest level where the capture delivers (`SoundRouter.meter`) and where the call takes a block (`ZoomOwnSoundRoute`); `SharedSoundReport` writes one line every 30 s and at each change, and calls it a fault when sound is captured for 10 s with none handed to a call that should take it (the "sound is out" line, up to 3 remakes of our reading). Engine side `App/CoordinatorController+RoomSharedSound.swift`, asked by `followRoomCallMute`. `CaptureAppsLine` (same file): the apps a display capture lists and leaves out, logged by `StageScreenSource.displayFilter`. Zoom's original sound is read for the line, never changed.
+
 Speed and memory of a room on made-up pictures and sound: `scripts/rooms-load-check.sh [minutes] [guests ...]` (`scripts/rooms-load/main.swift`, needs a Debug build; no camera, capture, call or window).
 
 **Testing.** `scripts/rooms-test.sh [ClassName ...]` builds the test bundle (not the app) and runs every class in `Tests/Room*.swift`, or those named, in four xctest processes side by side (about 70 s for all; results per class in `.build/tmp/rooms-test-classes.txt`). `scripts/check.sh` before a commit. The layer rules (what screens, `Store/` and singletons may name, and file sizes) are `Tests/RoomsArchitectureTests.swift`; its exception lists only shrink.
@@ -490,6 +492,12 @@ whiteboard sheet are in `App/Recording/ScreenAnnotation.swift`; `ShotDrawing.sha
   card, the bar, the notice and the people screen; `RoomKnockRow` there puts a name on its own line only when it does not fit
   beside its buttons, and the People tab uses it too), `RoomEntrance.letAll`. Helpers and anyone turned away earlier are
   asked about one at a time.
+- "Let in" answers the press (1 January, `reports/j1-L.md`): `Store/RoomLettingIn` is the one owner of who is being
+  let in (in `RoomVisitState.lettingIn`); `Live/RoomEntrance+LettingIn` begins it on the press and, as each page is made,
+  writes `RoomKnock.lettingIn` and `.problem`. Every place draws those (`RoomLettingInPill` in `People/DoorList.swift`;
+  on the island a button with `busy`, and `RoomIslandRules.door` moves on to the next person). Gone from the door:
+  forgotten, nothing said. Still there after 10 s, or refused: "Maya couldn't be let in. Try again." A second press,
+  the key (`RoomKeys`) and Let all pass over them; the web's door list leaves them out. Tests `RoomLettingInTests`.
 - One count of the people (night 4): `RoomModel.counted` (title bar faces, People button, People window header). A face
   in the People window has the same menu as its line (`RoomPerson.menuRows`, `RoomPeopleWindowRules.content`), and only
   in the host's own window. A recordings drive plugged in later is searched for unfinished takes
@@ -633,11 +641,12 @@ Edits (night 2, round 18): a failed read is never memoed (`RoomFileMemo.value(ke
 
 **A room starts with what you share (day 26).** `RoomSetup.share` (`RoomKeptShare`: whole screen, window or
 whiteboard, and Room settings’ "Share my screen") is kept once a share is coming in. As the room comes up (`RoomBeat.offersShare`,
-once a visit) `Store/RoomShareKeptRules.swift` (`RoomShareAsk`) decides the one card (`Room/RoomShareAskCard.swift`) and what each answer does;
+once a visit) `Store/RoomShareKeptRules.swift` (`RoomShareAsk`) decides the one card and what each answer does; it is asked on the island (`RoomIslandRules.share`, never in the room’s
+window or over the bar; `IslandCard.stacked`, its picture `IslandStill.share`, answers `IslandCardPress.share`),
 `Live/RoomShareKeptPresses.swift` does it through the share’s own presses, `Live/LiveRoomShareKept.swift` reads the Mac and takes the
 small still. Recording on open waits for the answer and the picture. Tests: `Tests/RoomShareKeptTests.swift`; pictures:
 `scripts/render/rooms-share-kept.sh`.
-Review mends (n2-V14): no key presses the card's filled button from elsewhere; Escape only when `cardTakesEscape`. A share started another way never starts the recording (the card becomes "Start recording?"). A window is offered only by its exact, single title. Folded: the card is the bar's (`shareAsk`); other pages: a title pill; menu bar: a row (`RoomShareMenu.words`).
+Review mends (n2-V14): no key presses the card's filled button; Escape (in the room or on the bar, `Room/RoomShareEscape.swift`) is Not now only when `cardTakesEscape`. A share started another way never starts the recording (the card becomes "Start recording?"). A window is offered only by its exact, single title. Folded and on other pages it is the same island card; "Choose a window" brings the room up (`LiveRoomIsland.run`); menu bar: a row (`RoomShareMenu.words`).
 
 **A share stays where it started** (night 3, R1): in an open room the screen shared is the room’s own choice (`startRoomShare`, `chooseRoomDisplay`; saved one back at Close). `RoomShareFacts.screen` picks it for Share, the card and the web and never one the room is using. The lid shut with one screen left is said (`RoomScreenFeed.lidShut`); a mirror set without the laptop’s or the room’s screen is one screen (`freeMirrors`).
 
@@ -681,13 +690,14 @@ the Mac, and the page does not alert for it. Tests: `Tests/RoomLineRouteTests.sw
 ## Where the day's features meet, the Mac (26 Dec, `plans/rooms/briefs/day-26-where-they-meet.md`)
 
 - **One thing asks at a time, in the whole room** (1 Jan; `plans/rooms/briefs/jan-1-one-question.md`). `Store/RoomAskingRules.swift`
-  (pure, time comes in): `RoomAskingQueue` says whose turn it is (`RoomTurn`: the share, an island card, nothing). First an
-  urgent problem, the call ending, the door (the share steps aside and comes back). As a room opens the displays are asked
+  (pure, time comes in): `RoomAskingQueue` says whose turn it is (`RoomTurn`: an island card, nothing). First an
+  urgent problem, the call ending, the door (the share, one of `RoomIslandRules.standing`’s cards after the displays,
+  steps aside and comes back). As a room opens the displays are asked
   before "Share your screen?" (`RoomAudience.displaysRead`; 3 s without a read and the share comes anyway). Else a question
   that is up stays until answered; 0.4 s between two. Nothing on the count down. `RoomIslandDesk` holds the queue;
   `LiveRoomStore.publish` puts `RoomModel.turn` on the model (`LiveRoomIsland.turn`) before anything draws, and the island’s
-  clock calls `sync` when time alone changes it. `RoomModel.asking` (room picture, bar, web, Return and Esc with the card)
-  follows it: a new surface asks it too. News waits behind any question, here or over the picture, and is dropped after
+  clock calls `sync` when time alone changes it. `RoomModel.asksShare` (web, Esc, "is back")
+  follows it. News waits behind any question, and is dropped after
   20 s or once untrue ("Recording" is said regardless). "Text may look blurry" (`RoomVisitState.blurry`, `RoomModel.pictureBlurry`)
   is the desk’s: after every question, sheet and dialog, 1 s of quiet, once; only a picture no longer limited drops it.
   No "New display" pill while that display is asked about. `openCard` ("New screen", More) always leaves the panel open; the
@@ -695,7 +705,7 @@ the Mac, and the page does not alert for it. Tests: `Tests/RoomLineRouteTests.sw
 - Your own web page is not in `RoomPeopleHere.helpers`. "The link you sent" only after a copy or an email this visit
   (`RoomVisitState.sentALink`, `RoomVisit.handedOutLink`). Words: `UI-RULES.md` §8. Test `RoomMeetTests`.
 
-"Share again" (day 26): `Store/RoomShareAgain` (pure: what went away by itself, when it is back, one offer per return), driven by `RoomShareKeptPresses.again` and shown by `LiveRoomShareKept.offerBack` as the room's one message (`RoomToast`), last in line after `RoomAsking`. Tests: `RoomShareAgainTests`, and the walk in `RoomShareKeptTests`. On the web: `WebRoom.again` with `can: shareAgain` (`RoomWebControls`, read off the message place), commands `shareAgain {words}` / `shareAgainNotNow {words}` (`cohost-rules.js`; operators and owner; moderators are not sent the line), drawn by `site/rooms/rules.js` where the share question goes.
+"Share again" (day 26): `Store/RoomShareAgain` (pure: what went away by itself, when it is back, one offer per return), driven by `RoomShareKeptPresses.again` and shown by `LiveRoomShareKept.offerBack` as the room's one message (`RoomToast`), last in line, never while the share is asked (`asksShare`). Tests: `RoomShareAgainTests`, and the walk in `RoomShareKeptTests`. On the web: `WebRoom.again` with `can: shareAgain` (`RoomWebControls`, read off the message place), commands `shareAgain {words}` / `shareAgainNotNow {words}` (`cohost-rules.js`; operators and owner; moderators are not sent the line), drawn by `site/rooms/rules.js` where the share question goes.
 
 **The owner's second camera (day 26)**: a tile of your own in the room (`RoomSecondTile.id`, a reserved program person the compositor adds only with your camera on and a fresh frame; never talking, never the speaker), one picture on a call (`RoomCallCameras`, the default is one line: `.usual`). The room's choice (`RoomSetup.secondCamera`, `secondCameraName`, `callCameras`), never the everyday Camera 2 setting. Rules `Store/RoomSecondCameraRules.swift`; presses `Live/RoomSecondCameraPresses.swift` (part of `RoomSetupPresses`, also the phone row's menu); engine `CoordinatorController+RoomSecondCamera.swift` (one owner stays `SecondCamera`; followed on every `RoomBeat`; a chosen camera is taken off the Stage's switch list while the room is open). Menu: `RoomBarMenus` (`Store/RoomBarMenuRules.swift`); Room settings: the Camera page. Tests `Tests/RoomSecondCameraTests.swift`; render `scripts/render/rooms.sh second`. A camera that is the first just now is shown as Off, never "Waiting". "Use a phone as a camera" (menu and settings) waits for that phone and makes it the second when none is chosen (`RoomPhoneForSecond`, `RoomVisit.followPhoneForSecond`, each beat; dropped when the sheet closes with nothing added). With "First camera only", a shown question is drawn on the camera picture (`ChannelCompositor.cardDrawing`) and the room's picture, which holds both, is not sent (`roomKeepsSecondFromCall`). The engine’s decisions (what counts now, the call’s picture, the choice forgotten as a room opens or closes) are `RoomSecondState` in `Store/RoomSecondCameraRules.swift`; `RoomSecondCameraWalkTests` walks them with the real `SecondCamera`, presses and beat. The tile’s take layer needs your camera on, not a picture from the first. `RoomSecondWatch` (same file, stepped each beat by `followRoomSecondCamera`): no row, tile or call picture until it has a picture; one that will not open is tried again every 4 s (`SecondCamera.quietFailures` keeps the tries out of the log), and the menu and Room settings say it can’t be used right now.
 A phone that left (day 27): `RoomVisit.followGonePhones` puts it out of the room's choice (second Off, first back to `roomCameraBeforePhone`) through `RoomChanger.press`, the beat says `roomPhoneSay` once, and `phonesWaited` (a short drop, a locked screen) keeps the screens quiet. See stage.md, `PhoneLeavingRules`.

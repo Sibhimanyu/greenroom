@@ -36,7 +36,7 @@ final class NotchStatusModel: ObservableObject {
     @Published var countdownLook: IslandCountdownLook?
     var recordedPicture: (() -> AnyView)?
     /// The last picture of the recording, for a saved clip.
-    var still: (() -> NSImage?)?
+    var still: ((IslandStill) -> AnyView?)?
     /// Where the black shape is, in the panel\u{2019}s own points from its top left: presses count only there.
     var shape = CGRect.zero
 }

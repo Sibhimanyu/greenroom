@@ -17,6 +17,8 @@ struct RoomsIslandWords: Equatable {
         var press: Press
         var destructive = false
         var chosen = false
+        var busy = false
+        var spoken: String? = nil
     }
     enum Style: Equatable {
         case message
@@ -33,8 +35,12 @@ struct RoomsIslandWords: Equatable {
     /// The first is the main button.
     var choices: [Choice] = []
     var style = Style.message
-    /// With the recorded picture beside it.
-    var still = false
+    var still: IslandStill? = nil
+    var note: String? = nil
+    var owed: String? = nil
+    var waiting = false
+    /// `IslandCard.stacked`.
+    var stacked = false
     /// Choices of one kind: they wrap under the words.
     var grid = false
 
@@ -73,9 +79,10 @@ struct RoomsIslandWords: Equatable {
             return RoomsIslandWords(title: card.title, detail: card.detail, symbol: card.symbol, tone: card.tone,
                                     choices: card.buttons.map {
                                         Choice(label: $0.label, press: .room($0.press), destructive: $0.destructive,
-                                               chosen: $0.chosen)
+                                               chosen: $0.chosen, busy: $0.busy, spoken: $0.spoken)
                                     },
-                                    still: card.still, grid: card.grid)
+                                    still: card.still, note: card.note, owed: card.owed,
+                                    waiting: card.waiting, stacked: card.stacked, grid: card.grid)
         }
     }
 }

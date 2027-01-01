@@ -20,6 +20,8 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     private let shareAudio: ZoomShareAudioSource
     /// The ring, the tap's lifecycle and the "Zoom asked" flag: one lock, Zoom-free, tested (R105.3).
     private let core = OwnSoundMicCore()
+    /// The shared sound at both ends, for the log (`SharedSoundReport`).
+    let meter = SharedSoundMeter()
     /// Everything else here (the sender, the tap, the lost handler, the failure count) is read and written from main, the tap's
     /// queues and Zoom's threads: only under this lock.
     private let lock = NSLock()
@@ -68,8 +70,8 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
 
     private func micBlock(_ samples: [Float], generation: Int) {
         guard core.isCurrent(generation) else { return }
-        let voice = voiceHeld ? [Float](repeating: 0, count: samples.count) : samples
-        guard var data = core.block(mic: voice, generation: generation) else { return }
+        guard let mixed = core.mixed(mic: samples, generation: generation, held: voiceHeld) else { return }
+        var data = mixed.data
         lock.lock(); let current = sender; lock.unlock()
         guard let current else { return }
         let length = UInt32(clamping: data.count)
@@ -78,6 +80,7 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
             return current.send(base, dataLength: length, sampleRate: 48_000, channel: ZoomSDKAudioChannel_Stereo)
         }
         guard result != ZoomSDKError_Success else {
+            meter.handed(mixed.share)
             lock.lock(); lastSent = ProcessInfo.processInfo.systemUptime; lock.unlock()
             return
         }

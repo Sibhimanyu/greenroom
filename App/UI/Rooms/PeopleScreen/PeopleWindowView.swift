@@ -121,14 +121,19 @@ struct PeoplePiece: View {
     }
 
     private func waits(_ knock: RoomKnock) -> some View {
-        Text("\(knock.name) is waiting").font(.rooms(.body, .semibold)).lineLimit(1)
+        Text(knock.problem ?? "\(knock.name) is waiting").font(.rooms(.body, .semibold)).lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func answers(_ knock: RoomKnock) -> some View {
         HStack(spacing: RoomsSpace.x2) {
-            MainButton("Let in", size: .small, spoken: "Let \(knock.name) in") { actions.letIn(knock.id) }
-            if !content.doorWaits {
-                QuietButton("Not now", size: .small, spoken: "Not now, \(knock.name)") { actions.notNow(knock.id) }
+            if knock.lettingIn {
+                RoomLettingInPill(name: knock.name)
+            } else {
+                MainButton("Let in", size: .small, spoken: "Let \(knock.name) in") { actions.letIn(knock.id) }
+                if !content.doorWaits {
+                    QuietButton("Not now", size: .small, spoken: "Not now, \(knock.name)") { actions.notNow(knock.id) }
+                }
             }
         }
         .fixedSize()

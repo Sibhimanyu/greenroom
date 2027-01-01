@@ -193,6 +193,10 @@ struct RoomKnock: Identifiable, Equatable {
     /// Someone who came with the helper code: the card asks which role, not "Let in".
     var helper: RoomKnockHelper? = nil
     var face: RoomFace? = nil
+    /// Written by `RoomLettingIn`: "Let in" was pressed and they are still at the door.
+    var lettingIn = false
+    /// Why the last "Let in" did not work.
+    var problem: String? = nil
 }
 
 extension RoomModel {

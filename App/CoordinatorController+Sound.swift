@@ -31,6 +31,7 @@ extension CoordinatorController {
         let router = SoundRouter(adapters: adapters, log: { [weak self] line in
             Task { @MainActor in self?.log(line) }
         })
+        if RoomsSurface.isOn { router.meter = zoomChatClient.ownSound.meter }
         soundTake = SoundTakeSettings(recordsMacSound: recordsMacSound)
         soundFeedFlowing = false
         soundVoicesDropped = false

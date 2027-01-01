@@ -307,7 +307,7 @@ extension LiveRoomStore {
 
     /// The first person at the door is on screen by name: on the bar, the People window or the room.
     private func knockInSight(_ m: RoomModel) -> Bool {
-        guard let knock = m.knocks.first(where: { $0.helper == nil }) else { return false }
+        guard let knock = m.knocks.first(where: { $0.helper == nil && !$0.lettingIn }) else { return false }
         // A click on the menu\u{2019}s "Let In <name>" has just read the name.
         if NSApp.currentEvent?.type == .leftMouseUp { return true }
         if m.isOut(.people) { return true }
@@ -373,6 +373,8 @@ extension LiveRoomStore {
         if stops || ends { controls.keyAsks.stop = sharingBar.isBar }
         let said = NSApp.isActive ? nil : RoomKeyRules.said(key, in: model)
         pressed()
+        // The next person\u{2019}s name has to be seen: a second press right behind does not let them in.
+        if key == .letIn { controls.doorShownAt = ProcessInfo.processInfo.systemUptime }
         // One question, one place: on the bar while you share, else in the room\u{2019}s window, brought forward.
         if (stops || ends) && !sharingBar.isBar && current?.sheet != nil && (page != .room || !roomIsInSight) { bringRoomForward() }
         if let said { sayOfTheKey(said) }

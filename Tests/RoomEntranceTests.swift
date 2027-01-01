@@ -231,7 +231,7 @@ import XCTest
         model.knocks = [knock("zoom:7", "Maya")]
         engine.gone = [7]
         actions.letIn("zoom:7")
-        XCTAssertEqual(words, "Couldn\u{2019}t let Maya in.")
+        XCTAssertEqual(words, "Maya couldn\u{2019}t be let in. Try again.")
         XCTAssertEqual(model.knocks.map(\.id), ["zoom:7"])
     }
 

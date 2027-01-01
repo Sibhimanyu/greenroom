@@ -101,7 +101,7 @@ enum RoomShareChoice: Equatable {
     }
 }
 
-/// The one card over the picture.
+/// The one card, on the island (`RoomIslandRules.share`).
 struct RoomShareCard: Equatable {
     /// What a small still could show.
     enum Subject: Equatable { case screen(String), window(String), whiteboard }
@@ -117,7 +117,7 @@ struct RoomShareCard: Equatable {
     /// The room records by itself and has not started: it waits for this answer.
     var owes = false
 
-    /// Where the card is not on screen (another page, a closed window, the menu bar).
+    /// The menu bar\u{2019}s row (`RoomShareMenu`).
     var pill: String {
         let words = title == RoomShareAsk.recordTitle ? title : RoomShareAsk.question
         return owes ? "\(words) Not recording yet" : words

@@ -1,10 +1,10 @@
-// "Share your screen?" over the room\u{2019}s picture, on sample data. The still is a drawn stand-in: no capture.
+// The room while "Share your screen?" is asked (on the island, so the room has no card), "is back" and the settings,
+// on sample data.
 import SwiftUI
 
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    RoomShareStills.live = { _ in AnyView(SampleSlide(scale: 0.2)) }
     let builtIn = RoomShareDisplay(id: "in", name: "Built-in display", isMain: true)
     let keynote = RoomWindowChoice(id: "7", app: "Keynote", title: "Quarterly review", appID: "k")
     let facts = RoomShareFacts(displays: [builtIn], windows: [keynote])

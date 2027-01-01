@@ -23,7 +23,9 @@ extension RoomEntrance {
             return
         }
         // The call\u{2019}s own are asked about until this Mac is in it.
-        let notYet = call ? [] : m.knocks.filter { $0.id.hasPrefix("zoom:") }
+        // Those the host is letting in already are not asked for again.
+        let byHand = { (knock: RoomKnock) in self.visit.state.lettingIn.has(knock.id) }
+        let notYet = m.knocks.filter { !call && $0.id.hasPrefix("zoom:") || byHand($0) }
         let notYetIDs = Set(notYet.map(\.id))
         m.knocks.removeAll { notYetIDs.contains($0.id) }
         var waiting = m.waiting.filter { !notYetIDs.contains($0.id) }

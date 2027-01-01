@@ -61,7 +61,7 @@ struct RoomPeopleScreenContent: Equatable {
                 line.canAsk = false
                 return line
             },
-            door: m.knocks.first ?? m.waiting.first, doorWaits: m.knocks.isEmpty, doors: RoomLetAll.list(m.knocks),
+            door: m.knocks.first { !$0.lettingIn } ?? m.knocks.first ?? m.waiting.first, doorWaits: m.knocks.isEmpty, doors: RoomLetAll.list(m.knocks),
             comesStraightIn: m.room.autoAdmit == true)
     }
 

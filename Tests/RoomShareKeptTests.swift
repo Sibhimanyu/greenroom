@@ -106,9 +106,12 @@ final class RoomShareKeptTests: XCTestCase {
     }
 
     func testNoButtonOfTheCardIsPressedByReturnFromSomewhereElse() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("App/UI/Rooms/Room/RoomShareAskCard.swift")
-        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains(".defaultAction"))
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for path in ["App/UI/RoomsIslandView.swift", "App/UI/Rooms/Room/RoomShareEscape.swift"] {
+            let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+            XCTAssertFalse(source.contains(".defaultAction"), path)
+            XCTAssertFalse(source.contains(".keyboardShortcut(.return"), path)
+        }
     }
 
     // MARK: What a yes does
@@ -280,7 +283,7 @@ final class RoomShareKeptTests: XCTestCase {
         var m = try XCTUnwrap(SampleRoomStore(state: "room-remote-people").current)
         m.knocks = []
         m.shareAsk = ask(screen).card(facts)
-        XCTAssertEqual(m.asking, .share)
+        XCTAssertTrue(m.asksShare)
     }
 
     func testTheMenuBarHasARowForAnUnansweredCard() {

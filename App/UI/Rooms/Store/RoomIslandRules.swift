@@ -44,6 +44,7 @@ enum RoomIslandRules {
                                       buttons: [.init(label: RoomIslandSaid.ok, press: .closeMirrored)]))
             }
         }
+        if let ask = m.shareAsk { out.append(share(ask)) }
         if let name = m.laptopAsking {
             out.append(IslandCard(key: "laptop|\(name)", title: RoomLaptopWords.sharing(name), symbol: "laptopcomputer",
                                   tone: .attention,
@@ -88,6 +89,19 @@ enum RoomIslandRules {
         // A message with something to do about it, which the room does not take back by itself.
         if let toast = m.toast, !toast.passes, toast.button != RoomIslandSaid.ok { out.append(card(toast)) }
         return out
+    }
+
+    /// "Share your screen?" as the room opens: what would be shared and its still, and every answer, the main one
+    /// filled. No key presses them.
+    static func share(_ card: RoomShareCard) -> IslandCard {
+        let answers = (card.main.map { [$0] } ?? []) + card.others
+        let owed = card.owes ? RoomShareAsk.notStarted : nil
+        return IslandCard(key: ["share", card.title, card.what, card.note ?? "", owed ?? ""].joined(separator: "|"),
+                          title: card.title, detail: card.what.isEmpty ? nil : card.what,
+                          symbol: VisibilitySymbol.share.name, tone: .attention,
+                          buttons: answers.map { .init(label: $0.title, press: .share($0), chosen: $0 == card.main) },
+                          still: card.what.isEmpty ? nil : card.subject.map { .share($0) }, note: card.note,
+                          owed: owed, waiting: card.waiting, stacked: true)
     }
 
     /// The display just plugged in: "Show it" for one this room has met, else what it can be. The same words, rules
@@ -196,8 +210,10 @@ enum RoomIslandRules {
 
     /// The card at the door: one by name, or several at once; nil with nobody waiting.
     static func door(_ knocks: [RoomKnock]) -> IslandCard? {
-        guard let first = knocks.first else { return nil }
-        if let several = RoomLetAll.list(knocks) {
+        // Somebody being let in does not hold up the next.
+        let asking = knocks.filter { !$0.lettingIn }
+        guard let first = asking.first else { return lettingIn(knocks) }
+        if let several = RoomLetAll.list(asking) {
             var buttons: [IslandCard.Button] = []
             // Every name is seen before one press lets them all in.
             if RoomLetAll.namesEveryone(several.count) {
@@ -205,8 +221,9 @@ enum RoomIslandRules {
             }
             buttons.append(.init(label: RoomIslandSaid.seeWho, press: .seeDoor))
             return IslandCard(key: "door|" + several.map(\.id).joined(separator: ","),
-                              title: RoomLetAll.words(several.map(\.name)), symbol: "person.2.fill", tone: .attention,
-                              buttons: buttons)
+                              title: RoomLetAll.words(several.map(\.name)),
+                              detail: RoomLetAll.said(failed: several.filter { $0.problem != nil }.map(\.name)),
+                              symbol: "person.2.fill", tone: .attention, buttons: buttons)
         }
         if let helper = first.helper {
             let roles = helper.roles.map { IslandCard.Button(label: $0.word, press: .letHelper(first.id, role: $0.rawValue)) }
@@ -216,9 +233,22 @@ enum RoomIslandRules {
                               buttons: roles + [.init(label: RoomIslandSaid.notNow, press: .notNow(first.id))])
         }
         return IslandCard(key: "door|\(first.id)", title: "\(first.name) is here",
-                          detail: first.detail.isEmpty ? nil : first.detail, symbol: "person.fill", tone: .attention,
+                          detail: first.problem ?? (first.detail.isEmpty ? nil : first.detail), symbol: "person.fill",
+                          tone: .attention,
                           buttons: [.init(label: RoomIslandSaid.letIn, press: .letIn(first.id)),
                                     .init(label: RoomIslandSaid.notNow, press: .notNow(first.id))])
+    }
+
+    /// Everyone at the door is on their way in: said, with nothing to press.
+    private static func lettingIn(_ knocks: [RoomKnock]) -> IslandCard? {
+        guard let first = knocks.first else { return nil }
+        let ids = knocks.map(\.id), names = knocks.map(\.name), several = knocks.count > 1
+        let said = several ? RoomLetAll.count(names) : first.name
+        return IslandCard(key: "door|" + ids.joined(separator: ","),
+                          title: several ? RoomLetAll.words(names) : "\(first.name) is here",
+                          symbol: several ? "person.2.fill" : "person.fill", tone: .attention,
+                          buttons: [.init(label: RoomLettingIn.button, press: several ? .letAll(ids) : .letIn(first.id),
+                                          busy: true, spoken: RoomLettingIn.spoken(said))])
     }
 
     private static func card(_ problem: RoomProblem, urgent: Bool) -> IslandCard {
@@ -252,7 +282,7 @@ enum RoomIslandRules {
         let news = toast.passes || buttons.isEmpty
         let seconds: TimeInterval = toast.still ? 5 : !buttons.isEmpty ? 6 : toast.text.count > 46 ? 4 : 3
         return IslandCard(key: "toast|\(toast.text)|\(toast.button)", title: toast.text,
-                          symbol: toast.still ? "film" : "info.circle.fill", buttons: buttons, still: toast.still,
+                          symbol: toast.still ? "film" : "info.circle.fill", buttons: buttons, still: toast.still ? .recorded : nil,
                           seconds: news ? seconds : nil, after: news && buttons.isEmpty ? .toast : nil)
     }
 }
@@ -263,8 +293,8 @@ extension RoomProblem {
 }
 
 /// Which card is up, and whose turn it is in the whole room (`RoomAskingQueue`): the island shows the one question
-/// whose turn it is. News waits while anything is asked, here or over the picture, and is then told if it is still
-/// true and not old. "Text may look blurry" comes after everything.
+/// whose turn it is, "Share your screen?" among them. News waits while anything is asked, and is then told if it is
+/// still true and not old. "Text may look blurry" comes after everything.
 struct RoomIslandDesk {
     static let stale: TimeInterval = 20
     /// How much longer news stays while VoiceOver reads it.
@@ -281,7 +311,7 @@ struct RoomIslandDesk {
     /// Whose turn it is; the store puts it on the model.
     private(set) var turn = RoomTurn.nothing
     private var waits: [IslandCard] = []
-    /// Something is asked, here or over the picture, up or about to be.
+    /// Something is asked, up or about to be.
     private var asked = false
     private var quietSince: TimeInterval?
     /// A dialog or a sheet is open in the room\u{2019}s window.
@@ -336,12 +366,12 @@ struct RoomIslandDesk {
     /// Whose turn it is now, and what that leaves of the news.
     private mutating func settle(at now: TimeInterval) {
         guard let m = last else { return }
-        let share = m.shareAsk != nil
-        turn = queue.take(standing.map { RoomQuestionWaiting(key: $0.key, urgent: $0.urgent) }, share: share,
+        turn = queue.take(standing.map { RoomQuestionWaiting(key: $0.key, urgent: $0.urgent) },
                           countingDown: m.countdown != nil, roomUp: m.phase != .opening,
                           displaysRead: m.audience?.displaysRead == true, at: now)
         if case .island(let key) = turn { waits = standing.filter { $0.key == key } } else { waits = [] }
-        asked = !standing.isEmpty || (share && m.countdown == nil)
+        // On the count down the share is not asked, and holds nothing back.
+        asked = standing.contains { m.countdown == nil || !RoomQuestionWaiting(key: $0.key).isShare }
         let busy = asked || dialog || m.sheet != nil || m.confirm != nil || m.windowChooser != nil
         quietSince = busy || m.phase == .opening || !queue.opened ? nil : quietSince ?? now
         if let up = passing {

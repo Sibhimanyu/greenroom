@@ -1,6 +1,6 @@
 import XCTest
 
-/// One thing asks at a time in the whole room: the share over the picture, and the island\u{2019}s questions and news.
+/// One thing asks at a time in the whole room, all of it on the island: "Share your screen?" too, and the news.
 final class RoomAskingRulesTests: XCTestCase {
     private let office = SavedRoom(name: "Office")
     private let maya = RoomKnock(id: "maya", name: "Maya Raman", detail: "")
@@ -38,11 +38,80 @@ final class RoomAskingRulesTests: XCTestCase {
         }
     }
 
+    /// The key of the card up; "share" for "Share your screen?".
     private func up(_ desk: RoomIslandDesk) -> String {
-        switch desk.turn {
-        case .share: return desk.card.map { "share+\($0.key)" } ?? "share"
-        default: return desk.card?.key ?? ""
-        }
+        let key = desk.card?.key ?? ""
+        return key.hasPrefix("share|") ? "share" : key
+    }
+
+    // MARK: The card
+
+    private func card(_ change: (inout RoomShareCard) -> Void = { _ in }) -> IslandCard {
+        var card = RoomShareCard(title: RoomShareAsk.withRecording, what: "Keynote: Quarterly review", subject: .window("7"),
+                                 main: .start, others: [.recordWithout, .notNow], owes: true)
+        change(&card)
+        return RoomIslandRules.share(card)
+    }
+
+    func testTheShareCardSaysEverythingAndEveryAnswerWithTheMainOneFilled() {
+        let made = card()
+        XCTAssertEqual(made.title, RoomShareAsk.withRecording)
+        XCTAssertEqual(made.detail, "Keynote: Quarterly review")
+        XCTAssertEqual(made.still, .share(.window("7")))
+        XCTAssertEqual(made.owed, RoomShareAsk.notStarted)
+        XCTAssertNil(made.note)
+        XCTAssertTrue(made.stacked)
+        XCTAssertEqual(made.buttons.map(\.label), ["Start", "Record without sharing", "Not now"])
+        XCTAssertEqual(made.buttons.map(\.press), [.share(.start), .share(.recordWithout), .share(.notNow)])
+        XCTAssertEqual(made.buttons.map(\.chosen), [true, false, false])
+        XCTAssertNil(made.seconds, "it stays until it is answered")
+        XCTAssertFalse(made.urgent)
+        let words = RoomsIslandWords.from(.room(made))
+        XCTAssertEqual(words?.detail, "Keynote: Quarterly review")
+        XCTAssertEqual(words?.owed, RoomShareAsk.notStarted)
+        XCTAssertEqual(words?.still, .share(.window("7")))
+        XCTAssertEqual(words?.choices.map(\.press), [.room(.share(.start)), .room(.share(.recordWithout)), .room(.share(.notNow))])
+    }
+
+    func testAWaitingShareCardHasNoFilledButtonAndANotedOneSaysWhy() {
+        let waiting = card { $0 = RoomShareCard(title: RoomShareAsk.waitingTitle, others: [.recordWithout, .notNow], waiting: true) }
+        XCTAssertTrue(waiting.waiting)
+        XCTAssertNil(waiting.detail)
+        XCTAssertNil(waiting.still)
+        XCTAssertEqual(waiting.buttons.map(\.chosen), [false, false])
+        XCTAssertEqual(card { $0.note = "Keynote is not open." }.note, "Keynote is not open.")
+        XCTAssertNotEqual(waiting.key, card().key)
+    }
+
+    func testTheShareIsOneOfTheIslandsQuestionsAfterTheDisplaysAndBeforeTheRest() {
+        var m = read(opening(), display("a"))
+        m.knocks = [maya]
+        m.laptopAsking = "Ravi"
+        let keys = RoomIslandRules.standing(m).map { String($0.key.prefix { $0 != "|" }) }
+        XCTAssertEqual(keys, ["door", "display", "share", "laptop"])
+    }
+
+    func testTheRoomSaysTheShareIsAskedOnlyInItsTurn() {
+        var m = opening()
+        XCTAssertTrue(m.asksShare, "before the queue has looked")
+        m.turn = .nothing
+        XCTAssertFalse(m.asksShare)
+        m.turn = .island("door|maya")
+        XCTAssertFalse(m.asksShare)
+        m.turn = .island(RoomIslandRules.share(m.shareAsk!).key)
+        XCTAssertTrue(m.asksShare)
+        m.countdown = 3
+        XCTAssertFalse(m.asksShare)
+    }
+
+    /// The count down is its own card; a share that waits behind it holds back no news the island held before.
+    func testTheRecordingIsSaidWhileTheShareWaits() {
+        var desk = RoomIslandDesk()
+        var m = read(opening())
+        desk.take(m, at: 0)
+        m.recording = RoomTake(seconds: 0)
+        desk.take(m, at: 1)
+        XCTAssertEqual(desk.card?.title, RoomIslandSaid.recording)
     }
 
     // MARK: As the room opens
@@ -56,14 +125,14 @@ final class RoomAskingRulesTests: XCTestCase {
         desk.take(m, at: 0.5)
         XCTAssertEqual(up(desk), "display|a|choose")
         m.turn = desk.turn
-        XCTAssertNil(m.asking)
+        XCTAssertFalse(m.asksShare)
         m = read(m)
         desk.take(m, at: 2)
         XCTAssertEqual(up(desk), "", "a moment between two questions")
         run(&desk, from: 2.2, to: 2.6)
         XCTAssertEqual(up(desk), "share")
         m.turn = desk.turn
-        XCTAssertEqual(m.asking, .share)
+        XCTAssertTrue(m.asksShare)
     }
 
     /// The share\u{2019}s card is made first; the displays come after.

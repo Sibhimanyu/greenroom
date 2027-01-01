@@ -20,15 +20,6 @@ MainActor.assumeIsolated {
     }
 
     let actions = room.actions
-    let wide = CGSize(width: 900, height: 90)
-    let cards = [("i-share", RoomShareCard(title: RoomShareAsk.question, what: "Keynote", main: .share, others: [.notNow])),
-                 ("i-share-record", RoomShareCard(title: RoomShareAsk.withRecording, what: "Keynote", main: .start,
-                                                  others: [.recordWithout, .notNow])),
-                 ("i-share-failed", RoomShareCard(title: RoomShareAsk.failedTitle, main: .recordWithout, others: [.notNow]))]
-    for (name, card) in cards {
-        write(name, AnyView(RoomShareAskCard(card: card) { _ in }), CGSize(width: 460, height: 300))
-    }
-
     let folded = SampleRoomStore(state: "displays-you-share-your-screen")
     if let base = folded.current {
         @MainActor func bar(_ name: String, _ change: (inout RoomModel) -> Void) {

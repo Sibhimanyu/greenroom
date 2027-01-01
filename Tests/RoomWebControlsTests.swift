@@ -258,7 +258,7 @@ import XCTest
     }
 
     func testAPressThatFailedAnswersWithTheMacsWords() {
-        let letIn = "Couldn\u{2019}t let Ravi in."
+        let letIn = "Ravi couldn\u{2019}t be let in. Try again."
         XCTAssertEqual(outcome(.door(allow: true, ids: ["zoom:8"]), said(letIn)), .refused(letIn))
         XCTAssertEqual(outcome(.door(allow: true, ids: ["zoom:8", "direct:z"]), said(letIn)), .refused(letIn))
         XCTAssertEqual(outcome(.muteEveryone, said("Everyone couldn\u{2019}t be muted.")), .refused("Everyone couldn\u{2019}t be muted."))
@@ -301,9 +301,9 @@ import XCTest
         later.pressed(.shareStart("s"), before: m, outcome: .refused("no"), at: 800)
         XCTAssertNil(later.follow(failed, at: 801), "already answered")
         var door = m
-        said("Couldn\u{2019}t let Sam in.")(&door)
+        said("Sam couldn\u{2019}t be let in. Try again.")(&door)
         later.pressed(.door(allow: true, ids: []), before: m, outcome: .done, at: 900)
-        XCTAssertEqual(later.follow(door, at: 901), "Couldn\u{2019}t let Sam in.")
+        XCTAssertEqual(later.follow(door, at: 901), "Sam couldn\u{2019}t be let in. Try again.")
     }
 
     func testEveryShortMessageIsCounted() {

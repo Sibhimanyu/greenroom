@@ -80,8 +80,6 @@ struct SharingBar: View {
                 }
             } else if model.reactCardOpen {
                 RoomBarKept(over: overhang, above: smile.map { ($0, column) }) { RoomReactCard(actions: inBar) }
-            } else if model.asking == .share, let ask = model.shareAsk {
-                RoomBarKept(over: overhang) { shareCard(ask, inBar) }
             }
             // Step 20 C: a message came while you share; pressing opens chat in its own window. Its words only:
             // the count is on the Chat button.
@@ -90,6 +88,7 @@ struct SharingBar: View {
             }
             if !opensDown { pill(inBar) }
         }
+        .roomsShareEscape(model, actions)
         .coordinateSpace(name: RoomSmileSpot.space)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { column = $0 }
         .onPreferenceChange(RoomSmileSpot.self) { smile = $0 }
@@ -114,13 +113,5 @@ struct SharingBar: View {
     /// First on the bar.
     private var open: some View {
         RoomBarEndButton(icon: RoomsSymbol.open, spoken: "Open the room", tipsBelow: opensDown, action: actions.unfold)
-    }
-
-    /// The room\u{2019}s opening question, the same card as over the picture. Its window list is in the room.
-    private func shareCard(_ ask: RoomShareCard, _ actions: RoomActions) -> some View {
-        RoomShareAskCard(card: ask, escapes: model.cardTakesEscape) { choice in
-            if choice == .chooseWindow { self.actions.unfold() }
-            actions.shareAsk(choice)
-        }
     }
 }

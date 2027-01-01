@@ -32,6 +32,8 @@ final class SoundRouter {
     private var table: [SoundRoutes.Source: [SoundRoutes.Sink]] = [:]
     private(set) var facts = SoundRoutes.Facts()
     private var unmixableLogged = false
+    /// Counts your shared sound as it is captured, routed or not (`SharedSoundReport`). Set before sound arrives.
+    var meter: SharedSoundMeter?
     private let adapters: [SoundRoutes.Sink: SoundSinkAdapter]
     private let log: (String) -> Void
 

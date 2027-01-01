@@ -289,6 +289,7 @@ extension CoordinatorController {
         }
         if step.state != roomMicOff { roomMicOff = step.state }
         if step.back != roomMicReturn { roomMicReturn = step.back }
+        followRoomSharedSound(onAudio: onCallAudio, now: now)
         noteSharedSoundOut()
         // Not confirmed yet: looked at again as soon as the swap is due, not on the next half second.
         if step.ask && !step.hold {
@@ -333,6 +334,8 @@ extension CoordinatorController {
         roomSoundRetryTask = nil
         roomSoundRetry = RoomRetry()
         roomSoundTries = RoomSoundTries()
+        roomSoundReport = SharedSoundReport()
+        _ = zoomChatClient.ownSound.meter.take()
         roomSharedSoundOut = false
         roomSharedSoundStopped = false
         roomGuestsCannotHear = false

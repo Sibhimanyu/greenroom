@@ -27,6 +27,9 @@ extension LiveRoomStore {
     func makeEntrance() -> RoomEntrance {
         let made = RoomEntrance(engine: coordinator, visit: visit)
         made.redraw = { [weak self] in self?.sync() }
+        made.lookAgain = { [weak self] after in
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in self?.sync() }
+        }
         made.shown = { [weak self] in self?.current }
         made.accountReady = { [weak self] in self?.coordinator.roomZoomReady ?? false }
         made.online = { NetworkPathWatch.shared.isOnline }

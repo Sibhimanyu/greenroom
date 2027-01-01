@@ -116,7 +116,41 @@ struct RoomsIslandView: View {
     // MARK: A message
 
     @ViewBuilder private func message(_ words: RoomsIslandWords) -> some View {
-        if words.grid { grid(words) } else { line(words) }
+        if words.stacked { stacked(words) } else if words.grid { grid(words) } else { line(words) }
+    }
+
+    /// The picture and all the words, then every answer under them.
+    private func stacked(_ words: RoomsIslandWords) -> some View {
+        VStack(alignment: .leading, spacing: RoomsSpace.x3) {
+            HStack(alignment: .top, spacing: RoomsSpace.x3) {
+                if let still = words.still, let view = model.still?(still) {
+                    // One box, whatever the screen\u{2019}s shape: the still fits inside it.
+                    view.frame(width: 128, height: 80)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.islandButton))
+                        .accessibilityHidden(true)
+                } else {
+                    mark(words)
+                }
+                text(words, lines: nil).frame(maxWidth: .infinity, alignment: .leading)
+                if words.waiting { ProgressView().controlSize(.small).accessibilityHidden(true) }
+            }
+            // At the right where they fit in one row; else they wrap.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RoomsSpace.x2) {
+                    Spacer(minLength: 0)
+                    answers(words)
+                }
+                IslandFlow(spacing: RoomsSpace.x2) { answers(words) }
+            }
+        }
+        .padding(.vertical, RoomsSpace.x1)
+    }
+
+    private func answers(_ words: RoomsIslandWords) -> some View {
+        ForEach(Array(words.choices.enumerated()), id: \.offset) { _, choice in
+            button(choice, main: choice.chosen)
+        }
     }
 
     /// The words, then every choice under them, wrapping.
@@ -172,9 +206,8 @@ struct RoomsIslandView: View {
     }
 
     @ViewBuilder private func mark(_ words: RoomsIslandWords) -> some View {
-        if words.still, let image = model.still?() {
-            Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                .frame(width: 52, height: 30)
+        if words.still == .recorded, let view = model.still?(.recorded) {
+            view.frame(width: 52, height: 30)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityHidden(true)
         } else {
@@ -201,7 +234,15 @@ struct RoomsIslandView: View {
                 .foregroundStyle(words.tone == .problem ? Brand.honey : Brand.onAct)
                 .lineLimit(lines)
             if let detail = words.detail, !detail.isEmpty {
-                Text(detail).font(.rooms(.small)).foregroundStyle(Brand.islandMuted).lineLimit(lines)
+                // A long window\u{2019}s name: two lines, cut in the middle.
+                Text(detail).font(.rooms(.small)).foregroundStyle(Brand.islandMuted)
+                    .lineLimit(words.stacked ? 2 : lines).truncationMode(words.stacked ? .middle : .tail)
+            }
+            if let note = words.note {
+                Text(note).font(.rooms(.small)).foregroundStyle(Brand.islandMuted).lineLimit(lines)
+            }
+            if let owed = words.owed {
+                Text(owed).font(.rooms(.small, weight: 600)).foregroundStyle(Brand.onAct).lineLimit(lines)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -217,18 +258,34 @@ struct RoomsIslandView: View {
         .fixedSize()
     }
 
-    private func button(_ choice: RoomsIslandWords.Choice, main: Bool) -> some View {
-        Button { press(choice.press) } label: {
-            Text(choice.label)
-                .font(.rooms(.small, weight: 600))
-                .lineLimit(1)
-                .foregroundStyle(choice.destructive || !main ? Brand.onAct : Brand.ink)
-                .padding(.horizontal, RoomsSpace.x3)
-                .frame(height: 28)
-                .background(choice.destructive ? Brand.red : (main ? Brand.onAct : Brand.islandButton), in: Capsule())
-                .contentShape(Capsule())
+    @ViewBuilder private func button(_ choice: RoomsIslandWords.Choice, main: Bool) -> some View {
+        if choice.busy {
+            // Not a button: there is nothing to press until it is done.
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                pillWords(choice.label)
+            }
+            .foregroundStyle(Brand.islandMuted)
+            .padding(.horizontal, RoomsSpace.x3)
+            .frame(height: 28)
+            .background(Brand.islandButton, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(choice.spoken ?? choice.label)
+        } else {
+            Button { press(choice.press) } label: {
+                pillWords(choice.label)
+                    .foregroundStyle(choice.destructive || !main ? Brand.onAct : Brand.ink)
+                    .padding(.horizontal, RoomsSpace.x3)
+                    .frame(height: 28)
+                    .background(choice.destructive ? Brand.red : (main ? Brand.onAct : Brand.islandButton), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(IslandPressStyle(reduceMotion: model.reduceMotion))
         }
-        .buttonStyle(.plain)
+    }
+
+    private func pillWords(_ words: String) -> some View {
+        Text(words).font(.rooms(.small, weight: 600)).lineLimit(1)
     }
 
     // MARK: The count down
@@ -293,6 +350,18 @@ struct RoomsIslandView: View {
         case .room(let press):
             if case .room(let card) = model.content { model.onRoomPress?(card.key, press) }
         }
+    }
+}
+
+/// Down under the pointer, so a press is seen to have landed (`RoomsPillStyle`\u{2019}s look, deeper on black).
+struct IslandPressStyle: ButtonStyle {
+    var reduceMotion = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 

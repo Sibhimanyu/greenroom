@@ -244,7 +244,7 @@ struct RoomModel: Equatable {
     var layoutPanel: RoomRecordingView? = nil
     /// "Share your screen?", as the room opens.
     var shareAsk: RoomShareCard? = nil
-    /// Which question is up in the whole room (`RoomAskingQueue`); nil before the store has asked.
+    /// Which question is up on the island, for the whole room (`RoomAskingQueue`); nil before the store has asked.
     var turn: RoomTurn? = nil
     /// The call\u{2019}s video is small and One picture is on: said on the island after every question.
     var pictureBlurry = false

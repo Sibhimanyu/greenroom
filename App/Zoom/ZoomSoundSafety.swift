@@ -211,13 +211,20 @@ final class OwnSoundMicCore {
 
     /// One block of the microphone (from the tap of `generation`) with the shared sound added, as the bytes to send. Nil when
     /// the tap is stale, Zoom has not asked for the microphone, or there is nothing to send.
-    func block(mic: [Float], generation g: Int) -> Data? {
+    /// `held`: a room's Mute. Your part is silence; the shared sound goes on.
+    func block(mic: [Float], generation g: Int, held: Bool = false) -> Data? {
+        mixed(mic: mic, generation: g, held: held)?.data
+    }
+
+    /// The same, with the shared sound that went into it.
+    func mixed(mic: [Float], generation g: Int, held: Bool = false) -> (data: Data, share: [Float])? {
         lock.lock()
         guard lifecycle.isCurrent(g), sending else { lock.unlock(); return nil }
         let share = ring.pop(mic.count)
         lock.unlock()
-        let data = OwnSharedSoundRules.int16Bytes(ShareDeliveryRules.mix(mic: mic, share: share))
-        return data.isEmpty ? nil : data
+        let voice = held ? [Float](repeating: 0, count: mic.count) : mic
+        let data = OwnSharedSoundRules.int16Bytes(ShareDeliveryRules.mix(mic: voice, share: share))
+        return data.isEmpty ? nil : (data, share)
     }
 
     func isCurrent(_ g: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return lifecycle.isCurrent(g) }

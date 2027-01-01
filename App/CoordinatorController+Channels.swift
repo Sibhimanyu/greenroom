@@ -177,7 +177,7 @@ extension CoordinatorController {
     /// R69.5: the owner's shared sound goes one way, decided by `SoundRoutes` and applied by the sound router. In my video: into
     /// the microphone Zoom gets (its own microphone is replaced only once ours is running); as a share: Zoom's share audio; the
     /// recording keeps its copy either way. This part only brings the microphone route up or down to match.
-    private func syncSharedSound(_ state: ShareDeliveryRules.State) {
+    func syncSharedSound(_ state: ShareDeliveryRules.State) {
         let running: Bool
         if case .running = shareChannelState { running = true } else { running = false }
         let wanted = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
@@ -284,6 +284,7 @@ extension CoordinatorController {
         roomSoundRetryTask = nil
         roomSoundRetry = RoomRetry()
         roomSoundTries = RoomSoundTries()
+        roomSoundReport.startOver()
     }
 
     /// "Try again" on the line that says they can't hear what you're sharing, once the tries are used up.
@@ -297,9 +298,9 @@ extension CoordinatorController {
     /// The room's one line about it: tried and still out, or the call would not take ours while you are muted.
     func noteSharedSoundOut() {
         let out = roomSoundRetry.out || zoomChatClient.soundMute.distrusted || roomSoundTries.out
-            || (!RoomsSurface.isOn && zoomChatClient.sharedSoundMicGaveUp)
+            || roomSoundReport.stuck || (!RoomsSurface.isOn && zoomChatClient.sharedSoundMicGaveUp)
         if out != roomSharedSoundOut { roomSharedSoundOut = out }
-        let spent = roomSoundTries.usedUp && roomSoundTries.out
+        let spent = roomSoundTries.usedUp && roomSoundTries.out || roomSoundReport.spent
         if spent != roomSharedSoundStopped { roomSharedSoundStopped = spent }
     }
 

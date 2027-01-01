@@ -20,11 +20,19 @@ enum IslandCardPress: Equatable {
     /// The plugged-in display\u{2019}s question (by the display\u{2019}s id; `role` is `RoomScreenRole.word`).
     case displayShow(String, role: String), displayPick(String), displayNotNow(String), displayLater(String)
     case closeMirrored, seeDisplays
+    /// An answer to "Share your screen?".
+    case share(RoomShareChoice)
 }
 
 enum IslandTone: Equatable {
     /// News; something that wants you (honey); the recording (red); something wrong (honey).
     case plain, attention, record, problem
+}
+
+/// The small picture beside a card\u{2019}s words: what is being recorded, or what would be shared.
+enum IslandStill: Equatable {
+    case recorded
+    case share(RoomShareCard.Subject)
 }
 
 struct IslandCard: Equatable {
@@ -33,8 +41,11 @@ struct IslandCard: Equatable {
         var press: IslandCardPress
         /// Red: it removes or stops something.
         var destructive = false
-        /// In a grid, the one drawn white: the screen it has now.
+        /// In a grid or a stacked card, the one drawn white: the screen it has now, the main answer.
         var chosen = false
+        /// A spinner and no press; `spoken` is what VoiceOver says of it.
+        var busy = false
+        var spoken: String? = nil
     }
 
     /// The same for as long as it says the same thing.
@@ -45,8 +56,13 @@ struct IslandCard: Equatable {
     var tone = IslandTone.plain
     /// The first is the main one.
     var buttons: [Button] = []
-    /// With the recorded picture beside it.
-    var still = false
+    var still: IslandStill? = nil
+    /// A line under the detail, and one under that which says something has not happened yet.
+    var note: String? = nil
+    var owed: String? = nil
+    var waiting = false
+    /// A bigger picture beside all the words, every answer under them, none main unless `chosen`.
+    var stacked = false
     /// Before everything, the count down too.
     var urgent = false
     /// Choices of one kind: they wrap under the words, and none is the main one unless `chosen`.

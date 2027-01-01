@@ -33,6 +33,7 @@ struct RoomView<Picture: View, Card: View, Bar: View>: View {
             .padding(.horizontal, RoomsLayout.edge)
             .padding(.bottom, RoomsLayout.edge)
         }
+        .roomsShareEscape(model, actions)
     }
 
     /// The picture, the card beside it, and the controls. In a narrow window the controls stay in the middle of the
@@ -68,12 +69,6 @@ struct RoomView<Picture: View, Card: View, Bar: View>: View {
     /// Anything but your own camera alone ends above the controls.
     private var stage: some View {
         RoomPicture(model: model, actions: actions, barRoom: barRoom, picture: picture)
-            .overlay {
-                if model.asking == .share, let ask = model.shareAsk, model.sheet == nil {
-                    RoomShareAskCard(card: ask, escapes: model.cardTakesEscape, press: actions.shareAsk)
-                        .padding(RoomsSpace.x4).padding(.bottom, model.showsControls ? barRoom : 0)
-                }
-            }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: model.pictureClearsBar)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
@@ -98,12 +93,12 @@ struct RoomElsewhereRow: View {
             HStack(spacing: 0) {
                 gap.frame(maxWidth: .infinity)
                 gap.frame(width: Self.segments)
-                pills.frame(maxWidth: .infinity, alignment: .trailing)
+                takeAndChat.frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(height: RoomsLayout.titleBar)
             .padding(.horizontal, Self.account)
         } else {
-            pills
+            takeAndChat
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .frame(height: RoomsLayout.titleBar)
                 .padding(.leading, Self.back)
@@ -112,35 +107,6 @@ struct RoomElsewhereRow: View {
     }
 
     private var gap: some View { Color.clear.frame(height: 1).allowsHitTesting(false) }
-
-    /// The first that fits: the fuller words come before the message pill.
-    @ViewBuilder private var pills: some View {
-        if let ask = model.shareAsk {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: RoomsSpace.x2) { sharePill(ask); takeAndChat }
-                sharePill(ask)
-            }
-        } else {
-            takeAndChat
-        }
-    }
-
-    /// The room\u{2019}s unanswered question; a press brings its card.
-    private func sharePill(_ ask: RoomShareCard) -> some View {
-        Button(action: actions.showRoom) {
-            HStack(spacing: RoomsSpace.x2) {
-                RoomsIcon(RoomsSymbol.screen, small: true)
-                Text(ask.pill).font(.rooms(.small, .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 15)
-            .padding(.vertical, RoomsSpace.x1)
-            .frame(minHeight: 36)
-            .background(Capsule().fill(Brand.surface).shadow(color: Brand.shadow, radius: 16, y: 6))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(ask.pill). Back to the room")
-    }
 
     @ViewBuilder private var takeAndChat: some View {
         let take = model.takePill

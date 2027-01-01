@@ -109,5 +109,5 @@ struct RoomShareAgain: Equatable {
 
 extension RoomModel {
     /// The last in line: after the door, "Share your screen?" and a new screen\u{2019}s question, never on the count down.
-    static func saysAgain(asking: RoomAsking?, countdown: Int?) -> Bool { asking == nil && countdown == nil }
+    static func saysAgain(asksShare: Bool, countdown: Int?) -> Bool { !asksShare && countdown == nil }
 }

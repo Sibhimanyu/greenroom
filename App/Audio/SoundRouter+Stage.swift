@@ -10,8 +10,10 @@ import Foundation
 
 extension SoundRouter {
     func deliver(_ source: SoundRoutes.Source, capture buffer: CMSampleBuffer) {
-        guard !sinks(for: source).isEmpty else { return }
+        let counted = source == .ownShare ? meter : nil
+        guard counted != nil || !sinks(for: source).isEmpty else { return }
         guard let converted = AudioMixer.floats(from: buffer) else { noteUnmixable(); return }
+        counted?.captured(converted.samples)
         deliver(source, SoundBlock(samples: converted.samples, time: converted.time))
     }
 }

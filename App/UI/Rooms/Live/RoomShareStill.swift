@@ -2,7 +2,7 @@
 //  RoomShareStill.swift
 //  Greenroom Rooms
 //
-//  The small picture on the "Share your screen?" card.
+//  The small picture on the island’s "Share your screen?" card.
 //
 
 import ScreenCaptureKit

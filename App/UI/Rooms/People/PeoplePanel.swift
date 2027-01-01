@@ -174,7 +174,7 @@ struct PeopleTab: View {
                             .padding(.horizontal, 2)
                             .padding(.vertical, RoomsSpace.x2)
                     } else {
-                        RoomKnockRow(name: knock.name, font: .rooms(.body, .semibold),
+                        RoomKnockRow(knock: knock, font: .rooms(.body, .semibold),
                                  letIn: { actions.letIn(knock.id) }, notNow: { actions.notNow(knock.id) })
                             .padding(.horizontal, 2)
                     }
@@ -198,8 +198,12 @@ struct PeopleTab: View {
                     HStack(spacing: RoomsSpace.x2) {
                         Text(person.name).lineLimit(1).foregroundStyle(Brand.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        QuietButton("Let in", size: .small, spoken: "Let \(person.name) in") { actions.letIn(person.id) }
-                        QuietButton("Turn away", size: .small, spoken: "Turn \(person.name) away") { actions.turnAway(person.id) }
+                        if person.lettingIn {
+                            RoomLettingInPill(name: person.name)
+                        } else {
+                            QuietButton("Let in", size: .small, spoken: "Let \(person.name) in") { actions.letIn(person.id) }
+                            QuietButton("Turn away", size: .small, spoken: "Turn \(person.name) away") { actions.turnAway(person.id) }
+                        }
                     }
                     .padding(.horizontal, 2)
                     .frame(minHeight: 40)

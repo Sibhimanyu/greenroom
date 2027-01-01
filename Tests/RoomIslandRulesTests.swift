@@ -56,7 +56,7 @@ final class RoomIslandRulesTests: XCTestCase {
         let card = RoomIslandRules.news(model { $0.toast = clip }).first
         XCTAssertEqual(card?.title, "Saved the last minute")
         XCTAssertEqual(card?.buttons.map(\.label), ["Show"])
-        XCTAssertEqual(card?.still, true)
+        XCTAssertEqual(card?.still, .recorded)
     }
 
     func testWhatHappensByItselfIsSaidOnce() {
@@ -170,7 +170,7 @@ final class RoomIslandRulesTests: XCTestCase {
         let m = model { $0.audience = audience }
         XCTAssertEqual(RoomIslandRules.standing(m).first?.key, "display|tv|choose")
         XCTAssertNil(m.card)
-        XCTAssertNil(m.asking)
+        XCTAssertFalse(m.asksShare)
     }
 
     // MARK: Which display, and never in a picture of ours

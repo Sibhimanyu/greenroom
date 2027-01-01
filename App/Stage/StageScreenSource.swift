@@ -594,6 +594,9 @@ extension StageScreenSource {
             OwnSharedSoundRules.isExcluded(bundleID: $0.bundleIdentifier, own: Bundle.main.bundleIdentifier ?? "") && !own.contains($0)
         }
         let excepted = content.windows.filter { state.windowNumbers.contains(Int($0.windowID)) }
+        // Which apps' picture and sound this filter can carry: said as a share starts and at each change of it.
+        log(CaptureAppsLine.line(listed: content.applications.map(\.bundleIdentifier),
+                                 leftOut: (own + hidden + zoom).map(\.bundleIdentifier)))
         return (SCContentFilter(display: display, excludingApplications: own + hidden + zoom, exceptingWindows: excepted), own)
     }
 

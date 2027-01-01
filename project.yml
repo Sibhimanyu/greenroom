@@ -319,6 +319,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomModelToolbar.swift
       - path: App/UI/Rooms/Store/RoomRecordingValues.swift
       - path: App/UI/Rooms/Store/RoomLetAll.swift
+      - path: App/UI/Rooms/Store/RoomLettingIn.swift
       - path: App/UI/Rooms/Live/RoomStraightIn.swift
       - path: App/UI/Rooms/Store/RoomSignOut.swift
       - path: App/UI/Rooms/Store/RoomAskFirstRules.swift
@@ -509,6 +510,7 @@ targets:
       - path: App/UI/Rooms/Live/RoomModelMaking+Recording.swift
       - path: App/UI/Rooms/Live/RoomEntrance.swift
       - path: App/UI/Rooms/Live/RoomEntrance+StraightIn.swift
+      - path: App/UI/Rooms/Live/RoomEntrance+LettingIn.swift
       - path: App/UI/Rooms/Live/RoomEntrance+Security.swift
       - path: App/UI/Rooms/Live/RoomEntranceEngine.swift
       - path: App/UI/Rooms/Live/RoomLaptops.swift
@@ -623,6 +625,7 @@ targets:
       - path: App/Stage/OwnShareStatus.swift
       - path: App/Audio/SoundRoutes.swift
       - path: App/Audio/SoundRouter.swift
+      - path: App/Audio/SharedSoundReport.swift
       - path: App/Stage/ShareSurfaceRules.swift
       - path: App/UI/Rooms/Kit/RoomsPressPanel.swift
       - path: App/Stage/GreenScreenRules.swift

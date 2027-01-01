@@ -20,6 +20,7 @@ struct DoorList: View {
     @State private var opened: Bool?
 
     private var isOpen: Bool { opened ?? startsOpen }
+    private var asking: [RoomKnock] { knocks.filter { !$0.lettingIn } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RoomsSpace.x3) {
@@ -30,8 +31,11 @@ struct DoorList: View {
             if isOpen { list }
             HStack(spacing: RoomsSpace.x3) {
                 // Every name is seen before the press: in the summary, or in the open list.
-                if isOpen || RoomLetAll.namesEveryone(knocks.count) {
-                    MainButton(RoomLetAll.button(knocks.count), size: .small) { letAll(knocks.map(\.id)) }
+                if asking.isEmpty {
+                    // The open list says it on each row.
+                    if !isOpen { RoomLettingInPill(name: RoomLetAll.count(knocks.map(\.name))) }
+                } else if asking.count > 1 && (isOpen || RoomLetAll.namesEveryone(knocks.count)) {
+                    MainButton(RoomLetAll.button(asking.count), size: .small) { letAll(asking.map(\.id)) }
                 }
                 QuietButton(isOpen ? "Hide names" : "See who", size: .small) { opened = !isOpen }
             }
@@ -48,7 +52,7 @@ struct DoorList: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(knocks) { knock in
-                        RoomKnockRow(name: knock.name, font: .rooms(.body),
+                        RoomKnockRow(knock: knock, font: .rooms(.body),
                                  letIn: { letIn(knock.id) }, notNow: { notNow(knock.id) })
                     }
                 }
@@ -60,12 +64,21 @@ struct DoorList: View {
 /// One of several at the door: the name beside "Let in" and "Not now", or, only when it does not fit there, on a
 /// line of its own above them. The buttons stay at the right either way.
 struct RoomKnockRow: View {
-    let name: String
+    let knock: RoomKnock
     let font: Font
     let letIn: () -> Void
     let notNow: () -> Void
 
+    private var name: String { knock.name }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            row
+            if let problem = knock.problem { RoomDoorProblem(problem).padding(.bottom, RoomsSpace.x2) }
+        }
+    }
+
+    private var row: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
                 Text(name).font(font).lineLimit(1).fixedSize()
@@ -83,10 +96,46 @@ struct RoomKnockRow: View {
 
     private var answers: some View {
         HStack(spacing: RoomsSpace.x2) {
-            MainButton("Let in", size: .small, spoken: "Let \(name) in", action: letIn)
-            QuietButton("Not now", size: .small, spoken: "Not now, \(name)", action: notNow)
+            if knock.lettingIn {
+                RoomLettingInPill(name: name)
+            } else {
+                MainButton("Let in", size: .small, spoken: "Let \(name) in", action: letIn)
+                QuietButton("Not now", size: .small, spoken: "Not now, \(name)", action: notNow)
+            }
         }
         .fixedSize()
+    }
+}
+
+/// Where "Let in" was, until they are in: a spinner and no button, so nothing can be pressed twice.
+struct RoomLettingInPill: View {
+    let name: String
+    @Environment(\.roomsOnCard) private var onCard
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text(RoomLettingIn.button).font(.rooms(RoomsButtonSize.small.text, .semibold))
+        }
+        .foregroundStyle(Brand.muted)
+        .padding(.horizontal, RoomsButtonSize.small.padding)
+        .frame(minHeight: RoomsButtonSize.small.height)
+        .background(onCard ? Brand.surface : Brand.quiet, in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(RoomLettingIn.spoken(name))
+    }
+}
+
+/// Why "Let in" did not work, under the name it was for.
+struct RoomDoorProblem: View {
+    let words: String
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        Text(words).font(.rooms(.small, .semibold)).foregroundStyle(Brand.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -41,7 +41,7 @@ final class RoomLetAllTests: XCTestCase {
         XCTAssertEqual(RoomLetAll.words(["Asha", "Omar", "Mei"]), "Asha, Omar and Mei are waiting")
         XCTAssertEqual(RoomLetAll.words(["Asha", "Omar", "a", "b", "c", "d"]), "Asha, Omar and 4 more are waiting")
         XCTAssertNil(RoomLetAll.said(failed: []))
-        XCTAssertEqual(RoomLetAll.said(failed: ["Asha", "Omar"]), "Couldn\u{2019}t let Asha and Omar in.")
+        XCTAssertEqual(RoomLetAll.said(failed: ["Asha", "Omar"]), "Asha and Omar couldn\u{2019}t be let in. Try again.")
     }
 
     func testAnEmptyRoomClosesWithoutAsking() {

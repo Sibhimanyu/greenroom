@@ -38,8 +38,13 @@ import SwiftUI
         let ask = m.audience?.ask.map(\.id)
         keptOff = Set((store.audience.audienceScreens + [ask].compactMap { $0 }).compactMap(Self.display))
         island.roomsScreen = { [weak self] in self?.screen() }
-        island.model.still = { [weak coordinator] in
-            coordinator?.consolePreview.feed.image ?? coordinator?.myViewPreview.feed.image
+        island.model.still = { [weak coordinator] still in
+            switch still {
+            case .recorded:
+                return (coordinator?.consolePreview.feed.image ?? coordinator?.myViewPreview.feed.image)
+                    .map { AnyView(RoomsFilledPicture(Image(nsImage: $0))) }
+            case .share(let subject): return AnyView(RoomShareStill(subject: subject))
+            }
         }
         island.model.recordedPicture = { [weak coordinator] in
             AnyView(Group { if let coordinator { IslandRecordedPicture(coordinator: coordinator) } })
@@ -158,6 +163,9 @@ import SwiftUI
         case .closeMirrored: a.audience.dismissQuestion()
         case .seeDisplays:
             open { full.popOut(.audience) }
+        // The window list is in the room: it comes up, unfolded, on the room\u{2019}s page.
+        case .share(.chooseWindow): open { full.showRoom(); if isBar { full.unfold() }; a.shareAsk(.chooseWindow) }
+        case .share(let choice): a.shareAsk(choice)
         }
     }
 

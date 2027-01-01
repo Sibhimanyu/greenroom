@@ -167,7 +167,7 @@ import XCTest
         followPicks(&m)
         m.chat = chat
         m.shareAsk = card.follow()
-        if let words = card.again(sharedNow), RoomModel.saysAgain(asking: m.asking, countdown: m.countdown) {
+        if let words = card.again(sharedNow), RoomModel.saysAgain(asksShare: m.asksShare, countdown: m.countdown) {
             m.toast = RoomToast(text: words, button: RoomShareAgain.button, second: RoomShareAgain.notNow)
         }
     }

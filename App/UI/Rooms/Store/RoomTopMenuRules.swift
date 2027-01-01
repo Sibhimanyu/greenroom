@@ -69,7 +69,7 @@ enum RoomTopMenuRules {
             if m.galleryIsOut { return "Hide Gallery" }
             return m.offersGallery ? key.title : "Show Gallery (when someone joins)"
         case .reactions: return m.showsReactions ? "Hide Reactions" : key.title
-        case .letIn: return m.knocks.first { $0.helper == nil }.map { "Let In \($0.name)" } ?? key.title
+        case .letIn: return m.knocks.first { $0.helper == nil && !$0.lettingIn }.map { "Let In \($0.name)" } ?? key.title
         case .joinCard: return m.audience?.joinCard == true ? "Hide Join Card" : key.title
         case .clip1, .clip2, .clip3, .clip4, .clip5, .mark, .nextQuestion, .end: return key.title
         }

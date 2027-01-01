@@ -14,6 +14,8 @@ import Foundation
     let visit: RoomVisit
 
     var redraw: () -> Void = {}
+    /// `redraw` once this long has gone by, whether or not anything else changes.
+    var lookAgain: (TimeInterval) -> Void = { _ in }
     /// The room, with the phone's pairing sheet over it.
     var showPairing: () -> Void = {}
     /// The link a presenter's laptop is given, once there is a code.
@@ -145,12 +147,17 @@ import Foundation
             if !allow { answerHelper(knock, nil) }
             return !allow
         }
-        visit.state.door.answered(knock)
+        if allow && visit.state.lettingIn.has(knock) { return true }
         let atTheDoor = (shown()?.knocks ?? []) + (shown()?.waiting ?? [])
-        if let name = atTheDoor.first(where: { $0.id == knock })?.name {
+        let name = atTheDoor.first(where: { $0.id == knock })?.name
+        if allow, let name { _ = startLettingIn(knock, name) } else if !allow { visit.state.lettingIn.forget(knock) }
+        // Let in from Waiting, they stay there until they arrive or it fails (`lettingIn`).
+        if !allow || shown()?.waiting.contains(where: { $0.id == knock }) != true { visit.state.door.answered(knock) }
+        if let name {
             if allow { visit.state.door.welcomed(name); visit.state.trouble.letIn(name); visit.state.straightIn.welcomed(knock, name) } else { visit.state.door.refused(name) }
         }
         var done = true
+        func failed(_ words: String?) { visit.state.lettingIn.refused(knock, words: words ?? RoomHelperCodeRules.couldNotLetIn) }
         switch engine.answerDirectKnock(knock, allow: allow) {   // step 20 L
         case .done:
             redraw()
@@ -166,14 +173,15 @@ import Foundation
         case (.call, let key)?:
             guard let id = UInt32(key) else { done = false; break }
             if allow { done = engine.admitToCall(id) } else { engine.turnAwayFromCall(id) }
+            if !done { failed(name.flatMap { RoomLetAll.said(failed: [$0]) }) }
             readCall()
         case (.laptop, let key)?:
-            let name = atTheDoor.first { $0.id == knock }?.name
             engine.answerRoomLaptop(key, allow: allow) { [weak self] full in
                 done = false
                 guard let self else { return }
                 self.presentersFull = full
                 if let words = full ? RoomLetAll.presentersFull : RoomLetAll.said(failed: name.map { [$0] } ?? []) {
+                    failed(words)
                     self.toast(words)
                     self.redraw()
                 }
@@ -436,6 +444,9 @@ import Foundation
         a.notNow = { [weak self] knock in
             // For a helper it is the answer they are told; anyone else waits quietly.
             if knock.hasPrefix(RoomHelperCodeRules.knockStart) { self?.answerHelper(knock, nil); return }
+            // Being let in: it is too late for "Not now".
+            if self?.visit.state.lettingIn.has(knock) == true { return }
+            self?.visit.state.lettingIn.forget(knock)
             self?.visit.state.door.notNow(knock)
             self?.redraw()
         }

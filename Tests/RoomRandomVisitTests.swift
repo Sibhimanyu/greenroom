@@ -328,6 +328,7 @@ private struct Dice {
         var door = visit.state.door
         model.seatDirectGuests([:], facts: facts, door: &door)
         visit.state.door = door
+        entrance.lettingIn(&model)
         finish(&model)
         return (model, facts)
     }
@@ -648,6 +649,8 @@ private struct Dice {
             guard let knock = pick(knocks) else { return nil }
             story.append("\(allow ? "let in" : "turn away") \(knock.id)")
             if allow { actions.letIn(knock.id) } else { actions.turnAway(knock.id) }
+            // Already on their way in: a second press asks nothing.
+            if allow && knock.lettingIn { return only([]) }
             switch RoomDoor.way(knock.id) {
             case (.call, let key)?: return only(["\(allow ? "admit" : "turn away") \(key)"])
             case (.laptop, let key)?: return only(["\(allow ? "allow" : "decline") \(key)"])
@@ -658,7 +661,7 @@ private struct Dice {
             guard let all = RoomLetAll.list(model.knocks) else { return nil }
             story.append("let all in")
             actions.letAllIn(all.map(\.id))
-            return only(all.compactMap { knock in
+            return only(all.filter { !$0.lettingIn }.compactMap { knock in
                 switch RoomDoor.way(knock.id) {
                 case (.call, let key)?: return "admit \(key)"
                 case (.laptop, let key)?: return "allow \(key)"

@@ -3593,6 +3593,7 @@ final class CoordinatorController: ObservableObject {
     /// Its tries are used up: the line offers "Try again".
     @Published var roomSharedSoundStopped = false
     var roomSoundTries = RoomSoundTries()
+    var roomSoundReport = SharedSoundReport()
     var roomSoundRetry = RoomRetry()
     var roomSoundRetryTask: Task<Void, Never>?
     /// No microphone could be read for the guests who came by link.

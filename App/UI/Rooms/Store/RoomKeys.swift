@@ -168,7 +168,7 @@ enum RoomKeyRules {
         case .camera: return { actions.setCamera(!m.cameraOn) }
         case .share: return m.iAmSharing ? actions.stopShare : actions.share
         // A helper is given a role by name, never let in by a key.
-        case .letIn: return m.knocks.first { $0.helper == nil }.map { knock in { actions.letIn(knock.id) } }
+        case .letIn: return m.knocks.first { $0.helper == nil && !$0.lettingIn }.map { knock in { actions.letIn(knock.id) } }
         case .nextQuestion: return !m.room.questionsOn ? nil : nextQuestion(m.questions).map { id in { actions.putOnScreen(id) } }
         case .joinCard: return m.audience?.joinCard.map { on in { actions.audience.setJoinCard(!on) } }
         case .mark: return m.isRecording ? actions.markMoment : nil

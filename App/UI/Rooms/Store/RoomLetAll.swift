@@ -46,6 +46,11 @@ enum RoomLetAll {
         return said.dropLast().joined(separator: ", ") + " and \(said.last ?? "") are waiting"
     }
 
+    /// "3 people", where the names would not fit a spoken label.
+    static func count(_ names: [String]) -> String {
+        namesEveryone(names.count) ? names.joined(separator: ", ") : "\(names.count) people"
+    }
+
     static func button(_ count: Int) -> String { "Let all \(count) in" }
 
     static let presentersFull = "Four people are presenting already. Remove one first."
@@ -54,6 +59,6 @@ enum RoomLetAll {
     static func said(failed: [String]) -> String? {
         guard let last = failed.last else { return nil }
         let names = failed.count == 1 ? last : failed.dropLast().joined(separator: ", ") + " and " + last
-        return "Couldn\u{2019}t let \(names) in."
+        return "\(names) couldn\u{2019}t be let in. Try again."
     }
 }

@@ -10,6 +10,11 @@ import ZoomSDK
 
 extension ZoomMeetingSDKClient {
 
+    /// Zoom's "original sound", as it is now. Only read, for the log.
+    var originalSoundOn: Bool {
+        ZoomSDK.shared().getMeetingService()?.getMeetingActionController().isUseOriginalSoundOn() ?? false
+    }
+
     /// True while Zoom's microphone is ours.
     var sharedSoundMicActive: Bool { sharedSoundMicInstalled }
 

@@ -192,6 +192,7 @@ extension LiveRoomStore {
         self.door = door
         entrance.security(&m, facts: facts)
         entrance.comeStraightIn(&m, facts: facts)   // before the door is drawn anywhere
+        entrance.lettingIn(&m)
         pickedHelpers(&m, facts: facts, room: room)
         sayRunsOn(m, facts: facts)
         chat.write(into: &m)

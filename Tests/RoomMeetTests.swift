@@ -76,8 +76,8 @@ import XCTest
 
     func testTheShareQuestionWaitsBehindTheCountDownOnly() throws {
         var m = try room(share: true, knock: true, screen: true)
-        XCTAssertEqual(m.asking, .share, "the door and a display are the island\u{2019}s")
+        XCTAssertTrue(m.asksShare, "the door and a display are the island\u{2019}s")
         m.countdown = 3
-        XCTAssertNil(m.asking)
+        XCTAssertFalse(m.asksShare)
     }
 }

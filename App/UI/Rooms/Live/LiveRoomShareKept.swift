@@ -36,7 +36,6 @@ import SwiftUI
         self.coordinator = coordinator
         self.visit = visit
         self.actions = actions
-        RoomShareStills.live = { AnyView(RoomShareStill(subject: $0)) }
     }
 
     /// The room has just come up. True: the card has the recording.
@@ -117,7 +116,7 @@ import SwiftUI
         offering = false
         guard let words = presses.again(sharedNow),
               next.toast.map({ Self.lossLines.contains($0.text) }) ?? true,
-              RoomModel.saysAgain(asking: next.asking, countdown: next.countdown)
+              RoomModel.saysAgain(asksShare: next.asksShare, countdown: next.countdown)
         else { return }
         next.toast = RoomToast(text: words, button: RoomShareAgain.button, second: RoomShareAgain.notNow)
         offering = true

@@ -161,7 +161,7 @@ enum RoomWebControls {
         if up && m.isRecording && m.showsControls { can("mark") }
 
         out.alert = (m.problem?.away ?? (m.notice?.kind == .cameraBlocked ? m.notice?.title : nil)).map { cut($0, to: 200) }
-        if up, m.asking == .share, let card = m.shareAsk, let ask = ask(card, share: share) {
+        if up, m.asksShare, let card = m.shareAsk, let ask = ask(card, share: share) {
             can("shareAsk")
             out.ask = ask
         }
@@ -226,7 +226,8 @@ enum RoomWebControls {
     /// People at the call\u{2019}s door and the link\u{2019}s. A laptop asking to present and a helper asking to help are not.
     private static func atTheDoor(_ m: RoomModel) -> [(knock: RoomKnock, waiting: Bool)] {
         (m.knocks.map { ($0, false) } + m.waiting.map { ($0, true) })
-            .filter { $0.0.id.hasPrefix("zoom:") || $0.0.id.hasPrefix("direct:") }
+            // Being let in: the page has no busy button, so their row goes until it is done or has failed.
+            .filter { !$0.0.lettingIn && ($0.0.id.hasPrefix("zoom:") || $0.0.id.hasPrefix("direct:")) }
     }
 
     /// What a row of your own gear is: the second camera, chosen whether or not its picture is there yet (your phone
@@ -430,7 +431,7 @@ enum RoomWebControls {
         switch command {
         case .door(true, _):
             if after.toastsSaid > before.toastsSaid, let said = after.lastToast,
-               said.text == RoomLetAll.presentersFull || said.text.hasPrefix("Couldn\u{2019}t let ") { return said.text }
+               said.text == RoomLetAll.presentersFull || said.text.hasSuffix("couldn\u{2019}t be let in. Try again.") { return said.text }
             return newLine(.remoteLost, before: before, after: after)
         case .shareStart, .shareAnswer, .shareAgain, .roomShare:
             return newLine(.shareRefused, before: before, after: after)

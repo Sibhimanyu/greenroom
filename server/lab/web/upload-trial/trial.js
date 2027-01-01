@@ -23,10 +23,11 @@
       if (r.status !== 200) say(r.body.error || "That did not work (" + r.status + ").", true);
       return r;
     };
-    const allow = button("1. Allow uploads", "primary", async () => {
-      const r = await post("/api/labs/upload-permission/start");
+    const ask = (kind) => async () => {
+      const r = await post("/api/labs/upload-permission/start", { kind });
       if (r.status === 200) { location.assign(r.body.url); await new Promise(() => {}); }
-    });
+    };
+    const allow = button("1. Allow uploads", "primary", ask("bytes")), wider = button("Allow the wider permission", "white", ask("create"));
     const run = button("2. Run the trial", "primary", async () => { say(""); await post("/api/labs/upload-trial/run"); });
     const long = button("Run with the 70-minute wait", "white", async () => { say(""); await post("/api/labs/upload-trial/run", { wait: true }); });
     const stop = button("Stop", "stop", async () => { await post("/api/labs/upload-trial/stop"); });
@@ -36,8 +37,8 @@
     ctx.content.classList.add("lb-page");
     ctx.content.replaceChildren(el("div", { class: "ut" },
       el("h1", null, "Upload trial"),
-      el("p", { class: "lb-muted" }, "Tests whether a “create files only” WorkDrive permission is enough for a lab laptop to upload recordings. It puts junk files (about 650 MB in all) in a new folder in your own WorkDrive, then moves that folder to the trash."),
-      el("div", { class: "lb-card pad" }, state, el("div", { class: "lb-actions" }, connect, allow, run, long, stop), msg),
+      el("p", { class: "lb-muted" }, "Tests whether a “create files only” WorkDrive permission is enough for a lab laptop to upload recordings. It puts junk files (up to 1.4 GB in all) in a new folder in your own WorkDrive, then moves that folder to the trash."),
+      el("div", { class: "lb-card pad" }, state, el("div", { class: "lb-actions" }, connect, allow, run, long, wider, stop), msg),
       out));
 
     let shown = "", timer = 0, last = null;
@@ -74,7 +75,7 @@
       if (r.status === 200) {
         const d = r.body;
         connect.hidden = d.connected;
-        allow.hidden = d.running; allow.disabled = !d.connected || !d.configured;
+        allow.hidden = wider.hidden = d.running; allow.disabled = wider.disabled = !d.connected || !d.configured;
         run.hidden = long.hidden = d.running; run.disabled = long.disabled = !d.allowed || d.busy;
         stop.hidden = !d.running;
         state.textContent = !d.configured ? "The server is not set up for this (LAB_ORIGIN and the Zoho client)." : !d.connected ? "Connect WorkDrive first, then come back here." :

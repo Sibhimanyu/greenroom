@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const CODE = /^(?:[A-Z][A-Z0-9_]{1,39}|[0-9]{1,6}|[a-z]+(?:_[a-z]+){0,5})$/;
 function codeOf(json) {
   if (!json || typeof json !== 'object') return '';
+  if (/not allowed for this file size/i.test(JSON.stringify(json))) return 'file_too_small';
   const e = Array.isArray(json.errors) ? json.errors[0] || {} : {};
   const d = json.data && !Array.isArray(json.data) ? json.data : {};
   for (const v of [e.id, e.code, json.error, json.error_code, json.code, d.error_code, json.status, d.status, d.attributes && d.attributes.status]) {

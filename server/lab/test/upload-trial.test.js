@@ -25,6 +25,7 @@ test('the rules: codes, field names, expiry, junk made again from any place', ()
   assert.equal(T.codeOf({ errors: [{ id: 'D9233', title: 'x' }] }), 'D9233');
   assert.equal(T.codeOf({ error: 'invalid_code' }), 'invalid_code');
   assert.equal(T.codeOf({ error: '1000.abc123.def' }), '');
+  assert.equal(T.codeOf({ error: 'Chunk upload is not allowed for this file size' }), 'file_too_small');
   assert.deepEqual(T.keysOf({ data: { id: '1000.x', 'ada@example.com': 1, attributes: { name: 'n' } } }), ['data.id', 'data.attributes.name']);
   assert.equal(T.minutesLeft(String(1_700_000_600_000), 1_700_000_000_000), 10);
   assert.equal(T.minutesLeft('soon', 0), null);
@@ -55,12 +56,12 @@ test('success: the laptop only sends chunks, or does it all; the folder alone go
     assert.deepEqual(rows('d main creates, narrow sends result')[0].facts, { sizeExpected: 2 * CHUNK + UNIT, ok: true });
     assert.equal(row('d main creates, narrow sends download').facts.sha256Matches, true);
     assert.deepEqual(row('d narrow does all info').facts.checksumMatches, ['md5']);
-    assert.equal(row('c chunk 2 again').code, 'D9238');
-    assert.equal(row('c last chunk first (out of order)').code, 'D9233');
+    assert.equal(row('c chunk 1 again').code, 'D9238');
+    assert.equal(row('c chunk 2 first (out of order)').code, 'D9233');
     assert.equal(row('c commit early').status, 412);
     assert.equal(row('c commit again').status, 412);
     assert.equal(row('c session, same name (fail)').status, 409);
-    assert.ok(row('total').facts.bytes <= 700 * UNIT);
+    assert.ok(row('total').facts.bytes <= 1400 * UNIT);
     // My Folders was listed once, by the narrow token, and only its status kept.
     assert.deepEqual(row('e list My Folders (status only)'), { at: row('e list My Folders (status only)').at, step: 'e list My Folders (status only)', who: 'narrow', status: 401, code: 'INVALID_OAUTHSCOPE', ms: row('e list My Folders (status only)').ms });
     assert.equal(h.z.seen.filter((c) => c.path.includes('ID-OF-MYFOLDERS')).length, 1);
@@ -83,6 +84,19 @@ test('a permission that can read, replace and share says so', async () => {
     assert.equal(res.verdict.overwrite, true);
     for (const k of ['listMyFolders', 'listFolder', 'readInfo', 'download', 'shareLink', 'rename', 'copy', 'move', 'trash', 'overwrite']) assert.ok(res.verdict.narrowCanAlso.includes(k), k);
     assert.doesNotMatch(JSON.stringify(res), /private\.txt|link\.example/);
+    clean(res);
+  } finally { await h.close(); }
+});
+
+test('the smaller permission: bytes only, nothing else', async () => {
+  const h = await app({ zoho: { narrow: new Set(['chunk']), scope: 'ZohoFiles.files.CREATE', noSmallSessions: true } });
+  try {
+    const a = await h.allow('ada@example.com', {}, { kind: 'bytes' });
+    assert.equal(new URL(a.start.body.url).searchParams.get('scope'), 'ZohoFiles.files.CREATE');
+    const res = await h.run();
+    assert.equal(res.verdict.design, 'Server creates and commits, the laptop only sends chunks (CR40)');
+    assert.deepEqual([res.verdict.narrowCanAlso, res.verdict.sameAccount, res.verdict.overwrite, res.verdict.folderTrashed], [[], null, false, true]);
+    assert.deepEqual(res.rows.filter((r) => r.step === 'a smallest session').map((r) => [r.what, r.status]), [['40 MiB', 401], ['64 MiB', 200]]);
     clean(res);
   } finally { await h.close(); }
 });
@@ -129,10 +143,10 @@ test('the wait: the old token is refused, a new one finishes the upload', async 
   const { h, res, row } = await trial({ zoho: { tokenLife: 60 * 60 * 1000 } }, { wait: true });
   try {
     assert.equal(row('g chunk 2 with the old token').code, 'INVALID_OAUTHTOKEN');
-    assert.equal(row('g chunk 2 with a new token').status, 200);
+    assert.equal(row('g next chunk with a new token').status, 200);
     assert.equal(res.verdict.resumeAfterWait, true);
     assert.ok(row('g commit').at >= 70 * 60);
-    assert.ok(row('total').facts.bytes <= 700 * UNIT);
+    assert.ok(row('total').facts.bytes <= 1400 * UNIT);
     clean(res);
   } finally { await h.close(); }
 });

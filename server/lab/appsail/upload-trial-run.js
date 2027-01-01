@@ -16,7 +16,7 @@ class Stopped extends Error {}
 
 async function runTrial({ main, grant, send, renewMain, origin, record, signal, sleep, clock = Date.now, unit = 1 << 20, waitMs = 70 * 60 * 1000, wait = false }) {
   const found = { can: {} };
-  const budget = 700 * unit;
+  const budget = 1400 * unit;
   let spent = 0, t = null, narrow = grant.access(), folder = '';
   const spend = (n) => { if (spent + n > budget) return false; spent += n; return true; };
   const stopped = () => { if (signal.aborted) throw new Stopped(); };
@@ -118,71 +118,80 @@ async function runTrial({ main, grant, send, renewMain, origin, record, signal, 
     const U = unit;
     const small = 'small.bin';
     const proven = await sameAccount((id) => whole('a small file, one request', 'narrow', id, small, U), folder);
-    // a. Sessions.
-    const big = await create('a session 200 MiB', 'narrow', 'a-200.bin', 200 * U);
-    const tiny = await create('a session 1 MiB', 'narrow', 'a-1.bin', U);
-    await create('a session 3 GiB (nothing is sent)', 'narrow', 'a-3g.bin', 3072 * U);
-    found.sameAccount = proven || big.ok || tiny.ok;
-    const cs = Math.min(Math.max(big.chunk || 64 * U, U), 256 * U);
-    const two = cs + U;
+    const mayCreate = grant.facts.scopes.includes('WorkDrive.files.CREATE');
+    // a. Sessions. A small file is refused whoever asks, so the smallest size is looked for first, with the main token.
+    await create('a session 1 MiB', 'main', 'a-1.bin', U);
+    let least = 0, cs = 0;
+    for (const n of [40, 64, 100, 128, 200]) {
+      const s = await create('a smallest session', 'main', `a-${n}.bin`, n * U, n + ' MiB');
+      if (s.id) { least = n * U; cs = Math.min(Math.max(s.chunk || 64 * U, U), 64 * U); break; }
+    }
+    const big = await create('a session 200 MiB', 'narrow', 'a-200n.bin', 200 * U);
+    await create('a session 3 GiB (nothing is sent)', 'main', 'a-3g.bin', 3072 * U);
+    found.sameAccount = proven || big.ok ? true : mayCreate ? false : null;
+    if (!proven) await whole('a small file, one request', 'main', folder, small, U);   // for the steps with the same name
+    if (!least) { note('a', 'stopped: no session could be made'); return; }
+    const size = Math.max(least, 2 * cs) + U;   // at least three chunks
+    // Chunks of `piece` bytes from `from` on, in order; ends at the first that is refused.
+    async function rest(step, who, s, name, from, piece = cs) {
+      let r = null;
+      for (let at = from; at < size; at += piece) { r = await chunk(step, who, s, name, size, at, Math.min(at + piece, size)); if (!ok(r)) break; }
+      return r;
+    }
 
     // g, begun first so that the wait overlaps the rest: one chunk now, the rest after 70 minutes.
     let late = null;
     if (wait) {
-      const s = await create('g session', 'main', 'g.bin', two);
-      if (s.id && ok(await chunk('g chunk 1', 'narrow', s, 'g.bin', two, 0, cs))) late = { s, at: clock(), token: narrow };
+      const s = await create('g session', 'main', 'g.bin', size);
+      if (s.id && ok(await chunk('g chunk 1', 'narrow', s, 'g.bin', size, 0, cs))) late = { s, at: clock(), token: narrow };
     }
 
-    // b. Three chunks: the server creates and commits, the laptop only sends.
-    const size = 2 * cs + U;
+    // b. The server creates and commits, the laptop only sends.
     const A = await create('b session (main creates)', 'main', 'b.bin', size);
     if (A.id) {
       const first = await chunk('b chunk 1', 'narrow', A, 'b.bin', size, 0, cs);
       await progress('b progress', 'narrow', A.id, 'read with the narrow token');
       await progress('b progress', 'main', A.id, 'read with the main token');
       await renewNarrow('b fresh narrow token');
-      const second = await chunk('b chunk 2', 'narrow', A, 'b.bin', size, cs, 2 * cs);
-      const third = await chunk('b chunk 3', 'narrow', A, 'b.bin', size, 2 * cs, size);
-      const done = await commit('b commit', 'main', A, 'b.bin', 'main commits');
-      const right = ok(done) && await check('d main creates, narrow sends', 'b.bin', size);
-      const sent = [first, second, third].map(answer);
-      found.chunksOnly = right ? true : sent.includes(false) ? false : null;
+      const last = ok(first) ? await rest('b next chunk', 'narrow', A, 'b.bin', cs) : first;
+      const right = ok(last) && ok(await commit('b commit', 'main', A, 'b.bin', 'main commits')) && await check('d main creates, narrow sends', 'b.bin', size);
+      found.chunksOnly = right ? true : answer(last) === false ? false : null;
     }
     // b. Can the narrow token do it all?
-    const B = await create('b session (narrow creates)', 'narrow', 'all.bin', two);
+    const B = await create('b session (narrow creates)', 'narrow', 'all.bin', size);
     if (B.id) {
-      const sent = [await chunk('b all-narrow chunk 1', 'narrow', B, 'all.bin', two, 0, cs), await chunk('b all-narrow chunk 2', 'narrow', B, 'all.bin', two, cs, two)];
-      const done = await commit('b all-narrow commit', 'narrow', B, 'all.bin', 'narrow commits');
-      const right = ok(done) && await check('d narrow does all', 'all.bin', two);
-      found.narrowAll = right ? true : [...sent, done].map(answer).includes(false) ? false : null;
-    } else if (found.sameAccount) found.narrowAll = false;
+      const last = await rest('b all-narrow chunk', 'narrow', B, 'all.bin', 0);
+      const done = ok(last) ? await commit('b all-narrow commit', 'narrow', B, 'all.bin', 'narrow commits') : last;
+      const right = ok(done) && await check('d narrow does all', 'all.bin', size, { download: false });
+      found.narrowAll = right ? true : answer(done) === false ? false : null;
+    } else if (found.sameAccount !== false) found.narrowAll = false;
 
     // c. Chunks smaller than chunk_size.
-    const C = await create('c session for small chunks', 'main', 'c.bin', two);
-    if (C.id) {
-      const first = await chunk('c chunk of 1 MiB', 'narrow', C, 'c.bin', two, 0, U);
+    const C = await create('c session for small chunks', 'main', 'c.bin', size);
+    if (C.id && found.chunksOnly !== false) {
+      const first = await chunk('c chunk of 1 MiB', 'narrow', C, 'c.bin', size, 0, U);
       await progress('c progress after it', 'main', C.id);
-      let good = ok(first);
-      for (let at = U; good && at < two; at += 8 * U) good = ok(await chunk('c chunk of 8 MiB', 'narrow', C, 'c.bin', two, at, Math.min(at + 8 * U, two)));
-      if (good) good = ok(await commit('c commit', 'main', C, 'c.bin')) && await check('d small chunks', 'c.bin', two);
+      let good = ok(first) && ok(await rest('c chunk of 8 MiB', 'narrow', C, 'c.bin', U, 8 * U));
+      if (good) good = ok(await commit('c commit', 'main', C, 'c.bin')) && await check('d small chunks', 'c.bin', size, { download: false });
       found.smallChunks = good ? true : answer(first) === null ? null : false;
     }
     // c. Out of order, early commit, a chunk twice, commit twice.
-    const D = await create('c session for repeats', 'main', 'r.bin', two);
-    if (D.id) {
-      await commit('c commit with nothing sent', 'narrow', D, 'r.bin');
-      await chunk('c last chunk first (out of order)', 'narrow', D, 'r.bin', two, cs, two);
-      await chunk('c chunk 1', 'narrow', D, 'r.bin', two, 0, cs);
-      await commit('c commit early', 'narrow', D, 'r.bin');
-      await chunk('c chunk 2', 'narrow', D, 'r.bin', two, cs, two);
-      await chunk('c chunk 2 again', 'narrow', D, 'r.bin', two, cs, two);
-      await commit('c commit', 'narrow', D, 'r.bin');
-      await commit('c commit again', 'narrow', D, 'r.bin');
-      await check('d after the repeats', 'r.bin', two, { download: false });
+    const D = await create('c session for repeats', 'main', 'r.bin', size);
+    if (D.id && found.chunksOnly !== false) {
+      await commit('c commit with nothing sent', 'main', D, 'r.bin');
+      await chunk('c chunk 2 first (out of order)', 'narrow', D, 'r.bin', size, cs, 2 * cs);
+      await chunk('c chunk 1', 'narrow', D, 'r.bin', size, 0, cs);
+      await chunk('c chunk 1 again', 'narrow', D, 'r.bin', size, 0, cs);
+      await progress('c progress after the repeat', 'main', D.id);
+      await commit('c commit early', 'main', D, 'r.bin');
+      await rest('c next chunk', 'narrow', D, 'r.bin', cs);
+      await commit('c commit', 'main', D, 'r.bin');
+      await commit('c commit again', 'main', D, 'r.bin');
+      await check('d after the repeats', 'r.bin', size, { download: false });
     }
     // c. The same name again.
-    await create('c session, same name (fail)', 'narrow', 'b.bin', two);
-    await create('c session, same name (update, nothing is sent)', 'narrow', 'b.bin', two, undefined, 'update');
+    await create('c session, same name (fail)', 'narrow', 'b.bin', size);
+    await create('c session, same name (update, nothing is sent)', 'narrow', 'b.bin', size, undefined, 'update');
     await whole('c same name again, one request', 'narrow', folder, small, U);
     const over = await whole('c same name, told to replace', 'narrow', folder, small, 2 * U, { override: true });
     const kept = (await list(folder)).filter((f) => f.name === small);
@@ -204,6 +213,7 @@ async function runTrial({ main, grant, send, renewMain, origin, record, signal, 
       await tried('readInfo', 'e read a file’s info', { url: api(`files/${target.id}`) });
       await tried('download', 'e download a file', { url: `${t.download}/v1/workdrive/download/${target.id}`, headers: { Accept: '*/*' } });
       await tried('shareLink', 'e make a link to a file', { method: 'POST', url: api('links'), headers: PATCH_TYPE, body: JSON.stringify({ data: { attributes: { resource_id: target.id, link_name: 'greenroom-trial', request_user_data: false, allow_download: false, role_id: '6' }, type: 'links' } }) });
+      if (inside) await tried('shareFolder', 'e make a link to a folder', { method: 'POST', url: api('links'), headers: PATCH_TYPE, body: JSON.stringify({ data: { attributes: { resource_id: inside, link_name: 'greenroom-trial', request_user_data: false, allow_download: false, role_id: '6' }, type: 'links' } }) });
       await tried('rename', 'e rename a file', patch(target.id, { name: 'renamed.bin' }));
       if (inside) {
         await tried('copy', 'e copy a file', { method: 'POST', url: api(`files/${inside}/copy`), headers: PATCH_TYPE, body: JSON.stringify({ data: { attributes: { resource_id: target.id }, type: 'files' } }) });
@@ -221,12 +231,12 @@ async function runTrial({ main, grant, send, renewMain, origin, record, signal, 
     if (late) {
       note('g', 'waiting until 70 minutes after chunk 1. Leave this page open.');
       while (clock() - late.at < waitMs) { await sleep(Math.min(30000, waitMs - (clock() - late.at))); stopped(); }
-      const before = await chunk('g chunk 2 with the old token', late.token, late.s, 'g.bin', two, cs, two);
+      const before = await chunk('g chunk 2 with the old token', late.token, late.s, 'g.bin', size, cs, 2 * cs);
       await renewNarrow('g fresh narrow token');
-      const after = ok(before) ? before : await chunk('g chunk 2 with a new token', 'narrow', late.s, 'g.bin', two, cs, two);
+      const after = await rest('g next chunk with a new token', 'narrow', late.s, 'g.bin', ok(before) ? 2 * cs : cs);
       await progress('g progress', 'main', late.s.id);
       const done = await commit('g commit', 'main', late.s, 'g.bin');
-      found.resume = ok(after) && ok(done) && await check('d after the wait', 'g.bin', two, { download: false });
+      found.resume = ok(after) && ok(done) && await check('d after the wait', 'g.bin', size, { download: false });
       found.oldTokenStillWorked = ok(before);
     }
   }

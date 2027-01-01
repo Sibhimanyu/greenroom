@@ -67,6 +67,9 @@ Tries, with junk files, whether a "create files only" permission lets a laptop u
 3. Open `<LAB_ORIGIN>/upload-trial/`, signed in, with WorkDrive connected: **Allow uploads**, approve on Zoho's page, then **Run with the
    70-minute wait** (or **Run the trial**, without it), and **Copy results**. Keep the page open until it says Done.
 
+**Allow uploads** asks for `ZohoFiles.files.CREATE` alone; **Allow the wider permission** adds `WorkDrive.files.CREATE`, which the first run (2027-01-01) showed can
+also replace files, copy them, make folders and make share links, given their ids. WorkDrive refuses chunked uploads of small files (33 MiB refused, 200 MiB taken).
+
 The permission's refresh token stays in memory and is dropped after the run, not revoked. Zoho keeps at most 20 per person and client and
 drops the oldest, so approving very many times could end the main connection.
 

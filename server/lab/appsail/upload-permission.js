@@ -1,7 +1,7 @@
 'use strict';
 // The second WorkDrive consent (lab-crew.md CR40): create files only (upload-permission-rules.js). The same Zoho client as the main
 // connection, its own redirect address. Everything is in this process's memory: nothing is stored, logged or sent to a page.
-//   POST /api/labs/upload-permission/start     -> {url}: Zoho's consent page, and a cookie that ties the answer to this browser
+//   POST /api/labs/upload-permission/start {kind?: 'bytes'} -> {url}: Zoho's consent page, and a cookie that ties the answer to this browser
 //   GET  /api/labs/upload-permission/callback  -> 302 to `back`: keeps Zoho's code for `finish`, exchanges nothing
 //   POST /api/labs/upload-permission/finish    -> {ok}: the signed-in person and browser that started it take the permission
 // The approving account: Zoho's answer does not name it without one more scope. Here the data centre must be the main connection's, and
@@ -36,13 +36,13 @@ function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.no
   }
   const factsOf = (j) => ({ expiresIn: Number(j.expires_in_sec || j.expires_in) || 0, scopes: R.scopesIn(j.scope), apiDc: j.api_domain ? WR.dcFromHost(j.api_domain) : '' });
 
-  async function start({ me, req }) {
+  async function start({ me, req, body }) {
     const c = config(req);
     if (!c.configured || !c.origin) return err(503, 'The upload permission is not set up on the server.', 'not_configured');
     if (!(await linkOf(req, me.userId))) return err(409, 'Connect WorkDrive first.', 'not_connected');
     const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url');
     states.set(state, { userId: me.userId, nonce: R.hashOf(nonce), until: clock() + R.STATE_MS });
-    return out(200, { url: R.authUrl({ accounts: WR.ENTRY_ACCOUNTS, clientId: c.clientId, origin: c.origin, state }) }, { headers: { 'Set-Cookie': R.cookie(nonce, secure()) } });
+    return out(200, { url: R.authUrl({ accounts: WR.ENTRY_ACCOUNTS, clientId: c.clientId, origin: c.origin, state, kind: body && body.kind }) }, { headers: { 'Set-Cookie': R.cookie(nonce, secure()) } });
   }
 
   async function callback({ req, query }) {
@@ -93,11 +93,11 @@ function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.no
   }
   const has = (userId) => { sweep(); return grants.has(userId); };
 
-  async function handle({ route, method, me, req, query = {} }) {
+  async function handle({ route, method, me, req, query = {}, body = {} }) {
     sweep();
     if (route === 'callback') return method === 'GET' ? callback({ req, query }) : err(405, 'method not allowed', 'method');
     if (method !== 'POST') return err(405, 'method not allowed', 'method');
-    if (route === 'start') return start({ me, req });
+    if (route === 'start') return start({ me, req, body });
     if (route === 'finish') return finish({ me, req });
     return err(404, 'not found', 'not_found');
   }

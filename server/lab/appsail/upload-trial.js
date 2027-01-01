@@ -62,7 +62,7 @@ function makeUploadTrial({ auth, libFor, workdrive, env = process.env, clock = D
     if (!mayUseLabs(me.email, labDomains(env.LAB_EMAIL_DOMAINS))) return err(403, 'This account cannot use Greenroom Lab.', 'labs_domain');
     if (method !== 'GET' && !fromOurPage(headers)) return err(403, 'forbidden', 'forbidden');
     if (current && current.userId === me.userId) current.req = req;
-    if (consent) return permission.handle({ route: consent, method, me, req });
+    if (consent) return permission.handle({ route: consent, method, me, req, body });
     if (method === 'GET' && path === TRIAL) {
       const running = !!current && current.userId === me.userId;
       const configured = !!(WR.readConfig(env, { production: isProduction(req) }).configured && R.originOf(env));

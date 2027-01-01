@@ -53,7 +53,7 @@ async function fakeZoho(options = {}) {
       if (!narrow && (!z.mainRefresh || f.get('refresh_token') !== 'MAIN-RT')) return say(200, { error: 'invalid_code' });
       const at = (narrow ? 'NARROW-AT-' : 'MAIN-AT-') + (++z.n);
       born.set(at, z.clock());
-      return say(200, { access_token: at, expires_in: 3600, api_domain: z.apiDomain, scope: narrow ? 'WorkDrive.files.CREATE ZohoFiles.files.CREATE' : 'WorkDrive.files.ALL', ...(f.get('grant_type') === 'authorization_code' ? { refresh_token: 'NARROW-RT' } : {}) });
+      return say(200, { access_token: at, expires_in: 3600, api_domain: z.apiDomain, scope: narrow ? z.scope || 'WorkDrive.files.CREATE ZohoFiles.files.CREATE' : 'WorkDrive.files.ALL', ...(f.get('grant_type') === 'authorization_code' ? { refresh_token: 'NARROW-RT' } : {}) });
     }
     if (!who) return no(401, 'INVALID_OAUTHTOKEN');
     const may = (what) => who === 'main' || (z.narrow.has(what) && z.mainAccount);
@@ -160,8 +160,8 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
     return { status: res.status, headers: res.headers, body: json, text };
   };
   // Press Allow uploads: start -> (Zoho) -> callback -> finish.
-  h.allow = async (as = 'ada@example.com', query = {}) => {
-    const s = await h.call('POST', '/api/labs/upload-permission/start', { as });
+  h.allow = async (as = 'ada@example.com', query = {}, body = undefined) => {
+    const s = await h.call('POST', '/api/labs/upload-permission/start', { as, body });
     if (s.status !== 200) return s;
     const state = new URL(s.body.url).searchParams.get('state'), cookie = s.headers.get('set-cookie').split(';')[0];
     const q = new URLSearchParams({ state, code: 'the-code', location: 'in', 'accounts-server': 'https://accounts.zoho.in', ...query });

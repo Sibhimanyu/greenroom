@@ -199,3 +199,16 @@ test('History words a request and how it ended, after the name of who asked', ()
   assert.strictEqual(say('lock', 'cancelled'), 'cancelled a lock of Lab-04');
   assert.strictEqual(L.careSaid({ verb: 'update', state: 'done' }), 'updated it. Done.');
 });
+
+test('scheduling for somebody (LA8): who did it, why nothing was booked, and History', () => {
+  const day = [{ starts: new Date(2027, 0, 5, 10).getTime(), ends: new Date(2027, 0, 5, 13).getTime() }];
+  assert.strictEqual(L.scheduledBy({}), '');
+  assert.strictEqual(L.scheduledBy(undefined), '');
+  assert.strictEqual(L.scheduledBy({ scheduledBy: 'ada@example.com', scheduledByName: '' }), 'Scheduled by ada@example.com');
+  const taken = [{ laptop: 'f', starts: day[0].starts, ends: day[0].ends, held: { name: 'Grace', starts: day[0].starts, ends: new Date(2027, 0, 5, 12).getTime() } }];
+  assert.strictEqual(L.scheduleTaken(taken, () => 'Front table'), 'Nothing was scheduled. Grace has Front table on Tue 5 Jan, 10:00 to 12:00. Change the laptops, days or hours.');
+  assert.match(L.scheduleTaken([...taken, ...taken], () => 'Front table'), /1 more time is taken too/);
+  assert.match(L.scheduleTaken([], () => ''), /^Nothing was scheduled/);
+  assert.strictEqual(L.history({ what: 'scheduled', about: { name: 'Sam', laptops: ['Corner'], days: day } }), 'scheduled Corner for Sam, Tue 5 Jan, 10:00 to 13:00');
+  assert.strictEqual(L.history({ what: 'given', about: { from: 'sam@example.com', person: 'lin@example.com', laptops: ['Corner'], days: day } }), 'gave a booking on Corner from sam@example.com to lin@example.com, Tue 5 Jan, 10:00 to 13:00');
+});

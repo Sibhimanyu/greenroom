@@ -64,6 +64,9 @@ function covers(place, member, laptops, now) {
 // CR23: a role with no end date books free time without asking.
 const booksAtOnce = (place, member, laptops, now) => covers(place, member, laptops, now) && (roleOf(place, member, now) === 'owner' || num(member.until) === 0);
 
+// A booking is a person's by their account, or by their address while it has none (an admin scheduled it before they ever signed in, LA8).
+const isTheirs = (booking, userId, email) => (booking.user_id ? String(booking.user_id) === String(userId) : lower(booking.email) === lower(email));
+
 // ---- time
 // An end equal to the next start is not an overlap.
 const overlaps = (a, b) => num(a.starts) < num(b.ends) && num(b.starts) < num(a.ends);
@@ -137,7 +140,7 @@ module.exports = {
   DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, MAX_LIST, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
   active, offeredOf, isOwnerRow, roleOf, isAdmin, laptopList, covers, booksAtOnce, mayUseNow, within,
-  overlaps, first, freeAt, online, laptopState,
+  isTheirs, overlaps, first, freeAt, online, laptopState,
   parseDays, parseLaptops, parseUntil,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

@@ -92,6 +92,19 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
       return out;
     };
     const bookings = async (where) => age(await lib.select('LabBooking', where));
+    // One person's bookings: by account, and by address while a row has none (scheduled before they signed in, LA8), filled in then.
+    async function bookingsOf(me, where) {
+      const mine = await bookings({ ...where, user_id: me.userId });
+      const email = L.lower(me.email);
+      if (!L.EMAIL_RE.test(email)) return mine;
+      for (const b of await bookings({ ...where, email })) {
+        if (b.user_id) continue;
+        const patch = { user_id: me.userId, ...(b.name ? {} : { name: L.clean(me.name, L.NAME_MAX) }) };
+        await lib.update('LabBooking', b.id, patch);
+        mine.push({ ...b, ...patch });
+      }
+      return mine;
+    }
     // What is held on a lab's laptops and has not ended.
     const heldOf = async (placeId) => (await bookings({ place: placeId, state: 'held' })).filter((b) => L.num(b.ends) > clock());
 
@@ -178,7 +191,7 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
       return { rows: rows.slice(0, PAGE_SIZE), next: rows.length > PAGE_SIZE ? L.num(rows[PAGE_SIZE - 1].at) : 0 };
     }
 
-    return { req, lib, one, place, places, members, memberships, memberOf, adopt, bookings, heldOf, hold, patchBooking, cancel, record, history, lock };
+    return { req, lib, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
   };
 }
 

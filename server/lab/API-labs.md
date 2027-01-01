@@ -165,8 +165,8 @@ When something is taken, nothing is held:
 {"error": "Some of those times are taken.", "code": "taken",
  "taken": [{"laptop": "2b…", "starts": 1798714800000, "ends": 1798725600000, "held": {"name": "Grace", "email": "grace@example.com", "starts": 1798714800000, "ends": 1798722000000}}]}
 ```
-`starts` and `ends` are the time asked for; `held` is the booking in the way (absent if it was gone again by the time of the answer).
-`taken` can list one laptop only, even when others are taken too.
+`starts` and `ends` are the time asked for; `held` is the booking in the way, one entry each (absent if it was gone again by the time of
+the answer).
 
 | Status | `code` | When |
 |---|---|---|
@@ -209,6 +209,9 @@ approving or scheduling it, still unchanged) and nothing else. Both are mailed, 
                "state": "held", "name": "Lin", "email": "lin@example.com", "about": "The new sign-up form"}]}
 ```
 `state` `held` or `asked` (draw `asked` as an outline). Bookings that ended more than 14 days ago are not kept on the calendar.
+
+A `held` booking also has `"whole": {"laptops": ["1a…", "2b…"], "days": [{"starts": …, "ends": …}]}`: every laptop and day of its
+`request` that has not ended, also outside this week. It is what `give` moves. Absent on `asked` ones and on a booking that is over.
 
 ## `GET /api/labs/:place/laptops` (admin)
 

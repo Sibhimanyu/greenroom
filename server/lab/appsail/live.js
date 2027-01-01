@@ -72,7 +72,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const may = mayUseLabs(person.email, domains());
     return (laptop) => {
       const here = running.filter((b) => b.laptop === laptop);
-      const mine = here.filter((b) => String(b.user_id) === String(person.user));
+      const mine = here.filter((b) => L.isTheirs(b, person.user, person.email));
       if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
       return { may: may && !here.length && L.covers(place, member, [laptop], now), until: 0 };
     };

@@ -168,11 +168,11 @@
   };
 
   // ---- hours each day: two of the house choice menus, every half hour. Returns {node, start(), end()}.
-  U.hoursField = (label, start, end) => {
+  U.hoursField = (label, start, end, onChange) => {
     let a = start, b = end;
     const items = (from, to) => { const out = []; for (let m = from; m <= to; m += 30) out.push({ value: m, label: L.clock(m) }); return out; };
     const one = (what, list, value, pick) => {
-      const c = Sh.choiceMenu({ label: what, items: list, current: value, alignRight: false, onPick: (it) => { c.setCurrent(it.value); c.host.querySelector("button").setAttribute("aria-label", what + ": " + it.label); pick(it.value); } });
+      const c = Sh.choiceMenu({ label: what, items: list, current: value, alignRight: false, onPick: (it) => { c.setCurrent(it.value); c.host.querySelector("button").setAttribute("aria-label", what + ": " + it.label); pick(it.value); if (onChange) onChange(); } });
       c.host.querySelector("button").setAttribute("aria-label", what + ": " + L.clock(value));
       return c.host;
     };

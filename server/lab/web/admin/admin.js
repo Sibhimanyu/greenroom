@@ -146,15 +146,25 @@
     // ---- the week (screen 5)
     function calendar() {
       let from = L.weekStart(Date.now()), laptops = [], bookings = [], shown = 0;
+      let members = [];   // for the names in the words of scheduling and giving
       const run = view(async () => {
         const at = from;
-        const [a, b] = await Promise.all([call("/calendar?from=" + at), call("/laptops")]);
+        const [a, b, people] = await Promise.all([call("/calendar?from=" + at), call("/laptops"), call("/people")]);
         if (a.status !== 200) return a;
         if (b.status !== 200) return b;
         if (at !== from) return true;   // a later week was asked for meanwhile
-        bookings = a.body.bookings || []; laptops = b.body.laptops || []; shown = at; draw(); return true;
+        bookings = a.body.bookings || []; laptops = b.body.laptops || []; members = people.status === 200 ? people.body.people || [] : []; shown = at; draw(); return true;
       });
       const go = async (t, which) => { from = t; await run(); const b = out.querySelector("[data-go='" + which + "']"); if (b && shown === t) b.focus(); };
+      // Scheduling and giving (LA8, admin/schedule.js).
+      const booking = window.LabSchedule.create({
+        me: ctx.me, call, tz, laptops: () => laptops,
+        nameOf: (email) => (members.find((m) => m.email === email) || {}).name || "",
+        shownWeek: () => from,
+        // The week the new booking starts in, when it is not the one on screen.
+        done: (first) => { if (first && (first < from || first >= L.addDays(from, 7))) from = L.weekStart(first); run(); },
+        reload: run,
+      });
       // An approved booking that has not started can be cancelled; one that is running is freed up instead.
       function cancelBooking(b, lapName, opener) {
         U.confirm({
@@ -184,10 +194,13 @@
       }
       function detail(b, lapName, opener) {
         U.dialog(b.name || b.email, (body, close) => {
-          const cancel = L.canCancel(b, Date.now()) ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener); }) : null;
+          const upcoming = L.canCancel(b, Date.now());
+          const cancel = upcoming ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener); }) : null;
+          const give = upcoming && b.whole ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
           body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
-            el("div", { class: "lb-foot end" }, cancel, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
+            give || cancel ? el("div", { class: "lb-foot stack" }, give, cancel)
+              : el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }
       const block = (b, lapName) => {
@@ -203,7 +216,8 @@
         const today = L.dayStart(now);
         const arrow = (label, which, by) => U.btn(U.icon("chev"), "soft round " + which, () => go(L.addDays(from, by), which), { "aria-label": label, "data-go": which });
         const head = el("div", { class: "lb-head" }, el("h1", null, "Calendar"), el("span", { class: "lb-muted", role: "status" }, L.weekLabel(from)), el("span", { class: "sp" }),
-          arrow("Week before", "prev", -7), U.btn("Today", "soft", () => go(L.weekStart(Date.now()), "now"), { "data-go": "now" }), arrow("Week after", "next", 7));
+          arrow("Week before", "prev", -7), U.btn("Today", "soft", () => go(L.weekStart(Date.now()), "now"), { "data-go": "now" }), arrow("Week after", "next", 7),
+          laptops.length ? U.btn("Schedule", "primary", (b) => booking.schedule(b), { "data-go": "schedule" }) : null);
         const grid = el("table", { class: "lb-cal" }, el("caption", { class: "sr" }, "Bookings, " + L.weekLabel(from)),
           el("thead", null, el("tr", null, el("td"), ...days.map((t) => el("th", { scope: "col", class: t === today ? "today" : "" }, el("span", null, el("span", { class: "wd" }, L.day(t).split(" ")[0]), " ", el("b", null, String(new Date(t).getDate()))))))),
           el("tbody", null, ...busy.map((p) => el("tr", null, el("th", { scope: "row" }, U.named(p.name, p.kind)), ...days.map((t) => el("td", { class: t === today ? "today" : "" }, el("div", null, ...inDay(p, t).map((b) => block(b, p.name)))))))));

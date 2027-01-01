@@ -66,7 +66,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     libFor: labLib, workdrive, grants, auth, notifyOwner, fetch, clock, env,
     apiBase: API, previewKey: KEY, streamsPerUser: STREAMS_PER_USER, streamsTotal: STREAMS_TOTAL, workingFolders: false,
     extraStreamTypes: { a: (path) => (/\.m4a$/i.test(path) ? 'audio/mp4' : '') },
-    visibleFiles: async ({ files, grant, read }) => (grant.canEdit ? files : LR.viewerFiles(files, await manifestOf(files, read))),
+    visibleFiles: async ({ files, grant, read }) => (grant.canEdit ? files.filter((f) => !LR.hidden(f.path)) : LR.viewerFiles(files, await manifestOf(files, read))),
   });
   const cids = LS.makeCidCache();
   const rowOf = async (lib, id) => (await lib.select('LibSession', { id: String(id) }))[0] || null;
@@ -203,7 +203,10 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   async function purge(req, max) {
     if (purging) return 0;
     purging = true; lastPurge = clock();
-    try { const lib = labLib(req); return await purgeDueOf({ lib, rows: (await lib.select('LibSession', {})).filter((r) => LS.isTrashed(r)), req, now: clock(), max }); } finally { purging = false; }
+    try {
+      // CR42: words whose recording is safely in WorkDrive leave the session logs.
+      if (live && live.sweepWords) await live.sweepWords(req).catch((e) => console.error('lab words sweep failed', e && (e.code || e.name)));
+      const lib = labLib(req); return await purgeDueOf({ lib, rows: (await lib.select('LibSession', {})).filter((r) => LS.isTrashed(r)), req, now: clock(), max }); } finally { purging = false; }
   }
   // Rides on any request, like Greenroom's own sweeps: the trash hourly, the edit grants every ten minutes.
   async function sweep(req) {

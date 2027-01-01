@@ -24,7 +24,7 @@ const no = (status, code) => { throw new Refused(status, code); };
 const ok = (body = {}) => ({ status: 200, body: { ok: true, ...body } });
 const num = (v) => Number(v) || 0;
 
-function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env = process.env, clock = Date.now, send, big = U.BIG }) {
+function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, env = process.env, clock = Date.now, send, big = U.BIG }) {
   const lock = makeLocks();
   const seen = new Map();   // session -> {at, map}
   const labLib = (req) => makeLabLib(libFor(req));
@@ -194,32 +194,50 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env 
     return ok();
   }
 
+  // What the server writes into a recording from the session's log: never sent to the laptop (CR16).
+  const wordsOf = (x, seconds) => [[U.NOTES, U.notesFile(x.notes(x.take, seconds), x.key, x.take.take)], [U.CHAT, U.chatFile(x.chat(x.take, seconds), x.key, x.take.take)]].filter(([, text]) => text);
+
   async function finish(x, body) {
     const y = await open(x);
     const files = U.fileList(body.files, x.take.take);
-    const notes = U.notesFile(x.notes(x.take, body.entry && body.entry.seconds), x.key, x.take.take);
-    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds), !!notes);
+    const words = wordsOf(x, body.entry && body.entry.seconds);
+    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds), words.some(([name]) => name === U.NOTES));
     if (!web) no(400, 'bad_request');
     const d = await driveOf(x.me.userId, x.req);
     const root = y.pkg.folder_id, dirs = new Map();
     for (const f of files) if (!(await place(d, root, f.path, f.size, dirs)).there) no(409, 'missing');
-    const own = [[U.NOTES, notes], [U.WEB, web]].filter(([, text]) => text);   // what the server writes: never sent to the laptop (CR16)
-    const all = [...files, ...own.map(([path, text]) => ({ path, size: Buffer.byteLength(text), hash: U.hashOf(text) }))];
+    const own = [...words, [U.WEB, web]];
+    const sized = ([path, text]) => ({ path, size: Buffer.byteLength(text) });
+    // The chat file is in the folder and checked, but is not one of the recording's files: nobody it is shared with is given it (CR42).
+    const all = [...files, ...own.filter(([name]) => name !== U.CHAT).map(([path, text]) => ({ ...sized([path, text]), hash: U.hashOf(text) }))];
     const link = (await x.lib.select('WorkDriveLink', { user_id: String(x.me.userId) }))[0] || {};
     const share = U.manifest({ title: y.row.title || '', owner: x.me.name, zuid: String(link.zuid || ''), started: x.take.started, seconds: JSON.parse(web).takes[0].seconds, files: all });
     // Written afresh each time: one of an earlier, cut off try may be there.
-    for (const c of await d.list(root)) if (!c.isFolder && (c.name === U.WEB || c.name === U.MANIFEST || c.name === U.NOTES)) await d.trash(c.id);
+    for (const c of await d.list(root)) if (!c.isFolder && [U.WEB, U.MANIFEST, U.NOTES, U.CHAT].includes(c.name)) await d.trash(c.id);
     for (const [name, text] of own) await d.write(root, name, text);
     await d.write(root, U.MANIFEST, share);
     const main = U.mainVideo(files);
-    const claimed = [{ path: U.MANIFEST, size: Buffer.byteLength(share) }, ...own.map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), ...(main ? [main] : []),
+    const claimed = [{ path: U.MANIFEST, size: Buffer.byteLength(share) }, ...own.map(sized), ...(main ? [main] : []),
       ...files.filter((f) => f.path === 'thumbnail.jpg').map((f) => ({ ...f, poster: true }))];
     const r = await lifecycle(y, 'commit', {
       folderId: root, size: all.reduce((n, f) => n + f.size, 0), lengthSeconds: Math.round(JSON.parse(web).takes[0].seconds),
       fileCount: all.length + 1, files: claimed.map(({ path, size, poster }) => ({ path, size, poster })),
     });
     if (r.status !== 200) no(...(r.body && r.body.code === 'verify_failed' ? [409, 'verify'] : [503, 'unavailable']));
+    // Checked, with these files in it: said in the session's log, and the words may then leave it. A failure here fails the call, and the next one checks again.
+    await x.filed(body.entry.seconds);
     return ok({ done: true });
+  }
+
+  // The recording is up but the log does not say its words are in it (the server stopped in between): look in WorkDrive, and say so only if they are.
+  async function recheck(x, pkg) {
+    const words = wordsOf(x);
+    if (words.length) {
+      const d = await driveOf(x.me.userId, x.req);
+      const there = await d.list(pkg.folder_id);
+      if (!words.every(([name, text]) => there.some((f) => !f.isFolder && f.name === name && f.size === Buffer.byteLength(text)))) return;
+    }
+    await x.filed();
   }
 
   const DO = { start, file, pass, commit, progress, fail, finish };
@@ -237,10 +255,14 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env 
         const lib = labLib(req);
         const { pkg, row } = await packageOf(lib, owner.user, key);
         if (row && LS.isTrashed(row)) no(409, 'deleted');
-        if (pkg && S.isLive(pkg)) return ok({ done: true });
+        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, notes: found.notes, chat: found.chat, filed: (seconds) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds)), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
+        if (pkg && S.isLive(pkg)) {
+          // A disconnected host has nothing to be looked at: the words stay. Anything else that fails is tried again by the laptop.
+          if (!found.filed) try { await recheck(x, pkg); } catch (e) { if (!(e instanceof Refused) || e.answer.body.code !== 'host_workdrive') throw e; }
+          return ok({ done: true });
+        }
         // Asked of the row itself: an access token may still be at hand after the host disconnected.
         if (!(await lib.select('WorkDriveLink', { user_id: String(owner.user) })).length) no(409, 'host_workdrive');
-        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, notes: found.notes, me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
         return DO[body.do](x, body);
       });
     } catch (e) {

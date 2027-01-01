@@ -5,6 +5,7 @@
 //   makeLabsStore({ libFor, tablesFor, clock, wait }) -> (req) -> one request's view of the tables
 const L = require('./labs-rules');
 const { makeLabLib } = require('./lab-lib');
+const { makeLaptopStatus } = require('./laptop-status');
 
 const PAGE_SIZE = 50;              // history
 const FULL = 2000;                 // libstore.js reads no more rows than this for one question
@@ -22,10 +23,19 @@ const COLUMNS = {
 const rename = (row, names) => (row && names.length ? Object.fromEntries(Object.entries(row).map(([k, v]) => { const hit = names.find(([from]) => from === k); return [hit ? hit[1] : k, v]; })) : row);
 const toColumns = (table, row) => rename(row, Object.entries(COLUMNS[table] || {}));
 const fromColumns = (table, row) => rename(row, Object.entries(COLUMNS[table] || {}).map(([k, v]) => [v, k]));
-const named = (lib) => ({
+// A laptop's row read here is given its newest status (laptop-status.js), and one written as removed loses its cache key. `ids`: row id -> laptop.
+const named = (lib, status, ids) => ({
   insert: (t, row) => lib.insert(t, toColumns(t, row)),
-  select: async (t, where) => (await lib.select(t, toColumns(t, where))).map((r) => fromColumns(t, r)),
-  update: (t, id, patch) => lib.update(t, id, toColumns(t, patch)),
+  select: async (t, where) => {
+    const rows = (await lib.select(t, toColumns(t, where))).map((r) => fromColumns(t, r));
+    if (t !== 'LabLaptop') return rows;
+    for (const r of rows) ids.set(String(r.id), r.laptop);
+    return status.merge(rows);
+  },
+  update: async (t, id, patch) => {
+    await lib.update(t, id, toColumns(t, patch));
+    if (t === 'LabLaptop' && patch.state === 'removed' && ids.has(String(id))) await status.drop(ids.get(String(id)));
+  },
   remove: (t, id) => lib.remove(t, id),
 });
 
@@ -43,12 +53,13 @@ function makeLocks() {
   };
 }
 
-function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)), status = makeLaptopStatus({ clock }) }) {
   const lock = makeLocks();
+  const ids = new Map();
   let lastAt = 0;
 
   return function view(req) {
-    const lib = named(makeLabLib(libFor(req)));
+    const lib = named(makeLabLib(libFor(req)), status, ids);
     const one = async (table, where) => (await lib.select(table, where))[0] || null;
 
     // ---- labs
@@ -192,7 +203,7 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
       return { rows: rows.slice(0, PAGE_SIZE), next: rows.length > PAGE_SIZE ? L.num(rows[PAGE_SIZE - 1].at) : 0 };
     }
 
-    return { req, lib, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
+    return { req, lib, freshen: status.freshen, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
   };
 }
 

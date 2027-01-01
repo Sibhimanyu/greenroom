@@ -322,7 +322,7 @@ What the Recordings list says beyond the cloud copy (laptop, sections, upload st
 
 Every call and rule: `server/lab/API-live.md` "Uploading". Server (`server/lab/appsail/`): `upload-permission.js` (the host's consent) → `upload-grant.js`
 (`LabUploadPermission`, passes) → `recording-upload.js` (the laptop's `upload` call via `labs-agent.js`: folder, package through `packages.js`, upload
-sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`, and the crew's `notes.jsonl`, written by the server at `finish` from `live-fold.js` `takeNotes`). `live.js`
+sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`, and the crew's `notes.jsonl` and `chat.jsonl`, written by the server at `finish` from `live-fold.js` `takeNotes`/`takeChat`). Once checked there, `live.js` `scrub` empties those words in the log (CR42; `live-fold.js` `removable`, test `live-words.test.js`). `live.js`
 refuses Record without the permission (`host_upload`). Pages: `web/live/` (`R.upload` words, "Allow uploads"). Laptop: `Lab/Agent/src/upload.rs`
 (state in `<session>/uploads/Take N.json`; `agent_live.rs` marks a web session's take, `agent.rs` `upload_loop` sends when nothing is on).
 Tests: `server/lab/test/recording-upload.test.js`, `Lab/Agent/tests/upload.rs`, and the whole way in `Lab/Agent/tests/live.rs`.
@@ -336,6 +336,7 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 | `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, scheduling for somebody and giving a booking on (LA8), calendar, laptops, people, offers, history |
 | `labs-agent.js` | the laptop's six calls (join, joined, confirm, here, did, leave), by signature only, for the host in `LAB_ORIGIN` |
 | `labs-care.js`, `labs-care-rules.js` | looking after a laptop (LA7): asking, cancelling, handing out in `here`, `did`, lazy expiry, newest version; the pure limits and health reading |
+| `laptop-status.js` | CR42: a laptop’s seen and health in the Catalyst Cache, when its row is still written, and the merge of the two (every `LabLaptop` row `labs-store.js` reads goes through it) |
 | `labs-store.js` | the seven tables (column names that differ from the code's are mapped here only), members, history, and `hold`, which keeps two bookings from overlapping with two servers |
 | `labs-rules.js` | pure: roles, `mayUseNow`, overlap, validation, key and signed text |
 | `labs-codes.js`, `labs-mail.js` | the six-digit join code (kept as a keyed hash); the emails |

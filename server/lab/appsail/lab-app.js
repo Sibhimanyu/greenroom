@@ -37,6 +37,7 @@ const { makeLabLib, TABLES, LABS_TABLES, LIVE_TABLES, UPLOAD_TABLES } = require(
 const { makeLabs } = require('./labs');
 const { makeLabsAgent, BODY_MAX, SIGNAL_BODY_MAX } = require('./labs-agent');
 const { makeLabsStore } = require('./labs-store');
+const { makeLaptopStatus, makeStatusCache } = require('./laptop-status');
 const { makeCare } = require('./labs-care');
 const { makeCodes } = require('./labs-codes');
 const { labDomains, mayUseLabs } = require('./lab-who');
@@ -69,13 +70,12 @@ const broke = (res, what, e) => {
   if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
 };
 
-function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined, trialOptions = {}, uploadSend = trialOptions.send || makeHttp(), uploadBig = undefined } = {}) {
+function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined, trialOptions = {}, uploadSend = trialOptions.send || makeHttp(), uploadBig = undefined, cacheSegment = env.LIVE_CACHE_SEGMENT } = {}) {
   // Said at start, so that a forgotten setting is seen in the logs. Without it nobody may use Lab here (lab-who.js).
   if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use Lab');
   let lastReq = null;
-  const liveCache = env.LIVE_CACHE_SEGMENT
-    ? makeLiveCache({ segment: env.LIVE_CACHE_SEGMENT, clock, sdkFor: () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null) })
-    : makeMemoryCache({ clock });
+  const sdkFor = () => (lastReq ? require('zcatalyst-sdk-node').initialize(lastReq, { scope: 'admin' }) : null);
+  const liveCache = cacheSegment ? makeLiveCache({ segment: cacheSegment, clock, sdkFor }) : makeMemoryCache({ clock });
   const memory = makeMemory();
   const libFor = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory, strict: isProduction(req), onNotReady: (write) => T.mark(req, 'not_ready', write) }));
   const auth = authIn || makeAuth({ libFor, clock, liveCache });
@@ -89,10 +89,12 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const zohoMail = makeZohoMail({ tokenFor, ...net });
   const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
   // live sessions are made below; the list of recordings asks them at the time of a request.
-  const recordings = { session: (...x) => live.recordings.session(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x) };
+  const recordings = { session: (...x) => live.recordings.session(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x), sweepWords: (req) => live.sweepWords(req) };
   const lab = makeLab({ auth, libFor, workdrive, env, clock, live: recordings, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
 
-  const labsStore = makeLabsStore({ libFor, tablesFor, clock });
+  // CR42: laptops' status goes to the cache only when there is a real one; else every check-in is written to its row.
+  const status = makeLaptopStatus({ cache: cacheSegment ? makeStatusCache({ segment: cacheSegment, sdkFor, clock }) : null, clock });
+  const labsStore = makeLabsStore({ libFor, tablesFor, clock, status });
   const codes = makeCodes({ env });
   const care = makeCare({ clock, ...net });
   const permits = makePermits({ env });
@@ -104,9 +106,9 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o),
     mayUpload: grant.has, statuses: (req, session, takes) => uploads.statuses(req, session, takes),
   });
-  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
+  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, filed: live.filed, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
   const labs = makeLabs({ auth, store: labsStore, care, codes, live, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, care, codes, live, uploads, env, clock });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock });
 
   const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, permission, send: uploadSend, ...trialOptions }) : null;
 

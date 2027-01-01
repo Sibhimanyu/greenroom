@@ -454,6 +454,28 @@ and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only
 A request is handed out once, and is `started` from then on. Nothing is handed out while `session` is true or another is started; during a
 booking only the booker's own. A removed laptop is given nothing.
 
+**Where the status is kept (CR42).** With `LIVE_CACHE_SEGMENT`, each `here` puts `{seen, health}` in the Catalyst Cache, one key a laptop
+(`lap:<laptop>`, 48 hours). The `LabLaptop` row is written only when the laptop was not online before, when the version or anything but
+`battery`, `charging` and `disk_free` changed, or when the row is 6 hours old. A put Catalyst did not take, or no segment: the row is written
+every time. Everything that says `seen`, `online` or health reads the newer of the two; a miss leaves the row. A laptop removed or gone loses
+its key. Nothing about the answers changes.
+
+**Gets.** A process answers from what it last put or got while that `seen` is under 70 seconds old. Past that it gets at most every 30 seconds
+for a laptop seen in the last 10 minutes, every 2 minutes for one longer gone, and one get at a time for a laptop. Before a session start
+(web or Mac) refuses a laptop as `offline`, it gets afresh.
+
+**Cost per laptop-hour** (`test/laptop-status.test.js`, one lab with one laptop; list prices: get $0.00004, put $0.00006, row select $0.00006,
+row update $0.00008). "Watched": the laptops list asked every 10 seconds. "Before": two row updates and one select a check-in, no cache.
+
+| Case | Gets | Puts | Row reads | Row writes | Cost | Before |
+|---|---|---|---|---|---|---|
+| One server, unwatched | 0 | 60 | 60 | 4 a day | $0.0072 | $0.0132 |
+| One server, watched | 0 | 60 | 420 | 4 a day | $0.0288 | $0.0348 |
+| Two servers, check-ins alternating, one watched | 60 | 60 | 420 | 4 a day | $0.0312 | $0.0348 |
+| Switched off for an hour, watched | 43 | 0 | 360 | 0 | $0.0233 | $0.0216 |
+
+360 of a watched hour's row reads are the list's own, one select for all the lab's laptops: a lab with many shares that cost.
+
 ## `POST /api/labs/agent/upload`
 
 A finished recording of a live session going to its host's WorkDrive: [API-live.md](API-live.md), "Uploading".

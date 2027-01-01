@@ -23,6 +23,8 @@ const DATA_KEYS = ['pointer', 'events', 'web', 'gaze', 'screens', 'activity', 'n
 const RESTRICTED_KEYS = ['pointer', 'events', 'web', 'activity'];
 const RESTRICTED_NAME = /\.(pointer|events|web|activity)(\s*\(\d+\))?\.jsonl?$/i;   // by name too: the file need not be listed to be private
 const LOG_NAME = /\.lab(\s*\(\d+\))?\.jsonl?$/i;
+const HIDDEN_NAME = /(^|\/)chat(\s*\(\d+\))?\.jsonl?$/i;   // CR42: a recording's chat is in its folder for the owner alone, and no route hands it out
+const hidden = (path) => HIDDEN_NAME.test(path);
 const EXT = { video: /\.mp4$/i, audio: /\.m4a$/i, data: /\.jsonl?$/i };
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -51,7 +53,7 @@ function parse(json, files) {
   if (!isObject(json) || json.v !== 1 || !Array.isArray(json.takes)) return null;
   const have = new Map();
   for (const f of files || []) { const k = f.path.normalize('NFC'); if (!have.has(k)) have.set(k, f); }
-  const file = (p, kind) => (typeof p === 'string' && R.safePath(p) && EXT[kind].test(p) && have.get(p.normalize('NFC'))) || null;
+  const file = (p, kind) => (typeof p === 'string' && R.safePath(p) && !hidden(p) && EXT[kind].test(p) && have.get(p.normalize('NFC'))) || null;
   // {path, offset}; a bare path is offset 0.
   const sound = (v) => {
     const at = typeof v === 'string' ? { path: v } : v;
@@ -117,7 +119,7 @@ function logs(json) {
 // The raw logs are withheld whole: a download cannot be cleaned on the way, and `file` hands the cleaned one out.
 function viewerFiles(files, json) {
   const isPrivate = restricted(json), isLog = logs(json);
-  return (files || []).filter((f) => !isPrivate(f.path) && !isLog(f.path));
+  return (files || []).filter((f) => !hidden(f.path) && !isPrivate(f.path) && !isLog(f.path));
 }
 
 // ---- the log without typed or clicked detail (LW6). An allow list: a field this server does not know is left out.
@@ -149,4 +151,4 @@ function cleanLog(text, lines) {
   return JSON.stringify(Array.isArray(j) ? clean : { ...(typeof j.v === 'number' ? { v: j.v } : {}), events: clean });
 }
 
-module.exports = { MANIFEST, MAX_MANIFEST_BYTES, MAX_FILE_BYTES, MAX_LOG_BYTES, parse, named, restricted, logs, viewerFiles, cleanLog };
+module.exports = { MANIFEST, MAX_MANIFEST_BYTES, MAX_FILE_BYTES, MAX_LOG_BYTES, parse, named, restricted, logs, viewerFiles, cleanLog, hidden };

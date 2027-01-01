@@ -33,7 +33,7 @@ const recording = (l) => l.rec.state !== 'off';
 
 const empty = () => ({
   n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', starter: null, host: '', hostAt: 0, nightAt: 0,
-  mac: null, macOn: false, crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [],
+  mac: null, macOn: false, crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [], filed: new Map(),
 });
 
 // ---- sections (LW9). A section belongs to one laptop's one recording; `at` is when it was pressed, by the server's clock.
@@ -56,6 +56,34 @@ function takeNotes(s, take, seconds) {
   return s.messages.filter((m) => m.kind === 'note' && m.laptop === take.laptop && m.take === take.take)
     .map((m) => ({ n: m.n, at: m.at, ms: Math.min(Math.max(0, m.at - take.started), length), text: m.text, author: m.name || '', laptop: m.laptopName || '', tester: m.tester || '' }));
 }
+
+// ---- CR42: chat goes with the recording too, and the words then leave the log.
+const WORDS_WAIT = 24 * 60 * MINUTE;   // chat outside every recording is kept this long after the end
+const endOf = (take, seconds) => take.ended || take.started + (Number(seconds) || 0) * 1000;
+const during = (take, at) => take.started > 0 && at >= take.started && at <= endOf(take, Infinity);
+// A recording's chat: what was written while it ran, whichever laptop it was written about. The same fields as a note's.
+function takeChat(s, take, seconds) {
+  const end = endOf(take, seconds);
+  return s.messages.filter((m) => m.kind === 'chat' && m.at >= take.started && m.at <= end)
+    .map((m) => ({ n: m.n, at: m.at, ms: m.at - take.started, text: m.text, author: m.name || '' }));
+}
+// The recordings a message is part of. One deleted before it was uploaded is none: nothing will ever hold its words.
+function recordingsOf(s, m) {
+  const takes = m.kind === 'note' ? [takeOf(s, m.laptop, m.take)].filter((t) => t && t.started > 0) : s.takes.filter((t) => during(t, m.at));
+  return takes.filter((t) => !t.gone || s.filed.has(t.laptop + ':' + t.take));
+}
+// The numbers of the messages whose words may go now: never one whose file was not made from it and checked.
+function removable(s, now) {
+  if (!s.ended) return [];
+  return s.messages.filter((m) => {
+    const takes = recordingsOf(s, m);
+    // In the file of each: there when it was made, and for chat no later than the time it was taken up to.
+    if (takes.length) return takes.every((t) => { const f = s.filed.get(t.laptop + ':' + t.take); return !!f && m.n <= f.upto && (m.kind === 'note' || m.at <= f.till); });
+    return m.kind === 'chat' && now - s.ended >= WORDS_WAIT;   // a note outside every recording is kept
+  }).map((m) => m.n);
+}
+// Is anything left that could go later?
+const wordsLeft = (s) => s.messages.some((m) => m.kind === 'chat' || recordingsOf(s, m).length > 0);
 
 // ---- the things that lapse with time, asked of the state as it is at `now`
 const controlOf = (l, now) => (l.control && now - l.control.at < CONTROL_IDLE ? l.control : null);
@@ -235,6 +263,7 @@ const APPLY = {
     s.talks.push({ email: a.email, name: c.name || '', laptop: l.laptop, take: m.take, t: m.t, from: e.at, to: 0 });
   },
   say(s, e, a) {
+    if (!a.text) return;                            // its words were removed (CR42): as if never there
     const l = s.laptops.get(a.laptop) || s.left.find((x) => x.laptop === a.laptop);
     const c = s.crew.get(a.email) || {};
     const m = moment(s, s.laptops.get(a.laptop), e.at);
@@ -264,20 +293,29 @@ const APPLY = {
     s.left.push({ laptop: l.laptop, name: l.name, reason: a.why, by: a.by || l.by || '', at: e.at });
   },
   end(s, e, a) { end(s, e, a.why); },
+  filed(s, e, a) {                                  // CR42: this recording's notes and chat files are checked in WorkDrive. They were made from
+    const key = a.laptop + ':' + a.take, had = s.filed.get(key) || { upto: 0, till: 0 };   // events up to `upto`, with the chat up to the time `till`
+    s.filed.set(key, { upto: Math.max(a.upto, had.upto), till: Math.max(a.till, had.till) });
+  },
+  blank(s, e, a) {                                  // CR42: these messages' words are no longer in the log
+    const gone = new Set(a.ns);
+    s.messages = s.messages.filter((m) => !gone.has(m.n));
+  },
   gone(s, e, a) {                                   // its owner deleted the recording for good: it is not offered or uploaded again
     const take = takeOf(s, a.laptop, a.take);
     if (take) take.gone = true;
   },
 };
 // These do not count as something happening (the pages may slow down).
-const QUIET = new Set(['seen', 'macOn', 'gone']);
+const QUIET = new Set(['seen', 'macOn', 'gone', 'filed', 'blank']);
+const AFTER_END = new Set(['gone', 'filed', 'blank']);
 
-// One event, in order: {n, at, event, about}. Events after the end change nothing, but for a recording being deleted later.
+// One event, in order: {n, at, event, about}. Events after the end change nothing, but for what becomes of a recording and of the words (AFTER_END).
 function apply(s, e) {
   s.n = e.n;
   s.at = Math.max(s.at, e.at);
   const fn = Object.hasOwn(APPLY, e.event) ? APPLY[e.event] : null;
-  if (fn && (!s.ended || e.event === 'gone')) {
+  if (fn && (!s.ended || AFTER_END.has(e.event))) {
     fn(s, e, e.about || {});
     if (!QUIET.has(e.event)) s.changedAt = e.at;
   }
@@ -310,5 +348,5 @@ function website(v) {
 module.exports = {
   CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
   MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
-  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, takeNotes, nightAfter, website,
+  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, takeNotes, takeChat, endOf, removable, wordsLeft, WORDS_WAIT, nightAfter, website,
 };

@@ -113,7 +113,8 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
     // written at once, the first (lowest `updated`, then `booking`) stays. A row never stays while another held row can be seen, so
     // two servers, whatever their clocks say, cannot both keep the same time.
     // All or nothing for the laptop. -> {held: [rows]} | {taken: [{starts, ends}]}
-    function hold(laptop, rows) {
+    // `replaced`: booking ids that do not stand in the way, being replaced by these (a booking whose time is changed).
+    function hold(laptop, rows, replaced = new Set()) {
       return lock(laptop, async () => {
         const stamp = clock();
         const written = [];
@@ -143,7 +144,7 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
             const all = await lib.select('LabBooking', { laptop, state: 'held' });
             if (all.length >= FULL) return null;   // not everything was read: hold nothing rather than hold twice
             await age(all);
-            return all.filter((o) => !mine.has(o.booking) && written.some((w) => L.overlaps(w.row, o)));
+            return all.filter((o) => !mine.has(o.booking) && !replaced.has(o.booking) && written.some((w) => L.overlaps(w.row, o)));
           };
           const lost = (others) => written.filter((w) => !others || others.some((o) => L.overlaps(w.row, o))).map((w) => ({ starts: w.row.starts, ends: w.row.ends }));
           let others = await rivals();

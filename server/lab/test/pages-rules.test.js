@@ -212,3 +212,11 @@ test('scheduling for somebody (LA8): who did it, why nothing was booked, and His
   assert.strictEqual(L.history({ what: 'scheduled', about: { name: 'Sam', laptops: ['Corner'], days: day } }), 'scheduled Corner for Sam, Tue 5 Jan, 10:00 to 13:00');
   assert.strictEqual(L.history({ what: 'given', about: { from: 'sam@example.com', person: 'lin@example.com', laptops: ['Corner'], days: day } }), 'gave a booking on Corner from sam@example.com to lin@example.com, Tue 5 Jan, 10:00 to 13:00');
 });
+
+test('a changed booking and a claimed laptop in History, and why a change was refused', () => {
+  const at = (d, h) => new Date(2027, 0, d, h).getTime();
+  assert.strictEqual(L.history({ what: 'changed', about: { name: 'Sam', laptops: ['Corner'], days: [{ starts: at(5, 10), ends: at(5, 13) }], wasLaptops: ['Window', 'Front'], wasDays: [{ starts: at(4, 9), ends: at(4, 11) }] } }),
+    'changed a booking of Sam: now Corner, Tue 5 Jan, 10:00 to 13:00 (was Window and Front, Mon 4 Jan, 9:00 to 11:00)');
+  assert.strictEqual(L.history({ what: 'laptop_claimed', about: { name: 'Window desk' } }), 'entered the code for Window desk');
+  assert.match(L.scheduleTaken([], () => '', 'changed'), /^Nothing was changed/);
+});

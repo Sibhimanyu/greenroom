@@ -217,3 +217,117 @@ test('without the scheduled_by column everything older works, and scheduling say
     assert.ok(held(w).every((x) => x.email === 'lin@example.com'));
   } finally { await w.close(); }
 });
+
+// ---- changing a booking's time or laptops
+const change = (w, place, request, laptops, days, more = {}, as = 'ada', server = w) =>
+  server.call(as, 'POST', `/api/labs/${place}/requests/${request}/change`, { laptops: laptops.map((l) => l.id), days, ...more });
+const rowsOf = (w) => held(w).map((x) => [x.email, x.laptop, x.starts_ms, x.ends_ms]).sort();
+
+test('changing moves the whole booking; its own old times are not in the way, and access follows', async () => {
+  const { w, place, a, b } = await two();
+  try {
+    const first = [slot(w, 24, 3), slot(w, 48, 3)];
+    const r = must(await schedule(w, place, 'sam', [a, b], first, { about: 'Onboarding test' }));
+    w.mails.length = 0;
+    // An hour later on one laptop, one day: it overlaps what it replaces.
+    const next = [{ starts: first[0].starts + HOUR, ends: first[0].ends + HOUR }];
+    const c = must(await change(w, place, r.request, [b], next));
+    assert.deepEqual([c.request, c.email, c.scheduledBy, c.rows.length, c.mail], [r.request, 'sam@example.com', 'ada@example.com', 1, 'sent']);
+    assert.deepEqual(rowsOf(w), [['sam@example.com', b.id, next[0].starts, next[0].ends]]);
+    assert.equal(held(w)[0].about, 'Onboarding test');
+    assert.equal(w.data('LabBooking').length, 1);
+    const sam = (await people(w, place)).sam;
+    assert.deepEqual([sam.laptops, sam.until], [[b.id], next[0].ends]);
+    assert.deepEqual(w.mails.map((m) => [m.to, /was changed/.test(m.subject)]), [['sam@example.com', true]]);
+    const h = must(await w.call('ada', 'GET', `/api/labs/${place}/history`)).items[0];
+    assert.deepEqual([h.what, h.about.person, h.about.laptops, h.about.days, h.about.wasLaptops.length, h.about.wasDays], ['changed', 'sam@example.com', ['Corner laptop'], next, 2, first]);
+    assert.ok(!JSON.stringify(w.data('LabHistory')).includes('Onboarding'));
+
+    // Later and longer, on a laptop it did not have: the row grows with it.
+    const later = [slot(w, 96, 2), slot(w, 120, 2)];
+    must(await change(w, place, r.request, [a], later, { about: 'Second round' }));
+    const now = (await people(w, place)).sam;
+    assert.deepEqual([now.laptops, now.until, held(w).length, held(w)[0].about], [[a.id], later[1].ends, 2, 'Second round']);
+    assert.deepEqual(await status(change(w, place, r.request, [a], later)), [409, 'same']);
+  } finally { await w.close(); }
+});
+
+test('changing into somebody else’s time changes nothing at all', async () => {
+  const { w, place, a, b } = await two();
+  try {
+    must(await add(w, place, 'grace'));
+    const t = slot(w, 48, 2);
+    must(await w.call('grace', 'POST', `/api/labs/${place}/requests`, { laptops: [b.id], days: [t] }));
+    const r = must(await schedule(w, place, 'sam', [a], [slot(w, 24)]));
+    const before = JSON.stringify([w.data('LabBooking'), w.data('LabMember')]);
+    w.mails.length = 0;
+    const no = await change(w, place, r.request, [a, b], [slot(w, 48, 3)]);
+    assert.deepEqual([no.status, no.body.code, no.body.taken.length, no.body.taken[0].laptop, no.body.taken[0].held.name], [409, 'taken', 1, b.id, 'Grace']);
+    assert.equal(JSON.stringify([w.data('LabBooking'), w.data('LabMember')]), before);
+    assert.equal(w.mails.length, 0);
+    assert.ok(!what(w).includes('changed'));
+  } finally { await w.close(); }
+});
+
+test('a running or finished booking is not changed; only owner and admins; what was sent is checked', async () => {
+  const { w, place, a } = await two();
+  try {
+    must(await add(w, place, 'lin'));
+    const r = must(await schedule(w, place, 'sam', [a], [slot(w, 2), slot(w, 25)]));
+    for (const as of ['lin', 'sam']) assert.deepEqual(await status(change(w, place, r.request, [a], [slot(w, 72)], {}, as)), [404, 'not_found']);
+    assert.deepEqual(await status(change(w, place, r.request, [], [slot(w, 72)])), [400, 'bad_request']);
+    assert.deepEqual(await status(change(w, place, r.request, [a], [slot(w, -3)])), [400, 'bad_request']);
+    assert.deepEqual(await status(change(w, place, r.request, [{ id: 'f'.repeat(32) }], [slot(w, 72)])), [404, 'not_found']);
+    assert.deepEqual(await status(change(w, place, 'a'.repeat(32), [a], [slot(w, 72)])), [404, 'not_found']);
+    w.tick(2 * HOUR + 60000);
+    assert.deepEqual(await status(change(w, place, r.request, [a], [slot(w, 72)])), [409, 'running']);
+    w.tick(40 * HOUR);
+    assert.deepEqual(await status(change(w, place, r.request, [a], [slot(w, 72)])), [404, 'not_found']);
+  } finally { await w.close(); }
+});
+
+test('changing leaves access from elsewhere alone, keeps what other bookings give, and mails nobody for your own', async () => {
+  const w = await world({ missingColumns: { LabBooking: ['scheduled_by'] } });
+  try {
+    const place = await lab(w), a = await joined(w, place, 'Window desk'), b = await joined(w, place, 'Corner laptop');
+    must(await add(w, place, 'grace', { laptops: [a.id] }));
+    const before = { ...w.data('LabMember').find((m) => m.email === 'grace@example.com') };
+    const g = must(await w.call('grace', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 24)] }));
+    // A booking the person made themself: no scheduledBy after, and the column is not needed.
+    const c = must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${g.request}/change`, { laptops: [b.id], days: [slot(w, 48)] }, { 'x-greenroom': '1', 'x-zc-environment': 'production' }));
+    assert.equal(c.scheduledBy, undefined);
+    const after = w.data('LabMember').find((m) => m.email === 'grace@example.com');
+    assert.deepEqual([after.laptops, after.until_ms], [before.laptops, before.until_ms]);
+
+    const own = must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 72)] }));
+    w.mails.length = 0;
+    assert.equal(must(await change(w, place, own.request, [a], [slot(w, 96)])).mail, undefined);
+    assert.equal(w.mails.length, 0);
+  } finally { await w.close(); }
+  const two2 = await two();
+  try {
+    const { place, a, b } = two2, v = two2.w;
+    const first = must(await schedule(v, place, 'sam', [a], [slot(v, 48)]));
+    const second = slot(v, 72);
+    must(await schedule(v, place, 'sam', [b], [second]));      // the row scheduling made is left as it is
+    must(await change(v, place, first.request, [a], [slot(v, 24)]));
+    const sam = (await people(v, place)).sam;
+    assert.deepEqual([sam.laptops.sort(), sam.until], [[a.id, b.id].sort(), second.ends]);
+  } finally { await two2.w.close(); }
+});
+
+test('two bookings changed to the same hour at once: one wins, on one server or two', async () => {
+  for (const split of [false, true]) {
+    const { w, place, a, b } = await two();
+    try {
+      const one = must(await schedule(w, place, 'sam', [a], [slot(w, 24)])), other = must(await schedule(w, place, 'lin', [b], [slot(w, 24)]));
+      const server = split ? await w.server() : w;
+      const t = [slot(w, 48, 2)];
+      const got = await Promise.all([change(w, place, one.request, [a], t), change(w, place, other.request, [a], t, {}, 'ada', server)]);
+      const won = got.filter((r) => r.status === 200);
+      assert.ok(split ? won.length <= 1 : won.length === 1, got.map((r) => r.status).join(' '));
+      assert.equal(held(w).length, 2, 'whoever lost keeps what they had');
+      assert.equal(held(w).filter((x) => x.laptop === a.id && x.starts_ms === t[0].starts).length, won.length);
+    } finally { await w.close(); }
+  }
+});

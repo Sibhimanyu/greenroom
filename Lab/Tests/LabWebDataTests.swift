@@ -115,6 +115,7 @@ final class LabWebDataTests: XCTestCase {
         clock.pause(at: start + 3)
         send("click", at: 4, t: 4_000_000)          // in the pause
         app("Mail", at: 4, kind: "element")
+        log.flush()   // what came in the pause is read in the pause
         clock.resume(at: start + 13)
         send("answer", at: 14, answered: 2) { $0.of = 2_000_000 }
         send("answer", at: 14.5, answered: 4) { $0.of = 4_000_000 }      // answers a click the log does not have
@@ -159,6 +160,7 @@ final class LabWebDataTests: XCTestCase {
         send("visit.start", at: 6, visit: "v2") { $0.url = "https://example.com/b" }
         send("view", at: 7, visit: "v2") { $0.rect = [0, 0, 1, 1] }
         app("Mail", at: 8)
+        log.flush()   // what came in the pause is read in the pause
         clock.resume(at: start + 20)
         log.resumed()
         _ = await log.finish()

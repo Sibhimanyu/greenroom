@@ -173,6 +173,29 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 (the request lapses after 2 minutes). It is free again 2 minutes after the last `take` or `use`: the controller's page sends `use` about every 30
 seconds while they are really using it. **Talk.** One at a time per laptop; talking on one laptop ends your talk on another.
 
+## The Lab Mac app (`/api/labs/live/mac`, CR39)
+
+A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, roles, removal, freeing up, CR14 and
+"one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of
+its own in the lab's history (web sessions write none either). Nothing records on the laptop. **Only a linked Mac** (device token) may call these; a web
+sign-in is 403 `forbidden`.
+
+| Route | Body → answer |
+|---|---|
+| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour"}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `busy`. `until`: your booking's end, else 0 |
+| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `busy`. Your own earlier Mac session on that laptop ends first |
+| `GET mac/:session` | → `{"state": "on", "ready", "connected"}` (`ready`: the laptop has the order, connect now) or `{"state": "ended", "reason"}` |
+| `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
+| `POST mac/:session/end` | `{}` (twice is fine) |
+
+`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking or role over), `freed`, `removed`,
+`lab` (taken away), `host` (ended), `idle`, `night`.
+
+**To the laptop**, the `live` answer is `{"state": "linked", "time", "every": 1000, "session": null, "mac": {"id", "order"}}` (an older agent sees no
+session). The poll may carry `"mac_ready": "<id>"` once the order is held. Signed (same key and format as below): `mac` permit
+`{"kind": "mac", "laptop", "session", "person", "role": "host", "fp", "iat", "exp"}`, and `macorder`, the same fields under `"kind": "macorder"`,
+`fp` naming the one certificate this session may come from. Both live 2 minutes.
+
 ## Sections (CR38, LW9)
 
 A section belongs to one laptop's one take. It is added only while that laptop says it is recording (`rec.state` `on`); `all` takes every laptop

@@ -144,11 +144,15 @@ enum LabWire {
     static let restart = WifiCamWire.restartMessage
 
     /// The first message of every connection.
-    static func open(stream: String, hostID: String, hostName: String, sessionID: String? = nil) -> String {
+    static func open(stream: String, hostID: String, hostName: String, sessionID: String? = nil, permit: String? = nil) -> String {
         var o: [String: Any] = ["type": "open", "v": version, "stream": stream, "host_id": String(hostID.prefix(64)), "host_name": String(hostName.prefix(60))]
         if let sessionID { o["session_id"] = sessionID }
+        if let permit { o["permit"] = permit }
         return json(o)
     }
+
+    /// The renewed permit of a lab session (PROTOCOL.md 18).
+    static func permit(_ permit: String) -> String { json(["type": "permit", "permit": permit]) }
 
     static func pairSpake(_ message: Data, fingerprint: String) -> String {
         json(["type": "pair.spake", "spake": message.base64EncodedString(), "fingerprint": fingerprint])

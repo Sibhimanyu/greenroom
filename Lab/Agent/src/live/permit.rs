@@ -116,6 +116,39 @@ fn check(value: &serde_json::Value, kind: &str, about: About) -> Result<Common, 
     Ok(c)
 }
 
+/// What a lab says about a session of the Lab Mac app (`PROTOCOL.md` 18): the one certificate it may come from, and
+/// until when. Its own kinds, so that nothing meant for a browser or a web session passes here, nor the reverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MacOrder {
+    pub fingerprint: String,
+    pub expires_ms: u64,
+}
+
+/// `macorder`: to the laptop, with each poll.
+pub fn mac_order(key: &ServerKey, signed: &str, about: About) -> Result<MacOrder, Refusal> {
+    let value = key.open(signed)?;
+    let c = check(&value, "macorder", about)?;
+    if c.role != "host" {
+        return Err(Refusal::Role);
+    }
+    let fp = value["fp"].as_str().filter(|f| fingerprint_bytes(f).is_some()).ok_or(Refusal::Fingerprint)?;
+    Ok(MacOrder { fingerprint: fp.to_string(), expires_ms: c.exp })
+}
+
+/// `mac`: presented by the Mac. `presented` is the certificate of the connection it came on, which TLS has proved the
+/// Mac holds. Returns until when it is good.
+pub fn mac_permit(key: &ServerKey, signed: &str, about: About, presented: &str) -> Result<u64, Refusal> {
+    let value = key.open(signed)?;
+    let c = check(&value, "mac", about)?;
+    if c.role != "host" {
+        return Err(Refusal::Role);
+    }
+    if value["fp"].as_str() != Some(presented) {
+        return Err(Refusal::Fingerprint);
+    }
+    Ok(c.exp)
+}
+
 fn fingerprint_bytes(text: &str) -> Option<[u8; 32]> {
     if text.len() != 64 || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return None;

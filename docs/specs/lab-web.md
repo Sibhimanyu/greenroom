@@ -25,7 +25,7 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
   step. Others get 403 `labs_domain`; sharing with another domain gets 400 `share_domain`. No setting: nobody.
 
 ## LW2. Sign-in and connectors (Lab Mac app)
-- Greenroom's device link (`/api/account/link`, `/app/link`): the browser opens, the person approves, Lab is signed in. Lab is its own device in the account's list and keeps its
+- A device link at Lab's own server (`/api/account/link`, `/app/link`, the same routes and answers as Greenroom's): the browser opens, the person approves, Lab is signed in. While Lab's server has no address (Release today) the link is Greenroom's. The token is from the same table, so it is good at both, and someone signed in stays signed in. The app says "Sign in" and "Greenroom Lab". Lab is its own device in the account's list and keeps its
   own token in the Keychain under Lab's own service name. It never reads Greenroom's token.
 - Connectors are the account's. Lab lists WorkDrive, YouTube and Zoom. Only WorkDrive is used by Lab, and has Connect. The others show their state and "Not used by Lab".
 - Signed out, Lab works exactly as before. Nothing asks for a sign-in until Upload, Share or the account button is pressed.
@@ -54,7 +54,7 @@ A device's `sound` (the same `{path, offset}` shape) is listed only when that so
 `controlRoom` has the same `{path, offset}` shape as `mic`. `offset` = seconds after the take's zero at which the file starts (may be negative).
 
 ## LW5. Server
-- Lab's Mac app calls Lab's address for `/api/lab/` and Greenroom's for `/api/account/` and `/api/workdrive/`. It sends `X-Greenroom-Lab: <version>` and no Greenroom version.
+- Lab's Mac app calls Lab's address for `/api/lab/`, `/api/labs/` and the sign-in routes (`/api/account/link`, `link/<code>`, `me`, `devices/current/revoke`), and Greenroom's for `/api/workdrive/` and `/api/account/connections` (and for sign-in too while Lab has no address). It sends `X-Greenroom-Lab: <version>` and no Greenroom version.
 - 401 only for a missing, revoked or unknown token; a sign-in check that fails is 503; no permission is 403, or 404 for a recording the person may not see.
 - Under `/api/lab/`, with the same requests and answers as their `/api/library/` twins: `sessions` (list, `?trashed=1`), `sessions/<id>` (detail, rename, trash, restore, delete now),
   `sessions/<id>/share`, `unshare`, `package/*` (begin, progress, commit, cancel, fail, access), `preview`, `preview/stream`, `thumb`, and `packages`. Trash is kept 30 days, then Lab's

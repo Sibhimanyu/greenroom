@@ -546,6 +546,9 @@ targets:
       - path: App/LabUploadStore.swift
       - path: App/LabShareModel.swift
       - path: App/LabCloud.swift
+      # Lab laptops without a pairing code (CR39)
+      - path: App/LabLaptopRules.swift
+      - path: App/LabLaptopSessions.swift
       - path: Shared/Account/AccountRules.swift
       - path: Shared/Account/ConnectionsRules.swift
       - path: Shared/Account/ServiceClient.swift

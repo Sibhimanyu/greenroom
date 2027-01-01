@@ -336,7 +336,8 @@ pub enum Live {
     /// Nothing was sent: in no lab, or no key to check orders with.
     NotSent,
     /// The answer: the server's time, when to ask again, and the session that wants this laptop.
-    Linked { time_ms: u64, every_ms: u64, session: Option<Value> },
+    /// `mac`: a session of the Lab Mac app that wants this laptop (`PROTOCOL.md` 18).
+    Linked { time_ms: u64, every_ms: u64, session: Option<Value>, mac: Option<Value> },
     Removed,
     Failed,
 }
@@ -356,6 +357,8 @@ pub struct LabService {
     sending: Mutex<()>,
     /// The version this agent runs.
     version: String,
+    /// This laptop's TLS certificate fingerprint and Bonjour id, when the Lab Mac app can connect to it by a permit.
+    mac_hosts: Option<(String, String)>,
     /// The server offered a key that is not the pinned one: said once.
     other_key: std::sync::atomic::AtomicBool,
 }
@@ -363,12 +366,18 @@ pub struct LabService {
 impl LabService {
     pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
         let care = Mutex::new(Ledger::load(file.with_file_name("care.json")));
-        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), other_key: Default::default() })
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), mac_hosts: None, other_key: Default::default() })
     }
 
     /// The version `here` and the once-only record go by (the updater's, which tests set).
     pub fn running(mut self, version: &str) -> LabService {
         self.version = version.into();
+        self
+    }
+
+    /// Tells the server this laptop lets a Lab Mac app in by a permit: its certificate and the id it advertises.
+    pub fn for_mac_hosts(mut self, tls_fingerprint: &str, bonjour_id: &str) -> LabService {
+        self.mac_hosts = Some((tls_fingerprint.into(), bonjour_id.into()));
         self
     }
 
@@ -557,6 +566,11 @@ impl LabService {
             // With `care`, this is how the server learns this laptop can be put in a session.
             body["live"] = json!(1);
         }
+        if let Some((tls, bonjour)) = &self.mac_hosts {
+            body["mac"] = json!(1);
+            body["tls"] = json!(tls);
+            body["bonjour"] = json!(bonjour);
+        }
         let body = body.to_string();
         let answer = self.client.post(&server, &self.key, HERE_PATH, &body);
         let state = answer.as_ref().filter(|(status, _)| *status == 200).and_then(|(_, b)| serde_json::from_str::<Value>(b).ok());
@@ -611,6 +625,7 @@ impl LabService {
                 time_ms: v["time"].as_u64().unwrap_or(0),
                 every_ms: v["every"].as_u64().unwrap_or(5_000),
                 session: Some(v["session"].take()).filter(|s| s.is_object()),
+                mac: Some(v["mac"].take()).filter(|s| s.is_object()),
             },
             Some("removed") => {
                 self.forget(&m.laptop);
@@ -1016,7 +1031,7 @@ mod tests {
         m.save(&dir.path().join("lab.json")).unwrap();
         let long = json!({"state": "linked", "time": 5, "every": 1000, "session": {"id": "s", "pad": "x".repeat(40_000)}}).to_string();
         stand_in.answer(200, &long);
-        let Live::Linked { time_ms: 5, every_ms: 1000, session: Some(session) } = lab.live(json!({})) else { panic!("a long answer is read") };
+        let Live::Linked { time_ms: 5, every_ms: 1000, session: Some(session), mac: None } = lab.live(json!({})) else { panic!("a long answer is read") };
         assert_eq!(session["id"], "s");
         assert!(stand_in.asked.lock().unwrap()[0].display().contains("--max-filesize 65536"));
         stand_in.answer(200, &format!(r#"{{"state":"linked","pad":"{}"}}"#, "x".repeat(LIVE_ANSWER_CAP)));

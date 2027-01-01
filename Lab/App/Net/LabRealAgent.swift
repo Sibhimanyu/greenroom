@@ -24,6 +24,8 @@ struct LabAgentEnvironment {
     var trust: LabTrustStore
     var hostName: () -> String = { LabHostIdentity.hostName }
     var connectTimeout: TimeInterval = LabTLSChannel.connectTimeout
+    /// A lab laptop this Mac never paired with (CR39): what lets it in, sent with every `open`.
+    var permit: (@Sendable () -> String)? = nil
 }
 
 final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable {
@@ -167,6 +169,15 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                 control = nil
             }
             if control == nil { reconnect?.cancel(); reconnect = nil; attempt = 0; openControl() }
+        }
+    }
+
+    /// The lab's permit was renewed: the laptop is sent it, or, if it had already closed the link, is called again.
+    func renewPermit() {
+        queue.async { [self] in
+            guard let permit = env.permit?() else { return }
+            if linkedNow { control?.send(text: LabWire.permit(permit)) }
+            else if wantsControl, control == nil { reconnect?.cancel(); reconnect = nil; attempt = 0; openControl() }
         }
     }
 
@@ -479,7 +490,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         control = ch
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.control === ch else { return }
-            ch.send(text: LabWire.open(stream: "control", hostID: identity.hostID, hostName: self.env.hostName()))
+            ch.send(text: LabWire.open(stream: "control", hostID: identity.hostID, hostName: self.env.hostName(), permit: self.env.permit?()))
             let t = DispatchWorkItem { [weak self, weak ch] in
                 guard let self, let ch, self.control === ch, self.hello == nil else { return }
                 self.controlClosed(ch, .network("no hello"))
@@ -525,7 +536,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         sessionRunning = false; startPending = false; controlActive = false; controlID = nil; pendingWeb = nil
         updateSnapshot { $0.linked = false }
         let reason: String
-        if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
+        if env.permit != nil, let fatal = lastFatal, ["not_paired", "access_ended"].contains(fatal.code) { reason = LabAgentWords.labClosed(name: deviceName) }
+        else if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
         else if why == .pinMismatch { reason = "\(deviceName) showed a different key than the one it paired with. Remove it here and pair it again." }
         else if wentQuiet { reason = "\(deviceName) stopped responding." }
         else if wasLinked { reason = "The link to \(deviceName) was lost." }
@@ -860,7 +872,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         log("stream \(stream) opening")
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.media[stream] === ch else { return }
-            ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid))
+            ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid, permit: self.env.permit?()))
             self.mediaReady.insert(stream)
             self.mediaRetries[stream] = 0
             self.log("stream \(stream) ready")

@@ -44,6 +44,8 @@ mod care_run;
 #[path = "agent_record.rs"]
 mod record_run;
 #[cfg(any(target_os = "macos", windows))]
+#[path = "agent_mac.rs"]
+mod mac_run;
 #[path = "agent_live.rs"]
 mod live_run;
 
@@ -135,6 +137,8 @@ enum Bus {
     Shutdown,
     /// The Wi-Fi is about to change: the host link is closed so the host connects again.
     Switching,
+    /// A Mac let in by the lab is not any more: every connection of that certificate closes.
+    MacEnded(String),
 }
 
 /// Sends finished recordings of web sessions to the host's WorkDrive (`upload.rs`), one at a time, while nothing else is on.
@@ -296,6 +300,10 @@ struct Shared {
     update_step: Mutex<Option<update::Phase>>,
     /// Wakes the confirmation of a freshly updated agent: a paired host got our hello.
     said_hello: Notify,
+    /// The Lab Mac app's session, as the lab's server last said (`agent_mac.rs`).
+    mac: mac_run::Gate,
+    /// Connections that have not yet said who they are.
+    strangers: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Default)]
@@ -484,7 +492,9 @@ impl Shared {
     fn sync_indicator(&self) {
         let session: Vec<StreamKind> = self.session.lock().unwrap().as_ref().map(|s| s.streams.clone()).unwrap_or_default();
         let captured: Vec<StreamKind> = self.captured.lock().unwrap().iter().copied().filter(|k| session.contains(k)).collect();
-        let now = indicator::indicator(self.live_on.load(Ordering::SeqCst), self.recorder.take_now(), &captured);
+        // A lab's Mac session is watched from elsewhere, like a web session (CR35).
+        let watched = self.live_on.load(Ordering::SeqCst) || self.mac_on();
+        let now = indicator::indicator(watched, self.recorder.take_now(), &captured);
         if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.indicator != now) {
             let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
             if h.tx.send(Frame::Text(message.to_json())).is_ok() {
@@ -812,6 +822,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
 
     let version = cfg.updater.as_ref().map_or_else(|| env!("CARGO_PKG_VERSION").to_string(), |u| u.current_version.clone());
     let lab = cfg.lab.clone().and_then(|client| match LabService::new(client, &identity, cfg.state.lab_file()) {
+        // The Lab Mac app can connect by a permit (macOS laptops only, PROTOCOL.md 18).
+        Ok(l) if cfg!(target_os = "macos") => Some(Arc::new(l.running(&version).for_mac_hosts(&identity.fingerprint, &device.device_id))),
         Ok(l) => Some(Arc::new(l.running(&version))),
         Err(e) => {
             log(format!("labs are off: {e}"));
@@ -866,6 +878,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         care_wait: Mutex::new(None),
         update_step: Mutex::new(None),
         said_hello: Notify::new(),
+        mac: Default::default(),
+        strangers: Arc::new(tokio::sync::Semaphore::new(mac_run::MAX_STRANGERS)),
     });
 
     // TLS: the handshake admits any host certificate (a host asks for a code with `pair.request` before any window is
@@ -903,13 +917,17 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                     _ = stop.changed() => break,
                     r = listener.accept() => {
                         let Ok((tcp, peer)) = r else { continue };
+                        let Ok(unknown) = shared.strangers.clone().try_acquire_owned() else {
+                            log(format!("connection from {peer} dropped: too many are waiting to say who they are"));
+                            continue;
+                        };
                         let shared = shared.clone();
                         let tls = tls.clone();
                         if let Err(e) = transport::keep_alive(&tcp) {
                             log(format!("no keepalive for {peer}: {e}"));
                         }
                         tokio::spawn(async move {
-                            if let Err(e) = handle_connection(shared, tls, tcp, peer).await {
+                            if let Err(e) = handle_connection(shared, tls, tcp, peer, unknown).await {
                                 log(format!("connection from {peer}: {e}"));
                             }
                         });
@@ -967,6 +985,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
             let mut t = tokio::time::interval(Duration::from_millis(200));
             loop {
                 t.tick().await;
+                shared.mac_tick();
                 shared.sync_indicator();
             }
         }));
@@ -1245,7 +1264,7 @@ async fn send_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> io::Result<(
     write_within(w, &Frame::Text(m.to_json())).await
 }
 
-async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr) -> Result<()> {
+async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr, unknown: tokio::sync::OwnedSemaphorePermit) -> Result<()> {
     tcp.set_nodelay(true).ok();
     let mut stream: Tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(tcp)).await.map_err(|_| anyhow!("TLS handshake timed out"))??;
     let fp = transport::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("no client certificate"))?;
@@ -1256,7 +1275,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("first message: {e}"))?,
         _ => return Err(anyhow!("first message must be text")),
     };
-    let Message::Open { v, stream: kind, host_id, host_name, session_id } = open else {
+    let Message::Open { v, stream: kind, host_id, host_name, session_id, permit } = open else {
         send_msg(&mut stream, &Message::error("expected_open", "the first message must be open", true)).await.ok();
         return Err(anyhow!("first message was not open"));
     };
@@ -1273,10 +1292,14 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         }
         return handle_pair(shared, stream, fp, peer_ip, host_id, host_name).await;
     }
+    // Paired, or let in by the lab: a Mac session is on and this certificate holds a good permit for it.
     if !shared.trust.lock().unwrap().contains(&fp) {
-        send_msg(&mut stream, &Message::error("not_paired", "this host is not paired with this device", true)).await.ok();
-        return Ok(());
+        if let Err(refused) = shared.mac_admit(&fp, permit.as_deref()) {
+            send_msg(&mut stream, &refused).await.ok();
+            return Ok(());
+        }
     }
+    drop(unknown);
     if shared.this_mac() && !this_mac::stream_allowed(kind) {
         send_msg(&mut stream, &Message::error(this_mac::CODE, this_mac::REASON, true)).await.ok();
         stream.shutdown().await.ok();
@@ -1560,7 +1583,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
         session_id: shared.session_id(),
         clock_us: shared.clock.now_us(),
         permissions: shared.permissions(),
-        capabilities: shared.capabilities(),
+        capabilities: shared.mac_capabilities(&fp, shared.capabilities()),
     };
     let mut result: Result<()> = send_msg(&mut wr, &hello).await.map_err(Into::into);
     if result.is_ok() {
@@ -1611,6 +1634,10 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                     send_msg(&mut wr, &Message::error("unpaired", "this host was unpaired", true)).await.ok();
                     break;
                 }
+                Ok(Bus::MacEnded(f)) if f == fp => {
+                    send_msg(&mut wr, &Message::error("access_ended", "the lab no longer lets this Mac in", true)).await.ok();
+                    break;
+                }
                 Ok(Bus::Shutdown | Bus::Switching) => break,
                 _ => {}
             },
@@ -1624,7 +1651,8 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 Some(Ok(Some((Frame::Text(t), t2)))) => {
                     last_rx_ms = shared.now_ms();
                     shared.heard_ms.store(last_rx_ms, Ordering::SeqCst);
-                    for reply in on_control_text(&shared, &t, t2) {
+                    let replies = shared.mac_text(&fp, &t).unwrap_or_else(|| on_control_text(&shared, &t, t2));
+                    for reply in replies {
                         if let Err(e) = send_msg(&mut wr, &reply).await { result = Err(e.into()); break; }
                     }
                 }
@@ -2041,6 +2069,9 @@ fn start_session(
     if shared.live_on.load(Ordering::SeqCst) {
         return vec![Message::error("session_active", "this device is in a session run from the web", false)];
     }
+    if shared.mac_held_from(&host_fp) {
+        return vec![Message::error("session_active", "this device is in a session of another Mac", false)];
+    }
     // A recording holds the capture: a host takes it over if it asks for all that is being recorded.
     let taking_over = running.as_ref().is_some_and(|r| r.4);
     if taking_over {
@@ -2182,7 +2213,7 @@ async fn media_out_loop(
             },
             b = bus.recv() => match b {
                 Ok(Bus::SessionEnded) | Ok(Bus::Shutdown) => return Ok(()),
-                Ok(Bus::Revoked(f) | Bus::LinkReset(f)) if f == fp => return Ok(()),
+                Ok(Bus::Revoked(f) | Bus::LinkReset(f) | Bus::MacEnded(f)) if f == fp => return Ok(()),
                 _ => {}
             },
             inb = in_rx.recv() => match inb {
@@ -2220,7 +2251,7 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
         tokio::select! {
             b = bus.recv() => match b {
                 Ok(Bus::SessionEnded) | Ok(Bus::Shutdown) => break,
-                Ok(Bus::Revoked(f) | Bus::LinkReset(f)) if f == fp => break,
+                Ok(Bus::Revoked(f) | Bus::LinkReset(f) | Bus::MacEnded(f)) if f == fp => break,
                 _ => {}
             },
             inb = in_rx.recv() => match inb {

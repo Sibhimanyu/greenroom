@@ -253,6 +253,9 @@ impl Live {
         if !got.is_empty() {
             body["got"] = json!(got);
         }
+        if let Some(id) = self.shared.mac_session() {
+            body["mac_ready"] = json!(id);
+        }
         self.polling = true;
         self.last_poll = now;
         let lab = self.lab.clone();
@@ -273,6 +276,9 @@ impl Live {
             }
             lab::Live::NotSent => {
                 // Left the lab from this computer.
+                if self.lab.membership().is_none() {
+                    self.shared.mac_end();
+                }
                 if self.lab.membership().is_none_or(|m| self.session.as_ref().is_some_and(|s| s.laptop != m.laptop)) {
                     self.end();
                 }
@@ -281,10 +287,13 @@ impl Live {
             lab::Live::Removed => {
                 self.failures = 0;
                 log("this computer was removed from its lab");
+                self.shared.mac_end();
                 self.end();
             }
-            lab::Live::Linked { time_ms, every_ms, session } => {
+            lab::Live::Linked { time_ms, every_ms, session, mac } => {
                 self.failures = 0;
+                // First, so that a Mac's session has let go before a web session takes the laptop.
+                self.shared.mac_said(&self.lab, time_ms, mac.as_ref());
                 wait = Duration::from_millis(every_ms.clamp(500, 10_000));
                 if let Some(s) = &mut self.session {
                     s.got.retain(|id| !sent.contains(id));

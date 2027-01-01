@@ -33,7 +33,7 @@ const recording = (l) => l.rec.state !== 'off';
 
 const empty = () => ({
   n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', starter: null, host: '', hostAt: 0, nightAt: 0,
-  crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [],
+  mac: null, macOn: false, crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [],
 });
 
 // ---- sections (LW9). A section belongs to one laptop's one recording; `at` is when it was pressed, by the server's clock.
@@ -100,8 +100,10 @@ const APPLY = {
   start(s, e, a) {
     Object.assign(s, { started: e.at, place: a.place, lab: a.lab, name: a.name, site: a.site, starter: a.host, host: a.host.email, nightAt: a.nightAt });
     s.crew.set(a.host.email, { email: a.host.email, user: a.host.user, name: a.host.name, role: 'operator' });   // what they are when somebody else hosts
+    if (a.mac) s.mac = { fp: a.mac.fp, user: a.host.user };   // a session of the Mac app (CR39): no page takes part
     for (const l of a.laptops) s.laptops.set(l.laptop, { ...l, tester: tester(++s.testers), round: 1, rec: REC_OFF(), control: null, ask: null, talk: null, finishing: '', by: '' });
   },
+  macOn(s) { s.macOn = true; },                    // the laptop has the order: the Mac may connect
   invite(s, e, a) {
     s.crew.set(a.email, { email: a.email, user: a.user || '', name: a.name || '', role: a.role });
     s.knocks.delete(a.email);
@@ -256,7 +258,7 @@ const APPLY = {
   end(s, e, a) { end(s, e, a.why); },
 };
 // These do not count as something happening (the pages may slow down).
-const QUIET = new Set(['seen']);
+const QUIET = new Set(['seen', 'macOn']);
 
 // One event, in order: {n, at, event, about}. Events after the end change nothing.
 function apply(s, e) {

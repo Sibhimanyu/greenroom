@@ -59,6 +59,12 @@ async function world({ env = ENV, missing = [], ordered = true, unique = true, a
   const first = await server();
   const w = { fake, clock, mails, published, server, ...first };
   w.data = (t) => fake.data[t] || [];
+  // A Mac linked to `who`'s account -> call(method, path, body) with its device token.
+  w.mac = (who) => {
+    const token = crypto.createHash('sha256').update(who + ':' + (fake.data.DeviceLink ||= []).length).digest('hex');
+    fake.data.DeviceLink.push({ ROWID: 'dev' + fake.data.DeviceLink.length + '9', user_id: PEOPLE[who], email: emailOf(who), user_name: who, token_hash: crypto.createHash('sha256').update(token).digest('hex'), name: 'Mac', created: clock.now, last_seen: clock.now });
+    return (method, path, body) => w.call(null, method, path, body, { authorization: 'Bearer ' + token });
+  };
   w.tick = (ms = 61000) => { clock.now += ms; };
   w.close = async () => { for (const s of servers) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } };
   return w;

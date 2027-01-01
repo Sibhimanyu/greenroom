@@ -33,6 +33,8 @@ enum LabFingerprint {
 // MARK: Words
 
 enum LabAgentWords {
+    /// A lab laptop closed on a lab session (CR39); why is the server's to say.
+    static func labClosed(name: String) -> String { "The lab session on \(name) has closed." }
     /// A plain sentence for an `error` the agent sent. `name` is the device's name.
     static func error(code: String, message: String, name: String) -> String {
         switch code {
@@ -244,7 +246,7 @@ enum LabReconnectRules {
 
     /// Codes after which trying again is pointless until a person acts.
     static func shouldRetry(afterErrorCode code: String) -> Bool {
-        !["unpaired", "not_paired", "version"].contains(code)
+        !["unpaired", "not_paired", "version", "access_ended"].contains(code)
     }
 }
 

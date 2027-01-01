@@ -40,6 +40,12 @@ struct LabFoundDevice: Equatable, Identifiable {
 @MainActor
 final class LabDeviceHub: ObservableObject {
     @Published private(set) var paired: [LabPairedDevice]
+    /// Lab laptops in a session of `LabLaptopSessions` (CR39): in `machines` for as long as it runs, saved nowhere.
+    @Published private(set) var lab: [LabPairedDevice] = []
+    /// The Bonjour ids of the lab's laptops: they get no Pair button of their own.
+    @Published private(set) var labLaptops: Set<String> = []
+    /// Remove was pressed on a lab laptop: its session ends.
+    var onRemoveLab: ((String) -> Void)?
     @Published private(set) var statuses: [String: LabAgentStatus] = [:]
     /// Devices Bonjour sees right now.
     @Published private(set) var found: [LabFoundDevice] = []
@@ -86,7 +92,7 @@ final class LabDeviceHub: ObservableObject {
 
     /// Every machine of the list, This Mac first. `paired` alone is what is saved and matched against the network.
     var machines: [LabPairedDevice] { machines(paired) }
-    func machines(_ paired: [LabPairedDevice]) -> [LabPairedDevice] { (thisMac == nil ? [] : [LabThisMac.device]) + paired }
+    func machines(_ paired: [LabPairedDevice], lab: [LabPairedDevice]? = nil) -> [LabPairedDevice] { (thisMac == nil ? [] : [LabThisMac.device]) + paired + (lab ?? self.lab) }
 
     private func device(_ id: String) -> LabPairedDevice? { machines.first { $0.id == id } }
 
@@ -119,6 +125,45 @@ final class LabDeviceHub: ObservableObject {
         }
         // The card shows where its start is.
         thisMacWatch = thisMac.$state.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+    }
+
+    // MARK: Lab laptops (CR39)
+
+    func setLabLaptops(_ ids: Set<String>) { if ids != labLaptops { labLaptops = ids } }
+
+    func isNearby(_ id: String) -> Bool { found.contains { $0.id == id } }
+
+    /// The SHA-256 of this Mac's certificate, which a lab's permit names.
+    func fingerprint() async -> String? {
+        let identity = hostIdentity
+        return try? await Task.detached(priority: .userInitiated) { try identity().fingerprint }.value
+    }
+
+    /// Adds the machine of a lab session. Its certificate is pinned in memory only, and every connection to it carries
+    /// `permit`. False for one that is already a machine here.
+    func addLab(id: String, name: String, fingerprint: String, permit: @escaping @Sendable () -> String) -> Bool {
+        guard !agents.contains(where: { $0.deviceID == id }) else { return false }
+        let own = LabTrustStore(keychain: LabMemoryKeychain())
+        guard own.save(LabTrustedAgent(deviceID: id, name: name, fingerprint: fingerprint, pairedAt: Date().timeIntervalSince1970)) else { return false }
+        let device = LabPairedDevice(id: id, name: name, pairedAt: Date().timeIntervalSince1970)
+        agents.append(makeAgent(device, trust: own, permit: permit))
+        lab.append(device)
+        agents.last?.refreshVersion()
+        refreshStatuses()
+        return true
+    }
+
+    /// The permit was renewed: the laptop is sent the new one.
+    func renewLab(_ id: String) { if lab.contains(where: { $0.id == id }) { agents.first { $0.deviceID == id }?.renewPermit() } }
+
+    func removeLab(_ id: String) {
+        guard lab.contains(where: { $0.id == id }) else { return }
+        if let agent = agents.first(where: { $0.deviceID == id }) {
+            agent.disconnect()
+            agents.removeAll { $0.deviceID == id }
+        }
+        lab.removeAll { $0.id == id }
+        refreshStatuses()
     }
 
     var rows: [LabDeviceRow] { LabDeviceRules.rows(devices: paired, statuses: statuses) }
@@ -420,14 +465,18 @@ final class LabDeviceHub: ObservableObject {
         refreshStatuses()
     }
 
+    /// Tests, which have no Bonjour: what it would see.
+    func saw(_ devices: [LabFoundDevice]) { found = devices }
+
     /// Tests, which have no Bonjour: where a paired device is.
     func locate(_ id: String, at endpoint: NWEndpoint) {
         agents.first { $0.deviceID == id }?.setEndpoint(endpoint)
         refreshStatuses()
     }
 
-    private func makeAgent(_ device: LabPairedDevice, trust own: LabTrustStore? = nil) -> LabRealAgent {
-        let env = LabAgentEnvironment(identity: hostIdentity, trust: own ?? trust)
+    private func makeAgent(_ device: LabPairedDevice, trust own: LabTrustStore? = nil, permit: (@Sendable () -> String)? = nil) -> LabRealAgent {
+        var env = LabAgentEnvironment(identity: hostIdentity, trust: own ?? trust)
+        env.permit = permit
         let agent = LabRealAgent(deviceID: device.id, name: device.name, env: env)
         agent.onChange = { [weak self] in Task { @MainActor in self?.refreshStatuses() } }
         let id = device.id
@@ -440,7 +489,7 @@ final class LabDeviceHub: ObservableObject {
     // MARK: Pairing
 
     /// Devices Bonjour sees that are not paired yet: each gets a Pair button.
-    var pairable: [LabFoundDevice] { found.filter { f in f.id != LabThisMac.id && !paired.contains { $0.id == f.id } } }
+    var pairable: [LabFoundDevice] { found.filter { f in f.id != LabThisMac.id && !paired.contains { $0.id == f.id } && !labLaptops.contains(f.id) } }
 
     private func identity() async -> LabHostIdentity? {
         try? await Task.detached(priority: .userInitiated) { try LabHostIdentity.loadShared() }.value
@@ -472,6 +521,8 @@ final class LabDeviceHub: ObservableObject {
         case .failure(let failure):
             return LabPairWords.verdict(failure)
         case .success(let result):
+            // Paired while a lab session ran on it: that machine gives way.
+            removeLab(result.agent.deviceID)
             guard trust.save(result.agent) else { return .failed("Lab could not save the device's key, so it was not paired.") }
             let entry = LabPairedDevice(id: result.agent.deviceID, name: result.agent.name, pairedAt: result.agent.pairedAt)
             if let old = agents.first(where: { $0.deviceID == entry.id }) { old.endUpdate(now: true); old.disconnect(); agents.removeAll { $0.deviceID == entry.id } }
@@ -497,6 +548,7 @@ final class LabDeviceHub: ObservableObject {
     /// Forgets a device: its fingerprint leaves the trust store, so a connection to it can no longer pass the pin.
     func remove(id: String) {
         guard offers(.remove, on: id) else { return }
+        if lab.contains(where: { $0.id == id }) { onRemoveLab?(id); return }
         if let agent = agents.first(where: { $0.deviceID == id }) {
             agent.endUpdate(now: true)
             agent.disconnect()

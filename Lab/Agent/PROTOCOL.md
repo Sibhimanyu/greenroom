@@ -1169,3 +1169,37 @@ clears everything.
 `done` only when the running version is newer than the one it began from (asked once the new version has confirmed
 itself), else `failed` / `start`. A `lock`, `sleep` or `reset` is `failed` / `other`: it is not known that it finished. A
 `restart` or `restart_agent` or update that has not ended the service after 120 s is `failed` / `other`.
+
+## 18. A lab's Mac, without pairing (spec docs/specs/lab-crew.md CR39; macOS agent)
+
+A person signed in to Greenroom Lab starts a session on a lab laptop from the Mac app (`server/lab/API-live.md`,
+"The Lab Mac app"). No code is typed and **nothing is written to the trust store**. Paired Macs are unchanged.
+
+**What the laptop reports.** `here` carries `mac: 1`, `tls` (its certificate's SHA-256) and `bonjour` (the `id` in its
+TXT record), so the server can hand both to the Mac, which pins the certificate and looks for that id only.
+
+**The order.** While the session is on, each `live` answer carries `mac: {id, order}`, a signed `macorder` naming this
+laptop, the session and the one certificate (`fp`) the Mac may use. The next poll says `mac_ready: <id>`.
+
+**Getting in.** The TLS handshake admits any client certificate, as it always has (`pair.request` needs that). The gate
+is the first message: a certificate that never paired is served only when its `open` carries `permit`, a signed `mac`
+permit, and **all** of: an order is current; the certificate of this connection is the order's `fp` and the permit's
+`fp`; the permit's signature, `kind`, laptop, session, role and expiry check out (30 s allowance, the server's time);
+no web session holds the laptop. Otherwise `error{code:"not_paired"}`. **Every stream** carries the permit:
+`{"type":"open",…,"permit":"…"}`. Another host's session is `busy`.
+
+**Renewing.** About every minute the Mac gets a new permit from the server and sends it on the control stream:
+`{"type":"permit","permit":"…"}` (no answer; a bad one gets `error{code:"permit"}` and extends nothing).
+
+**Ending.** 30 s after the last permit ends, or at once when a poll no longer names the session (ended, booking over,
+access taken away, laptop removed), or the laptop leaves its lab: the session stops and every connection of that
+certificate closes, the control stream with `error{code:"access_ended"}`. A server that cannot be reached changes
+nothing until the permit runs out.
+
+**While it is on** the menu bar item says Watched (CR35), lab requests are refused as during any session, and another
+paired host's `session.start` is `session_active`. The permitted Mac is refused what a web session is refused
+(restart, shut down, log out, sleep) and also `agent.update`, `network.*` (`error{code:"not_allowed"}` or a failed
+`command.result`); `hello.capabilities` leaves them out.
+
+**Strangers.** At most 32 connections may be open without having sent an accepted `open`; more are closed at once.
+The 10 s handshake and 5 s first-message limits are as before.

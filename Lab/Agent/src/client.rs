@@ -40,6 +40,11 @@ impl Connection {
     /// Connects with mutual TLS 1.3. `pinned` is the agent fingerprint to require; `None` accepts any
     /// (only for pairing, where the SPAKE2 exchange then vouches for the certificate).
     pub async fn connect(addr: SocketAddr, host: &HostIdentity, pinned: Option<&str>, stream: StreamKind, session_id: Option<&str>) -> Result<Connection> {
+        Self::connect_with(addr, host, pinned, stream, session_id, None).await
+    }
+
+    /// `connect`, with a lab's `mac` permit in `open` (a host that never paired).
+    pub async fn connect_with(addr: SocketAddr, host: &HostIdentity, pinned: Option<&str>, stream: StreamKind, session_id: Option<&str>, permit: Option<&str>) -> Result<Connection> {
         let pin = pinned.map(str::to_string);
         let auth: Authoriser = Arc::new(move |fp| pin.as_deref().map(|p| p == fp).unwrap_or(true));
         let cfg = transport::client_config(&host.identity, auth)?;
@@ -49,7 +54,7 @@ impl Connection {
         let tls = tokio::time::timeout(STEP, tokio_rustls::TlsConnector::from(cfg).connect(name, tcp)).await??;
         let agent_fingerprint = transport::peer_fingerprint(tls.get_ref().1).ok_or_else(|| anyhow!("agent presented no certificate"))?;
         let mut c = Connection { stream: tls, agent_fingerprint };
-        c.send(&Message::Open { v: PROTOCOL_VERSION, stream, host_id: host.host_id.clone(), host_name: host.host_name.clone(), session_id: session_id.map(str::to_string) }).await?;
+        c.send(&Message::Open { v: PROTOCOL_VERSION, stream, host_id: host.host_id.clone(), host_name: host.host_name.clone(), session_id: session_id.map(str::to_string), permit: permit.map(str::to_string) }).await?;
         Ok(c)
     }
 

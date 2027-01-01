@@ -264,16 +264,20 @@ const APPLY = {
     s.left.push({ laptop: l.laptop, name: l.name, reason: a.why, by: a.by || l.by || '', at: e.at });
   },
   end(s, e, a) { end(s, e, a.why); },
+  gone(s, e, a) {                                   // its owner deleted the recording for good: it is not offered or uploaded again
+    const take = takeOf(s, a.laptop, a.take);
+    if (take) take.gone = true;
+  },
 };
 // These do not count as something happening (the pages may slow down).
-const QUIET = new Set(['seen', 'macOn']);
+const QUIET = new Set(['seen', 'macOn', 'gone']);
 
-// One event, in order: {n, at, event, about}. Events after the end change nothing.
+// One event, in order: {n, at, event, about}. Events after the end change nothing, but for a recording being deleted later.
 function apply(s, e) {
   s.n = e.n;
   s.at = Math.max(s.at, e.at);
   const fn = Object.hasOwn(APPLY, e.event) ? APPLY[e.event] : null;
-  if (fn && !s.ended) {
+  if (fn && (!s.ended || e.event === 'gone')) {
     fn(s, e, e.about || {});
     if (!QUIET.has(e.event)) s.changedAt = e.at;
   }

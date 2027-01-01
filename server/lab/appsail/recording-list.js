@@ -1,0 +1,79 @@
+'use strict';
+// What the Recordings list says beyond the cloud copy itself (../API-live.md "The list of recordings"): the laptop's name, how many
+// sections, the state of an upload that is not finished, and recordings still on a laptop with nothing in WorkDrive yet. All of it comes from
+// the package rows and the live session's log, which is kept for good: no column of its own.
+//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(pkg), waiting({lib, req, me}), forget(req, pkg)}
+//   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), gone(req, id, laptop, take)}
+const S = require('./package-state');
+const U = require('./recording-upload-rules');
+const F = require('./live-fold');
+
+const KEY = /^w-([0-9a-f]{32})-([0-9a-f]{32})-([0-9]{1,6})$/;
+const WAITING_MS = 30 * 24 * 3600 * 1000;   // a laptop that has not uploaded for this long is no longer promised
+const WAITING_SESSIONS = 40;
+const num = (v) => Number(v) || 0;
+
+// The take a package was made for, if that person owns it. The key of a Mac's own upload is not of this shape.
+async function takeOfPackage(live, req, pkg) {
+  const m = KEY.exec(String((pkg && pkg.pkg_key) || ''));
+  if (!m) return null;
+  const s = await live.session(req, m[1]);
+  const take = s && F.takeOf(s, m[2], Number(m[3]));
+  return take && take.owner && String(take.owner.user) === String(pkg.owner_id) ? { session: m[1], take } : null;
+}
+
+function makeRecordingList({ live = null, clock = Date.now } = {}) {
+  const partsOf = (take, now) => F.sectionTasks(take.sections, take.started, take.ended || now);
+  // The count, and, while there is no copy to play (so nothing else can say them), the sections themselves.
+  const sectionsOf = (take, now, named) => { const parts = partsOf(take, now); return named ? { sections: parts.length, parts } : { sections: parts.length }; };
+
+  // {device, sections, parts?} of the laptop's recording behind a package, or {}.
+  async function about(req, pkg) {
+    if (!live || !pkg) return {};
+    try {
+      const found = await takeOfPackage(live, req, pkg);
+      return found ? { device: found.take.laptopName, ...sectionsOf(found.take, clock(), !S.isLive(pkg)) } : {};
+    } catch (_) { return {}; }
+  }
+
+  // An upload that has made no live copy yet. A percentage only when the server was told one.
+  function upload(pkg) {
+    if (!pkg || S.isLive(pkg)) return null;
+    const d = S.derive(pkg, clock());
+    if (d.state === 'uploading') return num(d.percent) > 0 ? { state: 'uploading', percent: num(d.percent) } : { state: 'uploading' };
+    return { state: d.state === 'stale' ? 'stalled' : d.state === 'failed' ? 'failed' : 'waiting' };
+  }
+
+  // Finished recordings this person owns that have nothing in the cloud yet: they are on the laptop that made them.
+  async function waiting({ lib, req, me }) {
+    if (!live) return [];
+    const now = clock(), out = [];
+    let have = null;
+    for (const id of await live.recent(req, me, now - WAITING_MS, WAITING_SESSIONS)) {
+      let s;
+      try { s = await live.session(req, id, { fresh: true }); } catch (_) { continue; }
+      for (const t of (s && s.takes) || []) {
+        if (t.gone || !t.started || !t.ended || !t.owner || String(t.owner.user) !== String(me.userId)) continue;
+        have = have || new Set((await lib.select('LibPackage', { owner_id: me.userId })).map((p) => p.pkg_key));
+        const key = U.keyOf(id, t.laptop, t.take);
+        if (have.has(key)) continue;
+        out.push({
+          id: key, title: U.title(s.name, t.tester), started: t.started, ended: t.ended, length: Math.max(0, Math.round((t.ended - t.started) / 1000)),
+          device: t.laptopName, ...sectionsOf(t, now, true), upload: { state: 'waiting' },
+        });
+      }
+    }
+    return out.sort((a, b) => b.started - a.started);
+  }
+
+  // Deleted for good: the laptop's recording is not listed as waiting again, and not uploaded again.
+  async function forget(req, pkg) {
+    if (!live || !pkg) return;
+    const found = await takeOfPackage(live, req, pkg);
+    if (found && !found.take.gone) await live.gone(req, found.session, found.take.laptop, found.take.take);
+  }
+
+  return { about, upload, waiting, forget };
+}
+
+module.exports = { makeRecordingList };

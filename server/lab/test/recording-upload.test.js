@@ -352,3 +352,57 @@ test('a recording with no notes gets no notes file', async () => {
     assert.ok(!('notes' in JSON.parse(got.get('lab-web.json'))));
   } finally { await s.close(); }
 });
+
+test('the list of recordings says where each one is: on the laptop, going up, in WorkDrive; one deleted for good stays deleted', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: true }));
+    const n = (await s.agent(0)).session.take;
+    await s.agent(0, { rec: { session: s.id, take: n, state: 'on' } });
+    must(await s.do('ada', 'section', { do: 'add', laptop: s.ids[0], name: 'Checkout' }));
+    const list = async (who = 'ada') => must(await s.w.call(who, 'GET', '/api/lab/sessions'));
+    // Still recording: nothing to list.
+    assert.deepStrictEqual((await list()).waiting, []);
+    s.w.tick(20000); await s.beat(); await s.stop(0);
+
+    let got = await list();
+    assert.deepStrictEqual(got.sessions, []);
+    assert.equal(got.waiting.length, 1);
+    const w = got.waiting[0];
+    assert.match(w.id, /^w-[0-9a-f]{32}-[0-9a-f]{32}-\d+$/);
+    assert.deepStrictEqual(w.parts.map((p) => [p.n, p.from, p.to, typeof p.name]), [[1, w.parts[0].from, 20, 'string']]);
+    assert.deepStrictEqual({ device: w.device, sections: w.sections, length: w.length, upload: w.upload }, { device: 'Lab-01', sections: 1, length: 20, upload: { state: 'waiting' } });
+    assert.deepStrictEqual((await list('grace')).waiting, [], 'only the person whose recording it is');
+
+    const r = recording(n);
+    const total = r.list.reduce((a, f) => a + f.size, 0);
+    must(await s.up(n, 'start', { bytes: total }));
+    got = await list();
+    assert.deepStrictEqual(got.waiting, []);
+    assert.equal(got.sessions.length, 1);
+    assert.deepStrictEqual(got.sessions[0].upload, { state: 'uploading' }, 'no percentage before the laptop says one');
+    assert.equal(got.sessions[0].hasPackage, false);
+    assert.equal(got.sessions[0].device, 'Lab-01');
+    must(await s.up(n, 'progress', { done: Math.round(total * 0.4), total }));
+    const percent = (await list()).sessions[0].upload.percent;
+    assert.ok(percent >= 39 && percent <= 40, String(percent));
+
+    for (const [path, data] of r.files) await sendFile(s, n, path, data);
+    must(await s.up(n, 'finish', { entry: r.entry, files: r.list }));
+    got = await list();
+    const [done] = got.sessions;
+    assert.equal(done.upload, undefined);
+    assert.strictEqual(done.parts, undefined, 'the copy says its own sections');
+    assert.deepStrictEqual({ hasPackage: done.hasPackage, device: done.device, sections: done.sections, length: done.length }, { hasPackage: true, device: 'Lab-01', sections: 1, length: 20 });
+    assert.equal(must(await s.w.call('ada', 'GET', '/api/lab/sessions/' + done.id)).session.device, 'Lab-01');
+
+    must(await s.w.call('ada', 'POST', `/api/lab/sessions/${done.id}/trash`, {}));
+    assert.deepStrictEqual((await list()).waiting, [], 'in Recently deleted is not waiting');
+    must(await s.w.call('ada', 'DELETE', `/api/lab/sessions/${done.id}`, {}));
+    s.w.tick(2000);
+    got = await list();
+    assert.deepStrictEqual([got.sessions, got.waiting], [[], []]);
+    assert.equal(JSON.parse((await s.up(n, 'start', { bytes: total })).text).code, 'deleted', 'the laptop does not send it again');
+  } finally { await s.close(); }
+});

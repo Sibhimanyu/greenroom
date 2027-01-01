@@ -86,6 +86,8 @@ struct LabSessionSummary: Equatable, Identifiable {
     var lengthSeconds: Int? = nil
     /// Names and notes in one string, for the search field.
     var notesText: String = ""
+    /// What the recorded machines are called.
+    var deviceNames: [String] = []
 }
 
 struct LabSessionDraft: Equatable {

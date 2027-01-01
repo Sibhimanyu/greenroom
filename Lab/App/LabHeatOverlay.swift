@@ -91,39 +91,3 @@ struct LabHeatControl: View {
         return LabMenuRules.groups([(heading: "Heatmap", rows: modes)] + extra())
     }
 }
-
-/// The player's heatmap control: Off, Live or Whole take, and what it is a map of.
-struct LabPlayerHeatControl: View {
-    @ObservedObject var player: LabPlayerModel
-    /// In a narrow row: the symbol alone.
-    var compact = false
-
-    var body: some View {
-        let on = player.heatMode != .off
-        LabMenuButton(name: "Heatmap", above: true, rows: rows) {
-            LabChipLabel(title: compact ? nil : on ? "Heatmap: \(player.heatMode.title)" : "Heatmap", symbol: "square.stack.3d.down.right")
-        }
-        .buttonStyle(.plain).fixedSize()
-        .accessibilityLabel("Heatmap: " + player.heatMode.title)
-        .help("Heatmap over the video")
-    }
-
-    private func rows() -> [LabMenuRow] {
-        let player = player, on = player.heatMode != .off
-        let modes = LabPlayerHeatMode.allCases.map { m in
-            LabMenuRow.choice(m.menuTitle, id: "mode-\(m.menuTitle)", chosen: player.heatMode == m) { player.heatMode = m }
-        }
-        let sources = !on ? [] : [LabHeatmapMode.clicks, .pointer, .gaze].map { m in
-            LabMenuRow.choice(m.isExperimental ? "\(m.title) (Experimental)" : m.title, id: "source-\(m.title)",
-                              chosen: player.heatSource == m) { player.heatSource = m }
-        }
-        let scopes = !on || player.screenFile == nil ? [] : LabHeatScope.allCases.map { scope in
-            LabMenuRow.choice(scope.title, id: "scope-\(scope.title)", chosen: player.heatScope == scope) { player.heatScope = scope }
-        }
-        let times = player.heatMode != .live ? [] : LabHeatRange.choices.map { range in
-            LabMenuRow.choice(range.title, id: "time-\(range.title)", chosen: player.heatRange == range) { player.heatRange = range }
-        }
-        return LabMenuRules.groups([(heading: "Heatmap", rows: modes), (heading: "Show", rows: sources),
-                                    (heading: "Screens", rows: scopes), (heading: "Time", rows: times)])
-    }
-}

@@ -10,6 +10,7 @@
 // Never log what a recording holds, an email, a token or a title.
 const { Readable, Transform } = require('node:stream');
 const R = require('./packages-rules');
+const { makeRecordingList } = require('./recording-list');
 const LR = require('./lab-rules');
 const H = require('./lab-heat-rules');
 const LS = require('./library-sync-rules');
@@ -57,7 +58,8 @@ const manifestOf = async (files, read) => {
   try { return JSON.parse((await read(f)).replace(/^\uFEFF/, '')); } catch (e) { if (e instanceof SyntaxError) return null; throw e; }
 };
 
-function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = addressOf(env), notifyOwner = null }) {
+function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = addressOf(env), notifyOwner = null, live = null }) {
+  const recordings = makeRecordingList({ live, clock });
   const labLib = (req) => makeLabLib(libFor(req));
   const grants = makeGrants({ libFor: labLib, tokenFor: (userId, req) => workdrive.tokenFor(userId, req), fetch, clock });
   const packages = makePackages({
@@ -90,22 +92,29 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     }
     return rows;
   }
-  async function decorate({ lib, access, me, row, role, now }) {
+  async function decorate({ lib, access, me, row, role, now, req }) {
     const mine = role === 'owner', canEdit = canEditRole(role);
     const copies = makeCloudCopies({ lib, thumbFor: packages.thumbFor });
     const v = await copies.view(row, { mine, me, now, canEdit });
+    const pkg = v.cloud ? await copies.of(row.id) : null;
+    const base = summary(row, mine, role, now);
+    const length = num(v.cloud && v.cloud.lengthSeconds) || Math.max(0, Math.round((base.ended - base.started) / 1000)) || 0;
+    const upload = v.hasPackage ? null : recordings.upload(pkg);
     return {
-      ...summary(row, mine, role, now), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
+      ...base, ...(length ? { length } : {}), ...await recordings.about(req, pkg), ...(upload ? { upload } : {}), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
       ...(v.cloud ? { cloud: v.cloud } : {}), ...(mine ? { sharedCount: await access.sharedCount(row.id, me) } : {}),
     };
   }
   async function list({ lib, access, me, now, req }) {
     const found = await theirs({ lib, access, me });
     const sessions = [];
-    for (const f of found) sessions.push(await decorate({ lib, access, me, row: f.row, role: f.role, now }));
+    for (const f of found) sessions.push(await decorate({ lib, access, me, row: f.row, role: f.role, now, req }));
     await packages.recheckGone({ lib, req, entries: sessions.map((s, i) => ({ out: s, row: () => found[i].row })) });
     sessions.sort((a, b) => b.started - a.started);
-    return out(200, { sessions });
+    // Apart from `sessions`, so that a page or an app that does not know of them never offers to open one.
+    let waiting = [];
+    try { waiting = await recordings.waiting({ lib, req, me }); } catch (e) { console.error('lab waiting list failed', e && e.code ? e.code : 'unknown'); }
+    return out(200, { sessions, waiting });
   }
   async function listTrashed({ lib, me, req, now }) {
     const trashedOf = async () => (await lib.select('LibSession', { owner_id: me.userId })).filter((r) => LS.isTrashed(r));
@@ -116,7 +125,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   }
   async function detail({ lib, access, me, row, grant, now, req }) {
     await packages.checkGone({ lib, row, req });
-    const session = { ...await decorate({ lib, access, me, row, role: grant.role, now }), you: { role: grant.role } };
+    const session = { ...await decorate({ lib, access, me, row, role: grant.role, now, req }), you: { role: grant.role } };
     const body = { session, canShare: grant.canShare };
     if (grant.canShare) body.people = await access.people(row, me);
     if (grant.isOwner) { const gone = await access.pendingRemovals(row); if (gone.length) body.pendingRemovals = gone; }
@@ -165,8 +174,10 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   async function purgeRow({ lib, row, req }) {
     const access = accessOf(lib, req);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) if (a.role !== 'owner') await access.revoke(row, a.email);
+    const pkg = (await lib.select('LibPackage', { session: String(row.id) }))[0];
     const bad = await packages.purgeCopy({ lib, row, req });
     if (bad) return bad;
+    try { await recordings.forget(req, pkg); } catch (e) { console.error('lab recording not forgotten', e && e.code ? e.code : 'unknown'); }
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) await lib.remove('LibAccess', a.id);
     for (const g of await lib.select('LibGrant', { session: String(row.id) })) await lib.remove('LibGrant', g.id);
     await lib.remove('LibSession', row.id);

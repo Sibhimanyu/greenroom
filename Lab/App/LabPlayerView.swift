@@ -1,9 +1,10 @@
 //
 //  LabPlayerView.swift
 //
-//  The watch page (docs/specs/lab-ux.md, "The session page"): a tester switcher over the picture, transport and the
-//  timeline (`LabTimelineView.swift`); beside it, on the same backdrop, a panel with Moments, Transcript and Heatmaps
-//  (`LabMomentsPanel.swift`). Space and J K L play and skip, the arrows jump between moments (`LabSeekRules`).
+//  The player (docs/specs/lab-web.md LW10): the picture on a dark stage with the transport and the Sections, Marks and
+//  Voices lanes under it (`LabTimelineView.swift`); beside it a panel with Notes, Transcript, Activity and Heatmap
+//  (`LabMomentsPanel.swift`), which can be hidden. Activity is for people who can edit. Space and J K L play and skip,
+//  the arrows jump between moments (`LabSeekRules`). It plays a take on this Mac and one streamed from WorkDrive alike.
 //  `LabWatchView` takes a `LabPlayerModel`, which a render can fill by hand.
 //  This file also keeps the AppKit layers the picture is made of: the player layer and the replayed marks.
 //
@@ -12,18 +13,23 @@ import AppKit
 import SwiftUI
 
 enum LabWatchTab: String, CaseIterable, Hashable {
-    case moments = "Moments", transcript = "Transcript", heatmaps = "Heatmaps"
+    case notes = "Notes", transcript = "Transcript", activity = "Activity", heatmap = "Heatmap"
+
+    /// Somebody who may only view has no Activity tab (the server gives them nothing for it).
+    static func shown(canEdit: Bool) -> [LabWatchTab] { allCases.filter { canEdit || $0 != .activity } }
 }
 
 struct LabWatchView: View {
     @ObservedObject var player: LabPlayerModel
     @Binding var tab: LabWatchTab
+    /// The picture has the window: the panel and the page's header are away, and the window is full screen.
+    var big: Binding<Bool> = .constant(false)
     var back: () -> Void = {}
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var panel = true
     @State private var width: CGFloat = 1200
 
     var body: some View {
-        HStack(spacing: LabSpace.gap) {
+        HStack(spacing: 16) {
             VStack(spacing: 12) {
                 if player.deviceChoices.count > 1 {
                     LabSegmented("Tester", selection: Binding(get: { player.selected }, set: { id in Task { await player.select(id) } }),
@@ -31,15 +37,16 @@ struct LabWatchView: View {
                         .segmentHelp { testerHelp($0) }
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
-                picture
-                transport
-                LabTimelineView(player: player)
+                stage
+                transportCard
             }
-            LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 320 : 368)
-                .labCard(corner: LabRadius.panel)
-                .clipShape(RoundedRectangle(cornerRadius: LabRadius.panel, style: .continuous))
+            if panel, !big.wrappedValue {
+                LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 320 : 360)
+                    .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+            }
         }
-        .padding(.horizontal, LabSpace.page).padding(.top, 8).padding(.bottom, 20)
+        .padding(.horizontal, LabSpace.page).padding(.bottom, 20)
         .background {
             GeometryReader { geo in
                 Color.clear.onAppear { width = geo.size.width }.onChange(of: geo.size.width) { _, new in width = new }
@@ -47,6 +54,9 @@ struct LabWatchView: View {
         }
         .background(LabColor.surface)
         .background(LabKeyCatcher(handle: handle))
+        // The map is drawn while its tab is the one shown.
+        .onAppear { player.showHeat(tab == .heatmap) }
+        .onChange(of: tab) { _, new in player.showHeat(new == .heatmap) }
         .sheet(isPresented: Binding(get: { player.clipError != nil }, set: { if !$0 { player.clipError = nil } })) {
             LabMessageDialog(title: "Clip", message: player.clipError ?? "") { player.clipError = nil }
         }
@@ -68,18 +78,29 @@ struct LabWatchView: View {
         case .playPause: player.togglePlay()
         case .skip(let seconds): player.skip(seconds: seconds)
         case .moment(let forward): player.jumpMoment(forward: forward)
-        case .back: back()
+        case .back: if big.wrappedValue { toggleBig() } else { back() }
         }
         return true
     }
 
+    private func toggleBig() {
+        big.wrappedValue.toggle()
+        guard let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) != big.wrappedValue else { return }
+        window.toggleFullScreen(nil)
+    }
+
     // MARK: Picture
+
+    private var stage: some View {
+        picture.padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LabColor.stageDark, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+    }
 
     private var picture: some View {
         GeometryReader { proxy in
             let fit = LabGeometryRules.fit(aspect: player.screenAspect, in: proxy.size)
             ZStack(alignment: .topLeading) {
-                LabColor.black
                 if let message = player.message {
                     Text(message).foregroundStyle(LabColor.onAct.opacity(0.85)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -87,7 +108,7 @@ struct LabWatchView: View {
                         if let still = player.stillImage { Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode: .fill) }
                         else { LabPlayerLayer(player: player.player) }
                     }
-                    .frame(width: fit.width, height: fit.height).clipped().offset(x: fit.minX, y: fit.minY)
+                    .frame(width: fit.width, height: fit.height).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).offset(x: fit.minX, y: fit.minY)
                     if screenShown, let words = LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) {
                         Text(words)
                             .labPill()
@@ -116,9 +137,6 @@ struct LabWatchView: View {
                 }
             }
         }
-        .aspectRatio(player.screenAspect, contentMode: .fit)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityLabel("Recording of \(player.testerLabels[player.selected] ?? player.selected)")
     }
 
@@ -126,61 +144,52 @@ struct LabWatchView: View {
 
     // MARK: Transport
 
-    /// One row; the menus lose their words when the window is too narrow for them.
-    private var transport: some View {
-        ViewThatFits(in: .horizontal) {
-            transportRow(compact: false)
-            transportRow(compact: true)
+    private var transportCard: some View {
+        VStack(spacing: 9) {
+            // One row; the menus lose their words when the window is too narrow for them.
+            ViewThatFits(in: .horizontal) {
+                transportRow(compact: false)
+                transportRow(compact: true)
+            }
+            LabTimelineView(player: player)
         }
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 14)
+        .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
     }
 
     private func transportRow(compact: Bool) -> some View {
-        HStack(spacing: 4) {
-            transportButton("gobackward.5", "Back 5 seconds", "J") { player.skip(seconds: -5) }
+        HStack(spacing: 6) {
             Button { player.togglePlay() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").labIcon(15, .semibold)
             }
             .buttonStyle(.labPill(.main, .large, round: true))
             .help(player.isPlaying ? "Pause (Space or K)" : "Play (Space or K)").accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-            transportButton("goforward.5", "Forward 5 seconds", "L") { player.skip(seconds: 5) }
-            Rectangle().fill(LabColor.line).frame(width: 1, height: 22).padding(.horizontal, 3)
-            transportButton("backward.end.fill", "Previous moment", "\u{2190}", why: player.neighbourTarget(forward: false) == nil ? "There is no earlier moment." : nil) {
-                player.jumpMoment(forward: false)
-            }
-            transportButton("forward.end.fill", "Next moment", "\u{2192}", why: player.neighbourTarget(forward: true) == nil ? "There is no later moment." : nil) {
-                player.jumpMoment(forward: true)
-            }
             Text(player.timeLabel).font(.lab(.small, .semibold)).monospacedDigit()
                 .lineLimit(1).fixedSize().padding(.leading, 6)
             Spacer(minLength: 8)
             speedMenu
             soundMenu(compact)
             showMenu(compact)
-            if player.message == nil, screenShown {
-                LabPlayerHeatControl(player: player, compact: compact)
-            }
             clipButton(compact)
+            Button(action: toggleBig) { Image(systemName: big.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").labIcon(13, .semibold) }
+                .buttonStyle(.labPill(.white, .small, round: true))
+                .help(big.wrappedValue ? "Leave full screen (Esc)" : "Full screen").accessibilityLabel(big.wrappedValue ? "Leave full screen" : "Full screen")
+            if !big.wrappedValue {
+                Button { panel.toggle() } label: { Image(systemName: "sidebar.right").labIcon(13, .semibold) }
+                    .buttonStyle(.labPill(.white, .small, round: true))
+                    .help(panel ? "Hide the side panel" : "Show the side panel").accessibilityLabel(panel ? "Hide the side panel" : "Show the side panel")
+            }
         }
     }
 
     private func clipButton(_ compact: Bool) -> some View {
         Button { player.saveClip(aroundMs: player.currentMs) } label: {
-            if compact { Image(systemName: "scissors").labIcon(13, .semibold) } else { LabIconLabel(title: "Clip", symbol: "scissors", iconSize: 12) }
+            if compact { Image(systemName: "scissors").labIcon(13, .semibold) } else { Text("Save clip") }
         }
-        .buttonStyle(.labPill(.quiet, .small, round: compact))
+        .buttonStyle(.labPill(.white, .small, round: compact))
         .unavailable(because: player.clipBlockReason)
         .help(player.clipBlockReason ?? "Save a clip of this moment")
         .accessibilityLabel("Save a clip of this moment")
-    }
-
-    private func transportButton(_ symbol: String, _ title: String, _ key: String?, why: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).labIcon(14)
-        }
-        .buttonStyle(.labPill(.plain, .small, round: true))
-        .unavailable(because: why)
-        .help(why ?? (key.map { "\(title) (\($0))" } ?? title))
-        .accessibilityLabel(title)
     }
 
     private func chipMenu(_ title: String?, _ symbol: String, help: String, rows: @escaping () -> [LabMenuRow]) -> some View {

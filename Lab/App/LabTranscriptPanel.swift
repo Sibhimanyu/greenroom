@@ -30,16 +30,23 @@ struct LabTranscriptPanel: View {
     @AppStorage(LabTranscriptQueue.languageKey) private var language = ""
     @State private var languages: [Locale] = []
 
-    private var transcript: LabTranscript? { queue.transcript(for: player.takeURL) }
+    /// A WorkDrive recording brings its own; nothing is written down from a stream.
+    private var transcript: LabTranscript? { player.remote.map(\.transcript) ?? queue.transcript(for: player.takeURL) }
     private var state: LabTranscriptQueue.State { queue.state(for: player.takeURL) }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let transcript { lines(transcript) } else { notYet }
-            Rectangle().fill(LabColor.line).frame(height: 1).padding(.horizontal, 16)
-            Label("Transcribed on this Mac. Nothing is uploaded.", systemImage: "lock")
-                .font(.lab(.caption)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.bottom, 14)
+            if let transcript { lines(transcript) }
+            else if player.remote != nil {
+                ScrollView { LabPanelEmpty(symbol: "waveform", title: "No transcript", words: "This recording was not written down.") }
+                    .frame(maxHeight: .infinity)
+            } else { notYet }
+            if player.remote == nil {
+                Rectangle().fill(LabColor.line).frame(height: 1).padding(.horizontal, 16)
+                Label("Transcribed on this Mac. Nothing is uploaded.", systemImage: "lock")
+                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.bottom, 14)
+            }
         }
         .task { if #available(macOS 26.0, *) { languages = await ModelAssets.supportedLocales() } }
         .onChange(of: language) { _, _ in queue.clearProblem(take: player.takeURL) }

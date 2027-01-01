@@ -231,6 +231,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env 
       // Not this laptop's recording, or none: one answer. The owner is whoever was host when it started, never a later one.
       if (!found || !found.take.owner || !found.take.owner.user) no(404, 'no_take');
       const owner = found.take.owner;
+      if (found.take.gone) no(409, 'deleted');
       const key = U.keyOf(body.session, laptop.laptop, body.take);
       return await lock(key, async () => {
         const lib = labLib(req);

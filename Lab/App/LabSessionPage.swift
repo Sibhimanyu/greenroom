@@ -1,10 +1,10 @@
 //
 //  LabSessionPage.swift
 //
-//  One session, as the watch page (docs/specs/lab-ux.md, "The session page"; docs/specs/lab.md R30): the newest take plays
-//  in `LabWatchView` (switcher, picture, transport, timeline, panel). A session with several takes gets a take menu in the
-//  top bar. The top bar also searches the moments, renames the session or take, shows it in Finder, exports (report, zip, log or a
-//  clip) and deletes (to the Trash, with Undo on the Sessions page). A session with no take says so.
+//  The page of a session on this Mac (docs/specs/lab-web.md LW10; docs/specs/lab.md R30): the newest take plays in
+//  `LabWatchView`. A session with several takes gets a take menu in the header, which also searches, shares, renames the
+//  session or take, and holds the rest: upload, show in Finder, export (report, zip, log or a clip), and deleting, which
+//  says from where (this Mac's Trash, with Undo; or WorkDrive, which asks first). A session with no take says so.
 //
 import AppKit
 import SwiftUI
@@ -17,7 +17,9 @@ struct LabSessionPage: View {
     @State private var file: LabSessionFile?
     @State private var take: String?
     @State private var player: LabPlayerModel?
-    @State private var tab: LabWatchTab = .moments
+    @State private var tab: LabWatchTab = .notes
+    @State private var big = false
+    @State private var deleting = false
     @State private var exportMessage: String?
     @State private var writingReport = false
     @State private var query = ""
@@ -27,15 +29,16 @@ struct LabSessionPage: View {
     private enum Renaming: String, Identifiable { case session, take; var id: String { rawValue } }
 
     var body: some View {
+        let recording = model.recordingRows().first { $0.local?.folderName == session.folderName }
         VStack(spacing: 0) {
-            topBar
-            LabSessionCloudStrip(cloud: model.cloud, folder: model.sessionFolder(session), title: session.title, hasTakes: !takes.isEmpty)
-            if let player { LabWatchView(player: player, tab: $tab, back: close) }
+            if !big, let recording { header(recording) }
+            if !big { LabSessionCloudStrip(cloud: model.cloud, folder: model.sessionFolder(session), title: session.title, hasTakes: !takes.isEmpty) }
+            if let player { LabWatchView(player: player, tab: $tab, big: $big, back: close) }
             else { empty }
         }
         .onChange(of: query) { _, new in
             player?.search = new
-            if !new.isEmpty, tab != .transcript { tab = .moments }
+            if !new.isEmpty, tab == .heatmap { tab = .notes }
         }
         .navigationSubtitle(session.title + (take.map { " \u{00B7} \(takeTitle($0))" } ?? ""))
         .onAppear(perform: reload)
@@ -53,25 +56,20 @@ struct LabSessionPage: View {
                 Button("Rename", action: rename).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
             }
         }
+        .sheet(isPresented: $deleting) {
+            LabAskDialog(title: LabRecordingsRules.deleteFromWorkDriveTitle(session.title),
+                         message: LabRecordingsRules.deleteFromWorkDriveWords(alsoOnThisMac: true), confirm: "Delete", destructive: true,
+                         cancel: { deleting = false }) {
+                deleting = false
+                if let recording { model.deleteFromWorkDrive(recording) }
+            }
+        }
     }
 
-    /// Back and the session's name, Machines | Sessions (with the recording, while one runs), then what can be done with
-    /// this session.
-    private var topBar: some View {
-        LabTopBar {
-            Button(action: close) { Label("Sessions", systemImage: "chevron.left").labelStyle(.iconOnly).labIcon(15, .semibold) }
-                .buttonStyle(.labPill(.quiet, .large, round: true))
-                .keyboardShortcut(LabShortcuts.backToSessions.keyboard)
-                .help("Back to all sessions (Esc)").accessibilityLabel("Back to Sessions")
-            VStack(alignment: .leading, spacing: 0) {
-                Text(session.title).font(.lab(.title, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-                if let take { Text(takeTitle(take)).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
-            }
-            .help(session.title)
-        } center: {
-            LabPageSwitcher(model: model)
-        } trailing: {
-            LabRecordingControls(model: model, fleet: model.fleet)
+    private func header(_ recording: LabRecording) -> some View {
+        var line = LabRecordingsRules.playerLine(recording, now: Date())
+        if takes.count > 1, let take { line = takeTitle(take) + " \u{00B7} " + line }
+        return LabPlayerHeader(title: session.title, line: line, back: close) {
             if takes.count > 1 {
                 LabMenuButton(name: "Take", rows: {
                     takes.map { name in .choice(takeTitle(name), id: name, chosen: name == take) { take = name } }
@@ -81,35 +79,38 @@ struct LabSessionPage: View {
             if writingReport {
                 ProgressView().controlSize(.small).help("Writing the report").accessibilityLabel("Writing the report")
             }
-            HStack(spacing: 0) {
-                LabMenuButton(name: "Rename", rows: {
-                    var rows = [LabMenuRow("Rename Session\u{2026}") { typedName = session.title; renaming = .session },
-                                LabMenuRow("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }]
-                    rows[1].off = take == nil
-                    return rows
-                }) { LabToolLabel("Rename", "pencil") }
-                    .help("Rename the session or this take")
-                Button { model.showInFinder(session) } label: { LabToolLabel("Show in Finder", "folder") }.help("Show in Finder")
-                Button { player?.player.pause(); model.trash(session) } label: { LabToolLabel("Delete", "trash") }
-                    .help("Move this session to the Trash. You can undo it.")
+            LabToolbarSearch(text: $query, prompt: "Search notes and words", label: "Search notes and words")
+            if model.canShare(recording) {
+                Button { player?.player.pause(); model.share(recording) } label: { LabIconLabel(title: "Share", symbol: "square.and.arrow.up") }
+                    .buttonStyle(.labPill(.main, .large)).help("Share with people")
             }
-            .labToolGroup()
-            LabMenuButton(name: "Export", rows: {
-                var clip = LabMenuRow("Clip of This Moment\u{2026}", unavailable: player?.clipBlockReason) {
-                    player.map { $0.saveClip(aroundMs: $0.currentMs) }
-                }
-                clip.off = player == nil
-                var report = LabMenuRow("Report\u{2026}") { exportReport() }
-                report.off = writingReport
-                return LabMenuRules.groups([[clip, LabMenuRow("Event Log (CSV or JSON)\u{2026}") { exportLog() },
-                                             LabMenuRow("Whole Session (zip)\u{2026}") { export() }], [report]])
-            }) { LabMenuLabel(title: "Export", symbol: "square.and.arrow.up") }
-                .buttonStyle(.labPill(.main, .large)).fixedSize().help("Save a report, a clip, the log or the whole session")
-            LabToolbarSearch(text: $query, prompt: "Search moments and words", label: "Search moments and words")
+            LabMenuButton(name: "Rename", rows: {
+                var rows = [LabMenuRow("Rename Session\u{2026}") { typedName = session.title; renaming = .session },
+                            LabMenuRow("Rename Take\u{2026}") { typedName = take.map(takeTitle) ?? ""; renaming = .take }]
+                rows[1].off = take == nil
+                return rows
+            }) { Text("Rename") }
+                .buttonStyle(.labPill(.quiet, .large)).fixedSize().help("Rename the session or this take")
+            LabMenuButton(name: "More", rows: { moreRows(recording) }) { Image(systemName: "ellipsis").labIcon(15, .semibold) }
+                .buttonStyle(.labPill(.quiet, .large, round: true)).fixedSize().help("More").accessibilityLabel("More")
         }
     }
 
+    private func moreRows(_ recording: LabRecording) -> [LabMenuRow] {
+        var clip = LabMenuRow("Clip of This Moment\u{2026}", unavailable: player?.clipBlockReason) {
+            player.map { $0.saveClip(aroundMs: $0.currentMs) }
+        }
+        clip.off = player == nil
+        var report = LabMenuRow("Report\u{2026}") { exportReport() }
+        report.off = writingReport
+        let export = [clip, LabMenuRow("Event Log (CSV or JSON)\u{2026}") { exportLog() }, LabMenuRow("Whole Session (zip)\u{2026}") { export() }, report]
+        var common = model.commonItems(recording) { player?.player.pause(); deleting = true }
+        common.insert([LabMenuRow("Show in Finder") { model.showInFinder(session) }], at: 0)
+        return LabMenuRules.groups([export, model.uploadItems(recording)] + common)
+    }
+
     private func close() {
+        if big, let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
         player?.player.pause()
         model.openSession = nil
     }

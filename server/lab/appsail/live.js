@@ -759,6 +759,30 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds) };
   }
 
+  // ---- what the list of recordings reads (recording-list.js). An ended session's log only changes when a recording is deleted.
+  const recordings = {
+    async session(req, id, { fresh = false } = {}) {
+      let c = log.entry(id, clock());
+      if (fresh || !c.state.ended) c = await log.refresh(store(req), id);
+      return c.state.n ? c.state : null;
+    },
+    // Sessions since `since` that this person was the owner of: newest first, at most `max`.
+    async recent(req, me, since, max) {
+      const v = store(req);
+      const rows = (await v.lib.select('LabLive', {})).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
+      const mine = [];
+      for (const r of rows) {
+        if (mine.length >= max) break;
+        const s = await recordings.session(req, r.live_id);
+        if (s && s.takes.some((t) => t.owner && String(t.owner.user) === String(me.userId))) mine.push(r.live_id);
+      }
+      return mine;
+    },
+    async gone(req, id, laptop, take) {
+      await system(store(req), id, (s) => { const t = F.takeOf(s, laptop, take); return t && !t.gone ? { event: 'gone', about: { laptop, take } } : null; });
+    },
+  };
+
   // ---- what the rest of labs tells the sessions. Each acts at once; the sweep would find the same a little later.
   async function holds(v, place, laptop, { fresh = false } = {}) {
     const id = (await log.held(v, place, { fresh })).get(laptop);
@@ -842,7 +866,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, recordings, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

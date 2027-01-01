@@ -133,7 +133,7 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await sleep(500);
     await ask('CHECK talked-and-drew');
 
-    // A bad network: loss and delay both ways, then nothing at all while a key is held
+    // A bad network: loss and delay both ways, then a good one, then nothing at all while a key is held
     if (!(await ada.eval('!!document.querySelector(".lv-pic.control")'))) await ada.click('Take control');
     await ada.until('!!document.querySelector(".lv-pic.control")');
     await ask('FAULT lossy');
@@ -142,9 +142,12 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     for (let i = 0; i < 20; i++) { await down('q'); await sleep(40); await up('q'); await sleep(110); }
     await sleep(2000);
     await ask('CHECK lossy');
+    // A good line again first: a press more than 500 ms late is dropped by design (PROTOCOL-live.md), and this one has to arrive.
+    await ask('FAULT none');
+    await sleep(2000);
     await focus();
     await down('z');
-    await sleep(800);
+    await ask('CHECK pressed');
     await ask('FAULT black');
     await sleep(2600);
     await ask('CHECK black');

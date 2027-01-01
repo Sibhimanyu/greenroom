@@ -235,6 +235,15 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
                         eprintln!("10 % loss and 60 ms each way: 20 presses, {down} downs and {up} ups reached the helper");
                         assert!(down > 0 && down == up, "every key that went down came up: {down} {up}");
                     }
+                    "pressed" => {
+                        for _ in 0..150 {
+                            if presses(&seen, 6).0 > 0 {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                        assert_eq!(presses(&seen, 6), (1, 0), "down, and kept by its holds");
+                    }
                     "black" => {
                         let (down, up) = presses(&seen, 6);
                         assert_eq!((down, up), (1, 1), "a held key is let go when the holds stop");

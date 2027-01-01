@@ -290,16 +290,15 @@ fn error_code(answer: &Option<(u16, String)>) -> Option<String> {
     serde_json::from_str::<Value>(&answer.as_ref()?.1).ok()?["code"].as_str().map(str::to_string)
 }
 
-/// What to tell the person when a request they are waiting on did not work. The server's own words are not shown.
-fn trouble(answer: &Option<(u16, String)>) -> String {
-    let clock = "This computer's date or time is wrong. Set them right, then try again.";
+/// What went wrong with a request somebody is waiting on.
+fn trouble(answer: &Option<(u16, String)>) -> Trouble {
     match answer {
-        Some(_) if error_code(answer).as_deref() == Some("clock") => clock.into(),
-        Some(_) if error_code(answer).as_deref() == Some("expired") => "The code ran out. Start again for a new one.".into(),
-        None => "Could not reach the lab's server. Check the internet connection and try again.".into(),
-        Some((429, _)) => "Too many tries. Wait a few minutes and try again.".into(),
-        Some((401 | 403, _)) => "The lab's server did not accept this computer.".into(),
-        Some((status, _)) => format!("The lab's server could not do that (error {status}). Try again later."),
+        Some(_) if error_code(answer).as_deref() == Some("clock") => Trouble::Clock,
+        Some(_) if error_code(answer).as_deref() == Some("expired") => Trouble::Expired,
+        None => Trouble::Offline,
+        Some((429, _)) => Trouble::TooMany,
+        Some((401 | 403, _)) => Trouble::Refused,
+        Some((status, _)) => Trouble::Server(*status),
     }
 }
 
@@ -310,12 +309,82 @@ fn here_delay(every: Duration, failures: u32, random: f64) -> Duration {
     slow.mul_f64(0.85 + 0.3 * random).min(HERE_SLOWEST.max(every))
 }
 
+/// Who started a join: `grlab join` in Terminal (root), or the set-up window (any user of the Mac).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Terminal,
+    Window,
+}
+
+/// A terminal join that has not asked after its code for this long was stopped.
+const TERMINAL_GONE: Duration = Duration::from_secs(20);
+
 /// A join that is under way.
 struct Pending {
     server: String,
     until: Instant,
     /// Set once an admin has typed the code.
     lab: Option<String>,
+    by: By,
+    /// Which join this is: an answer to one is never taken for another.
+    serial: u64,
+    /// When its code was last asked after.
+    seen: Instant,
+}
+
+/// Why a join did not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    Offline,
+    Clock,
+    Expired,
+    TooMany,
+    Refused,
+    Server(u16),
+    /// An answer this version cannot read.
+    Strange,
+    /// No server in this build.
+    Unavailable,
+    /// A join in Terminal is under way.
+    Busy,
+    /// No join of the asker's is waiting for an answer.
+    NoJoin,
+    AlreadyJoined,
+    Save,
+}
+
+impl Trouble {
+    /// What `grlab` prints. The server's own words are not shown.
+    pub fn words(self) -> String {
+        match self {
+            Trouble::Offline => "Could not reach the lab's server. Check the internet connection and try again.".into(),
+            Trouble::Clock => "This computer's date or time is wrong. Set them right, then try again.".into(),
+            Trouble::Expired => "The code ran out. Start again for a new one.".into(),
+            Trouble::TooMany => "Too many tries. Wait a few minutes and try again.".into(),
+            Trouble::Refused => "The lab's server did not accept this computer.".into(),
+            Trouble::Server(status) => format!("The lab's server could not do that (error {status}). Try again later."),
+            Trouble::Strange => "The lab's server sent an answer this version does not understand.".into(),
+            Trouble::Unavailable => NOT_YET.into(),
+            Trouble::Busy => "Somebody is joining this computer to a lab. Try again in a few minutes.".into(),
+            Trouble::NoJoin => "There is no join waiting for an answer.".into(),
+            Trouble::AlreadyJoined => "This computer is already in a lab.".into(),
+            Trouble::Save => "Could not save the lab on this computer.".into(),
+        }
+    }
+
+    /// The set-up window's word for it (`lab` `failed.reason`).
+    pub fn code(self) -> &'static str {
+        match self {
+            Trouble::Offline => "offline",
+            Trouble::Clock => "clock",
+            Trouble::Expired | Trouble::NoJoin => "expired",
+            Trouble::TooMany => "too_many",
+            Trouble::Refused => "refused",
+            Trouble::Server(_) | Trouble::Strange | Trouble::Save | Trouble::AlreadyJoined => "server",
+            Trouble::Unavailable => "unavailable",
+            Trouble::Busy => "busy",
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -351,6 +420,9 @@ pub struct LabService {
     changing: Mutex<()>,
     pending: Mutex<Option<Pending>>,
     joined: Notify,
+    /// Bumped when this computer joins or stops being in a lab.
+    changes: watch::Sender<u64>,
+    serial: std::sync::atomic::AtomicU64,
     /// `care.json`; taken only while `changing` is held.
     care: Mutex<Ledger>,
     /// One `did` at a time, in order.
@@ -366,7 +438,7 @@ pub struct LabService {
 impl LabService {
     pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
         let care = Mutex::new(Ledger::load(file.with_file_name("care.json")));
-        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), mac_hosts: None, other_key: Default::default() })
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), changes: watch::channel(0).0, serial: Default::default(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), mac_hosts: None, other_key: Default::default() })
     }
 
     /// The version `here` and the once-only record go by (the updater's, which tests set).
@@ -431,25 +503,43 @@ impl LabService {
         self.client.server.clone()
     }
 
+    /// Hears of every join and leave, whoever made it.
+    pub fn watch(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
     fn forget(&self, laptop: &str) {
         let _guard = self.changing.lock().unwrap();
         // Not a lab joined while the question about the old one was out.
         if self.membership().is_some_and(|m| m.laptop == laptop) {
             let _ = std::fs::remove_file(&self.file);
             self.care.lock().unwrap().clear();
+            self.changed();
         }
     }
 
     /// Asks for a code. `{already}` when in a lab, else `{code, expires_in_s}`.
     pub fn join(&self, name: &str, server: Option<&str>) -> Result<Value, String> {
+        self.join_as(By::Terminal, name, server).map_err(Trouble::words)
+    }
+
+    pub fn join_as(&self, by: By, name: &str, server: Option<&str>) -> Result<Value, Trouble> {
         if let Some(m) = self.membership() {
             return Ok(json!({ "already": m.lab }));
         }
         let server = self.server_for(server);
         if server == PLACEHOLDER_SERVER {
-            return Err(NOT_YET.into());
+            return Err(Trouble::Unavailable);
         }
-        let (kind, os) = machine(self.client.runner.lock().map_err(|_| "The lab request failed.")?.as_mut());
+        // The window never takes the place of a join somebody is doing in Terminal; Terminal takes anybody's.
+        if by == By::Window && self.terminal_is_joining() {
+            return Err(Trouble::Busy);
+        }
+        let (kind, os) = machine(self.client.runner.lock().map_err(|_| Trouble::Save)?.as_mut());
         let name = Some(clean_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| kind.clone());
         let body = json!({
             "key": self.key.public_key_base64(),
@@ -462,26 +552,54 @@ impl LabService {
         *self.pending.lock().unwrap() = None;
         let answer = self.client.post(&server, &self.key, JOIN_PATH, &body.to_string());
         let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
-        let code = fields["code"].as_str().filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit())).ok_or("The lab's server sent an answer this version does not understand.")?;
+        let code = fields["code"].as_str().filter(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_digit())).ok_or(Trouble::Strange)?;
         // By this computer's clock, which may be a little off the server's: never longer than a code lives.
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let left = fields["expires"].as_u64().and_then(|at| at.checked_sub(now)).map(Duration::from_millis).filter(|d| !d.is_zero() && *d <= CODE_LIFE).unwrap_or(CODE_LIFE);
-        *self.pending.lock().unwrap() = Some(Pending { server, until: Instant::now() + CODE_LIFE, lab: None });
+        let mut pending = self.pending.lock().unwrap();
+        // One may have begun in Terminal while this code was fetched.
+        if by == By::Window && pending.as_ref().is_some_and(|p| p.by == By::Terminal) {
+            return Err(Trouble::Busy);
+        }
+        let serial = self.serial.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        *pending = Some(Pending { server, until: Instant::now() + CODE_LIFE, lab: None, by, serial, seen: Instant::now() });
         Ok(json!({ "code": code, "expires_in_s": left.as_secs() }))
     }
 
+    fn terminal_is_joining(&self) -> bool {
+        self.pending.lock().unwrap().as_ref().is_some_and(|p| {
+            // Once the lab is named, `grlab join` waits at its question and asks nothing.
+            p.by == By::Terminal && Instant::now() < p.until && (p.lab.is_some() || p.seen.elapsed() < TERMINAL_GONE)
+        })
+    }
+
+    #[cfg(test)]
     fn pending_server(&self) -> Option<String> {
         self.pending.lock().unwrap().as_ref().filter(|p| Instant::now() < p.until).map(|p| p.server.clone())
     }
 
     /// Has an admin typed the code? `{state: "waiting" | "expired" | "claimed", lab?, trouble?}`.
     pub fn joined(&self) -> Value {
-        let Some(server) = self.pending_server() else { return json!({ "state": "expired" }) };
+        self.joined_as(By::Terminal)
+    }
+
+    pub fn joined_as(&self, by: By) -> Value {
+        let Some((server, serial)) = self.pending.lock().unwrap().as_mut().filter(|p| p.by == by && Instant::now() < p.until).map(|p| {
+            p.seen = Instant::now();
+            (p.server.clone(), p.serial)
+        }) else {
+            return json!({ "state": "expired" });
+        };
         let answer = self.client.post(&server, &self.key, JOINED_PATH, &json!({ "fingerprint": self.key.fingerprint() }).to_string());
         let Some(fields) = ok_json(&answer) else { return json!({ "state": "waiting", "trouble": true }) };
+        let mut pending = self.pending.lock().unwrap();
+        // Another join took this one's place while the question was out: the answer is not for it.
+        if pending.as_ref().is_none_or(|p| p.serial != serial) {
+            return json!({ "state": "expired" });
+        }
         match fields["state"].as_str() {
             Some("expired") => {
-                *self.pending.lock().unwrap() = None;
+                *pending = None;
                 json!({ "state": "expired" })
             }
             Some("claimed") => {
@@ -489,7 +607,7 @@ impl LabService {
                 if lab.is_empty() {
                     return json!({ "state": "waiting" });
                 }
-                if let Some(p) = self.pending.lock().unwrap().as_mut() {
+                if let Some(p) = pending.as_mut() {
                     p.lab = Some(lab.clone());
                     // The server counts its ten minutes again from when the code was typed.
                     p.until = Instant::now() + CODE_LIFE;
@@ -500,13 +618,26 @@ impl LabService {
         }
     }
 
+    /// The join of `by` that waits for its yes or no: which one it is, and the lab it named.
+    pub fn question(&self, by: By) -> Option<(u64, String)> {
+        let pending = self.pending.lock().unwrap();
+        let p = pending.as_ref().filter(|p| p.by == by && Instant::now() < p.until)?;
+        Some((p.serial, p.lab.clone()?))
+    }
+
     /// The person's answer to "Join <lab>?". Only a yes, answered with a laptop id, joins.
     pub fn confirm(&self, yes: bool) -> Result<Value, String> {
-        let Some((server, lab)) = self.pending.lock().unwrap().as_ref().and_then(|p| Some((p.server.clone(), p.lab.clone()?))) else {
-            return Err("There is no join waiting for an answer.".into());
+        let serial = self.pending.lock().unwrap().as_ref().filter(|p| p.by == By::Terminal).map(|p| p.serial);
+        serial.ok_or(Trouble::NoJoin).and_then(|serial| self.confirm_as(serial, yes)).map_err(Trouble::words)
+    }
+
+    /// `serial`: the join the answer is for; nothing is sent when another has taken its place.
+    pub fn confirm_as(&self, serial: u64, yes: bool) -> Result<Value, Trouble> {
+        let Some((server, lab)) = self.pending.lock().unwrap().as_ref().filter(|p| p.serial == serial).and_then(|p| Some((p.server.clone(), p.lab.clone()?))) else {
+            return Err(Trouble::NoJoin);
         };
         if self.membership().is_some() {
-            return Err("This computer is already in a lab.".into());
+            return Err(Trouble::AlreadyJoined);
         }
         let mut body = json!({ "fingerprint": self.key.fingerprint(), "yes": yes });
         if CAN_LIVE && yes {
@@ -515,12 +646,17 @@ impl LabService {
         let body = body.to_string();
         // The same yes twice answers the same laptop, so a lost answer is asked for once more.
         let answer = self.client.post(&server, &self.key, CONFIRM_PATH, &body).or_else(|| self.client.post(&server, &self.key, CONFIRM_PATH, &body));
-        *self.pending.lock().unwrap() = None;
+        {
+            let mut pending = self.pending.lock().unwrap();
+            if pending.as_ref().is_some_and(|p| p.serial == serial) {
+                *pending = None;
+            }
+        }
         if !yes {
             return Ok(json!({}));
         }
         let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
-        let laptop = fields["laptop"].as_str().filter(|s| is_laptop_id(s)).ok_or("The lab's server sent an answer this version does not understand.")?;
+        let laptop = fields["laptop"].as_str().filter(|s| is_laptop_id(s)).ok_or(Trouble::Strange)?;
         let permit_key = usable_key(&fields);
         let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server), permit_key };
         let saved = {
@@ -528,14 +664,39 @@ impl LabService {
             self.care.lock().unwrap().clear();
             membership.save(&self.file)
         };
-        saved.map_err(|_| "Could not save the lab on this computer.")?;
+        saved.map_err(|_| Trouble::Save)?;
         self.joined.notify_one();
+        self.changed();
         Ok(json!({ "lab": lab }))
+    }
+
+    /// The window gave up: its join is dropped, and a waiting admin is told no.
+    pub fn cancel_window(&self) {
+        if let Some((serial, _)) = self.question(By::Window) {
+            let _ = self.confirm_as(serial, false);
+        }
+        let mut pending = self.pending.lock().unwrap();
+        if pending.as_ref().is_some_and(|p| p.by == By::Window) {
+            *pending = None;
+        }
     }
 
     /// Leaves, telling the server when it can be told. `{lab: null}` when in no lab.
     pub fn leave(&self) -> Result<Value, String> {
         let Some(m) = self.membership() else { return Ok(json!({ "lab": null })) };
+        self.leave_of(m)
+    }
+
+    /// Leaves only if this computer is still the laptop `laptop` (what somebody was asked about).
+    pub fn leave_laptop(&self, laptop: &str) -> Result<Value, String> {
+        match self.membership() {
+            Some(m) if m.laptop == laptop => self.leave_of(m),
+            Some(_) => Err("This computer changed labs.".into()),
+            None => Ok(json!({ "lab": null })),
+        }
+    }
+
+    fn leave_of(&self, m: Membership) -> Result<Value, String> {
         let server = self.server_for(m.server.as_deref());
         let told = server != PLACEHOLDER_SERVER && ok_json_status(&self.client.post(&server, &self.key, LEAVE_PATH, &json!({ "laptop": m.laptop }).to_string()));
         {
@@ -546,6 +707,7 @@ impl LabService {
             }
             self.care.lock().unwrap().clear();
         }
+        self.changed();
         Ok(json!({ "lab": m.lab, "told": told }))
     }
 
@@ -1043,6 +1205,67 @@ mod tests {
         stand_in.answer(200, r#"{"state":"removed"}"#);
         assert_eq!(lab.live(json!({})), Live::Removed);
         assert!(lab.membership().is_none());
+    }
+
+    /// An answer is for the join it was asked about: one begun since is never confirmed by it.
+    #[test]
+    fn a_window_answer_never_confirms_another_join() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, server) = service(dir.path(), "https://lab.example.com");
+        let code = || Some((200, r#"{"code":"482913","expires":0}"#.to_string()));
+        let claimed = |name: &str| Some((200, format!("{{\"state\":\"claimed\",\"lab\":\"{name}\"}}")));
+        server.answers.lock().unwrap().extend([code(), claimed("Northside Lab")]);
+        lab.join_as(By::Window, "Window desk", None).unwrap();
+        lab.joined_as(By::Window);
+        let (asked, name) = lab.question(By::Window).unwrap();
+        assert_eq!(name, "Northside Lab");
+        // Another join takes its place while the password box is up.
+        server.answers.lock().unwrap().extend([code(), claimed("Other Lab")]);
+        lab.join_as(By::Window, "Window desk", None).unwrap();
+        lab.joined_as(By::Window);
+        let sent = server.asked.lock().unwrap().len();
+        assert_eq!(lab.confirm_as(asked, true), Err(Trouble::NoJoin));
+        assert_eq!(server.asked.lock().unwrap().len(), sent, "nothing was sent");
+        assert!(lab.membership().is_none());
+    }
+
+    #[test]
+    fn the_window_and_terminal_do_not_answer_each_others_join() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, server) = service(dir.path(), "https://lab.example.com");
+        let code = || Some((200, r#"{"code":"482913","expires":0}"#.to_string()));
+        server.answers.lock().unwrap().extend([code(), Some((200, r#"{"state":"claimed","lab":"Northside Lab"}"#.to_string()))]);
+        lab.join_as(By::Terminal, "Window desk", None).unwrap();
+        // While Terminal's is under way the window may not take its place, look at it, answer it or drop it.
+        let sent = server.asked.lock().unwrap().len();
+        assert_eq!(lab.join_as(By::Window, "Window desk", None), Err(Trouble::Busy));
+        assert_eq!(lab.joined_as(By::Window)["state"], "expired");
+        assert!(lab.question(By::Window).is_none());
+        lab.cancel_window();
+        assert_eq!(server.asked.lock().unwrap().len(), sent, "nothing was sent for the window");
+        assert_eq!(lab.joined()["state"], "claimed");
+        assert_eq!(lab.join_as(By::Window, "Window desk", None), Err(Trouble::Busy), "it waits at its question");
+        assert!(lab.question(By::Terminal).is_some());
+        // Terminal, which is an administrator, takes the window's place.
+        server.answers.lock().unwrap().extend([Some((200, "{}".to_string())), code(), code()]);
+        lab.confirm(false).unwrap();
+        lab.join_as(By::Window, "Window desk", None).unwrap();
+        lab.join_as(By::Terminal, "Window desk", None).unwrap();
+        assert_eq!(lab.joined_as(By::Window)["state"], "expired");
+    }
+
+    #[test]
+    fn leaving_the_laptop_asked_about_and_no_other_and_every_change_is_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, _) = service(dir.path(), "https://lab.example.com");
+        let m = member(dir.path());
+        let heard = lab.watch();
+        assert!(lab.leave_laptop("another").is_err());
+        assert!(lab.membership().is_some());
+        assert!(!heard.has_changed().unwrap());
+        lab.leave_laptop(&m.laptop).unwrap();
+        assert!(lab.membership().is_none());
+        assert!(heard.has_changed().unwrap());
     }
 
     #[test]

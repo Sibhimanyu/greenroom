@@ -3,6 +3,7 @@
 //! The wire contract lives in `PROTOCOL.md` next to this crate. Every module here is either a pure
 //! state machine / rule set (tested without I/O) or a thin runtime that drives one.
 
+pub mod admin_auth;
 pub mod agent;
 pub mod awake;
 pub mod care;

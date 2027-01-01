@@ -526,6 +526,7 @@ async fn real_main() -> Result<()> {
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),
+                    admin_auth: std::sync::Arc::new(labagent::admin_auth::SystemAuthorizer),
                     record_tool: media_tool(),
                     record_faults: Default::default(),
                     live_bind: (std::net::Ipv4Addr::UNSPECIFIED, labagent::live::PORT).into(),

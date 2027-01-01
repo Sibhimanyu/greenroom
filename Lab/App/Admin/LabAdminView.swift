@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct LabAdminView: View {
-    let lab: LabPlace
+    let lab: LabOrg
     let client: LabLabsClient
 
     var body: some View {

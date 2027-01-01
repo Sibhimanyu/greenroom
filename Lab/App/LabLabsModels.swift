@@ -16,7 +16,7 @@ enum LabRole: String, Decodable, Equatable {
 }
 
 /// A lab laptop as everybody in the company sees it: never who uses it.
-struct LabPlaceLaptop: Decodable, Equatable, Identifiable {
+struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     enum State: String, Decodable, Equatable {
         case free, inUse = "in_use", notReady = "not_ready"
         init(from decoder: Decoder) throws {
@@ -35,7 +35,7 @@ struct LabPlaceLaptop: Decodable, Equatable, Identifiable {
 }
 
 /// A lab, as `GET /api/labs` lists it.
-struct LabPlace: Decodable, Equatable, Identifiable {
+struct LabOrg: Decodable, Equatable, Identifiable {
     var place: String
     var name: String
     var role: LabRole
@@ -43,7 +43,7 @@ struct LabPlace: Decodable, Equatable, Identifiable {
     var offered: LabRole
     /// When my role ends; 0 for no end date.
     var until: Double
-    var laptops: [LabPlaceLaptop]
+    var laptops: [LabOrgLaptop]
     var id: String { place }
 }
 
@@ -55,15 +55,15 @@ struct LabOffer: Decodable, Equatable, Identifiable {
     var id: String { place }
 }
 
-struct LabPlaces: Decodable, Equatable {
+struct LabOrgs: Decodable, Equatable {
     struct Me: Decodable, Equatable { var email: String; var name: String }
     var me: Me
-    var labs: [LabPlace]
+    var labs: [LabOrg]
     var offers: [LabOffer]
 }
 
 /// A new or renamed lab.
-struct LabPlaceName: Decodable, Equatable {
+struct LabOrgName: Decodable, Equatable {
     var place: String
     var name: String
 }

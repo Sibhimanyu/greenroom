@@ -89,13 +89,13 @@ struct LabLabsClient: Sendable {
 
     // MARK: Labs and membership
 
-    func labs() async throws -> LabPlaces { try await get(Self.route) }
+    func labs() async throws -> LabOrgs { try await get(Self.route) }
 
-    func create(name: String) async throws -> LabPlaceName {
+    func create(name: String) async throws -> LabOrgName {
         try await send(Self.route, method: "POST", body: ["name": name])
     }
 
-    func rename(_ place: String, to name: String) async throws -> LabPlaceName {
+    func rename(_ place: String, to name: String) async throws -> LabOrgName {
         try await send(path(place), method: "PATCH", body: ["name": name])
     }
 

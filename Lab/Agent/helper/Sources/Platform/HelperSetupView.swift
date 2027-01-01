@@ -111,6 +111,7 @@ struct HelperSetupView: View {
         TextField("Name", text: name)
             .textFieldStyle(.plain)
             .font(.lab(size: 15))
+            .multilineTextAlignment(.leading)
             .focused($typing)
             .onSubmit(submit)
             .onAppear { typing = true }
@@ -519,9 +520,9 @@ private struct Digits: View {
             ForEach(Array(code.enumerated()), id: \.offset) { i, digit in
                 Text(String(digit))
                     .font(.lab(size: 36, .semibold))
-                    .strikethrough(old)
                     .foregroundStyle(old ? LabColor.controlLine : LabColor.ink)
                     .frame(width: 58, height: 76)
+                    .overlay { if old { Rectangle().fill(LabColor.controlLine).frame(width: 30, height: 2.5) } }
                     .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.leading, i == 3 ? 12 : 0)
             }
@@ -552,7 +553,7 @@ struct LostContent: View {
         VStack(spacing: 12) {
             SetupTitle(PermissionAskRules.cardTitle(permission))
             SetupWords(PermissionAskRules.cardWhy(permission))
-            SetupCard { Text("In System Settings, switch on **Greenroom Lab Helper**.").font(.lab(size: 15)) }
+            SetupCard { Text("In System Settings, switch on \(Text("Greenroom Lab Helper").font(.lab(size: 15, .semibold))).").font(.lab(size: 15)) }
             Gap()
             if restarting {
                 Waiting(SetupRules.restarting)

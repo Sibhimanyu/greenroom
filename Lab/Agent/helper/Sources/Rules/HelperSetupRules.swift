@@ -33,9 +33,9 @@ enum SetupPermission: String, CaseIterable, Equatable {
 
     var symbol: String {
         switch self {
-        case .camera: "camera"
+        case .camera: "video"
         case .microphone: "mic"
-        case .screen: "rectangle.inset.filled.badge.record"
+        case .screen: "display"
         case .accessibility: "accessibility"
         case .inputMonitoring: "keyboard"
         }

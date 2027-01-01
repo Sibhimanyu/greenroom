@@ -33,7 +33,8 @@ struct LabTimelineView: View {
     private static let laneHeight: CGFloat = 24
     private static let spacing: CGFloat = 6
 
-    private var titles: [String] { player.sectionSpans.isEmpty ? ["Marks", "Voices"] : ["Sections", "Marks", "Voices"] }
+    /// A lane with nothing in it is not drawn.
+    private var titles: [String] { (player.sectionSpans.isEmpty ? [] : ["Sections"]) + ["Marks"] + (player.voiceBars.isEmpty ? [] : ["Voices"]) }
     private var height: CGFloat { CGFloat(titles.count) * Self.laneHeight + CGFloat(titles.count - 1) * Self.spacing }
 
     /// What the Marks lane shows: the moments, without speech (it has its own lane) and the section starts (theirs too).

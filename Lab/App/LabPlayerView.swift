@@ -41,7 +41,7 @@ struct LabWatchView: View {
                 transportCard
             }
             if panel, !big.wrappedValue {
-                LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 300 : 360)
+                LabWatchPanel(player: player, tab: $tab).frame(width: width < 1150 ? 320 : 360)
                     .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
                     .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
             }

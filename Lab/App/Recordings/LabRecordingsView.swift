@@ -204,7 +204,7 @@ struct LabRecordingCardView: View {
     private var picture: some View {
         let shape = RoundedRectangle(cornerRadius: narrow ? 12 : 16, style: .continuous)
         return Color.clear
-            .aspectRatio(narrow ? 2 : 16.0 / 9, contentMode: .fit)
+            .aspectRatio(16.0 / 9, contentMode: .fit)
             .overlay {
                 if !card.images.isEmpty {
                     LabMosaic(images: card.images, count: LabSessionBrowseRules.mosaicCount(devices: card.deviceCount), loaded: card.loaded)

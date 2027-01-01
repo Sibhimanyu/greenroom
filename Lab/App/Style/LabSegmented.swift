@@ -85,7 +85,8 @@ struct LabSegmented<Value: Hashable, Label: View>: View {
                 .foregroundStyle(on ? LabColor.onAct : !enabled ? LabColor.placeholder.opacity(0.6) : LabColor.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.horizontal, size.padding - 1)
+                // Segments that share a width have their room already; padding would only cut the words.
+                .padding(.horizontal, fill ? 4 : size.padding - 1)
                 .frame(maxWidth: fill ? .infinity : nil)
                 .frame(height: size.height - (size == .mini ? 2 : 0))
                 .contentShape(Capsule())

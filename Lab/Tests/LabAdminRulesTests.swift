@@ -1,0 +1,191 @@
+import XCTest
+
+final class LabAdminRulesTests: XCTestCase {
+    private typealias R = LabAdminRules
+    private func at(_ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Double { LabAdminSample.at(m, d, h, min) }
+    private var now: Double { LabAdminSample.now }
+
+    override func setUp() { R.calendar = LabAdminSample.utc() }
+
+    private func decode<T: Decodable>(_ value: Any) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(LabAdminSample.json(value).utf8))
+    }
+    private func laptops() throws -> [LabAdminLaptopInfo] {
+        let list: LabAdminLaptopList = try decode(LabAdminSample.laptops)
+        return list.laptops
+    }
+    private func person(_ role: LabRole, offered: LabRole = .none, laptops: [String] = [], until: Double = 0, active: Bool = true) -> LabPerson {
+        LabPerson(email: "lin@example.com", name: "Lin", role: role, offered: offered, laptops: laptops, until: until, active: active, signedIn: true)
+    }
+
+    func testDaysAtTheSameHours() {
+        guard case .success(let days) = R.days(from: at(1, 4), to: at(1, 5), startMinute: 600, endMinute: 780, now: now) else { return XCTFail() }
+        XCTAssertEqual(days, [LabSlot(starts: at(1, 4, 10), ends: at(1, 4, 13)), LabSlot(starts: at(1, 5, 10), ends: at(1, 5, 13))])
+    }
+
+    func testDaysRefused() {
+        func words(_ from: Double, _ to: Double, _ s: Int, _ e: Int) -> String {
+            if case .failure(let p) = R.days(from: from, to: to, startMinute: s, endMinute: e, now: now) { return p.words }
+            return ""
+        }
+        XCTAssertEqual(words(at(1, 5), at(1, 4), 600, 700), "The last day is before the first day.")
+        XCTAssertEqual(words(at(1, 4), at(1, 4), 700, 600), "The end time must be after the start time.")
+        XCTAssertEqual(words(at(12, 30), at(12, 30), 600, 700), "That time has already passed.")
+        XCTAssertEqual(words(at(1, 4), at(3, 4), 600, 700), "Ask for 31 days at most.")
+    }
+
+    func testDateRangeAndWeek() {
+        XCTAssertEqual(R.dateRange([at(1, 4), at(1, 5), at(1, 6), at(1, 7), at(1, 8)]), "Mon 4 to Fri 8 Jan")
+        XCTAssertEqual(R.dateRange([at(12, 30), at(12, 31), at(1, 1)]), "Wed 30 Dec to Fri 1 Jan")
+        XCTAssertEqual(R.dateRange([at(1, 4), at(1, 6)]), "Mon 4, Wed 6 Jan")
+        XCTAssertEqual(R.weekStart(now), at(12, 28))
+        XCTAssertEqual(R.weekLabel(at(12, 28)), "28 Dec to 3 Jan")
+    }
+
+    func testLaptopRows() throws {
+        let l = try laptops()
+        let rows = l.map { R.laptopRow($0, week: [], now: now) }
+        XCTAssertEqual(rows.map(\.tag.word), ["In use", "Online", "In use", "Offline", "Online"])
+        XCTAssertEqual(rows[0].now, "Meera, until 13:00. In a session now.")
+        XCTAssertEqual(rows[0].battery, 82)
+        XCTAssertTrue(rows[0].charging)
+        // Offline: no battery, and when it was last seen.
+        XCTAssertNil(rows[3].battery)
+        XCTAssertEqual(rows[3].seen, "2 hours ago")
+        XCTAssertEqual(rows[4].warn, "The battery is low. Plug it in.")
+        XCTAssertTrue(rows[4].lowBattery)
+        XCTAssertEqual(rows[4].now, "")
+        XCTAssertEqual(rows[1].now, "Free. No more bookings this week.")
+    }
+
+    func testAnOfflineLowBatteryIsNotSaid() throws {
+        var lap = try laptops()[3]
+        lap.problem = "battery"
+        lap.battery = 10
+        let row = R.laptopRow(lap, week: nil, now: now)
+        XCTAssertEqual(row.warn, "")
+        XCTAssertNil(row.battery)
+    }
+
+    func testLaptopPageBlocksActionsDuringSomebodysBooking() throws {
+        var data: LabAdminLaptopPageData = try decode(LabAdminSample.laptopPage)
+        var page = R.laptopPage(data, now: now)
+        XCTAssertEqual(page.actions, ["reset", "lock", "sleep", "restart"])
+        XCTAssertTrue(page.restartAgent)
+        XCTAssertEqual(page.update, "Update")
+        XCTAssertEqual(page.health.last, .init(label: "Battery", value: "14%, not charging", good: false, warn: true))
+        XCTAssertEqual(page.healthSummary, "164 GB free disk space.")
+        data.laptop.now = LabAdminNow(booking: "b", name: "Ravi", email: "ravi@example.com", mine: false, starts: at(12, 31, 10), ends: at(12, 31, 13))
+        page = R.laptopPage(data, now: now)
+        XCTAssertEqual(page.actions, [])
+        XCTAssertFalse(page.restartAgent)
+        XCTAssertEqual(page.update, "Update when it is free")
+        XCTAssertTrue(page.blocked.contains("during a booking"))
+        XCTAssertEqual(page.using?.title, "Ravi is using it")
+        // The admin's own booking stops nothing.
+        data.laptop.now?.mine = true
+        XCTAssertEqual(R.laptopPage(data, now: now).actions.count, 4)
+    }
+
+    func testLaptopPageOfflineOldAgentAndStarted() throws {
+        var data: LabAdminLaptopPageData = try decode(LabAdminSample.laptopPage)
+        data.laptop.online = false
+        XCTAssertTrue(R.laptopPage(data, now: now).healthOld.hasPrefix("Old: from "))
+        XCTAssertEqual(R.laptopPage(data, now: now).actions, [])
+        data.laptop.online = true
+        data.laptop.care = false
+        XCTAssertTrue(R.laptopPage(data, now: now).install)
+        XCTAssertNil(R.laptopPage(data, now: now).update)
+        data.laptop.care = true
+        data.requests = [LabAdminCare(id: "c", verb: "update", state: "started", asked: now, started: now)]
+        let page = R.laptopPage(data, now: now)
+        XCTAssertEqual(page.tag.word, "Updating")
+        XCTAssertEqual(page.progress?.steps.count, 4)
+        XCTAssertEqual(page.actions, [])
+        XCTAssertEqual(page.blockedTitle, "Actions wait")
+    }
+
+    func testFailedUpdateStaysSaid() throws {
+        var data: LabAdminLaptopPageData = try decode(LabAdminSample.laptopPage)
+        data.requests = [LabAdminCare(id: "c", verb: "update", state: "failed", asked: now, done: now, reason: "checksum")]
+        let page = R.laptopPage(data, now: now)
+        XCTAssertEqual(page.update, "Try again")
+        XCTAssertEqual(page.notes.first?.title, "The update to 0.1.13 did not work")
+    }
+
+    func testAsksFirstWhereTheWebDoes() {
+        XCTAssertNil(R.ask("lock", laptop: "A"))
+        XCTAssertNil(R.ask("sleep", laptop: "A"))
+        XCTAssertNil(R.ask("update", laptop: "A"))
+        XCTAssertEqual(R.ask("restart", laptop: "A")?.title, "Restart A?")
+        XCTAssertEqual(R.ask("reset", laptop: "A")?.title, "Reset A for the next tester?")
+        XCTAssertEqual(R.ask("restart_agent", laptop: "A")?.yes, "Restart agent")
+    }
+
+    func testUpdateAllWords() throws {
+        let due = R.updatable(try laptops())
+        XCTAssertEqual(due.map(\.name), ["Lab-04", "Lab-05"])
+        XCTAssertEqual(R.updateAllWords(due), "Lab-05 updates now. Lab-04 is offline, so it updates when it is back, within 7 days.")
+    }
+
+    func testWhatMayBePressedOnAPerson() {
+        XCTAssertEqual(R.personActions(person(.owner), iAmOwner: true, me: ""), [.handOver])
+        XCTAssertEqual(R.personActions(person(.owner), iAmOwner: false, me: ""), [])
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: true, me: ""), [.makeAdmin, .changeAccess, .remove])
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: false, me: ""), [.changeAccess, .remove])
+        XCTAssertEqual(R.personActions(person(.admin), iAmOwner: false, me: ""), [])
+        XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: ""), [.makeHost, .remove])
+        XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: "LIN@example.com"), [])
+        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer, .changeAccess, .remove])
+        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: false, me: ""), [.changeAccess])
+    }
+
+    func testAccessWords() {
+        XCTAssertEqual(R.access(person(.admin), names: [:], now: now), "No end date")
+        XCTAssertEqual(R.access(person(.host), names: [:], now: now), "All laptops, no end date")
+        XCTAssertEqual(R.access(person(.host, laptops: ["a", "b"], until: at(1, 15, 23)), names: ["a": "Lab-01", "b": "Lab-02"], now: now),
+                       "Lab-01 and Lab-02, until Fri 15 Jan")
+        XCTAssertEqual(R.access(person(.host, active: false), names: [:], now: now), "Access ended")
+    }
+
+    func testHistoryWords() throws {
+        let page: LabAdminHistoryPage = try decode(LabAdminSample.history)
+        XCTAssertEqual(page.items.map(R.history), [
+            "approved Meera on Lab-01 and Lab-02", "reset Lab-05. Done.", "locked Lab-05. Done.",
+            "scheduled Divya on Lab-02 and Lab-03, Mon 4 to Tue 5 Jan", "added Ravi as a host", "updated Lab-05. Done.", "added laptop Lab-04",
+        ])
+        let given = LabAdminHistoryItem(at: now, who: "a@example.com", what: "given",
+                                        about: LabAdminHistoryAbout(name: "Lin", laptops: ["Lab-01"], fromName: "Ravi"))
+        XCTAssertEqual(R.history(given), "gave Ravi’s booking on Lab-01 to Lin")
+    }
+
+    func testBookingWords() {
+        var b = LabAdminBooking(booking: "b", request: "r", laptop: "l", starts: at(1, 1, 10), ends: at(1, 1, 12), state: "held", name: "Ravi", email: "ravi@example.com")
+        XCTAssertTrue(R.canCancel(b, now: now))
+        XCTAssertFalse(R.isRunning(b, now: now))
+        XCTAssertEqual(R.cancelWords(b, laptop: "Lab-02", me: "priya@example.com"),
+                       "Ravi: Lab-02, Fri 1 Jan, 10:00 to 12:00. They get an email, and somebody else can then book the time.")
+        XCTAssertTrue(R.cancelWords(b, laptop: "Lab-02", me: "RAVI@example.com").hasPrefix("Your booking: "))
+        b.starts = at(12, 31, 10)
+        b.ends = at(12, 31, 12)
+        XCTAssertFalse(R.canCancel(b, now: now))
+        XCTAssertTrue(R.isRunning(b, now: now))
+        XCTAssertEqual(R.scheduledWords(by: "arun@example.com", name: "Arun", me: "p@example.com"), "Scheduled by Arun")
+        XCTAssertEqual(R.scheduledWords(by: "arun@example.com", name: "", me: "p@example.com"), "Scheduled by arun@example.com")
+        XCTAssertEqual(R.scheduledWords(by: nil, name: nil, me: ""), "")
+    }
+
+    func testApprovalWords() throws {
+        let list: LabAdminRequests = try decode(LabAdminSample.requests)
+        let body = LabAdminApproval(held: [.init(laptop: "l1")], notHeld: [.init(laptop: "l2", taken: [LabSlot(starts: at(1, 7, 10), ends: at(1, 7, 13))])], mail: "not_sent")
+        XCTAssertEqual(R.approvalWords(list.requests[1], body),
+                       "Approved Lab-01 for Divya. Lab-02 was not booked: it is taken on Thu 7 Jan. It is still waiting. The email to them could not be sent.")
+    }
+
+    func testWhoHearsOfAGivenBooking() {
+        XCTAssertEqual(R.giveTold(from: "Ravi", fromMine: false, to: "", toMine: false), "Both of them get an email.")
+        XCTAssertEqual(R.giveTold(from: "Ravi", fromMine: false, to: "Lin", toMine: false), "Ravi and Lin both get an email.")
+        XCTAssertEqual(R.giveTold(from: "Priya", fromMine: true, to: "Lin", toMine: false), "Lin gets an email.")
+        XCTAssertEqual(R.giveTold(from: "Priya", fromMine: true, to: "", toMine: false), "")
+    }
+}

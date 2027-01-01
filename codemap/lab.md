@@ -110,6 +110,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabStage.swift` | the machine window's picture and its layers (heat, camera, pens, control capture, pointer view, draw bar); hosted off screen by `Tests/LabPointerViewTests.swift` |
 | `LabLiveRules.swift`, `LabLevelRules.swift`, `LabLevelsView.swift` | full-screen rules; volume, brightness and Bluetooth values and card (R49) |
 | `Info.plist`, `LabBridging-Header.h` | Bonjour service name; exposes `labpairing.h` (the Rust pairing library) to Swift |
+| `Admin/` | the Admin part for a lab’s owner and admins, over the same routes as the web panel (`docs/specs/lab-admin.md`). Entry `LabAdminView(lab:client:events:)` (`LabAdminEvents`: request count, renamed, gone); `LabAdminModel` holds what is read and does every press; `LabAdminRules` is the pure half (a port of the web’s `lab-rules.js`); `LabAdminAPI` and `LabAdminModels` are the admin calls on `LabLabsClient`; Requests, Calendar, Laptops, one laptop, People, History, Add laptop and the sheets each have a file. Tests `Tests/LabAdmin*` against a stub; `TEST_RUNNER_LAB_ADMIN_RENDERS=<folder>` renders every screen off screen |
 | `Shims/` | `Brand`, `SecretStore`, `MeetingAudioClock`, `SessionPhase`: Greenroom types Lab cannot link (each file says why) |
 | `Assets.xcassets` | Lab's own `AccentColor` (copy of Greenroom's) |
 

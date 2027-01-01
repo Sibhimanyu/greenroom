@@ -143,7 +143,13 @@ pub enum Message {
         /// Media and talk streams: the session they belong to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
+        /// A host that never paired: the lab server's `mac` permit for the certificate of this connection (PROTOCOL.md 18).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permit: Option<String>,
     },
+    /// Host to agent on the control stream: the renewed `mac` permit.
+    #[serde(rename = "permit")]
+    Permit { permit: String },
     /// Agent to host, first answer on a control connection.
     #[serde(rename = "hello")]
     Hello {

@@ -1,0 +1,342 @@
+//! A Lab Mac app let in by the lab's permit (PROTOCOL.md 18, CR39): the running agent, a stand-in lab server on this
+//! computer that signs as the real one does, a fake session helper and the test host of `src/client.rs`.
+
+#![cfg(target_os = "macos")]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::Engine;
+use labagent::agent::{self, AgentConfig, RunningAgent};
+use labagent::client::{self, Connection, HostIdentity};
+use labagent::config::StateDir;
+use labagent::framing::{read_frame, write_frame, Frame};
+use labagent::helper_ipc::{self, Capabilities, FromHelper};
+use labagent::identity::Identity;
+use labagent::lab::{self, LabClient};
+use labagent::protocol::*;
+use labagent::trust::TrustStore;
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use serde_json::{json, Value};
+
+const SPKI: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+fn signer() -> Ed25519KeyPair {
+    let der = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+    Ed25519KeyPair::from_pkcs8(der.as_ref()).unwrap()
+}
+
+fn sign(key: &Ed25519KeyPair, value: &Value) -> String {
+    let payload = URL_SAFE_NO_PAD.encode(value.to_string());
+    let signature = key.sign(format!("greenroom-lab-permit-v1\n{payload}").as_bytes());
+    format!("{payload}.{}", URL_SAFE_NO_PAD.encode(signature.as_ref()))
+}
+
+/// The lab's server: what it says of a Mac session is whatever `session` holds.
+struct Server {
+    key: Arc<Ed25519KeyPair>,
+    url: String,
+    /// (session, the certificate it may come from)
+    session: Arc<Mutex<Option<(String, String)>>>,
+    asked: Arc<Mutex<Vec<(String, Value)>>>,
+}
+
+impl Server {
+    fn start() -> Server {
+        let key = Arc::new(signer());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = Server { url: format!("http://{}", listener.local_addr().unwrap()), key, session: Default::default(), asked: Default::default() };
+        let (key, session, asked) = (server.key.clone(), server.session.clone(), server.asked.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut head, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if head.is_empty() {
+                        head = line.clone();
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let path = head.split(' ').nth(1).unwrap().to_string();
+                asked.lock().unwrap().push((path.clone(), serde_json::from_slice(&body).unwrap()));
+                let now = now_ms();
+                let mut answer = json!({"state": "linked", "time": now, "every": 500, "session": null});
+                if let Some((id, fp)) = session.lock().unwrap().clone() {
+                    let order = json!({"kind": "macorder", "laptop": "lp_1", "session": id, "person": "1", "role": "host", "fp": fp, "iat": now, "exp": now + 120_000});
+                    answer["mac"] = json!({"id": id, "order": sign(&key, &order)});
+                }
+                let answer = answer.to_string();
+                let _ = write!(stream, "HTTP/1.1 200 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        server
+    }
+
+    fn public_key(&self) -> String {
+        STANDARD.encode([&SPKI[..], self.key.public_key().as_ref()].concat())
+    }
+
+    /// A good `mac` permit for `fp` that has `left` ms to run, changed by `spoil`.
+    fn permit_with(&self, session: &str, fp: &str, left: i64, spoil: impl FnOnce(&mut Value)) -> String {
+        let exp = (now_ms() as i64 + left) as u64;
+        let mut p = json!({"kind": "mac", "laptop": "lp_1", "session": session, "person": "1", "role": "host", "fp": fp, "iat": exp - 120_000, "exp": exp});
+        spoil(&mut p);
+        sign(&self.key, &p)
+    }
+
+    fn permit(&self, session: &str, fp: &str, left: i64) -> String {
+        self.permit_with(session, fp, left, |_| {})
+    }
+}
+
+struct Lab {
+    dir: tempfile::TempDir,
+    agent: RunningAgent,
+    addr: SocketAddr,
+    server: Server,
+}
+
+impl Lab {
+    async fn start() -> Lab {
+        let server = Server::start();
+        let dir = tempfile::Builder::new().prefix("mc").tempdir_in("/tmp").unwrap();
+        let state = StateDir::new(dir.path());
+        std::fs::create_dir_all(dir.path()).unwrap();
+        std::fs::write(state.lab_file(), json!({"v": 1, "laptop": "lp_1", "lab": "Lab", "server": server.url, "permit_key": server.public_key()}).to_string()).unwrap();
+        let mut cfg = AgentConfig::loopback(state);
+        cfg.lab = Some(Arc::new(LabClient::system()));
+        let agent = agent::start(cfg).await.unwrap();
+        let addr = agent.local_addr;
+        Lab { dir, agent, addr, server }
+    }
+
+    /// The server names this Mac's session, and the laptop has heard it.
+    async fn grant(&self, session: &str, mac: &HostIdentity) {
+        *self.server.session.lock().unwrap() = Some((session.into(), mac.identity.fingerprint.clone()));
+        self.until(|body| body["mac_ready"] == session).await;
+    }
+
+    async fn until(&self, what: impl Fn(&Value) -> bool) {
+        let start = Instant::now();
+        while !self.server.asked.lock().unwrap().iter().any(|(p, b)| p == lab::LIVE_PATH && what(b)) {
+            assert!(start.elapsed() < Duration::from_secs(15), "the laptop never said it");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn open(&self, mac: &HostIdentity, stream: StreamKind, session: Option<&str>, permit: Option<&str>) -> Connection {
+        Connection::connect_with(self.addr, mac, Some(&self.agent.fingerprint), stream, session, permit).await.unwrap()
+    }
+}
+
+fn host(name: &str) -> HostIdentity {
+    HostIdentity { identity: Identity::generate(name).unwrap(), host_id: format!("host-{name}"), host_name: name.into() }
+}
+
+async fn first(c: &mut Connection) -> Message {
+    c.recv().await.unwrap().expect("a message")
+}
+
+async fn code(c: &mut Connection) -> String {
+    match first(c).await {
+        Message::Error { code, .. } => code,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+/// Reads until the agent closes; the codes of the errors on the way.
+async fn closed(c: &mut Connection) -> Vec<String> {
+    let mut codes = Vec::new();
+    let end = Instant::now() + Duration::from_secs(15);
+    loop {
+        assert!(Instant::now() < end, "still open");
+        match c.recv().await {
+            Ok(Some(Message::Error { code, .. })) => codes.push(code),
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return codes,
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn helper(dir: &std::path::Path) -> tokio::net::UnixStream {
+    let mut s = helper_ipc::connect(&StateDir::new(dir).helper_socket()).await.unwrap();
+    read_frame(&mut s).await.unwrap().unwrap();
+    let hello = FromHelper::HelperHello {
+        v: 1,
+        helper_version: "test".into(),
+        uid: helper_ipc::current_uid(),
+        capabilities: Capabilities { screen: true, mic: true, speaker: true, overlay: true, ..Default::default() },
+        display_width: 1920,
+        display_height: 1080,
+    };
+    write_frame(&mut s, &Frame::Text(hello.to_json())).await.unwrap();
+    s
+}
+
+async fn helper_hears(s: &mut tokio::net::UnixStream, want: &str) -> String {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), read_frame(s)).await.expect("the helper heard nothing").unwrap().expect("open") {
+            Frame::Text(t) if t.contains(want) => return t,
+            _ => {}
+        }
+    }
+}
+
+fn start_session(id: &str) -> Message {
+    Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false, sound: false }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_without_an_order_or_with_a_permit_that_is_wrong_in_any_way() {
+    let lab = Lab::start().await;
+    let (mac, other) = (host("mac"), host("other"));
+    let fp = mac.identity.fingerprint.clone();
+    let good = lab.server.permit("s1", &fp, 120_000);
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "not_paired", "no order");
+
+    lab.grant("s1", &mac).await;
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, None).await).await, "not_paired", "no permit");
+    assert_eq!(code(&mut lab.open(&other, StreamKind::Control, None, Some(&good)).await).await, "not_paired", "replayed from another certificate");
+    let theirs = lab.server.permit("s1", &other.identity.fingerprint, 120_000);
+    assert_eq!(code(&mut lab.open(&other, StreamKind::Control, None, Some(&theirs)).await).await, "not_paired", "not the certificate of the order");
+    let spoiled: [(&str, &str, Value); 6] = [
+        ("a browser's permit", "kind", json!("permit")),
+        ("the laptop's order", "kind", json!("macorder")),
+        ("another laptop", "laptop", json!("lp_2")),
+        ("another session", "session", json!("s2")),
+        ("another role", "role", json!("operator")),
+        ("another certificate", "fp", json!(other.identity.fingerprint)),
+    ];
+    for (what, key, value) in spoiled {
+        let bad = lab.server.permit_with("s1", &fp, 120_000, |p| p[key] = value);
+        assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&bad)).await).await, "not_paired", "{what}");
+    }
+    let old = lab.server.permit("s1", &fp, -31_000);
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&old)).await).await, "not_paired", "expired");
+    let forged = sign(&signer(), &serde_json::from_slice(&URL_SAFE_NO_PAD.decode(good.split('.').next().unwrap()).unwrap()).unwrap());
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&forged)).await).await, "not_paired", "another signer");
+
+    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&good)).await;
+    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
+    // Every stream needs it; with it a media stream gets as far as asking for a session.
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("x"), None).await).await, "not_paired");
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("x"), Some(&good)).await).await, "no_session");
+    // Never in the trust store.
+    let trust = TrustStore::load(&StateDir::new(lab.dir.path()).trust_file()).unwrap();
+    assert!(!trust.contains(&fp));
+    lab.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renewed_it_stays_open_and_unrenewed_or_taken_away_every_stream_closes() {
+    let lab = Lab::start().await;
+    let mac = host("mac");
+    let fp = mac.identity.fingerprint.clone();
+    let mut h = helper(lab.dir.path()).await;
+    lab.grant("s1", &mac).await;
+    helper_hears(&mut h, "watched").await;
+
+    // Three seconds left (the laptop allows 30 past the end).
+    let short = lab.server.permit("s1", &fp, -27_000);
+    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&short)).await;
+    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
+    c.send(&start_session("r1")).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    let mut screen = lab.open(&mac, StreamKind::Screen, Some("r1"), Some(&short)).await;
+
+    c.send(&Message::Permit { permit: lab.server.permit("s1", &fp, -24_000) }).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    c.send(&Message::ClockPing { id: 1, t1: 1 }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::ClockPong { id: 1, .. }).then_some(())).await.expect("renewed: still open");
+
+    // A bad renewal renews nothing.
+    c.send(&Message::Permit { permit: lab.server.permit("s2", &fp, 120_000) }).await.unwrap();
+    assert!(closed(&mut c).await.contains(&"access_ended".to_string()));
+    closed(&mut screen).await;
+    helper_hears(&mut h, "capture.stop").await;
+
+    // The order still stands: a fresh permit opens again. Then the server takes the session away.
+    let fresh = lab.server.permit("s1", &fp, 120_000);
+    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&fresh)).await;
+    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
+    c.send(&start_session("r2")).await.unwrap();
+    let mut mic = lab.open(&mac, StreamKind::Mic, Some("r2"), Some(&fresh)).await;
+    *lab.server.session.lock().unwrap() = None;
+    assert!(closed(&mut c).await.contains(&"access_ended".to_string()));
+    closed(&mut mic).await;
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&fresh)).await).await, "not_paired");
+    lab.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_mac_and_a_permitted_one_use_the_laptop_one_at_a_time() {
+    let lab = Lab::start().await;
+    let (paired, mac) = (host("paired"), host("mac"));
+    let offer = lab.agent.open_pairing();
+    client::pair(lab.addr, &paired, &offer.code).await.unwrap();
+    let mut h = helper(lab.dir.path()).await;
+    lab.grant("s1", &mac).await;
+    let good = lab.server.permit("s1", &mac.identity.fingerprint, 120_000);
+    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&good)).await;
+    let Message::Hello { capabilities, .. } = first(&mut c).await else { panic!("hello") };
+    assert!(capabilities.iter().all(|c| !c.starts_with("power.")), "{capabilities:?}");
+    // What it may not ask for.
+    c.send(&Message::Command(Box::new(CommandRequest { request_id: "1".into(), name: "power.shutdown".into(), ..Default::default() }))).await.unwrap();
+    let refused = c.recv_until(|m| if let Message::CommandResult(o) = m { Some(format!("{o:?}")) } else { None }).await.unwrap();
+    assert!(refused.contains("not_allowed"), "{refused}");
+    c.send(&Message::AgentUpdate { version: "9.0.0".into(), url: "https://example.com/a".into(), sha256: "0".repeat(64) }).await.unwrap();
+    assert_eq!(c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap(), "not_allowed");
+
+    assert_eq!(code(&mut lab.open(&paired, StreamKind::Control, None, None).await).await, "busy");
+    drop(c);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut p = lab.open(&paired, StreamKind::Control, None, None).await;
+    assert!(matches!(first(&mut p).await, Message::Hello { .. }));
+    p.send(&start_session("mine")).await.unwrap();
+    assert_eq!(p.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap(), "session_active");
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "busy");
+
+    // The lab's session over, the paired Mac is as it always was, and its own session is not the lab's to close.
+    *lab.server.session.lock().unwrap() = None;
+    helper_hears(&mut h, "\"none\"").await;
+    p.send(&start_session("mine")).await.unwrap();
+    p.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    lab.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_so_many_connections_may_wait_to_say_who_they_are() {
+    use tokio::io::AsyncReadExt;
+    let lab = Lab::start().await;
+    let mut waiting = Vec::new();
+    for _ in 0..32 {
+        waiting.push(tokio::net::TcpStream::connect(lab.addr).await.unwrap());
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut one_more = tokio::net::TcpStream::connect(lab.addr).await.unwrap();
+    let read = tokio::time::timeout(Duration::from_secs(2), one_more.read(&mut [0; 1])).await.expect("dropped at once");
+    assert!(matches!(read, Ok(0) | Err(_)));
+    drop(waiting);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut c = lab.open(&host("mac"), StreamKind::Control, None, None).await;
+    assert_eq!(code(&mut c).await, "not_paired");
+    lab.agent.shutdown().await;
+}

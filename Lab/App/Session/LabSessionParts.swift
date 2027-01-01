@@ -207,17 +207,20 @@ struct LabSessionSidePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .bottomLeading) {
-                if let camera { camera } else { LabStill(symbol: "person", words: "Tester camera") }
-                if camera != nil {
-                    Text(tester).font(.lab(.caption, .semibold)).lineLimit(1)
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
-                        .padding(8)
+            // The picture fills the box and is cut to it; the name sits on the box, not on the picture.
+            Color.clear
+                .frame(height: 190)
+                .overlay { if let camera { camera } else { LabStill(symbol: "person", words: "Tester camera") } }
+                .clipped()
+                .overlay(alignment: .bottomLeading) {
+                    if camera != nil {
+                        Text(tester).font(.lab(.caption, .semibold)).lineLimit(1)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
+                            .padding(8)
+                    }
                 }
-            }
-            .frame(height: 190)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text("Notes").font(.lab(.heading, .semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -363,7 +366,7 @@ struct LabSessionFailed: View {
                         HStack(spacing: 12) {
                             Text("\(i + 1)").font(.lab(.small, .semibold)).foregroundStyle(LabColor.ink)
                                 .frame(width: 28, height: 28).background(LabColor.surface, in: Circle())
-                            Text(step).font(.lab(.small))
+                            Text(step).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.leading, 10).padding(.trailing, 18).padding(.vertical, 8)
                         .frame(maxWidth: 460, alignment: .leading)

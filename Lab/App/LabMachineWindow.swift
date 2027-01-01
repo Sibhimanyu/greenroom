@@ -495,7 +495,7 @@ private struct LabMachineContent: View {
 
     @ViewBuilder private var sections: some View {
         if fleet.showsSections(for: tile) {
-            LabSectionsBar(fleet: fleet, tile: tile, narrow: narrow)
+            LabSectionsBar(fleet: fleet, tile: tile, narrow: narrow, bare: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(LabColor.quiet)
                 .clipShape(Capsule())
@@ -596,6 +596,12 @@ private struct LabMachineContent: View {
             machine.append(.page("Power") { LabMenuItems.power(controls.target, keepAwake: controls.keepAwake ?? hub.info(for: tile.id)?.keepAwake ?? false) })
             if hub.canWake(tile.id) { machine.append(LabMenuRow("Wake", unavailable: tile.isConnected ? "It is awake." : nil) { actions.wake(tile.id) }) }
             machine.append(LabMenuRow("Prepare for test\u{2026}", unavailable: away) { actions.openPrepare([tile.id]) })
+            machine.append(LabMenuRow("Finish test\u{2026}", unavailable: actions.blockReason(.finish(LabAfterTest()), on: [tile.id])) { actions.finishTest(tile.id) })
+            machine.append(LabMenuRow("Show which laptop this is", unavailable: away) { fleet.identify(tile) })
+            if case .available = hub.updateDisplay(for: tile.id) { machine.append(LabMenuRow("Update its Lab agent") { fleet.update(tile) }) }
+            if !hub.missingPermissions(for: tile.id).isEmpty {
+                machine.append(LabMenuRow(LabDeviceRules.showSetupTitle(name: tile.label), unavailable: fleet.showSetupBlockReason(for: tile)) { fleet.showSetup(on: tile) })
+            }
         }
 
         var view: [LabMenuRow] = [.page("Picture") {

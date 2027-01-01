@@ -121,9 +121,14 @@ private struct LabRootContent: View {
                     Text(current.name).font(.lab(.body, .semibold)).lineLimit(1)
                     Image(systemName: "chevron.down").labIcon(9, .semibold)
                 }
-                .padding(.horizontal, 12).frame(height: 34).background(LabColor.quiet, in: Capsule())
-                .frame(maxWidth: 200)
+                .foregroundStyle(LabColor.muted)
+                .padding(.leading, 12).frame(height: 34)
+                .overlay(alignment: .leading) { Rectangle().fill(LabColor.line).frame(width: 1) }
+                .frame(maxWidth: 200, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .fixedSize()
         }
     }
 }

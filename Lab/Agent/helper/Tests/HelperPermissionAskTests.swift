@@ -75,8 +75,8 @@ final class HelperPermissionAskRulesTests: XCTestCase {
     }
 
     func testWords() {
-        XCTAssertEqual(PermissionAskRules.cardTitle(.microphone), "Greenroom Lab needs your microphone")
-        XCTAssertEqual(PermissionAskRules.cardWhy(.microphone), "So your observer can hear you.")
+        XCTAssertEqual(PermissionAskRules.cardTitle(.microphone), "The microphone is off")
+        XCTAssertEqual(PermissionAskRules.cardWhy(.microphone), "The people running the test can\u{2019}t hear you.")
         XCTAssertTrue(SetupPermission.microphone.settingsURL.hasSuffix("?Privacy_Microphone"))
         XCTAssertEqual(SetupPermission.allCases.map(\.wireName), ["camera", "mic", "screen", "accessibility", "input"])
         for p in SetupPermission.allCases { XCTAssertEqual(SetupPermission(wireName: p.wireName), p) }

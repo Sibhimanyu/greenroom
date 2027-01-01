@@ -48,6 +48,15 @@ struct HelperOptions {
     }
 }
 
+final class HelperReopen: NSObject, NSApplicationDelegate {
+    private let open: () -> Void
+    init(_ open: @escaping () -> Void) { self.open = open }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        open()
+        return false
+    }
+}
+
 /// Connects, reconnects, and wires a link to a controller.
 final class HelperRunner {
     private let options: HelperOptions
@@ -144,9 +153,12 @@ if options.selftest {
     HelperRunner(options: options, platform: SyntheticPlatform(thisMac: thisMacLaunch)).start()
     RunLoop.main.run()
 } else {
-    // Opened by hand or by macOS's "Quit & Reopen" while the LaunchAgent is installed: that job is the one that runs.
+    // Opened by hand or by macOS's "Quit & Reopen" while the LaunchAgent is installed: that job is the one that
+    // runs, and it shows its window.
     if !isThisMac, !options.socketGiven, !HelperLaunchJob.startedByLaunchd, HelperLaunchJob.isLoaded {
         HelperLaunchJob.launchctl(["kickstart", HelperLaunchJob.target])
+        Thread.sleep(forTimeInterval: 1)
+        DistributedNotificationCenter.default().postNotificationName(HelperSetupCoordinator.showNotification, object: nil, userInfo: nil, deliverImmediately: true)
         exit(0)
     }
     let app = NSApplication.shared
@@ -156,5 +168,8 @@ if options.selftest {
     let runner = HelperRunner(options: options, platform: platform)
     runner.start()
     platform.permissionSetup.start()
-    app.run()
+    // Opening the helper's app again while it runs (from Finder) shows the window.
+    let reopen = HelperReopen { platform.permissionSetup.openedByPerson() }
+    app.delegate = reopen
+    withExtendedLifetime(reopen) { app.run() }
 }

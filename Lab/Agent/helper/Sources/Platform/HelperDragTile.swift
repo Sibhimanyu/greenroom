@@ -9,31 +9,22 @@ import AppKit
 import SwiftUI
 
 struct DragTileView: View {
-    static let width: CGFloat = 320
+    static let width: CGFloat = 250
 
     var app: URL
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             DraggableAppIcon(app: app)
-                .frame(width: 72, height: 72)
-                .padding(14)
-                .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous)
-                    .strokeBorder(LabColor.controlLine, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                .frame(width: 60, height: 60)
                 .accessibilityLabel("Greenroom Lab Helper. Drag into the list in System Settings.")
             Text(DragTileRules.line)
-                .font(.lab(.body, .semibold)).multilineTextAlignment(.center)
+                .font(.lab(size: 13, .semibold)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 10) {
-                Text(DragTileRules.location(of: app))
-                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                Button(DragTileRules.showInFinder) { NSWorkspace.shared.activateFileViewerSelecting([app]) }
-                    .buttonStyle(.labPill(.quiet, .medium))
-            }
+            Button(DragTileRules.showInFinder) { NSWorkspace.shared.activateFileViewerSelecting([app]) }
+                .buttonStyle(.labPill(.quiet, .small))
         }
-        .padding(24)
+        .padding(18)
         .frame(width: Self.width)
         .background(LabColor.surface)
         .labBase()

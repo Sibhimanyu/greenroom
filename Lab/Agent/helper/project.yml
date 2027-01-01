@@ -71,9 +71,9 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Greenroom Lab Helper
         INFOPLIST_KEY_LSUIElement: YES
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
-        INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab sends this device's camera picture to the control room during a test session.
+        INFOPLIST_KEY_NSCameraUsageDescription: So the people running the test can see you.
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Greenroom Lab turns this Mac's Bluetooth on or off when the control room asks.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Greenroom Lab sends this device's microphone to the control room during a test session.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: So the people running the test can hear you.
         INFOPLIST_KEY_NSAppleEventsUsageDescription: Greenroom Lab logs this Mac out when the control room asks.
         INFOPLIST_KEY_NSDownloadsFolderUsageDescription: Greenroom Lab moves downloaded files into a dated folder when the control room prepares this Mac for a test.
         CODE_SIGN_ENTITLEMENTS: Support/helper.entitlements
@@ -100,6 +100,12 @@ targets:
       # The card's content and its off-screen render (no window needed), tested and rendered by HelperCardTests.
       - path: Sources/Platform/HelperCardViews.swift
       - path: Sources/Platform/HelperCardRender.swift
+      # The set-up window, drawn off-screen by HelperSetupViewTests.
+      - path: Sources/Platform/HelperSetupView.swift
+      - path: Sources/Platform/HelperSetupRender.swift
+      - path: Sources/Platform/HelperDragTile.swift
+      - path: ../../App/Style/LabFields.swift
+        group: LabStyle
       - path: Sources/Platform/HelperIndicatorArt.swift
       - path: Sources/Platform/HelperCalibrationPainter.swift
       - path: Sources/Platform/HelperKit.swift

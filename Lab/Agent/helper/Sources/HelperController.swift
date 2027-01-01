@@ -148,6 +148,7 @@ final class HelperController {
         platform.setup.onPermissionsChange = { [weak self] p in self?.q.async { self?.sendText(.permissions(p)); self?.resumeGranted(p) } }
         platform.setup.onPermissionReset = { [weak self] p in self?.q.async { self?.sendText(.permissionReset(permission: p.wireName)) } }
         platform.setup.onRename = { [weak self] name in self?.q.async { self?.sendText(.rename(name: name)) } }
+        platform.setup.onLabRequest = { [weak self] request in self?.q.async { self?.sendText(.lab(request)) } }
         platform.setup.onPairingPlaceChange = { [weak self] in self?.q.async { self?.refreshCard() } }
     }
 
@@ -181,6 +182,7 @@ final class HelperController {
                 v: HelperIPC.version, helperVersion: platform.helperVersion, uid: UInt32(getuid()), capabilities: platform.capabilities,
                 displayWidth: Int(platform.displayPixels.width), displayHeight: Int(platform.displayPixels.height)))), false)
             sendText(.permissions(platform.setup.permissions))
+            if platform.setup.watchesLab { sendText(.lab(.watch)) }
             startLevels()
             startControls()
         case let .captureStart(sessionID, screen, camera, mic, fps, maxDimension, agentClock, preview, sound, resume):
@@ -219,6 +221,8 @@ final class HelperController {
             launchWeb(testID)
         case let .webQuit(testID):
             quitWeb(testID)
+        case let .lab(news):
+            platform.setup.labNews(news)
         case .setupShow:
             if !hasSession { platform.setup.show() }     // never during a session
         case .pairingHide:

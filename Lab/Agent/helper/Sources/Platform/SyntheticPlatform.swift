@@ -31,6 +31,10 @@ final class SyntheticSetup: PermissionSetup {
     private(set) var resetAnswers: [(permission: SetupPermission, ok: Bool)] = []
     func permissionResetDone(_ permission: SetupPermission, ok: Bool) { resetAnswers.append((permission, ok)) }
     var onPairingPlaceChange: (() -> Void)?
+    var onLabRequest: ((HelperLabRequest) -> Void)?
+    var watchesLab = false
+    private(set) var news: [HelperLabNews] = []
+    func labNews(_ news: HelperLabNews) { self.news.append(news) }
     private(set) var shown = 0
     private(set) var device: (name: String, paired: Bool)?
     private(set) var pairing: PairingCard?

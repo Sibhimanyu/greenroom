@@ -109,6 +109,10 @@ div.lb-field > .icon { flex: none; margin-right: 4px; }
 .lb-lap .acts .btn { position: relative; z-index: 1; }
 .lb-open { position: absolute; inset: 0; border-radius: inherit; }
 .lb-amber { color: var(--warn-text); font-weight: 600; }
+/* The admins' list: battery under the online tag. */
+.lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 200px) 150px minmax(0, 1fr) 130px 128px; }
+.lb-admin .lb-lap .st { flex-direction: column; align-items: flex-start; }
+.lb-batt { font-size: 13px; color: var(--faint); white-space: nowrap; }
 .lb-small { font-size: 13px; }
 .lb-beside { margin-left: 10px; white-space: nowrap; }
 .lb-person { grid-template-columns: 38px minmax(0, 280px) 130px minmax(0, 1fr) auto; }
@@ -313,6 +317,8 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
 @media (max-width: 1100px) {
   .lb-lap { grid-template-columns: 48px minmax(0, 1fr) auto; }
   .lb-lap .st { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .lb-admin .lb-lap .st { align-items: flex-end; }
   .lb-lap .line { grid-column: 2 / -1; }
   .lb-lap .ver { grid-column: 2; }
   .lb-lap .acts { grid-column: 3; }
@@ -394,5 +400,7 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
 }
 @media (max-width: 400px) {
   .lb-seg.small > * { padding: 0 7px; font-size: 13px; }
+  /* Too narrow to sit beside the name. */
+  .lb-admin .lb-lap .st { grid-column: 2 / -1; grid-row: auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { .lb-page *, dialog.lb * { animation: none !important; transition: none !important; } }

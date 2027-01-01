@@ -140,7 +140,7 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 ```json
 {"laptops": [{"laptop": "1a…", "join": "7e…", "name": "Window desk", "kind": "MacBook Pro", "os": "macOS 15.2", "version": "0.1.0",
               "seen": 1798700000000, "online": true, "state": "in_use", "freeAt": 1798725600000, "created": 1798000000000,
-              "care": true, "behind": true, "problem": "", "session": false,
+              "care": true, "behind": true, "problem": "", "session": false, "battery": 82, "charging": true,
               "requests": [{"verb": "update", "state": "waiting"}],
               "now": {"booking": "3d…", "name": "Lin", "email": "lin@example.com", "mine": false, "starts": 1798714800000, "ends": 1798725600000}}],
  "joining": [{"join": "8f…", "name": "Lins-ThinkPad", "kind": "ThinkPad", "os": "Windows 11", "state": "claimed", "expires": 1798700600000}],
@@ -149,6 +149,8 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 `joining`: codes typed for this lab that no laptop has been added for yet: `claimed` (waiting for the yes on the laptop) or `refused`.
 `now` is absent when nothing is booked now; `mine`: the booking is the reader's own.
 
+- `battery` (0 to 100) and `charging`: what the laptop last reported, only while it is online. Left out when it is offline or
+  reports none; `charging` alone may be left out. This list is for the owner and admins; nothing a host or anyone else reads has them.
 - `care`: `true` the agent takes requests, `false` it is too old, `null` it has not said yet.
 - `newest`: the published agent version, `""` when it cannot be read. `behind`: this laptop's is older.
 - `problem`: the first of a permission that is off (`screen`, `camera`, `mic`, `accessibility`, `input`), `update` (the last one failed and it
@@ -158,7 +160,7 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 ## `GET /api/labs/:place/laptops/:laptop` (admin): one laptop
 
 ```json
-{"laptop": {"…": "as above, without requests"}, "newest": "0.1.1",
+{"laptop": {"…": "as above, without requests, battery and charging (they are in health)"}, "newest": "0.1.1",
  "health": {"care": 1, "permissions": {"screen": true, "camera": true}, "battery": 82, "charging": true, "disk_free": 164000000000, "session": false},
  "healthAt": 1798700000000,
  "next": {"name": "Lin", "email": "lin@example.com", "starts": 1798800000000, "ends": 1798810000000},

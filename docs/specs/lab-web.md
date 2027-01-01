@@ -60,6 +60,8 @@ A device's `sound` (the same `{path, offset}` shape) is listed only when that so
   `sessions/<id>/share`, `unshare`, `package/*` (begin, progress, commit, cancel, fail, access), `preview`, `preview/stream`, `thumb`, and `packages`. Trash is kept 30 days, then Lab's
   own scheduled purge (`POST /api/internal/lab-purge`, which also settles WorkDrive edit grants) clears it. A recording in Recently deleted answers an upload or an invitation with
   409 `{code: "trashed"}`, and `packages` leaves it out.
+- The list and the detail also say `length`, the laptop's `device` and `sections`, and `upload` while there is nothing to play; the list has `waiting`, the
+  recordings still on a laptop (`server/lab/API-live.md` "The list of recordings").
 - `GET /api/lab/sessions/<id>/view`: `{takes, notes, canEdit}`: `lab-web.json` with every media path replaced by `{url, type, offset?}` (signed
   `preview/stream` addresses, same life and checks as today) and every data path by `{url}` for the file route below.
 - `GET /api/lab/sessions/<id>/file?path=`: one JSON or JSONL file named by `lab-web.json`, at most 25 MB, streamed from the owner's WorkDrive.

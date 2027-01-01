@@ -88,7 +88,9 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   // Greenroom's own way of sending (the person's Zoho Mail, else MAIL_FROM), from its sessions module; nothing else of that module is used.
   const zohoMail = makeZohoMail({ tokenFor, ...net });
   const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
-  const lab = makeLab({ auth, libFor, workdrive, env, clock, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
+  // live sessions are made below; the list of recordings asks them at the time of a request.
+  const recordings = { session: (...x) => live.recordings.session(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x) };
+  const lab = makeLab({ auth, libFor, workdrive, env, clock, live: recordings, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
 
   const labsStore = makeLabsStore({ libFor, tablesFor, clock });
   const codes = makeCodes({ env });

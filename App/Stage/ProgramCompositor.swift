@@ -270,6 +270,10 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
     private var audienceName = ""
     private var audiencePool: (size: CGSize, pool: StageBufferPool?)?
     private var draftPool: (size: CGSize, pool: StageBufferPool?)?
+    /// Render queue: what the last composed audience picture was made of, the picture, and when.
+    private var audienceStill: RoomAudienceStill?
+    private var audienceOffered: CVPixelBuffer?
+    private var audienceDrawnAt: TimeInterval = 0
     /// How many pictures were composed for the audience screen alone (the tests\u{2019}).
     var audienceDrawn: Int { lock.lock(); defer { lock.unlock() }; return audienceMade }
     private var audienceMade = 0
@@ -1307,11 +1311,8 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
             return
         }
         let size = made == nil ? outputSize : page
-        if size != outputSize, audiencePool?.size != size { audiencePool = (size, StageBufferPool(size: size)) }
-        guard let own = (size == outputSize ? pool : audiencePool?.pool)?.make() else { return }
-        let picture: CIImage
+        var inputs = snap.inputs
         if let made {
-            var inputs = snap.inputs
             inputs.canvas = page
             inputs.roomName = name
             inputs.panels = { [audiencePanels] in audiencePanels.image($0, size: $1, host: $2) }
@@ -1323,6 +1324,21 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
             } else {
                 audienceScreen = (nil, nil)
             }
+        }
+        // Nothing of it has changed and the screen still has it: nothing is composed, so the screen is not drawn. A
+        // laptop that is sent the picture is sent every one.
+        let still = take != nil ? nil : made.flatMap {
+            RoomAudienceStill($0.shot, inputs, page: page, panels: audiencePanels)
+        }
+        if let still, still == audienceStill, snap.now - audienceDrawnAt < RoomAudienceStill.longest,
+           RoomAudienceFeed.shared.newestOwn === audienceOffered { return }
+        if size != outputSize, audiencePool?.size != size { audiencePool = (size, StageBufferPool(size: size)) }
+        guard let own = (size == outputSize ? pool : audiencePool?.pool)?.make() else { return }
+        audienceStill = still
+        audienceOffered = own
+        audienceDrawnAt = snap.now
+        let picture: CIImage
+        if let made {
             picture = drawing.picture(of: made.shot, inputs)
             take?(made.shot, page, picture, { [drawing] in drawing.picture(of: $0, inputs) })
         } else {

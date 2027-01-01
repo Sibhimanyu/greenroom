@@ -531,6 +531,12 @@ final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed
     /// cameras keep delivering while hidden, so the director can look through one the class cannot see.
     func latestCameraRaw(slot: Int) -> CameraRaw? { board.raw(slot: slot) }
 
+    /// The camera in `slot` has its person mask for the Cutout shape. Any thread.
+    func hasPersonMask(slot: Int) -> Bool {
+        let seen = board.snapshot()
+        return seen.slotUIDs.indices.contains(slot) && seen.cameras[seen.slotUIDs[slot]]?.personMask != nil
+    }
+
     /// The camera in `slot` as others see it. Nil until there is a finished picture. Any thread.
     func latestCamera(slot: Int) -> CameraPicture? { board.picture(slot: slot) }
 

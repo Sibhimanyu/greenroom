@@ -143,4 +143,103 @@ final class RoomAudienceRedrawTests: XCTestCase {
         RoomAudienceFeed.shared.content = withScreen
         XCTAssertGreaterThan(drawsWhileTheScreenMoves(), 20, "the shared screen is followed as before")
     }
+
+    // MARK: An own layout is composed only when something in it changed
+
+    private func box(_ id: String, _ sources: [ProgramSource], picture: String? = nil) -> ResolvedBox {
+        ResolvedBox(id: id, role: .share, sources: sources, rect: page, radius: 0, border: false, fit: .fit,
+                    nameChip: false, picture: picture)
+    }
+
+    func testOnlyWhatMovedAsksForAnotherPicture() throws {
+        let panels = RoomPanelFeed()
+        func still(_ boxes: [ResolvedBox], _ inputs: ShotDrawing.Inputs) -> RoomAudienceStill? {
+            RoomAudienceStill(ResolvedShot(background: ShotStandard.background, boxes: boxes, fellBackToStage: false),
+                              inputs, page: size, panels: panels)
+        }
+        var inputs = ShotDrawing.Inputs(sources: DirectorSources())
+        let picture = CIImage(color: .red).cropped(to: page)
+        inputs.pictures[.ownerScreen] = picture
+        let screen = [box("a", [.ownerScreen])]
+        let first = try XCTUnwrap(still(screen, inputs))
+        XCTAssertTrue(first == still(screen, inputs), "the same screen picture")
+        inputs.pictures[.ownerScreen] = CIImage(color: .red).cropped(to: page)
+        XCTAssertFalse(first == still(screen, inputs), "a new one, even if it looks the same")
+
+        var share = ShotDrawing.Inputs(sources: DirectorSources())
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_420YpCbCr8Planar, nil, &made)
+        share.share = PeopleFrame(userID: 3, isShare: true, pixelBuffer: try XCTUnwrap(made),
+                                  hostTime: CMTime(value: 1, timescale: 30), width: 16, height: 16)
+        let shared = try XCTUnwrap(still([box("s", [.share])], share))
+        share.share?.hostTime = CMTime(value: 2, timescale: 30)
+        XCTAssertFalse(shared == still([box("s", [.share])], share))
+
+        let chat = [box("c", [], picture: "panel:chat")]
+        let empty = try XCTUnwrap(still(chat, inputs))
+        panels.set(chat: [RoomChatLine(id: "1", name: "Maya", text: "Hello", toEveryone: true)], question: nil, colours: .init())
+        _ = still(chat, inputs)
+        panels.settle()
+        XCTAssertFalse(empty == still(chat, inputs), "a message")
+
+        // Anything that moves by itself is never taken for still.
+        for source: ProgramSource in [.camera1, .ownerCamera, .camera2, .person(4), .person(RoomSecondTile.id)] {
+            XCTAssertNil(still([box("p", [source])], inputs), "\(source)")
+        }
+        var off = inputs
+        off.sources.faces[4] = FaceTile(initials: "MA", colour: .init(red: 1, green: 1, blue: 1), ink: .init(red: 0, green: 0, blue: 0))
+        XCTAssertNotNil(still([box("p", [.person(4)])], off), "their camera is off: a tile of initials")
+    }
+
+    func testTheProgramLeavesAStillLayoutAlone() throws {
+        let stage = try XCTUnwrap(StageCompositor())
+        let program = try XCTUnwrap(ProgramCompositor(upstream: stage))
+        var facts = RoomFacts()
+        facts.mode = .meeting
+        facts.faces = RoomFaces(ownerName: "Asha", you: .init(red: 0.8, green: 0.85, blue: 0.7),
+                                guest: .init(red: 0.95, green: 0.86, blue: 0.67), ink: .init(red: 0, green: 0.1, blue: 0))
+        var configuration = ProgramConfiguration()
+        configuration.room = RoomRules.make(RoomReading(), facts)
+        program.apply(configuration, shotFade: nil)
+        program.setRoomView(RoomViewChoice()) { _ in }
+        let sink = Sink()
+        program.addSink(sink)
+        addTeardownBlock {
+            RoomAudienceFeed.shared.content = nil
+            program.stop()
+            stage.stop()
+        }
+        stage.start(StageConfiguration(layout: StageLayout(showsContent: false, showsCamera: false), share: ShareTarget()))
+        func part(_ role: RoomLayoutRole, _ x: Double) -> RoomLayoutPart {
+            RoomLayoutPart(id: role.rawValue, role: role, rect: UnitRect(x: x, y: 0, w: 0.5, h: 1), shape: .rectangle)
+        }
+        program.setRoomPanels(chat: [], question: nil, colours: .init())
+        program.setRoomAudience(RoomOwnLayout(id: "still", name: "S", parts: [part(.screen, 0), part(.chat, 0.5)]),
+                                chat: nil, join: nil)
+        var content = RoomAudienceFeed.Content(key: "own:still", under: CIImage(color: .black).cropped(to: page))
+        content.slots = [.init(rect: page, source: .own, square: true)]
+        RoomAudienceFeed.shared.content = content
+        wait { program.audienceDrawn > 0 }
+        XCTAssertNotNil(RoomAudienceFeed.shared.newestOwn)
+
+        wait(1) { false }
+        let before = program.audienceDrawn, ticks = program.recordingDrawn
+        wait(2) { false }
+        XCTAssertGreaterThan(program.recordingDrawn - ticks, 20, "the program ran all along")
+        XCTAssertLessThanOrEqual(program.audienceDrawn - before, 4, "once a second at rest")
+
+        var count = program.audienceDrawn
+        program.setRoomPanels(chat: [RoomChatLine(id: "1", name: "Maya", text: "Hello", toEveryone: true)], question: nil,
+                              colours: .init())
+        wait(3) { program.audienceDrawn >= count + 5 }
+        XCTAssertGreaterThanOrEqual(program.audienceDrawn, count + 5, "the message arrives, moving")
+
+        // The screen\u{2019}s picture dropped (a window made again): composed at once.
+        wait(1.5) { false }
+        RoomAudienceFeed.shared.dropOwn()
+        count = program.audienceDrawn
+        wait(0.4) { RoomAudienceFeed.shared.newestOwn != nil }
+        XCTAssertNotNil(RoomAudienceFeed.shared.newestOwn)
+        XCTAssertGreaterThan(program.audienceDrawn, count)
+    }
 }

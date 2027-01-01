@@ -2380,7 +2380,7 @@ final class CoordinatorController: ObservableObject {
                            displayUUID: effectiveCaptureDisplayUUID,
                            cameraBackground: cameraBackground,
                            cameraBackgroundImage: cameraBackgroundImage,
-                           wantsPersonMask: roomCutouts.me || CameraShapeRules.wantsPersonMask(recordingCameraShape),
+                           wantsPersonMask: roomCutouts.me || shapeWantsPersonMask,
                            // nil is the idle preview: every chosen camera when
                            // switching is on (the director cuts between them),
                            // otherwise the one.
@@ -2753,7 +2753,7 @@ final class CoordinatorController: ObservableObject {
     /// folder behind every morning.
     private(set) var sessionFolder: URL?
 
-    @Published private(set) var isRecording = false { didSet { if !isRecording { dropRoomStopQuestion() } } }
+    @Published private(set) var isRecording = false { didSet { if !isRecording { dropRoomStopQuestion() }; if roomIsOpen { followShapeMask() } } }
     /// The recording file is paused: it is not growing, and everything after
     /// resume is stitched on with no gap (SessionRecorder / PauseClock). The
     /// meeting, if there is one, carries on and still sees and hears you.
@@ -2799,6 +2799,8 @@ final class CoordinatorController: ObservableObject {
     var roomViewChoice = RoomViewChoice()
     var roomViewReport = RoomViewReport()
     var roomCutouts = RoomCutouts()
+    /// A recording is on its way (`armShapeMask`).
+    var roomTakeComing = false
     let whiteboardModel = CameraWhiteboardModel()
     /// The whiteboard as the share target (Home's Screen panel).
     private let whiteboardWindow = WhiteboardWindowController()
@@ -3371,12 +3373,15 @@ final class CoordinatorController: ObservableObject {
             requestEnd(.stopRecording, from: trigger)
             return
         case .beginMeetingTake:
-            if roomRefusesTakeForSpace() { return }
+            // One already on its way may still be waiting for its first mask, with no countdown to cancel yet.
+            if roomTakeComing || roomRefusesTakeForSpace() { return }
         }
         Task {
             do {
                 // A person pressing Record gets the countdown; the
                 // meeting's auto-record calls beginTake directly.
+                defer { disarmShapeMask() }
+                await armShapeMask()
                 if withCountdown { guard await runRecordingCountdown() else { return } }
                 guard !isRecording, !isSavingRecording, !isStopping else { return }
                 try sessionRun.beginTake()

@@ -3,6 +3,18 @@ import XCTest
 /// The recordings list and Delete, on made-up folders under this test's own temporary folder.
 final class RoomSessionsTests: XCTestCase {
 
+    func testTheFinishedRowsAreKeptUntilSomethingIsSaidToHaveChanged() {
+        var answer = RoomRowsAnswer()
+        XCTAssertNil(answer.rows(of: nil, rooms: [], folder: nil, now: 10))
+        answer.keep([], of: nil, rooms: [], folder: nil, now: 10)
+        XCTAssertNotNil(answer.rows(of: nil, rooms: [], folder: nil, now: 11), "read once")
+        XCTAssertNil(answer.rows(of: UUID(), rooms: [], folder: nil, now: 11), "another room\u{2019}s list")
+        XCTAssertNil(answer.rows(of: nil, rooms: [], folder: "/take", now: 11), "a recording began")
+        XCTAssertNil(answer.rows(of: nil, rooms: [], folder: nil, now: 10 + RoomRowsAnswer.longest), "never older than this")
+        answer.forget()
+        XCTAssertNil(answer.rows(of: nil, rooms: [], folder: nil, now: 11))
+    }
+
     private var home: URL!
     private var calendar = Calendar(identifier: .gregorian)
     private var now = Date()

@@ -3,6 +3,12 @@ import XCTest
 /// Day 27: the presenter's computer sound. Voices, music and silence here are made up: no real laptop and no real call.
 final class RoomPresenterSoundTests: XCTestCase {
 
+    func testTheSpeakersEngineIsLetGoOnceNothingHasFedIt() {
+        XCTAssertFalse(PresenterSoundRules.earsIdle(lastBlock: nil, now: 100), "no engine was made")
+        XCTAssertFalse(PresenterSoundRules.earsIdle(lastBlock: 98, now: 100), "a short gap keeps it")
+        XCTAssertTrue(PresenterSoundRules.earsIdle(lastBlock: 96, now: 100), "off the stage: nothing feeds it")
+    }
+
     // MARK: Made-up sound
 
     private struct Random: RandomNumberGenerator {

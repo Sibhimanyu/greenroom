@@ -126,7 +126,7 @@ extension CoordinatorController {
         guard cutouts != roomCutouts else { return }
         let first = cutouts.me != roomCutouts.me
         roomCutouts = cutouts
-        secondCamera.setWantsPersonMask(cutouts.second || CameraShapeRules.wantsPersonMask(recordingCameraShape))
+        secondCamera.setWantsPersonMask(cutouts.second || shapeWantsPersonMask)
         if first { requestShapeApply() }
     }
 }

@@ -96,7 +96,10 @@ extension CoordinatorController: RecordSessionHost {
 
     func askForMicrophone() async { await askForMicrophoneIfNeeded() }
 
-    func countdown(announceGo: Bool) async -> Bool { await recordCountdown.run(announceGo: announceGo) }
+    func countdown(announceGo: Bool) async -> Bool {
+        await armShapeMask()
+        return await recordCountdown.run(announceGo: announceGo)
+    }
 
     func countdownGo() { NotchStatusController.shared.countdownGo() }
 
@@ -161,7 +164,11 @@ extension CoordinatorController: RecordSessionHost {
 
     func discardTakeFolder() { releaseSessionFolder() }
 
-    func micProbeOff() { recorder?.setMicProbe(false) }
+    func micProbeOff() {
+        recorder?.setMicProbe(false)
+        // Every way a start ends comes through here: taken, cancelled or failed.
+        disarmShapeMask()
+    }
 
     func finishReadiness(liveConfirmed: Bool) { finishStartReadiness(liveConfirmed: liveConfirmed) }
 

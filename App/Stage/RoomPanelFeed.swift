@@ -31,6 +31,20 @@ final class RoomPanelFeed {
         var pieces: [String: CIImage] = [:]
         var flow = RoomChatFlow()
         var area = CGRect.zero
+        /// A new number each time the card is made.
+        var serial = 0
+    }
+
+    /// What `image` would give for this part, without composing it: equal means the same pixels.
+    struct Stamp: Equatable { var serial = 0; var placed: [RoomChatFlow.Placed] = [] }
+
+    func stamp(_ kind: RoomPanelKind, size: CGSize, host: String) -> Stamp {
+        _ = image(kind, size: size, host: host)
+        lock.lock(); defer { lock.unlock() }
+        let key = Size(kind: kind, width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+        guard !nothing(kind), let card = cards[key]
+                ?? cards.filter({ $0.key.kind == kind }).max(by: { $0.value.used < $1.value.used })?.value else { return Stamp() }
+        return Stamp(serial: card.serial, placed: card.pieces.isEmpty ? [] : card.flow.frame(at: clock()))
     }
 
     /// The audience screen\u{2019}s feed: a new message arrives with motion (`RoomChatFlow`). Nobody else\u{2019}s does.
@@ -76,6 +90,7 @@ final class RoomPanelFeed {
     /// Cleared: a card still being made belongs to the room before.
     private var room = 0
     private var made = 0
+    private var serials = 0
 
     /// How many cards were drawn (the tests').
     var drawn: Int { lock.lock(); defer { lock.unlock() }; return made }
@@ -224,6 +239,8 @@ final class RoomPanelFeed {
         if changed { made += 1 }
         var card = moved ?? Card(revision: revision, words: words, image: image, used: asked)
         card.revision = revision; card.words = words; card.image = image; card.used = asked
+        serials += 1
+        card.serial = serials
         cards[key] = card
         if key.kind == .chat { wasEmpty = false }
         while cards.count > Self.kept, let old = cards.min(by: { $0.value.used < $1.value.used }) { cards[old.key] = nil }

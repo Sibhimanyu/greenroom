@@ -494,6 +494,7 @@ targets:
       - path: App/UI/Rooms/Live/RoomStallWatch.swift
       - path: App/UI/Rooms/Live/RoomEnergyLog.swift
       - path: App/UI/Rooms/Live/RoomEnergyReading.swift
+      - path: App/UI/Rooms/Live/RoomThreadSampler.swift
       - path: App/UI/Rooms/Live/RoomServiceWake.swift
       - path: App/UI/Rooms/Live/RoomHelperMail.swift
       - path: App/UI/Rooms/Live/RoomHelperChat.swift
@@ -742,6 +743,7 @@ targets:
       - path: App/Stage/RoomPanelFeed.swift
       - path: App/Stage/RoomExamples.swift
       - path: App/Stage/RoomAudienceView.swift
+      - path: App/Stage/RoomAudienceStill.swift
       - path: App/Stage/RoomPlaceholderRules.swift
       - path: App/Stage/RoomPlaceholderArt.swift
       - path: App/Stage/RoomChatMotion.swift

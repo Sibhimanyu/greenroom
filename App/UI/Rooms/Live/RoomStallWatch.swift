@@ -11,7 +11,8 @@
 //  were not written since the line before, so a steady ten seconds between lines is not read as a clock of ours.
 //
 //  Once a minute, when the app used much of a processor, one line also says which threads did (`CPU: …`): the
-//  picture benches cannot see what Zoom's client and macOS's sound do inside our process.
+//  picture benches cannot see what Zoom's client and macOS's sound do inside our process. A pool thread's time is
+//  said under the queues it was seen running, and an audio thread under who runs it (`RoomThreadSampler`).
 //
 //  The step is a `StaticString` or a name from our own code, so no name, code or word of anybody\u{2019}s can get in.
 //
@@ -43,6 +44,8 @@ final class RoomStallWatch: @unchecked Sendable {   // lock-guarded
     private var timer: DispatchSourceTimer?
     /// The look's queue only.
     private var threads = RoomThreadCost()
+    /// Looks at the running threads\u{2019} queues, only while the app is busy.
+    private let sampler = RoomThreadSampler()
     private var energyLog: RoomEnergyLog?
     /// Ticked by the look, so the energy lines need no timer of their own.
     var energy: RoomEnergyLog? {
@@ -119,6 +122,7 @@ final class RoomStallWatch: @unchecked Sendable {   // lock-guarded
         observers = []
         timer?.cancel()
         timer = nil
+        sampler.stop()
         lock.lock(); close?.cancel(); close = nil; lock.unlock()
     }
 
@@ -159,7 +163,8 @@ final class RoomStallWatch: @unchecked Sendable {   // lock-guarded
         lock.unlock()
         if say { log(line) }
         lock.lock(); let at = now(); lock.unlock()
-        if let cost = threads.line(at: at, read: RoomThreadCost.read) { log(cost) }
+        sampler.follow(at: at)
+        if let cost = threads.line(at: at, read: RoomThreadCost.read, queues: sampler.take) { log(cost) }
         if let drawn = RoomPictureCount.shared.line(at: at) { log(drawn) }
         energy?.tick()
     }
@@ -237,9 +242,14 @@ struct RoomThreadCost {
     private var last: [UInt32: Double] = [:]
     private var since: TimeInterval?
 
-    mutating func line(at now: TimeInterval, read: () -> [Used]) -> String? {
+    /// Names a thread has from the libraries on its stack when it is one of a pool: it does a different job each time.
+    static let pooled: Set<String> = ["system", "ours", "video coding", "sound", "vision", "graphics", "network", "web view"]
+
+    /// `queues`: how often each thread was seen running each queue since the last line (`RoomQueueTally`).
+    mutating func line(at now: TimeInterval, read: () -> [Used], queues: () -> [UInt32: [String: Int]] = { [:] }) -> String? {
         if let since, now - since < Self.every { return nil }
         let used = read()
+        let seen = queues()
         let was = last, from = since
         last = Dictionary(used.map { ($0.thread, $0.seconds) }, uniquingKeysWith: { a, _ in a })
         since = now
@@ -247,13 +257,19 @@ struct RoomThreadCost {
         var named: [String: (Double, Int)] = [:]
         for one in used {
             let spent = max(0, one.seconds - (was[one.thread] ?? 0))
-            let (seconds, count) = named[one.name] ?? (0, 0)
-            named[one.name] = (seconds + spent, count + 1)
+            // A pool thread\u{2019}s time, shared out by the samples of it; one never caught running keeps its name.
+            var parts = [(one.name, 1)]
+            if Self.pooled.contains(one.name), let hits = seen[one.thread], !hits.isEmpty { parts = hits.map { ($0.key, $0.value) } }
+            let samples = parts.reduce(0) { $0 + $1.1 }
+            for (name, hits) in parts {
+                let (seconds, count) = named[name] ?? (0, 0)
+                named[name] = (seconds + spent * Double(hits) / Double(samples), count + 1)
+            }
         }
         let all = named.values.reduce(0) { $0 + $1.0 } / (now - from)
         guard all >= Self.worthSaying else { return nil }
         let percent = { (seconds: Double) in Int((seconds / (now - from) * 100).rounded()) }
-        let top = named.filter { percent($0.value.0) >= 1 }.sorted { $0.value.0 > $1.value.0 }.prefix(10)
+        let top = named.filter { percent($0.value.0) >= 1 }.sorted { ($1.value.0, $0.key) < ($0.value.0, $1.key) }.prefix(10)
             .map { "\($0.key) \(percent($0.value.0))%\($0.value.1 > 1 ? " (\($0.value.1) threads)" : "")" }
         return "CPU: \(Int((all * 100).rounded()))% of one processor over \(Int((now - from).rounded())) s: " + top.joined(separator: ", ")
     }
@@ -278,7 +294,8 @@ struct RoomThreadCost {
             }
             guard got == KERN_SUCCESS else { return nil }
             let name = withUnsafeBytes(of: info.pth_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return Used(thread: thread, name: index == 0 ? "main" : name.isEmpty ? RoomThreadOwner.of(thread) : name,
+            return Used(thread: thread, name: index == 0 ? "main" : name.isEmpty ? RoomThreadOwner.of(thread)
+                            : RoomAudioOwner.isAudioThread(name) ? RoomAudioOwner.said(thread) : name,
                         seconds: Double(info.pth_user_time + info.pth_system_time) / 1e9)
         }
     }

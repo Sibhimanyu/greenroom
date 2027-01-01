@@ -42,8 +42,9 @@ import Combine
     var recordings: [RoomRecordingFile] { list.recordings }
     var isRead: Bool { list.isRead }
     var awayDrives: [String] { list.disk.awayDrives }
-    private(set) var facts = RoomRecordingFacts() { didSet { made.changed(oldValue, facts) } }
+    private(set) var facts = RoomRecordingFacts() { didSet { made.changed(oldValue, facts); answer.forget() } }
     private var made = RoomRowsCache()
+    private var answer = RoomRowsAnswer()
     /// Rows on screen: their pictures and lengths are kept up to date.
     var onScreen: Set<String> = []
     var story: Story?
@@ -65,7 +66,7 @@ import Combine
     var backTitle = "Recordings"
     var linkCopied = false
     /// Recordings that are only in the cloud, and the one on the Watch page.
-    var away: [AccountRules.Row] = [] { didSet { made.clear() } }
+    var away: [AccountRules.Row] = [] { didSet { made.clear(); answer.forget() } }
     var watchingAway: AccountRules.Row?
     /// The session with no full video on the Watch page.
     var watchingHeld: String?
@@ -99,6 +100,7 @@ import Combine
         // Every "something drawn changed" makes the Send card again, before anything draws it.
         let told = store.changed
         self.store.changed = { [weak self] in
+            self?.answer.forget()
             self?.sender.remake()
             told()
         }
@@ -150,6 +152,7 @@ import Combine
         }
         list.changed = { [weak self] in
             self?.made.clear()
+            self?.answer.forget()
             self?.youtube.forget()
             self?.freed.outdated()
         }
@@ -251,7 +254,7 @@ import Combine
     func refresh() { list.refresh() }
 
     /// Every row is made again when next asked for.
-    func forgetRows() { made.clear() }
+    func forgetRows() { made.clear(); answer.forget() }
 
     private func remakeSend() { if sender.subject != nil { store.changed() } }
 
@@ -404,6 +407,14 @@ import Combine
         list.need()
         guard isRead else { return [] }
         let rooms = store.rooms()
+        let folder = coordinator.sessionFolder?.path, now = ProcessInfo.processInfo.systemUptime
+        if let kept = answer.rows(of: room, rooms: rooms, folder: folder, now: now) { return kept }
+        let rows = finished(of: room, rooms: rooms)
+        answer.keep(rows, of: room, rooms: rooms, folder: folder, now: now)
+        return rows
+    }
+
+    private func finished(of room: UUID?, rooms: [SavedRoom]) -> [RoomRecording] {
         let items = made.rows(of: room, rooms: rooms, day: Calendar.current.startOfDay(for: Date()), all: {
             let here = room == nil ? recordings : recordings.filter { RoomSessions.room(of: $0, in: rooms)?.id == room }
             let there = room == nil ? away : away.filter { RoomSessions.cloudRow($0, rooms: rooms).roomID == room }

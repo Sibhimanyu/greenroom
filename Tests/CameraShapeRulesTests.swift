@@ -179,4 +179,11 @@ final class CameraShapeRulesTests: XCTestCase {
         XCTAssertTrue(meter.due(now: 311, every: 300), "started again: the first average is said")
         XCTAssertTrue(meter.due(now: 311, every: 0))
     }
+
+    func testInARoomOnlyARecordingAsksForTheShapesMask() {
+        XCTAssertFalse(CameraShapeRules.wantsPersonMask(.cutout, roomOpen: true, take: false), "no recording: not looked for")
+        XCTAssertTrue(CameraShapeRules.wantsPersonMask(.cutout, roomOpen: true, take: true), "starts for a take")
+        XCTAssertFalse(CameraShapeRules.wantsPersonMask(.rounded, roomOpen: true, take: true))
+        XCTAssertTrue(CameraShapeRules.wantsPersonMask(.cutout, roomOpen: false, take: false), "outside a room, as before")
+    }
 }

@@ -30,6 +30,7 @@ extension CoordinatorController {
         RoomSettingsSnapshot.hold(in: defaults)
         forgetLastRoomsWords()
         roomIsOpen = true
+        followShapeMask()   // not looked for until a recording
         roomStartFailure = nil
         roomTakeFile = nil
         roomIsCall = false   // guests are added once the room is up (`addCallToRoom`)
@@ -317,6 +318,7 @@ extension CoordinatorController {
 
     /// A room opened or closed.
     func resetRoomOff() {
+        roomTakeComing = false
         roomViewChoice = RoomViewChoice()   // a layout picked by hand is that room's alone
         roomViewReport = RoomViewReport()
         roomMic = RoomMicKeeper()
@@ -479,6 +481,7 @@ extension CoordinatorController {
         endRoomLastFive()
         forgetRoomPeople()
         roomIsOpen = false
+        followShapeMask()
         roomIsCall = false
         syncWifiCamera()
     }

@@ -154,6 +154,25 @@ extension Notification.Name {
     }
 }
 
+/// The finished rows, as last handed to a page: the page is made again many times a second, and finishing a row asks
+/// the jobs, the uploads and the disk. Made again when anything said something changed, and after `longest` anyway.
+struct RoomRowsAnswer {
+    static let longest: TimeInterval = 2
+    private var kept: [UUID?: (rooms: [SavedRoom], folder: String?, at: TimeInterval, rows: [RoomRecording])] = [:]
+
+    mutating func forget() { kept = [:] }
+
+    /// Nil: they are to be made again.
+    func rows(of room: UUID?, rooms: [SavedRoom], folder: String?, now: TimeInterval) -> [RoomRecording]? {
+        guard let found = kept[room], found.rooms == rooms, found.folder == folder, now - found.at < Self.longest else { return nil }
+        return found.rows
+    }
+
+    mutating func keep(_ rows: [RoomRecording], of room: UUID?, rooms: [SavedRoom], folder: String?, now: TimeInterval) {
+        kept[room] = (rooms, folder, now, rows)
+    }
+}
+
 /// The list's rows as last made, for all rooms (nil) and for each one. What changes about one recording makes its
 /// row again, alone.
 struct RoomRowsCache {

@@ -15,10 +15,13 @@ final class PresenterSoundEars: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var queued = 0
+    /// When the last block came, while an engine is up.
+    private var fedAt: Double?
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false)!
 
     func play(_ stereo: [Float]) {
         lock.lock(); defer { lock.unlock() }
+        fedAt = ProcessInfo.processInfo.systemUptime
         if engine?.isRunning != true {
             let made = AVAudioEngine(), node = AVAudioPlayerNode()
             RoomSpeaker.route(made.outputNode.audioUnit)
@@ -56,10 +59,16 @@ final class PresenterSoundEars: @unchecked Sendable {
     /// Another speaker: the running one is let go, and the next block makes one there.
     @MainActor static func restart() { PresenterSoundState.ears.stop() }
 
+    /// Nothing has fed it for a while: let go.
+    func stopIfIdle() {
+        let idle = lock.withLock { PresenterSoundRules.earsIdle(lastBlock: fedAt, now: ProcessInfo.processInfo.systemUptime) }
+        if idle { stop() }
+    }
+
     func stop() {
         lock.lock()
         let old = engine, node = player
-        engine = nil; player = nil; queued = 0
+        engine = nil; player = nil; queued = 0; fedAt = nil
         lock.unlock()
         node?.stop()
         old?.stop()
@@ -121,7 +130,7 @@ extension CoordinatorController {
         let zoom = roomIsCall && zoomChatClient.isJoined
         let guests = oneLinkGuestCount > 0
         PresenterSoundState.take.recorder = recorder
-        if guests { PresenterSoundState.ears.stop() }
+        if guests { PresenterSoundState.ears.stop() } else { PresenterSoundState.ears.stopIfIdle() }
         core.look(.init(shared: shared, name: rtc.presenters.first { $0.slot == shared }?.name ?? "", zoomCall: zoom, guests: guests))
         if zoom && zoomChatClient.meetingRoster().contains(where: \.isTalking) {
             core.talking(at: CMClockGetTime(CMClockGetHostTimeClock()).seconds)

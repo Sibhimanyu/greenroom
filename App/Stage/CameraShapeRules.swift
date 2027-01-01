@@ -62,6 +62,12 @@ enum CameraShapeRules {
     /// R60.2, R60.6: the person mask is wanted only for Cutout.
     static func wantsPersonMask(_ shape: RecordingCameraShape) -> Bool { shape == .cutout }
 
+    /// In an open room no picture is drawn in the camera shape (a layout\u{2019}s own cutout asks for itself), so only a
+    /// recording reads the mask: one being got ready, counting down or running. Outside a room: as before.
+    static func wantsPersonMask(_ shape: RecordingCameraShape, roomOpen: Bool, take: Bool) -> Bool {
+        wantsPersonMask(shape) && (!roomOpen || take)
+    }
+
     /// R60.6: Cutout alone (no Blur or Image behind you) is what starts segmentation just for the cutout.
     static func startsSegmentationForCutoutOnly(shape: RecordingCameraShape, backgroundOn: Bool) -> Bool {
         shape == .cutout && !backgroundOn

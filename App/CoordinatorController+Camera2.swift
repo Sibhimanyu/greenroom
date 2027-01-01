@@ -148,7 +148,7 @@ extension CoordinatorController {
     /// person only while it is a Cutout.
     func applyRecordingCameraShape() {
         applyProgramConfiguration()   // R62.3
-        secondCamera.setWantsPersonMask(roomCutouts.second || CameraShapeRules.wantsPersonMask(recordingCameraShape))
+        secondCamera.setWantsPersonMask(roomCutouts.second || shapeWantsPersonMask)
         requestShapeApply()
     }
 }

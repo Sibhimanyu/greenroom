@@ -11,6 +11,14 @@ import Accelerate
 import Foundation
 
 enum PresenterSoundRules {
+    /// A laptop that sends sound but is not on the stage feeds the speakers nothing; their engine, which would go on
+    /// rendering silence, is let go after this long and made again at the next block.
+    static let earsIdleAfter = 3.0
+
+    static func earsIdle(lastBlock: Double?, now: Double) -> Bool {
+        lastBlock.map { now - $0 > earsIdleAfter } ?? false
+    }
+
     /// `{"type":"sound","on":true,"has":true}` on `control`. Nil: another message.
     static func parse(_ text: String) -> (has: Bool, on: Bool)? {
         guard let said = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],

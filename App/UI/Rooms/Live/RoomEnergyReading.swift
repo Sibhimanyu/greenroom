@@ -95,18 +95,22 @@ enum RoomThreadOwner {
         } == KERN_SUCCESS
         if known, let name = kept[who.thread_id] { return name }
         let main = Bundle.main.executablePath ?? ""
-        let images = frames(thread).compactMap { address -> String? in
-            var info = Dl_info()
-            guard dladdr(UnsafeRawPointer(bitPattern: UInt(address)), &info) != 0, let file = info.dli_fname else { return nil }
-            return String(cString: file)
-        }
-        let found = name(images: images, main: main)
+        let found = name(images: images(thread), main: main)
         if known && found.lasting { kept[who.thread_id] = found.name }
         return found.name
     }
 
+    /// The files of the thread\u{2019}s frames, the newest first.
+    static func images(_ thread: thread_act_t) -> [String] {
+        frames(thread).compactMap { address -> String? in
+            var info = Dl_info()
+            guard dladdr(UnsafeRawPointer(bitPattern: UInt(address)), &info) != 0, let file = info.dli_fname else { return nil }
+            return String(cString: file)
+        }
+    }
+
     /// The thread\u{2019}s return addresses, read without stopping it: a stack that moves meanwhile only ends the walk early.
-    private static func frames(_ thread: thread_act_t) -> [UInt64] {
+    static func frames(_ thread: thread_act_t) -> [UInt64] {
         #if arch(arm64)
         var state = arm_thread_state64_t()
         var count = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / MemoryLayout<natural_t>.size)

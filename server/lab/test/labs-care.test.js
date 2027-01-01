@@ -78,6 +78,33 @@ test('health is kept and shown; a PC’s fewer permissions; an old agent and not
   } finally { await w.close(); }
 });
 
+test('the list gives battery and charging to the owner and admins only, and only while the laptop is online', async () => {
+  const { w, place, at, here } = await set();
+  try {
+    const row = async (who = 'ada') => must(await w.call(who, 'GET', at + '/laptops')).laptops[0];
+    assert.deepEqual([(await row()).battery, (await row()).charging], [82, true]);
+    must(await w.call('ada', 'POST', at + '/people', { email: emailOf('grace'), role: 'admin' }));
+    must(await w.call('grace', 'POST', `/api/labs/${place}/accept`, {}));
+    assert.equal((await row('grace')).battery, 82);
+
+    must(await w.call('ada', 'POST', at + '/people', { email: emailOf('lin'), role: 'host' }));
+    for (const who of ['lin', 'sam']) {
+      assert.equal((await w.call(who, 'GET', at + '/laptops')).status, 404, who);
+      for (const path of ['/api/labs', at + '/mine']) {
+        const r = await w.call(who, 'GET', path);
+        assert.doesNotMatch(r.text, /"(battery|charging|health|healthAt)"/, who + ' ' + path);
+      }
+    }
+
+    await here({ battery: undefined, charging: undefined });
+    assert.ok(!('battery' in (await row())) && !('charging' in (await row())), 'none reported');
+    await here();
+    w.tick(10 * MIN);
+    const away = await row();
+    assert.deepEqual([away.online, 'battery' in away, 'charging' in away], [false, false, false]);
+  } finally { await w.close(); }
+});
+
 test('asked, handed out once, started, done; History says who, which laptop and what', async () => {
   const { w, here, did, ask, page } = await set();
   try {

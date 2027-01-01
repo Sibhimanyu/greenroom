@@ -89,7 +89,7 @@ test('what is mounted: sign-in, what the Share dialog asks, health; nothing else
     assert.equal(mac.body.signedIn, true, 'a linked Mac’s token is accepted');
     assert.equal((await h.call('GET', '/api/workdrive/status')).status, 200);
     assert.equal((await h.call('GET', '/api/directory/search?q=vi')).status, 200);
-    for (const [method, url] of [['GET', '/api/library/sessions'], ['POST', '/api/account/link'], ['GET', '/api/account/devices'], ['GET', '/api/workdrive/token'], ['POST', '/api/workdrive/disconnect'], ['POST', '/api/questions/session'], ['GET', '/api/lab/has'], ['GET', '/api/lab/nothing']]) {
+    for (const [method, url] of [['GET', '/api/library/sessions'], ['GET', '/api/account/devices'], ['GET', '/api/workdrive/token'], ['POST', '/api/workdrive/disconnect'], ['POST', '/api/questions/session'], ['GET', '/api/lab/has'], ['GET', '/api/lab/nothing']]) {
       assert.equal((await h.call(method, url, { body: method === 'POST' ? {} : undefined })).status, 404, method + ' ' + url);
     }
     const connect = await h.call('GET', '/api/workdrive/connect?mail=1&tab=1&next=%2Fsession%2F');
@@ -110,7 +110,7 @@ test('what is mounted: sign-in, what the Share dialog asks, health; nothing else
 test('the pages: each address, its headers, every file it names, and no HTML from data', async () => {
   const h = await app();
   try {
-    for (const url of ['/', '/session/?id=1', '/deleted/', '/app/', '/app/signin/']) {
+    for (const url of ['/', '/session/?id=1', '/deleted/', '/app/', '/app/signin/', '/app/link/']) {
       const page = await h.call('GET', url, { as: '' });
       assert.equal(page.status, 200, url);
       assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/, url);
@@ -122,7 +122,7 @@ test('the pages: each address, its headers, every file it names, and no HTML fro
     for (const url of ['/123456', '/rooms/', '/app/sessions/', '/ask/', '/../app.js', '/lab-app.js']) assert.equal((await h.call('GET', url)).status, 404, url);
   } finally { await h.close(); }
   const web = path.join(__dirname, '..', 'web');
-  for (const f of ['frame.js', 'list.js', 'deleted.js', 'session/session.js', 'app/return.js']) assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(fs.readFileSync(path.join(web, f), 'utf8')), f);
+  for (const f of ['frame.js', 'list.js', 'deleted.js', 'session/session.js', 'app/return.js', 'app/link/link.js']) assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(fs.readFileSync(path.join(web, f), 'utf8')), f);
   assert.equal(SR.resolve('/session/').file, 'session/index.html');
 });
 

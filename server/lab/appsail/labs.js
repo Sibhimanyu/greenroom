@@ -335,6 +335,13 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
       ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running) } } : {}),
     };
   }
+  // Battery and charging for the admins' list (LA7, health at a glance). Only while it is online: an older figure says nothing about now.
+  // A laptop that reports none gets none.
+  function batteryOf(l, now) {
+    const h = L.online(l, now) ? C.readHealth(l.health) : null;
+    if (!h || typeof h.battery !== 'number') return {};
+    return { battery: h.battery, ...(typeof h.charging === 'boolean' ? { charging: h.charging } : {}) };
+  }
   async function laptops({ v, place, who, now }) {
     const held = await v.heldOf(place.place);
     const linked = await laptopsOf(v, place.place);
@@ -342,7 +349,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
     const list = linked.map((l) => {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      return { ...laptopOut(l, held, newest, who, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
+      return { ...laptopOut(l, held, newest, who, now), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))
       .filter((j) => (j.state === 'claimed' || j.state === 'refused') && num(j.expires) > now)

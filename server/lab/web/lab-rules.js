@@ -97,9 +97,11 @@
   };
   // An admin's row: who has it and until when. `week`: this week's held bookings, or null when they could not be read.
   L.adminLaptop = (lap, week, now) => {
-    const tag = lap.state === "in_use" ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+    const tag = lap.state === "in_use" || lap.session ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
     const parts = [];
-    const warn = L.problem(lap.problem);
+    // An offline laptop's battery is old news: neither the figure nor "low" is said.
+    const warn = !lap.online && lap.problem === "battery" ? "" : L.problem(lap.problem);
+    const battery = lap.online && typeof lap.battery === "number" ? "Battery " + lap.battery + "%" + (lap.charging === true ? ", charging" : "") : "";
     const open = (lap.requests || []).find((r) => r.state === "started") || (lap.requests || [])[0];
     if (lap.state === "in_use" && lap.now) parts.push((lap.now.name || lap.now.email) + ", until " + until(lap.now.ends, now).replace(/ today$/, "") + ".");
     if (lap.session) parts.push("In a session now.");
@@ -107,10 +109,10 @@
     if (lap.state !== "in_use" && lap.online) {
       const next = week && week.filter((b) => b.laptop === lap.laptop && b.state === "held" && b.starts > now).sort((a, b) => a.starts - b.starts)[0];
       // What is being done, or what is wrong, takes the place of the next booking.
-      parts.push(open || warn ? "Free." : !week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
+      if (!lap.session) parts.push(open || warn ? "Free." : !week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
     }
     if (open) parts.push(open.state === "started" ? VERB(open.verb).doing + " now." : VERB(open.verb).cap + " waiting.");
-    return { tag, line: parts.join(" "), warn };
+    return { tag, line: parts.join(" "), warn, battery };
   };
 
   // ---- looking after a laptop (LA7)

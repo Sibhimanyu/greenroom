@@ -53,6 +53,18 @@ test('an admin row says who has it, or what comes next', () => {
   assert.strictEqual(L.adminLaptop({ state: 'not_ready', online: false, seen: NOW - 2 * 3600e3 }, null, NOW).line, 'Last seen 2 hours ago.');
 });
 
+test('an admin row says battery and charging while the laptop is online, and nothing old or missing', () => {
+  const row = (more) => L.adminLaptop({ laptop: 'a', state: 'free', online: true, ...more }, [], NOW);
+  assert.strictEqual(row({ battery: 82, charging: true }).battery, 'Battery 82%, charging');
+  assert.strictEqual(row({ battery: 0, charging: false }).battery, 'Battery 0%');
+  assert.strictEqual(row({}).battery, '');
+  const away = row({ online: false, state: 'not_ready', battery: 4, problem: 'battery', seen: NOW - 3600e3 });
+  assert.deepStrictEqual([away.tag.word, away.battery, away.warn, away.line], ['Offline', '', '', 'Last seen 1 hour ago.']);
+  assert.strictEqual(row({ online: false, problem: 'screen' }).warn, 'Screen recording is off.');
+  const session = row({ session: true });
+  assert.deepStrictEqual([session.tag.word, session.line], ['In use', 'In a session now.']);
+});
+
 test('what I can use comes from allowed, so a running booking counts after the role ended', () => {
   assert.strictEqual(L.usable({ role: '', laptops: [{ allowed: false }, { allowed: true }] }), true);
   assert.strictEqual(L.usable({ role: 'host', laptops: [] }), true);

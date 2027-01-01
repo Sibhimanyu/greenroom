@@ -256,7 +256,7 @@
         }), { "aria-label": "Free up " + p.name, "data-k": "free-" + p.laptop }) : null;
         // The whole row opens the laptop; its own buttons sit above that link.
         return el("li", { class: "lb-row lb-lap" }, el("a", { class: "lb-open", href: open(p), "aria-label": "Open " + p.name, "data-k": "open-" + p.laptop }),
-          U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot)),
+          U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot), s.battery ? el("span", { class: "lb-batt" }, s.battery) : null),
           el("p", { class: "lb-sub line" }, s.line, s.warn ? " " : null, s.warn ? el("span", { class: "lb-amber" }, s.warn) : null),
           el("div", { class: "ver" }, p.version ? el("p", { class: "lb-sub" }, "Agent " + p.version) : null, p.behind ? el("p", { class: "lb-amber lb-small" }, "Update available") : null),
           el("div", { class: "acts" }, free, el("span", { class: "go", "aria-hidden": "true" }, U.icon("chev"))));

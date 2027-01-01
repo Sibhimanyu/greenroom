@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>Sign in on this Mac - Greenroom Lab</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<link rel="stylesheet" href="/app/app.css">
+<link rel="stylesheet" href="/lab.css">
+</head>
+<body>
+<main class="lb-link">
+  <div class="lb-brand"><img src="/mark.svg" alt="" width="24" height="25"><span class="n">Greenroom Lab</span></div>
+  <h1 id="title" tabindex="-1">Sign in on this Mac</h1>
+  <p id="lede" class="lb-muted" role="status">Checking&hellip;</p>
+  <div id="ask" class="card" hidden>
+    <p id="device" class="device"></p>
+    <div id="codeBox" class="codebox">
+      <p class="lb-sub">Check that your Mac shows this code</p>
+      <p id="code" class="code"></p>
+    </div>
+    <button id="allow" class="btn primary" type="button">Allow</button>
+    <button id="notme" class="btn soft" type="button">Not me</button>
+  </div>
+  <p id="msg" class="msg" role="status"></p>
+  <div id="acct" class="acct" hidden>
+    <p id="who" class="lb-sub"></p>
+    <button id="other" class="btn ghost" type="button">Use another account</button>
+  </div>
+  <noscript><p>Greenroom Lab needs JavaScript on this page.</p></noscript>
+</main>
+<script src="/shared/signin.js"></script>
+<script src="/app/link/link.js"></script>
+</body>
+</html>

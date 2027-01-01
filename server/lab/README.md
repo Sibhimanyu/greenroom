@@ -139,7 +139,10 @@ by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
 `/api/labs/live...` (live sessions: [API-live.md](API-live.md)); `/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
 [API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view`, `file` and `heat?take=&device=`: spec LW5, LW8); `GET /api/account/me`; `GET /api/workdrive/status`;
 `GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
-Linking a Mac, its device list, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
+The Lab Mac app signs in here, on Lab's own page: `POST /api/account/link`, `GET /api/account/link/<code>`, `POST …/approve` (Lab's page `/app/link/`;
+only an account of `LAB_EMAIL_DOMAINS`, else 403 `labs_domain`) and `POST /api/account/devices/current/revoke`. The answers, limits and `DeviceLink` rows are
+`auth.js`'s, as on Greenroom's address; with more than one instance `LIVE_CACHE_SEGMENT` must be set or a sign-in can miss its link.
+The device list, `/api/account/connections`, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
 
 A signed address is made with a key of Lab's own, so it works only here. Streams: 6 per person and 12 in all for video and sound, 8 and 16 for
 data files, 2 logs being cleaned at once.

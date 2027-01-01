@@ -6,6 +6,9 @@
 //   /api/labs/...                        labs.js (the pages) and, under /api/labs/agent/, labs-agent.js (the laptops)
 //   /api/labs/live/...                   live.js (live sessions, ../API-live.md); the laptops' part of them comes through labs-agent.js
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
+//   /app/link, /api/account/link...      signing the Lab Mac app in, on Lab's own page (auth.js: the same routes, limits and DeviceLink table as
+//                                        Greenroom's); only an account of LAB_EMAIL_DOMAINS can allow it
+//   /api/account/devices/current/revoke  the Mac app signs out
 //   /upload-trial/, /api/labs/upload-trial..., /api/labs/upload-permission/...   the trial of the create-only upload permission (CR40);
 //                                        only with LAB_UPLOAD_TRIAL=1, else 404
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
@@ -35,7 +38,7 @@ const { makeLabsAgent, BODY_MAX, SIGNAL_BODY_MAX } = require('./labs-agent');
 const { makeLabsStore } = require('./labs-store');
 const { makeCare } = require('./labs-care');
 const { makeCodes } = require('./labs-codes');
-const { labDomains } = require('./lab-who');
+const { labDomains, mayUseLabs } = require('./lab-who');
 const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
 const { makePermits } = require('./live-permit');
@@ -155,6 +158,22 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     return json(res, r.status, r.body);
   }
 
+  // The account routes Lab serves: who is signed in, and signing a Mac in and out (accounts.md A3). Nothing else of auth.js's.
+  const ACCOUNT = /^\/api\/account\/(me|link(\/[^/]+(\/approve)?)?|devices\/current\/revoke)\/?$/;
+  async function accountRoute(req, res, url) {
+    const p = url.pathname;
+    const body = req.method === 'POST' ? await readBody(req, 2000) : {};
+    if (body === null) return json(res, 400, { error: 'bad request' });
+    // A Mac is allowed into Lab only by an account that may use Lab. Asked of the server's own sign-in, before a token is made.
+    if (req.method === 'POST' && /\/approve\/?$/.test(p) && fromOurPage(req.headers)) {
+      const me = await auth.cookieUser(req);
+      const domains = labDomains(env.LAB_EMAIL_DOMAINS);
+      if (me && !mayUseLabs(me.email, domains)) return json(res, 403, { error: 'Greenroom Lab is only for accounts of the company that runs it.', code: 'labs_domain', domains });
+    }
+    const r = await auth.handle({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body, ip: clientIp(req), limits });
+    return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found' });
+  }
+
   async function api(req, res, url) {
     const p = url.pathname;
     if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
@@ -163,10 +182,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     if (p.startsWith('/api/lab/')) return labRoute(req, res, url);
     if (p === '/api/labs' || p.startsWith('/api/labs/')) return labsRoute(req, res, url);
     const query = Object.fromEntries(url.searchParams);
-    if (/^\/api\/account\/me\/?$/.test(p)) {
-      const r = await auth.handle({ method: req.method, path: p, req, query, body: {}, ip: clientIp(req), limits });
-      return json(res, r.status, r.body);
-    }
+    if (ACCOUNT.test(p)) return accountRoute(req, res, url);
     if (p === '/api/workdrive/status' && req.method === 'GET') {
       const r = await workdrive.handle({ method: 'GET', path: p, req, query });
       return json(res, r.status, r.body);

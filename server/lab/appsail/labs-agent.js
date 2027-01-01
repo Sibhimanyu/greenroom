@@ -1,6 +1,6 @@
 'use strict';
 // What a laptop's agent calls (docs/specs/lab-admin.md LA5, LA7): join, joined, confirm, here, did, leave, and for live sessions (../API-live.md)
-// live and signal, which live.js answers once the signature is checked. No account and no cookie: only the signature of the laptop's own key.
+// live and signal, which live.js answers once the signature is checked, and upload (recording-upload.js). No account and no cookie: only the signature of the laptop's own key.
 // Only the answer to `here` carries a request, by name, from the fixed list of LA7.
 // Never log a code, a key, a name or what a laptop reports.
 const L = require('./labs-rules');
@@ -20,7 +20,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 const { num } = L;
 
-function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Date.now }) {
+function makeLabsAgent({ store, care, codes, live, uploads = null, env = process.env, clock = Date.now }) {
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
@@ -57,7 +57,7 @@ function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Da
   }
 
   async function handle({ method, path, req, headers = (req && req.headers) || {}, raw, ip = 'unknown', now = clock() }) {
-    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave|live|signal)\/?$/.exec(path || '');
+    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave|live|signal|upload)\/?$/.exec(path || '');
     if (!m) return null;
     const answer = (status, body) => ({ status, body: { ...body, time: now } });
     const err = (status, error, code) => answer(status, { error, code });
@@ -70,7 +70,7 @@ function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Da
       const often = what === 'live' || what === 'signal';
       if (!(often ? allow('live:' + ip, LIVE_CALLS_A_MINUTE, now) : allow(ip, CALLS_A_MINUTE, now))) return err(429, 'Too many calls.', 'slow_down');
       const time = String(headers['x-lab-time'] || ''), nonce = String(headers['x-lab-nonce'] || ''), signature = headers['x-lab-signature'];
-      if (!Buffer.isBuffer(raw) || raw.length > (what === 'signal' ? SIGNAL_BODY_MAX : BODY_MAX) || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
+      if (!Buffer.isBuffer(raw) || raw.length > (what === 'signal' || what === 'upload' ? SIGNAL_BODY_MAX : BODY_MAX) || !/^[0-9]{1,16}$/.test(time) || !/^[0-9a-f]{32}$/.test(nonce)) return badRequest();
       let body;
       try { body = JSON.parse(raw.toString('utf8')); } catch (_) { return badRequest(); }
       if (!body || typeof body !== 'object') return badRequest();
@@ -143,13 +143,17 @@ function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Da
         return wrong ? err(wrong.status, wrong.error, wrong.code) : answer(200, { state: 'linked' });
       }
 
-      // here, did, leave: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
+      // here, did, leave, upload: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
       const laptop = L.isId(body.laptop) ? await v.one('LabLaptop', { laptop: body.laptop }) : null;
       if (!laptop) return err(404, 'not found', 'not_found');
       const no = refused(L.parseKey(laptop.public_key), laptop.fingerprint);
       if (no) return no;
       const linked = laptop.state === 'linked' && !!(await v.place(laptop.place));
       if (!linked) return answer(200, { state: 'removed' });
+      if (what === 'upload') {
+        const r = await uploads.agent(v, laptop, body, req);
+        return answer(r.status, { state: 'linked', ...r.body });
+      }
       if (what === 'here') {
         const version = L.clean(body.version, 40);
         await v.lib.update('LabLaptop', laptop.id, { seen: now, ...(version ? { version } : {}) });

@@ -304,3 +304,13 @@ test('with the laptop’s key known, an answer it did not sign is refused', asyn
   assert.ok(p.made[0].remote);
   p.link.close();
 });
+
+test('a recording on its way to WorkDrive: what is said, and who gets the link or the button', () => {
+  const take = (upload) => ({ owner: { email: 'host@example.com', name: 'Meera' }, upload });
+  assert.strictEqual(R.upload(take(), 'host@example.com').words, 'Waiting to upload');
+  assert.strictEqual(R.upload(take({ state: 'uploading', percent: 40 }), 'host@example.com').words, 'Uploading 40%');
+  assert.strictEqual(R.upload(take({ state: 'done', recording: '12' }), 'host@example.com').link, '/session/?id=12');
+  assert.deepStrictEqual(R.upload(take({ state: 'done' }), 'other@example.com'), { words: 'Uploaded to Meera’s WorkDrive' });
+  assert.strictEqual(R.upload(take({ state: 'problem', why: 'permission' }), 'host@example.com').allow, true);
+  assert.match(R.upload(take({ state: 'problem', why: 'workdrive' }), 'other@example.com').words, /Meera must connect WorkDrive again/);
+});

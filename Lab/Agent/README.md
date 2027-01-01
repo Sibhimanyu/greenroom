@@ -172,6 +172,14 @@ record is what a crash leaves, not damage. `record delete` removes a take with w
   Windows 11 may keep in the overflow), and macOS's own screen, camera and microphone indicators. During a web session
   with no take it is an eye and "Watched". Nothing pops up or sounds (CR35).
 
+**Uploading (CR40).** A take recorded in a web session goes to the WorkDrive of whoever hosted when it started (`src/upload.rs`;
+`server/lab/API-live.md`, "Uploading"). A take made with `grlab record` is never uploaded. It is sent while nothing is recording and no session is
+on (a running send is cut off when one starts), one file at a time, read in pieces, and goes on where it stopped after a restart or a lost
+network; failures are retried after 5 s, doubling to 10 minutes. What has gone is noted in `<session>/uploads/Take N.json` (ids and sizes; the
+pass that allows sending is only ever in memory and on curl's standard input). A chunk is first written to a temporary file beside it (64 MiB at
+most). The laptop's copy is deleted only when the server has checked the whole recording; a take with `kept` files stays. A laptop that leaves a
+lab and joins again cannot upload its earlier takes.
+
 The download does not carry the Mac app's `Take N layers` or `lab-session.json`, so its player does not open it.
 Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there, and none of the
 Windows side of recording has been run.

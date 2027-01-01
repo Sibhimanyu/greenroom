@@ -199,6 +199,10 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-center > .lb-sub { margin-top: 18px; }
 .lv-takes { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 10px; text-align: left; }
 .lv-takes li { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 24px; background: var(--sand); }
+.lv-takes li { flex-wrap: wrap; }
+.lv-take { flex: 1; min-width: 0; }
+.lv-up { font-size: 14px; color: var(--faint); }
+.lv-up.bad { color: var(--warn-text); }
 .lv-thumb { display: grid; place-items: center; width: 64px; height: 40px; flex: none; border-radius: 10px; background: #fff; color: var(--faint); }
 
 /* ---- narrower: the panel goes under the picture */

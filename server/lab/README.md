@@ -1,7 +1,7 @@
 # Greenroom Lab on the web
 
 Lab's own AppSail app, `greenroom-lab`, in the same Catalyst project as Greenroom: the same Data Store and accounts, its own address, code,
-limits and tables (four of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
+limits and tables (five of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
 
 ## What is where
 
@@ -12,7 +12,9 @@ limits and tables (four of recordings, seven of labs, four of live sessions). Gr
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
-| `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only), kept in memory |
+| `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only) |
+| `appsail/upload-grant.js` | the host's lasting permission (`LabUploadPermission`) and the short-lived passes made from it |
+| `appsail/recording-upload.js`, `recording-upload-rules.js` | a laptop's upload of a recording ([API-live.md](API-live.md), "Uploading") |
 | `appsail/upload-trial.js`, `upload-trial-run.js`, `upload-trial-rules.js`, `web/upload-trial/` | the trial of that permission (below). The run lives in one process |
 | `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
@@ -54,7 +56,7 @@ catalyst init --project 53069000044891291 --org 60083782173   # writes .catalyst
 with `catalyst appsail:add --name greenroom-lab --source "$PWD/appsail" --stack node20 --build ./`. The command prints the address: put it in
 `LAB_ORIGIN` and deploy once more, and give it to the Lab Mac app (`Lab/App/LabService.swift`, `labOrigin`, now a placeholder).
 
-Then, in the console: make the four tables below, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
+Then, in the console: make the tables below, add `<LAB_ORIGIN>/api/labs/upload-permission/callback` to the Zoho client's redirect addresses, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
 `x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days and settles WorkDrive edit grants. (Both also happen
 while the app has traffic.) Greenroom's `/api/internal/library-purge` does nothing for Lab.
 
@@ -70,7 +72,7 @@ Tries, with junk files, whether a "create files only" permission lets a laptop u
 **Allow uploads** asks for `ZohoFiles.files.CREATE` alone; **Allow the wider permission** adds `WorkDrive.files.CREATE`, which the first run (2027-01-01) showed can
 also replace files, copy them, make folders and make share links, given their ids. WorkDrive refuses chunked uploads of small files (33 MiB refused, 200 MiB taken).
 
-The permission's refresh token stays in memory and is dropped after the run, not revoked. Zoho keeps at most 20 per person and client and
+The trial's refresh token stays in memory and is dropped after the run, not revoked. Zoho keeps at most 20 per person and client and
 drops the oldest, so approving very many times could end the main connection.
 
 ## Tables
@@ -93,6 +95,11 @@ keeps its rows in memory (a restart loses them) and Production answers 503.
 **`LabAccess`**
 - Long Text: `section_ids`
 - Varchar: `session` (24), `email` (254), `role` (12), `invited_by` (40), `scope` (12), `video_mode` (12)
+
+**`LabUploadPermission`** (the host's permission for laptops to upload; Production answers 503 until it exists)
+- bigint: `created`
+- Long Text: `refresh_token` (encrypted with `WORKDRIVE_TOKEN_KEY`)
+- Varchar: `user_id` (40), `dc` (8), `zuid` (40), `scopes` (255)
 
 **`LabGrant`**
 - bigint: `tries`, `next_at`, `checked`, `updated`
@@ -185,3 +192,9 @@ Live sessions, live only:
 17. The agent's `live` and `signal` calls through the gateway, unauthenticated, once a second from several laptops.
 18. A real agent verifying a signed permission and order, and a real page and laptop connecting through the introductions.
 19. Reads a minute against the estimate (API-live.md, "What polling costs"), and two running servers.
+
+Uploading (CR40), with the real WorkDrive:
+
+20. The consent from the live page (the redirect address registered, `LabUploadPermission` made).
+21. A laptop's whole files and chunks with the pass; the server committing an upload session with the main connection; moving a file between
+    folders (`PATCH parent_id`) and renaming it; a recording with a video over 64 MiB playing on the recording page.

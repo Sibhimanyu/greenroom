@@ -22,7 +22,7 @@ async function fakeZoho(options = {}) {
     mainAccount: true, apiDomain: 'https://www.zohoapis.in', mainRefresh: true, tokenLife: Infinity, clock: () => Date.now(),
     ...options,
   };
-  const add = (name, parent, data = null, folder = false) => { const id = 'ID-OF-' + (++z.n); z.files.set(id, { id, name, parent, data, folder, status: '1' }); return id; };
+  const add = (name, parent, data = null, folder = false) => { const id = (z.idPrefix || 'ID-OF-') + (++z.n); z.files.set(id, { id, name, parent, data, folder, status: '1' }); return id; };
   z.files.set('ID-OF-MYFOLDERS', { id: 'ID-OF-MYFOLDERS', name: 'My Folders', parent: '', folder: true, status: '1' });
   add('private.txt', 'ID-OF-MYFOLDERS', Buffer.from('not the trial’s'));
   const children = (id) => [...z.files.values()].filter((f) => f.parent === id && f.status === '1');
@@ -68,9 +68,11 @@ async function fakeZoho(options = {}) {
       const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(req.headers['content-range']);
       const from = Number(m[1]), to = Number(m[2]) + 1;
       if (Number(req.headers['content-length']) !== to - from || raw.length !== to - from || Number(m[3]) !== s.size) return no(400, 'F000');
-      if (z.strictChunks && to - from !== CHUNK && to !== s.size) return no(412, 'D9233');
-      if (from < s.got) return no(412, 'D9238');
-      if (from > s.got) return no(412, 'D9233');
+      // A refused chunk says which one is wanted (CR40, the trial).
+      const wanted = (id) => say(412, { errors: [{ id }], next_chunk: s.got + '-' + (Math.min(s.got + CHUNK, s.size) - 1) });
+      if (z.strictChunks && to - from !== CHUNK && to !== s.size) return wanted('D9233');
+      if (from < s.got) return wanted('D9238');
+      if (from > s.got) return wanted('D9233');
       s.parts.push(raw); s.got = to;
       return say(200, { received_bytes: s.got, chunk_size: CHUNK, next_chunk: s.got + '-' + (Math.min(s.got + CHUNK, s.size) - 1), status: 'D9231' });
     }
@@ -99,6 +101,7 @@ async function fakeZoho(options = {}) {
     if (api === 'uploadsession/commit') {
       if (!may('commit')) return scope();
       const s = z.sessions.get(q.get('upload_id'));
+      if (!s) return no(404, 'R008');
       if (s.done || s.got !== s.size) return no(412, 'D9240');
       s.done = true;
       return say(200, { data: [{ type: 'files', attributes: { resource_id: add(s.name, s.parent, Buffer.concat(s.parts)), FileName: s.name } }] });
@@ -183,4 +186,4 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
   return h;
 }
 
-module.exports = { app, ENV, UNIT, CHUNK, SECRETS };
+module.exports = { app, fakeZoho, ENV, UNIT, CHUNK, SECRETS };

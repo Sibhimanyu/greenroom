@@ -20,7 +20,7 @@
     const lab = ctx.labs.find((l) => l.place === place);
     if (lab) ctx.bar.setLab(lab.name);
 
-    let laptops = [], workdrive = true, crew = [], busy = false;
+    let laptops = [], workdrive = true, uploads = true, crew = [], busy = false;
     const chosen = new Set(), domain = String(ctx.me.email || "").split("@")[1] || "";
     const lapCard = el("section", { class: "lb-card lv-box", "aria-label": "Laptops" });
     const drive = el("div", null);
@@ -65,8 +65,15 @@
           return el("li", null, box.node);
         })) : el("p", { class: "lb-muted" }, "You have no laptop to use right now. Book one, or ask its admins."),
       ]);
-      P.patch(drive, String(workdrive), () => (workdrive ? null : el("div", { class: "lb-note" }, el("p", null, "Connect WorkDrive before you record. Recordings go to the host’s WorkDrive."),
-        el("div", { class: "lb-actions lb-gap" }, P.btn("Connect WorkDrive", "white small", "drive", () => Sh.connect.open("workdrive"))))));
+      const note = (words, button) => el("div", { class: "lb-note" }, el("p", null, words), el("div", { class: "lb-actions lb-gap" }, button));
+      const allow = async (b) => {
+        b.disabled = true;
+        const said = await P.allowUploads(ctx.me, "/live/?place=" + U.enc(place), false);
+        if (said) { Sh.toast(said, true); b.disabled = false; }
+      };
+      P.patch(drive, workdrive + " " + uploads, () => (!workdrive ? note("Connect WorkDrive before you record. Recordings go to the host’s WorkDrive.", P.btn("Connect WorkDrive", "white small", "drive", () => Sh.connect.open("workdrive")))
+        : !uploads ? note("Allow uploads before you record. Each laptop then sends its recordings straight to your WorkDrive: it can add files there, not see yours.", P.btn("Allow uploads", "white small", "allow", allow))
+        : null));
     }
     let first = true;
     async function load() {
@@ -75,7 +82,7 @@
         if (first) c.replaceChildren(U.failed(r, "the laptops", () => location.reload()));
         return false;
       }
-      laptops = r.body.laptops || []; workdrive = r.body.workdrive !== false;
+      laptops = r.body.laptops || []; workdrive = r.body.workdrive !== false; uploads = r.body.uploads !== false;
       if (first) for (const l of laptops.filter((l) => l.ready).slice(0, 10)) chosen.add(l.laptop);
       first = false; drawLaptops(); return true;
     }

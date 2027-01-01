@@ -137,6 +137,36 @@ enum Bus {
     Switching,
 }
 
+/// Sends finished recordings of web sessions to the host's WorkDrive (`upload.rs`), one at a time, while nothing else is on.
+async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch::Receiver<bool>) {
+    let busy: crate::upload::Busy = {
+        let (shared, stop) = (shared.clone(), stop.clone());
+        Arc::new(move || *stop.borrow() || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) || shared.updating.load(Ordering::SeqCst) || shared.session.lock().unwrap().is_some())
+    };
+    let tool = shared.cfg.record_tool.clone().map(|p| Arc::new(crate::record::HelperTool::new(p)) as Arc<dyn crate::record::MediaTool>);
+    let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy);
+    #[cfg(debug_assertions)]
+    let uploader = match shared.cfg.record_faults.zoho.get() {
+        Some(base) => uploader.via(base.clone()),
+        None => uploader,
+    };
+    let mut uploader = Some(uploader);
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = tokio::time::sleep(UPLOAD_LOOK) => {}
+        }
+        let Some(mut u) = uploader.take() else { break };
+        uploader = crate::lab::off_runtime(move || {
+            u.step();
+            u
+        })
+        .await;
+    }
+}
+
+const UPLOAD_LOOK: Duration = Duration::from_secs(5);
+
 /// What the host asked of the Wi-Fi (6.22); `network_loop` does it.
 #[derive(Debug)]
 enum NetRequest {
@@ -917,6 +947,9 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         #[cfg(not(any(target_os = "macos", windows)))]
         drop(live_hears);
         tasks.push(tokio::spawn(care_run::care_loop(shared.clone(), lab.clone(), asks, shutdown_rx.clone())));
+        if shared.cfg.this_mac.is_none() {
+            tasks.push(tokio::spawn(upload_loop(shared.clone(), lab.clone(), shutdown_rx.clone())));
+        }
         tasks.push(tokio::spawn(lab.here_loop(shutdown_rx.clone(), |m| log(m), Arc::new(move || care_run::health(&seen)), asks_tx)));
     }
 

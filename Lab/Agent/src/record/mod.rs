@@ -170,6 +170,8 @@ pub struct Faults {
     pub write_delay_ms: AtomicU64,
     /// What the agent is told is free, instead of asking the disk; 0 asks.
     pub free_bytes: AtomicU64,
+    /// Not a disk: a stand-in for Zoho's upload hosts (`upload.rs`). Read only by a debug build.
+    pub zoho: std::sync::OnceLock<String>,
 }
 
 pub type FreeBytes = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
@@ -946,6 +948,9 @@ impl Recorder {
             if summary.exists() {
                 std::fs::remove_file(&summary).map_err(io)?;
             }
+            // And what its upload noted (`upload.rs`).
+            let _ = std::fs::remove_file(dir.join("uploads").join(format!("{name}.json")));
+            let _ = std::fs::remove_file(dir.join("uploads").join(format!("{name}.jpg")));
             let rest = finish::summaries(&dir);
             if rest.is_empty() && folders(&dir.join("raw")).is_empty() {
                 std::fs::remove_dir_all(&dir).map_err(io)?;

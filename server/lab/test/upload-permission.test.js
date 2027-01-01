@@ -82,8 +82,9 @@ test('with the setting off, the page and every route are 404', async () => {
   for (const value of [undefined, '0', 'true']) {
     const h = await app({ env: { ...ENV, LAB_UPLOAD_TRIAL: value } });
     try {
-      for (const url of ['/upload-trial', '/upload-trial/', '/upload-trial/index.html', '/upload-trial/trial.js', '/%75pload-trial/', '/api/labs/upload-trial', CALLBACK]) assert.equal((await h.call('GET', url)).status, 404, url);
-      for (const url of ['/api/labs/upload-permission/start', '/api/labs/upload-permission/finish', '/api/labs/upload-trial/run', '/api/labs/upload-trial/stop']) assert.equal((await h.call('POST', url)).status, 404, url);
+      for (const url of ['/upload-trial', '/upload-trial/', '/upload-trial/index.html', '/upload-trial/trial.js', '/%75pload-trial/', '/api/labs/upload-trial']) assert.equal((await h.call('GET', url)).status, 404, url);
+      // The consent itself is the product's (recording-upload.test.js); only the trial's form of it is off.
+      for (const url of ['/api/labs/upload-permission/start', '/api/labs/upload-trial/run', '/api/labs/upload-trial/stop']) assert.equal((await h.call('POST', url)).status, 404, url);
       assert.equal(h.z.seen.length, 0);
     } finally { await h.close(); }
   }

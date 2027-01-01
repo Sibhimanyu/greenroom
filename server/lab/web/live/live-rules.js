@@ -38,6 +38,20 @@
     : l.finishing === "removed" ? l.name + " was removed from the lab." : "");
   R.leftWords = (x) => x.name + (x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
 
+  // Where a finished recording is on its way to WorkDrive (CR40). take: {owner: {email, name}, upload: {state, percent?, why?, recording?}}.
+  // -> {words, bad?, link? (the recording page), allow? (offer the button)}
+  R.upload = (take, email) => {
+    const u = take.upload || { state: "waiting" }, mine = take.owner.email === email, who = mine ? "you" : R.first(take.owner);
+    const whose = mine ? "your" : R.first(take.owner) + "’s";
+    if (u.state === "done") return u.recording ? { words: "Uploaded", link: "/session/?id=" + encodeURIComponent(u.recording) } : { words: "Uploaded to " + whose + " WorkDrive" };
+    if (u.state === "uploading") return { words: "Uploading " + (u.percent || 0) + "%" };
+    if (u.state === "problem" && u.why === "workdrive") return { words: "Not uploaded: " + who + " must connect WorkDrive again. It stays on the laptop until then.", bad: true };
+    if (u.state === "problem" && u.why === "permission") return { words: "Not uploaded: " + who + " must allow uploads. It stays on the laptop until then.", bad: true, ...(mine ? { allow: true } : {}) };
+    if (u.state === "problem" && u.why === "stalled") return { words: "Upload paused. Keep the laptop switched on and connected.", bad: true };
+    if (u.state === "problem") return { words: "The upload did not finish. The laptop tries again by itself.", bad: true };
+    return { words: "Waiting to upload" };
+  };
+
   // control: "mine" | "theirs" | "none"
   R.control = (l, email) => (!l.control ? "none" : l.control.email === email ? "mine" : "theirs");
   R.controlWords = (l, email) => { const c = R.control(l, email); return c === "mine" ? "You control" : c === "theirs" ? R.first(l.control) + " controls" : "No one controls"; };

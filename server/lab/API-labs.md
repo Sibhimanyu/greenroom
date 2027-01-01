@@ -336,6 +336,10 @@ and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only
 A request is handed out once, and is `started` from then on. Nothing is handed out while `session` is true or another is started; during a
 booking only the booker's own. A removed laptop is given nothing.
 
+## `POST /api/labs/agent/upload`
+
+A finished recording of a live session going to its host's WorkDrive: [API-live.md](API-live.md), "Uploading".
+
 ## `POST /api/labs/agent/did`
 
 ```json

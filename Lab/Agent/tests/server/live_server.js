@@ -1,6 +1,7 @@
 'use strict';
 // For tests/live.rs: the real server/lab app on 127.0.0.1 (made-up people of example.com, in-memory Data Store, no network) and the
 // real live page in a headless Chrome with a throwaway profile and fake devices. The laptop is the real agent, in the Rust test.
+// Zoho is the pretend one of the server's own tests; the take is uploaded to it after the session (CR40).
 // The two talk in lines: this prints what it did and what it needs, the test answers on standard input.
 const http = require('node:http');
 const path = require('node:path');
@@ -9,6 +10,10 @@ const readline = require('node:readline');
 const T = path.join(__dirname, '../../../../server/lab/test');
 const { world, lab, ENV, PEOPLE, emailOf, must } = require(path.join(T, 'helpers-labs'));
 const { browser, sleep } = require(path.join(T, 'helpers-browser'));
+const { fakeZoho, CHUNK } = require(path.join(T, 'helpers-upload'));
+const A = path.join(T, '../appsail');
+const { makeHttp } = require(path.join(A, 'upload-http'));
+const WR = require(path.join(A, 'workdrive-rules'));
 
 const say = (line) => process.stdout.write(line + '\n');
 const lines = readline.createInterface({ input: process.stdin });
@@ -28,12 +33,17 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
   const server = http.createServer((req, res) => app(req, res));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port;
-  const w = await world({ env: { ...ENV, LAB_ORIGIN: base, LAB_PERMIT_KEY: KEY } });
+  const z = await fakeZoho({ idPrefix: 'FILEID' });
+  const fetch = (url, o) => { const to = z.rewrite(url); return globalThis.fetch(to.url, { ...o, headers: { ...(o && o.headers), ...to.headers } }); };
+  const env = { ...ENV, LAB_ORIGIN: base, LAB_PERMIT_KEY: KEY, ZOHO_CLIENT_ID: 'client-id', ZOHO_CLIENT_SECRET: 'client-secret' };
+  const w = await world({ env, app: { fetch, uploadSend: makeHttp({ rewrite: z.rewrite, headStart: 20 }), uploadBig: 2 * CHUNK } });
   Object.defineProperty(w.clock, 'now', { get: () => Date.now() }); // the agent signs with the real time
   w.published.version = process.env.LAB_NEWEST;
   app = w.made.handler;
   const place = await lab(w, 'Northside Lab');
-  (w.fake.data.WorkDriveLink ||= []).push({ ROWID: 'wd1', user_id: PEOPLE.ada, email: emailOf('ada') });
+  (w.fake.data.WorkDriveLink ||= []).push({ ROWID: 'wd1', user_id: PEOPLE.ada, dc: 'in', zuid: 'z1', refresh_token: WR.encryptToken('MAIN-RT', env), email: emailOf('ada'), created: 1 });
+  (w.fake.data.LabUploadPermission ||= []).push({ ROWID: 'up1', user_id: PEOPLE.ada, dc: 'in', zuid: 'z1', refresh_token: WR.encryptToken('NARROW-RT', env), created: 2 });
+  say('ZOHO ' + z.base);
   say('PORT ' + server.address().port);
 
   const code = await expect('CODE');
@@ -169,6 +179,12 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await b.close();
   }
   say('DONE');
+  // The agent sends the take now that the session is over.
+  await expect('UPLOADED');
+  const names = [...z.files.values()].filter((f) => f.data && f.status === '1').map((f) => f.name);
+  const packages = (w.fake.data.LabPackage || []).filter((r) => String(r.pkg_key || '').startsWith('w-'));
+  say('ZOHOHAS ' + JSON.stringify({ names, packages: packages.map((r) => r.status || r.state) }));
   await w.close();
+  await z.close();
   process.exit(0);
 })().catch((e) => { say('FAIL ' + String(e && e.stack || e).replace(/\n/g, ' | ')); process.exit(1); });

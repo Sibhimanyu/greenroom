@@ -32,6 +32,7 @@ const over = () => err(409, 'The session has ended.', 'ended');
 const notYours = () => err(403, 'Your role in this session cannot do that.', 'role');
 const gone = () => err(409, 'That laptop is not in this session.', 'gone');
 const noWorkDrive = () => err(409, 'The host has not connected WorkDrive: recordings cannot start.', 'host_workdrive');
+const noUpload = () => err(409, 'The host has not allowed uploads to WorkDrive: recordings cannot start.', 'host_upload');
 const finishing = () => err(409, 'That laptop is being handed back: nothing new starts on it.', 'finishing');
 const notRecording = () => err(409, 'That laptop is not recording.', 'not_recording');
 const noSection = () => err(409, 'That section was removed.', 'no_section');
@@ -39,7 +40,7 @@ const notReady = () => err(503, 'Live sessions are not available yet.', 'not_rea
 
 const { num } = L;
 
-function makeLive({ auth, store, log, permits, env = process.env, clock = Date.now, deliver = null }) {
+function makeLive({ auth, store, log, permits, env = process.env, clock = Date.now, deliver = null, mayUpload = async () => true, statuses = async () => new Map() }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const link = (req, id) => (String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req)) + '/live/?id=' + id;
   const hits = new Map();          // name -> [ms]
@@ -194,9 +195,19 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
   // After the end (CR15): the starter, the last host and whoever owns a recording, unless they were removed.
   const mayKeep = (s, who) => s.crew.has(who) && (who === s.starter.email || who === s.host || takesOf(s).some((t) => t.owner.email === who));
-  const endedView = (id, s) => ({ session: id, place: s.place, lab: s.lab, name: s.name, started: s.started, ended: s.ended, reason: s.reason, takes: takesOf(s) });
+  // Where each finished recording is on its way to WorkDrive (CR40). The link to it is for its owner alone: nobody else may open it.
+  async function withUploads(req, id, s, takes, who) {
+    const map = await statuses(req, id, s.takes.filter((t) => t.started && t.ended));
+    return takes.map((t) => {
+      const u = map.get(t.take);
+      if (!u) return t;
+      const { recording, ...shown } = u;
+      return { ...t, upload: recording && t.owner.email === who ? { ...shown, recording } : shown };
+    });
+  }
+  const endedView = async (id, s, who, req) => ({ session: id, place: s.place, lab: s.lab, name: s.name, started: s.started, ended: s.ended, reason: s.reason, takes: await withUploads(req, id, s, takesOf(s), who) });
   // What somebody gets once it is over: all of it for the starter and the last host, the fact alone for the crew.
-  const afterEnd = (id, s, who) => (mayKeep(s, who) ? ok({ ended: endedView(id, s) }) : s.crew.has(who) ? ok({ ended: {} }) : notFound());
+  const afterEnd = async (id, s, who, req) => (mayKeep(s, who) ? ok({ ended: await endedView(id, s, who, req) }) : s.crew.has(who) ? ok({ ended: {} }) : notFound());
 
   // A crew member who is looking: their account is noted the first time, and that they are here.
   async function arrive(v, id, c, me, who) {
@@ -207,9 +218,11 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     await log.touch(v, id, me.userId);
   }
 
-  async function answerFull({ v, me, who, now }, id, c, since, h) {
+  async function answerFull({ v, me, who, now, req }, id, c, since, h) {
     const s = c.state;
     const state = snapshot(id, s, await log.seen(v, id), who, now);
+    const finished = takesOf(s).filter((t) => t.ended);
+    if (finished.length) state.recordings = await withUploads(req, id, s, finished, who);
     const mine = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
     return { n: s.n, h: mine, every: everyOf(s, now), now, ...(mine === h ? {} : { state }), items: messagesSince(s, since) };
   }
@@ -218,7 +231,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const c = await settle(ctx.v, id);
     const s = c.state;
     if (!s.n) return notFound();
-    if (s.ended) return afterEnd(id, s, ctx.who);
+    if (s.ended) return afterEnd(id, s, ctx.who, ctx.req);
     if (s.crew.has(ctx.who)) {
       await arrive(ctx.v, id, c, ctx.me, ctx.who);
       return ok(await answerFull(ctx, id, c, 0, ''));
@@ -234,7 +247,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const c = await settle(v, id);
     const s = c.state;
     if (!s.n) return notFound();
-    if (s.ended) return afterEnd(id, s, who);
+    if (s.ended) return afterEnd(id, s, who, ctx.req);
     if (!s.crew.has(who)) return notFound();
     await arrive(v, id, c, me, who);
     const since = Number(query.since);
@@ -276,7 +289,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const health = C.readHealth(laptop.health);
     return health && health.live === 1 ? '' : 'old_agent';
   };
-  async function startable({ v, me, who, query, now }) {
+  async function startable({ v, me, who, query, now, req: ctxReq }) {
     const place = await v.place(query.place);
     if (!place) return notFound();
     const may = await rights(v, place, { user: me.userId, email: who });
@@ -287,7 +300,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, until: may(l.laptop).until };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
-    return ok({ laptops, workdrive: await hasWorkDrive(v, me.userId) });
+    const workdrive = await hasWorkDrive(v, me.userId);
+    return ok({ laptops, workdrive, uploads: workdrive && !!(await mayUpload(me.userId, ctxReq)) });
   }
 
   async function start(ctx) {
@@ -513,6 +527,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         // The server's own idea of the host, at this number of the log: never anything the page sent.
         const host = s.crew.get(s.host) || {};
         if (!await hasWorkDrive(ctx.v, host.user)) return { answer: noWorkDrive() };
+        // And they are uploaded with the host's create-only permission (CR40).
+        if (!await mayUpload(host.user, ctx.req)) return { answer: noUpload() };
         return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name }, ...(camera === false ? { camera } : {}) } };
       }, { sweep: on }));
     },
@@ -732,6 +748,15 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return full ? { status: full.status, ...full.body } : null;
   }
 
+  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks(take, seconds)} | null.
+  async function takeFor(v, id, laptop, take) {
+    const s = (await log.refresh(v, id, { fresh: true })).state;
+    const found = s.n ? F.takeOf(s, laptop, take) : null;
+    if (!found || !found.started) return null;
+    const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
+    return { name: s.name, take: found, tasks };
+  }
+
   // ---- what the rest of labs tells the sessions. Each acts at once; the sweep would find the same a little later.
   async function holds(v, place, laptop, { fresh = false } = {}) {
     const id = (await log.held(v, place, { fresh })).get(laptop);
@@ -812,7 +837,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

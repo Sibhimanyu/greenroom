@@ -43,6 +43,8 @@ pub const DID_PATH: &str = "/api/labs/agent/did";
 /// Live web sessions (`server/lab/API-live.md`).
 pub const LIVE_PATH: &str = "/api/labs/agent/live";
 pub const SIGNAL_PATH: &str = "/api/labs/agent/signal";
+/// A recording on its way to WorkDrive (`upload.rs`).
+pub const UPLOAD_PATH: &str = "/api/labs/agent/upload";
 /// This build can run them: WebRTC is built for macOS and Windows.
 const CAN_LIVE: bool = cfg!(any(target_os = "macos", windows));
 
@@ -53,6 +55,8 @@ const ANSWER_CAP: usize = 8 * 1024;
 const LIVE_ANSWER_CAP: usize = 64 * 1024;
 const CONNECT_SECS: &str = "10";
 const TOTAL_SECS: &str = "15";
+/// An upload call: the server does its WorkDrive calls before it answers.
+const UPLOAD_SECS: &str = "120";
 /// A code is good for this long.
 pub const CODE_LIFE: Duration = Duration::from_secs(10 * 60);
 const HERE_EVERY: Duration = Duration::from_secs(60);
@@ -155,7 +159,7 @@ pub fn debug_server(raw: &str) -> Option<String> {
 }
 
 /// The system's curl (the one `update` uses too).
-fn curl() -> String {
+pub(crate) fn curl() -> String {
     #[cfg(windows)]
     return crate::win::system32("curl.exe");
     #[cfg(not(windows))]
@@ -192,7 +196,7 @@ fn reg_value(text: &str, name: &str) -> Option<String> {
 }
 
 /// A value in a curl config file, quoted.
-fn quoted(value: &str) -> String {
+pub(crate) fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
 }
 
@@ -204,7 +208,7 @@ fn curl_command(url: &str, headers: &[(&str, &str)], body: &str, cap: usize) -> 
     let max = cap.to_string();
     let mut c = Command::new(
         &curl(),
-        &["-q", "-s", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", CONNECT_SECS, "--max-time", TOTAL_SECS, "--max-filesize", &max, "--write-out", r"\n%{http_code}", "--config", "-"],
+        &["-q", "-s", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", CONNECT_SECS, "--max-time", if url.ends_with(UPLOAD_PATH) { UPLOAD_SECS } else { TOTAL_SECS }, "--max-filesize", &max, "--write-out", r"\n%{http_code}", "--config", "-"],
     );
     let mut config = format!("url = {}\nrequest = \"POST\"\n", quoted(url));
     if local {
@@ -224,6 +228,8 @@ fn curl_command(url: &str, headers: &[(&str, &str)], body: &str, cap: usize) -> 
 pub struct LabClient {
     server: String,
     runner: Mutex<Box<dyn CommandRunner>>,
+    /// Upload calls take long: their own runner, so that nothing else waits. None: a test's one runner does both.
+    long: Option<Mutex<Box<dyn CommandRunner>>>,
     here_every: Duration,
 }
 
@@ -235,19 +241,19 @@ impl std::fmt::Debug for LabClient {
 
 impl LabClient {
     pub fn system() -> LabClient {
-        LabClient { server: SERVER.into(), runner: Mutex::new(Box::new(SystemRunner)), here_every: HERE_EVERY }
+        LabClient { server: SERVER.into(), runner: Mutex::new(Box::new(SystemRunner)), long: Some(Mutex::new(Box::new(SystemRunner))), here_every: HERE_EVERY }
     }
 
     /// Tests only: a stand-in for curl.
     #[cfg(debug_assertions)]
     pub fn for_tests(server: &str, runner: Box<dyn CommandRunner>, here_every: Duration) -> LabClient {
-        LabClient { server: server.into(), runner: Mutex::new(runner), here_every }
+        LabClient { server: server.into(), runner: Mutex::new(runner), long: None, here_every }
     }
 
     /// The status and body, or nothing when the server was not reached (or said too much).
     fn post(&self, server: &str, key: &LabKey, path: &str, body: &str) -> Option<(u16, String)> {
         // Only the live poll may be answered at length.
-        let cap = if path == LIVE_PATH { LIVE_ANSWER_CAP } else { ANSWER_CAP };
+        let cap = if path == LIVE_PATH || path == UPLOAD_PATH { LIVE_ANSWER_CAP } else { ANSWER_CAP };
         let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
         let mut nonce = [0u8; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -256,7 +262,8 @@ impl LabClient {
         let time = time.to_string();
         let headers = [("content-type", "application/json"), ("x-lab-time", time.as_str()), ("x-lab-nonce", nonce.as_str()), ("x-lab-signature", signature.as_str())];
         let command = curl_command(&format!("{server}{path}"), &headers, body, cap);
-        let out = self.runner.lock().ok()?.run(&command).ok()?;
+        let runner = self.long.as_ref().filter(|_| path == UPLOAD_PATH).unwrap_or(&self.runner);
+        let out = runner.lock().ok()?.run(&command).ok()?;
         if !out.success {
             return None;
         }
@@ -611,6 +618,19 @@ impl LabService {
             }
             _ => Live::Failed,
         }
+    }
+
+    /// One call of a recording's upload: the status and body, or nothing when the server was not reached. `laptop`:
+    /// who this computer was when the recording was made.
+    pub fn upload(&self, laptop: &str, mut body: Value) -> Option<(u16, Value)> {
+        let m = self.membership().filter(|m| m.laptop == laptop)?;
+        let server = self.server_for(m.server.as_deref());
+        if server == PLACEHOLDER_SERVER {
+            return None;
+        }
+        body["laptop"] = json!(m.laptop);
+        let (status, answer) = self.client.post(&server, &self.key, UPLOAD_PATH, &body.to_string())?;
+        Some((status, serde_json::from_str(&answer).ok()?))
     }
 
     /// One signal to a browser. False when the server did not take it.

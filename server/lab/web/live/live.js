@@ -68,8 +68,14 @@
       render();
     }
 
+    // The button that asks Zoho, for the host who has not yet allowed uploads (CR40).
+    function askUploads(opener) {
+      U.confirm({ title: "Allow uploads to your WorkDrive?", words: ["Each laptop sends its recordings straight to your WorkDrive.", "Zoho asks you to let them add files there. They cannot see your files."], yes: "Allow uploads", cls: "primary", opener,
+        run: () => P.allowUploads(me, "/live/", true) });
+    }
     async function send(path, data) {
       const r = await U.call(me, api + path, "POST", data);
+      if (r.status !== 200 && r.body && r.body.code === "host_upload" && snap.host.email === snap.you.email) { askUploads(); return ""; }
       if (r.status !== 200) { poller.now(); return U.why(r, "That didn’t work. Try again."); }
       poller.now();
       return "";
@@ -288,20 +294,42 @@
     function finish(heading, words) { stopEverything(); message(heading, words, U.link("Back to Today", "/", "primary")); }
     function gone() { finish(leaving ? "You left the session" : "You are no longer in this session", leaving ? "" : "You were removed from its crew. Ask the host if that was a mistake."); }
 
+    // Each recording with where it is: a line, and its link or button.
+    function uploadWords(t) {
+      const u = R.upload(t, me.email);
+      return [el("span", { class: u.bad ? "lv-up bad" : "lv-up" }, u.words),
+        u.link ? U.link("Open recording", u.link, "white small") : null,
+        u.allow ? P.btn("Allow uploads", "white small", "allow" + t.take, (b) => askUploads(b)) : null];
+    }
     function showEnded(ended) {
       stopEverything();
       if (!ended.session) return message("The session has ended", "The crew no longer has access.", U.link("Done", "/", "primary"));
       const when = R.timeOfDay(ended.started) + " to " + R.timeOfDay(ended.ended);
       const day = new Date(ended.started).toDateString() === new Date().toDateString() ? "today" : new Date(ended.started).toLocaleDateString(undefined, { day: "numeric", month: "short" });
       const takes = ended.takes || [];
+      const list = el("ul", { class: "lv-takes" });
+      const drawTakes = (all) => P.patch(list, JSON.stringify(all.map((t) => t.upload)), () => all.map((t) => el("li", null, el("span", { class: "lv-thumb" }, Sh.icon("film")),
+        el("div", { class: "lv-take" }, U.named(t.tester + " · " + t.laptopName, [R.clock((t.ended - t.started) / 1000), t.owner.email === me.email ? "" : "goes to " + R.first(t.owner)].filter(Boolean).join(" · "))),
+        ...uploadWords(t))));
+      drawTakes(takes);
+      // Asked again while any is still on its way.
+      const unfinished = (all) => all.some((t) => !t.upload || t.upload.state !== "done");
+      const again = () => setTimeout(async () => {
+        if (!list.isConnected) return;
+        if (document.hidden) return again();
+        const r = await U.api(api, "GET");
+        const all = r.status === 200 && r.body && r.body.ended && r.body.ended.takes;
+        if (all) drawTakes(all);
+        if (!all || unfinished(all)) again();
+      }, 5000);
       page(el("div", { class: "lv-endhead" }, el("div", null, el("h1", null, "Session ended"),
           el("p", { class: "lb-muted" }, ended.name + ", " + day + " " + when + ". The crew no longer has access.")), U.link("Done", "/", "primary")),
         R.endedWhy(ended.reason) ? el("p", { class: "lb-muted" }, R.endedWhy(ended.reason)) : null,
-        takes.length ? el("ul", { class: "lv-takes" }, ...takes.map((t) => el("li", null, el("span", { class: "lv-thumb" }, Sh.icon("film")),
-          U.named(t.tester + " · " + t.laptopName, [R.clock((t.ended - t.started) / 1000), t.owner.email === me.email ? "" : "goes to " + R.first(t.owner)].filter(Boolean).join(" · "))))) : null,
-        takes.length ? el("p", { class: "lb-sub" }, "Each recording is saved on its laptop. It is not in WorkDrive yet.") : el("p", { class: "lb-muted" }, "Nothing was recorded."));
+        takes.length ? list : null,
+        takes.length ? el("p", { class: "lb-sub" }, "Each laptop keeps its recording until it is in WorkDrive. Leave the laptops on and connected.") : el("p", { class: "lb-muted" }, "Nothing was recorded."));
       document.getElementById("content").classList.add("lv-ended");
       ctx.setTitle("Session ended");
+      if (takes.length && unfinished(takes)) again();
     }
 
     // ---- someone with the link who is not crew (10c)
@@ -607,7 +635,8 @@
       });
       for (const which of [...tiles.keys()]) if (!lap(which)) tiles.delete(which);
       const left = (snap.left || []).map((x) => el("p", { class: "lb-sub lv-left" }, R.leftWords(x) + "."));
-      const key = JSON.stringify([snap.laptops.map((l) => l.laptop), snap.left]);
+      for (const t of snap.recordings || []) left.push(el("p", { class: "lb-sub lv-left" }, t.tester + " · " + t.laptopName + ": ", ...uploadWords(t)));
+      const key = JSON.stringify([snap.laptops.map((l) => l.laptop), snap.left, snap.recordings]);
       if (view.railKey !== key) { view.railKey = key; view.rail.replaceChildren(...want, ...left); }
     }
 
@@ -808,6 +837,16 @@
     if (nav) nav.hidden = !ctx.labs.some(window.LabRules.usable);
     const q = new URLSearchParams(location.search), id = q.get("id");
     if (id) return session(ctx, id);
+    // Back from Zoho's page (upload-permission.js).
+    const allow = q.get("allow");
+    if (allow) {
+      q.delete("allow");
+      history.replaceState(null, "", "/live/" + (q.toString() ? "?" + q : ""));
+      if (allow === "finish") {
+        const r = await U.call(ctx.me, "/upload-permission/finish", "POST", {});
+        Sh.toast(r.status === 200 ? "Uploads allowed." : U.why(r, "That didn’t work. Press Allow uploads again."), r.status !== 200);
+      } else Sh.toast(allow === "declined" ? "Uploads were not allowed." : allow === "blocked" ? "Your Zoho admin blocks this. Ask them to allow Greenroom Lab." : "That didn’t work. Press Allow uploads again.", true);
+    }
     window.LiveStart(ctx, q.get("place") || "", (made, mail) => {
       history.pushState(null, "", "/live/?id=" + encodeURIComponent(made));
       window.addEventListener("popstate", () => location.reload());

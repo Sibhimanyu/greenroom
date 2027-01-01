@@ -1,5 +1,5 @@
 'use strict';
-// The upload trial's routes (lab-app.js mounts them only with LAB_UPLOAD_TRIAL=1), and the consent's beside them.
+// The upload trial's routes (lab-app.js mounts them only with LAB_UPLOAD_TRIAL=1). The consent beside them is upload-permission.js's.
 //   GET  /api/labs/upload-trial          -> {configured, connected, allowed, busy, running, results}
 //   POST /api/labs/upload-trial/run {wait?}, /stop
 // Signed in on the web, of the allowed domains. One run at a time, in this process, in the background: the page asks how it goes (and so
@@ -15,10 +15,10 @@ const { mayUseLabs, labDomains } = require('./lab-who');
 const { isProduction } = require('./environment');
 
 const err = (status, error, code) => ({ status, body: { error, code } });
-const PERMISSION = R.BASE + '/', TRIAL = '/api/labs/upload-trial';
+const TRIAL = '/api/labs/upload-trial';
 
-function makeUploadTrial({ auth, libFor, workdrive, env = process.env, clock = Date.now, send = makeHttp(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), unit, waitMs }) {
-  const permission = makeUploadPermission({ auth, libFor, env, clock, send });
+function makeUploadTrial({ auth, libFor, workdrive, env = process.env, clock = Date.now, send = makeHttp(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), unit, waitMs, permission: shared = null }) {
+  const permission = shared || makeUploadPermission({ auth, libFor, env, clock, send, trial: true });
   const results = new Map();   // userId -> {startedAt, endedAt, rows, verdict}
   let current = null;          // {userId, req, stop}
 
@@ -54,15 +54,12 @@ function makeUploadTrial({ auth, libFor, workdrive, env = process.env, clock = D
 
   async function route({ method, path, req, query, body }) {
     const headers = req.headers || {};
-    const consent = path.startsWith(PERMISSION) ? path.slice(PERMISSION.length) : '';
-    if (consent === 'callback') return permission.handle({ route: consent, method, req, query });
     const me = await auth.userFor(req);
     if (!me) return err(401, 'Sign in first.', 'signed_out');
     if (me.deviceId) return err(403, 'Open this in a browser.', 'forbidden');
     if (!mayUseLabs(me.email, labDomains(env.LAB_EMAIL_DOMAINS))) return err(403, 'This account cannot use Greenroom Lab.', 'labs_domain');
     if (method !== 'GET' && !fromOurPage(headers)) return err(403, 'forbidden', 'forbidden');
     if (current && current.userId === me.userId) current.req = req;
-    if (consent) return permission.handle({ route: consent, method, me, req, body });
     if (method === 'GET' && path === TRIAL) {
       const running = !!current && current.userId === me.userId;
       const configured = !!(WR.readConfig(env, { production: isProduction(req) }).configured && R.originOf(env));
@@ -82,7 +79,7 @@ function makeUploadTrial({ auth, libFor, workdrive, env = process.env, clock = D
     return err(404, 'not found', 'not_found');
   }
 
-  const mine = (path) => path === TRIAL || path.startsWith(TRIAL + '/') || path.startsWith(PERMISSION);
+  const mine = (path) => path === TRIAL || path.startsWith(TRIAL + '/');
   return { mine, route, permission, idle: async () => { if (current) await current.done; } };
 }
 

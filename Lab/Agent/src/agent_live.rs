@@ -422,8 +422,12 @@ impl Live {
                 let name = Some(s.tester.clone()).filter(|t| !t.is_empty());
                 let request = StartRequest { session: session.clone(), take: u32::try_from(take).unwrap_or(0), name, want };
                 let calibration = s.calibration.clone();
+                // Marked before it starts: whatever happens from here, this take is one to upload (`upload.rs`).
+                let (root, laptop, number) = (shared.cfg.state.recordings_dir(), s.laptop.clone(), request.take);
                 aside(&self.done, move || {
+                    crate::upload::mark(&root, &session, number, &laptop);
                     let result = shared.record(Record::Start(request)).map(|_| ()).map_err(|why| {
+                        crate::upload::unmark(&root, &session, number);
                         log(format!("live: take {take} did not start"));
                         problem(&shared, &why)
                     });

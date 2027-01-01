@@ -50,7 +50,7 @@ import XCTest
         var desk = RoomIslandDesk()
         desk.take(model, at: 0)
         XCTAssertEqual(desk.card?.title, words)
-        desk.answered(desk.card?.key ?? "")
+        XCTAssertNil(desk.close(desk.card?.key ?? "", at: 0))
         desk.take(model, at: 1)
         XCTAssertNil(desk.card, "put away")
     }

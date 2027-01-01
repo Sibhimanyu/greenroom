@@ -40,4 +40,21 @@ final class RoomsIslandTests: XCTestCase {
         toast.hasAction = true
         XCTAssertEqual(RoomsIslandWords.from(.toast(toast))?.choices.map(\.press), [.open(toast.id)])
     }
+
+    func testOnlyACardWithACloseHasAnX() {
+        var card = IslandCard(key: "k", title: "Recording paused", symbol: "pause")
+        let bare = RoomsIslandWords.from(.room(card))
+        XCTAssertNil(bare?.close)
+        card.close = .putAway
+        let words = RoomsIslandWords.from(.room(card))
+        XCTAssertEqual(words?.close, .room(.close))
+    }
+
+    func testAnXHasItsOwnSettleThoughTheButtonsAreTheSame() {
+        var steady = IslandSteadyButtons()
+        steady.see(IslandCard(key: "a", title: "", symbol: "", close: .putAway), at: 0)
+        XCTAssertTrue(steady.takes(at: 1))
+        steady.see(IslandCard(key: "b", title: "", symbol: "", close: .putAway), at: 1)
+        XCTAssertFalse(steady.takes(at: 1.1))
+    }
 }

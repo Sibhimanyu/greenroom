@@ -150,7 +150,6 @@ enum RoomPickRules {
 
     // MARK: Words
 
-    static let notMade = "The link couldn\u{2019}t be made. Try again."
     static let notSent = "The message couldn\u{2019}t be sent. The link is copied, so you can send it another way."
 
     private static func a(_ role: RoomRole) -> String { role == .operatorRole ? "an Operator" : "a Moderator" }

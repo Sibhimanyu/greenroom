@@ -80,9 +80,10 @@ test('mail scope set, blocked marker and the link state', () => {
   assert.equal(R.mailStateOf(R.SCOPES), 'off');
   assert.equal(R.hasMailScopes(R.scopesFor(false, true)), false);
   assert.equal(R.connectMark({ scopes: R.scopesFor(false, true) }), R.NOMAIL_MARK);
-  assert.equal(R.connectMark({ scopes: R.SCOPES }), '');
-  assert.equal(R.connectMark(null), '');
+  assert.equal(R.connectMark({ scopes: R.SCOPES }), R.MAIL_MARK);
+  assert.equal(R.connectMark(null), R.MAIL_MARK);
   assert.equal(R.connectMark(null, true), R.MAIL_MARK);
+  assert.equal(R.connectMark({ scopes: R.scopesFor(false, true) }, true), R.MAIL_MARK);
   assert.equal(R.connectMark({ scopes: R.scopesFor(true) }), R.MAIL_MARK);
 });
 test('refused-scope detection and the single retry', () => {

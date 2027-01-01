@@ -72,7 +72,7 @@ import XCTest
 
     func testTheNoteIsOnTheIslandBehindOnlyWhatIsUrgent() {
         let first = model().helperNotes[0]
-        XCTAssertEqual(RoomIslandRules.standing(model()).first?.buttons.map(\.press), [.helperOK(first.id)])
+        XCTAssertEqual(RoomIslandRules.standing(model()).first?.close, .run(.helperOK(first.id)))
         XCTAssertEqual(RoomIslandRules.standing(model { $0.toast = RoomToast(text: "Link copied", button: "OK") }).first?.title, first.line)
         let urgent = RoomProblem(kind: .stillHeard, text: "Guests may still hear you.", button: "OK")
         XCTAssertTrue(urgent.isUrgent)

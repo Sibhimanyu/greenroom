@@ -858,9 +858,9 @@ test('I12 which line sits under the invite and share forms (mailNotice), and the
   assert.equal(R.mailNotice(null), null);
   assert.equal(R.mailNotice({ configured: false }), null);
   assert.equal(R.mailNotice({ configured: true, connected: true, mailState: 'on' }), null);
-  const ask = { text: 'Send from your own address?', action: 'Allow Zoho Mail', href: '/api/workdrive/connect?mail=1' };
+  const ask = { text: 'Send from your own address?', action: 'Connect WorkDrive', href: '/api/workdrive/connect?mail=1' };
   assert.deepEqual(R.mailNotice({ configured: true, connected: false }), ask);
-  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'off' }), ask);
+  assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'off' }), { ...ask, action: 'Connect WorkDrive again' });
   assert.deepEqual(R.mailNotice({ configured: true, connected: true, mailState: 'blocked', mailFrom: 'invites@gr.org' }), { text: 'Your organization doesn\u2019t allow Greenroom to send from your mail. Sharing works; invites come from invites@gr.org.', action: '', href: '', note: '' });
   assert.equal(R.resendLabel('on', 'Resend'), 'Resend from my address'); assert.equal(R.resendLabel('off', 'Resend'), 'Resend');
   assert.equal(R.deliveryLine({ mail: 'sent_fallback', via: 'hi@gr.org' }, 'on').action, 'resend');

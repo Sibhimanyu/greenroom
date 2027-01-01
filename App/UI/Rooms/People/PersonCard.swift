@@ -23,7 +23,7 @@ struct PersonCard: View {
                 .padding(.bottom, RoomsSpace.x3)
             VStack(spacing: RoomsSpace.x2) {
                 // Someone still joining has no role to change yet.
-                if person.helperRole != nil && !person.isAway && person.place != RoomHelperCodeRules.joining {
+                if showsOperator {
                     operatorRow
                         .padding(.horizontal, 14)
                         .frame(minHeight: 56)
@@ -34,14 +34,37 @@ struct PersonCard: View {
                         .padding(.vertical, RoomsSpace.x2)
                 }
                 ForEach(Array(person.cardEntries.enumerated()), id: \.offset) { _, entry in
-                    QuietButton(person.cardTitle(entry), size: .big, fillsWidth: true) {
-                        actions.personMenu(person.id, entry)
+                    if let sign = person.wait(for: entry) {
+                        // Where its button was; the other role\u{2019}s button waits with it.
+                        if RoomWaitKind(entry) == sign.kind {
+                            RoomBusyPill(sign, idle: person.cardTitle(entry), size: .big, fillsWidth: true)
+                        }
+                    } else {
+                        QuietButton(person.cardTitle(entry), size: .big, fillsWidth: true) {
+                            actions.personMenu(person.id, entry)
+                        }
                     }
                 }
+                // One whose button is no longer among them.
+                ForEach(Array(unplaced.enumerated()), id: \.offset) { _, sign in
+                    RoomBusyPill(sign, size: .big, fillsWidth: true)
+                }
+                if let problem = person.problem { RoomDoorProblem(problem) }
             }
         } footer: {
             EmptyView()
         }
+    }
+
+    /// Waits the switch or a button above does not show.
+    private var unplaced: [RoomWaitSign] {
+        person.waits.filter { sign in
+            !(sign.kind.group == .role && showsOperator) && !person.cardEntries.contains { RoomWaitKind($0) == sign.kind }
+        }
+    }
+
+    private var showsOperator: Bool {
+        person.helperRole != nil && !person.isAway && person.place != RoomHelperCodeRules.joining
     }
 
     private func soundRows(_ sound: RoomPersonSound) -> some View {
@@ -61,7 +84,9 @@ struct PersonCard: View {
 
     /// With both places taken there is no switch to press, only why.
     @ViewBuilder private var operatorRow: some View {
-        if let why = person.runTaken {
+        if let sign = person.waits.first(where: { $0.kind.group == .role }) {
+            RoomBusyPill(sign, idle: "Operator", size: .big, fillsWidth: true)
+        } else if let why = person.runTaken {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Operator").font(.rooms(.body, .semibold))
                 Text(why).font(.rooms(.small)).foregroundStyle(Brand.muted)

@@ -364,6 +364,7 @@ private final class People: Taken, StagePictureSink {}
         world.program.removeSink(world.people)
         world.settle()
         XCTAssertNil(RoomScreenBox.shared.tile)
+        for _ in 0..<60 where !World.hasHost(World.look(world.window.newest)) { world.send(1) }
         XCTAssertTrue(World.hasHost(World.look(world.window.newest)), "your own tile is back")
         XCTAssertEqual(world.window.empty, 0, "no empty moment")
     }

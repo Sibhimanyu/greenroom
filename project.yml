@@ -285,6 +285,7 @@ targets:
       - path: App/UI/Rooms/RoomsSurface.swift
       - path: App/UI/Rooms/Store/RoomValues.swift
       - path: App/UI/Rooms/Store/RoomIslandRules.swift
+      - path: App/UI/Rooms/Store/RoomIslandDesk.swift
       - path: App/UI/Rooms/Store/RoomRememberedPhones.swift
       - path: App/UI/Rooms/Store/RoomScreenRoles.swift
       - path: App/UI/Rooms/Store/RoomDisplaysRules+Screens.swift
@@ -320,6 +321,8 @@ targets:
       - path: App/UI/Rooms/Store/RoomRecordingValues.swift
       - path: App/UI/Rooms/Store/RoomLetAll.swift
       - path: App/UI/Rooms/Store/RoomLettingIn.swift
+      - path: App/UI/Rooms/Store/RoomAsked.swift
+      - path: App/UI/Rooms/Store/RoomPressWaits.swift
       - path: App/UI/Rooms/Live/RoomStraightIn.swift
       - path: App/UI/Rooms/Store/RoomSignOut.swift
       - path: App/UI/Rooms/Store/RoomAskFirstRules.swift
@@ -511,6 +514,8 @@ targets:
       - path: App/UI/Rooms/Live/RoomEntrance.swift
       - path: App/UI/Rooms/Live/RoomEntrance+StraightIn.swift
       - path: App/UI/Rooms/Live/RoomEntrance+LettingIn.swift
+      - path: App/UI/Rooms/Live/RoomEntrance+Waits.swift
+      - path: App/UI/Rooms/Live/RoomEntrance+Roles.swift
       - path: App/UI/Rooms/Live/RoomEntrance+Security.swift
       - path: App/UI/Rooms/Live/RoomEntranceEngine.swift
       - path: App/UI/Rooms/Live/RoomLaptops.swift

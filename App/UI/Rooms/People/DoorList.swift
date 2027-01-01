@@ -110,24 +110,52 @@ struct RoomKnockRow: View {
 /// Where "Let in" was, until they are in: a spinner and no button, so nothing can be pressed twice.
 struct RoomLettingInPill: View {
     let name: String
+
+    var body: some View { RoomBusyPill(words: RoomLettingIn.button, spoken: RoomLettingIn.spoken(name)) }
+}
+
+/// A button that was pressed and waits for its answer. It looks pressed at once, as `idle`; the spinner and the
+/// words come only with `spinner`, so a quick answer flashes nothing.
+struct RoomBusyPill: View {
+    let words: String
+    let spoken: String
+    var spinner = true
+    var idle = ""
+    var size = RoomsButtonSize.small
+    var fillsWidth = false
     @Environment(\.roomsOnCard) private var onCard
 
     var body: some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text(RoomLettingIn.button).font(.rooms(RoomsButtonSize.small.text, .semibold))
+        ZStack {
+            if spinner {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(words)
+                }
+            } else {
+                Text(idle.isEmpty ? words : idle).opacity(0.5)
+            }
         }
+        .font(.rooms(size.text, .semibold))
+        .lineLimit(1)
         .foregroundStyle(Brand.muted)
-        .padding(.horizontal, RoomsButtonSize.small.padding)
-        .frame(minHeight: RoomsButtonSize.small.height)
+        .padding(.horizontal, size.padding)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: size.height)
         .background(onCard ? Brand.surface : Brand.quiet, in: Capsule())
-        .fixedSize()
+        .fixedSize(horizontal: !fillsWidth, vertical: true)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(RoomLettingIn.spoken(name))
+        .accessibilityLabel(spoken)
     }
 }
 
-/// Why "Let in" did not work, under the name it was for.
+extension RoomBusyPill {
+    init(_ sign: RoomWaitSign, idle: String = "", size: RoomsButtonSize = .small, fillsWidth: Bool = false) {
+        self.init(words: sign.words, spoken: sign.spoken, spinner: sign.spinner, idle: idle, size: size,
+                  fillsWidth: fillsWidth)
+    }
+}
+
+/// Why a press did not work, under the name it was for.
 struct RoomDoorProblem: View {
     let words: String
     init(_ words: String) { self.words = words }

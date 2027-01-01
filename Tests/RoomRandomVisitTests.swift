@@ -330,6 +330,7 @@ private struct Dice {
         visit.state.door = door
         entrance.lettingIn(&model)
         finish(&model)
+        entrance.waits(&model)
         return (model, facts)
     }
 
@@ -650,7 +651,7 @@ private struct Dice {
             story.append("\(allow ? "let in" : "turn away") \(knock.id)")
             if allow { actions.letIn(knock.id) } else { actions.turnAway(knock.id) }
             // Already on their way in: a second press asks nothing.
-            if allow && knock.lettingIn { return only([]) }
+            if allow && knock.lettingIn || knock.turningAway != nil { return only([]) }
             switch RoomDoor.way(knock.id) {
             case (.call, let key)?: return only(["\(allow ? "admit" : "turn away") \(key)"])
             case (.laptop, let key)?: return only(["\(allow ? "allow" : "decline") \(key)"])
@@ -681,6 +682,8 @@ private struct Dice {
             actions.personMenu(person.id, entry)
             let kind = person.id.split(separator: ":").first.map(String.init) ?? ""
             let key = String(person.id.dropFirst(kind.count + 1))
+            // Still waiting for the same press: nothing is asked again.
+            if person.wait(for: entry) != nil { return only([]) }
             switch (kind, entry) {
             case ("zoom", .mute): return only(["mute \(key)"])
             case ("crew", .makeOperator): return only(["role \(key) true"])

@@ -206,6 +206,7 @@ final class PersonMatteTests: XCTestCase {
         init() {
             matte = PersonMatte(label: "Camera 1", cameraID: "test", finder: finder, memory: .none,
                                 log: { [unowned self] in self.lines.append($0) })
+            matte.clock = { 0 }   // a busy Mac is no slow look
         }
         @discardableResult
         func show(_ picture: CVPixelBuffer, seconds: Double, each: ((PersonMatte.Result) -> Void)? = nil) -> PersonMatte.Result {

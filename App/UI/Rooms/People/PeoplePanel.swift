@@ -195,18 +195,23 @@ struct PeopleTab: View {
             if !model.waiting.isEmpty {
                 PanelGroup("Waiting")
                 ForEach(model.waiting) { person in
+                    VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: RoomsSpace.x2) {
                         Text(person.name).lineLimit(1).foregroundStyle(Brand.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if person.lettingIn {
                             RoomLettingInPill(name: person.name)
+                        } else if let sign = person.turningAway {
+                            RoomBusyPill(sign, idle: "Turn away")
                         } else {
                             QuietButton("Let in", size: .small, spoken: "Let \(person.name) in") { actions.letIn(person.id) }
                             QuietButton("Turn away", size: .small, spoken: "Turn \(person.name) away") { actions.turnAway(person.id) }
                         }
                     }
-                    .padding(.horizontal, 2)
                     .frame(minHeight: 40)
+                    if let problem = person.problem { RoomDoorProblem(problem).padding(.bottom, RoomsSpace.x2) }
+                    }
+                    .padding(.horizontal, 2)
                 }
             }
             if model.audienceCount > 0 {
@@ -253,7 +258,8 @@ private struct PeopleFooter: View {
             }
             // The panel\u{2019}s menu, beside what it changes or beside Mute everyone.
             HStack(spacing: RoomsSpace.x2) {
-                if model.offersMuteEveryone { muteEveryone }
+                if let sign = model.mutingEveryone { RoomBusyPill(sign, idle: "Mute everyone", fillsWidth: true) }
+                else if model.offersMuteEveryone { muteEveryone }
                 else { line(model.locked || on ? "" : RoomSetupRules.youLetIn) }
                 RoomsMenuButton(name: "More for Participants", rows: { rows }) {
                     RoomsIcon(RoomsSymbol.more).frame(width: 30, height: 36).contentShape(Rectangle())

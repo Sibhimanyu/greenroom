@@ -12,6 +12,7 @@ extension RoomEntrance {
     /// "Let in" was pressed. False while they are already being let in.
     func startLettingIn(_ knock: String, _ name: String) -> Bool {
         guard visit.state.lettingIn.begin(knock, name, now: Date()) else { return false }
+        visit.state.presses.answered(knock, .turnAway)
         // A failure still waiting to be said is over.
         if visit.state.toast?.text == RoomLetAll.said(failed: [name]) { visit.state.toast = nil }
         lookAgain(RoomLettingIn.patience + 0.05)

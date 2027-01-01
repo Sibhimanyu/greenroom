@@ -33,6 +33,8 @@ struct RoomModel: Equatable {
     var people: [RoomPerson] = []
     /// The call lets you mute its people: you host it.
     var callMutable = false
+    /// "Mute everyone" was pressed and somebody heard then is still heard.
+    var mutingEveryone: RoomWaitSign? = nil
     /// You host the people here: the room can be locked, and who may share chosen.
     var offersSecurity = false
     var locked = false, onlyYouShare = false

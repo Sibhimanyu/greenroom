@@ -148,12 +148,20 @@ struct RoomPerson: Identifiable, Equatable {
     var hand: Int? = nil
     /// Let in, and not here now: listed so they can be removed, never counted or offered anything else.
     var away: RoomPersonAway? = nil
+    /// Written by `RoomPressWaits`: what was pressed for them and is not done yet, and why the last one did not work.
+    var waits: [RoomWaitSign] = []
+    var problem: String? = nil
     var isAway: Bool { away != nil }
     var isCrew: Bool { pass == .crew }
     /// The one owner of the split: a moderator or operator, a presenter, your own phone or camera. Somebody in the
     /// room who was also given a role stays a participant.
     var tier: RoomTier { isCrew || id.hasPrefix("laptop:") || isYourDevice || isSecondCamera ? .team : .participant }
     func unavailable(_ entry: RoomPersonMenu) -> String? { entry == .makeOperator ? runTaken : nil }
+    /// The press of the same kind of thing that is still going, if there is one.
+    func wait(for entry: RoomPersonMenu) -> RoomWaitSign? {
+        let group = entry == .sendLinkAgain ? .role : RoomWaitKind(entry)?.group
+        return waits.first { $0.kind.group == group }
+    }
 
     /// An operator: may record and see to the audience screen and questions. A participant is offered both roles.
     var canRun: Bool { menu?.contains(.makeModerator) == true && menu?.contains(.makeOperator) != true }
@@ -195,8 +203,10 @@ struct RoomKnock: Identifiable, Equatable {
     var face: RoomFace? = nil
     /// Written by `RoomLettingIn`: "Let in" was pressed and they are still at the door.
     var lettingIn = false
-    /// Why the last "Let in" did not work.
+    /// Why the last "Let in" or "Turn away" did not work.
     var problem: String? = nil
+    /// Written by `RoomPressWaits`: "Turn away" was pressed and they are still at the door.
+    var turningAway: RoomWaitSign? = nil
 }
 
 extension RoomModel {

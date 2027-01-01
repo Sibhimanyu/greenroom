@@ -226,7 +226,7 @@ final class RoomPickRulesTests: XCTestCase {
         actions.personMenu("zoom:1", .makeModerator)
         await line.settle()
         XCTAssertEqual(told, [])
-        XCTAssertEqual(visit.state.toast?.text, RoomPickRules.notMade)
+        XCTAssertEqual(visit.state.toast?.text, RoomWaitKind.moderator.failed("Suresh"))
         engine.roomHelperCode?.beat()
         await line.settle()
         XCTAssertEqual(line.picked.count, 1, "not tried again by itself")

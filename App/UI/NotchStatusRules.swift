@@ -376,7 +376,7 @@ enum IslandContent: Equatable {
         case .countdown(let c): return c != .go
         case .toast(let t): return t.hasAction
         case .prompt: return true
-        case .room(let card): return !card.buttons.isEmpty || card.isLong
+        case .room(let card): return !card.buttons.isEmpty || card.isLong || card.close != nil
         }
     }
     var messageID: UUID? {

@@ -16,7 +16,9 @@ enum IslandCardPress: Equatable {
     case showLaptop, laptopNotNow, cableYes, cableNotNow, helperOK(String)
     case showSlideShow, keepWindow, showQuestions, showPeople
     case toast, toastSecond
-    case watchSaved, showInFinder(String), dismissSaved, putAway(String)
+    case watchSaved, showInFinder(String), dismissSaved
+    /// The card\u{2019}s x; `RoomIslandDesk.close` says what it runs.
+    case close
     /// The plugged-in display\u{2019}s question (by the display\u{2019}s id; `role` is `RoomScreenRole.word`).
     case displayShow(String, role: String), displayPick(String), displayNotNow(String), displayLater(String)
     case closeMirrored, seeDisplays
@@ -33,6 +35,14 @@ enum IslandTone: Equatable {
 enum IslandStill: Equatable {
     case recorded
     case share(RoomShareCard.Subject)
+}
+
+/// What the round x on a card does.
+enum IslandClose: Equatable {
+    /// The card is put away, nothing else.
+    case putAway
+    /// The card\u{2019}s own press for it.
+    case run(IslandCardPress)
 }
 
 struct IslandCard: Equatable {
@@ -67,8 +77,10 @@ struct IslandCard: Equatable {
     var urgent = false
     /// Choices of one kind: they wrap under the words, and none is the main one unless `chosen`.
     var grid = false
-    /// How long news stays; nil: until it is answered or goes by itself.
+    /// How long it is shown before it goes; nil: until it is answered or over.
     var seconds: TimeInterval? = nil
+    /// A suggestion, news or a warning: it has an x (`RoomIslandRules.closable`).
+    var close: IslandClose? = nil
     /// Run when its time is up (an "OK" line put away).
     var after: IslandCardPress? = nil
 
@@ -86,6 +98,23 @@ enum IslandText {
 struct IslandCountdownLook: Equatable {
     var layout: String
     static let words = "This will be recorded"
+}
+
+/// A card that has just changed its buttons takes no press: one meant for what stood there before does nothing.
+struct IslandSteadyButtons {
+    static let settle: TimeInterval = 0.4
+    private var presses: [IslandCardPress] = []
+    private var closes: String?
+    private var since: TimeInterval = -.infinity
+
+    mutating func see(_ card: IslandCard?, at now: TimeInterval) {
+        let shown = card?.buttons.map(\.press) ?? []
+        // The x is a press too: another card\u{2019}s is not this one\u{2019}s.
+        let closing = card?.close == nil ? nil : card?.key
+        if shown != presses || closing != closes { (presses, closes, since) = (shown, closing, now) }
+    }
+
+    func takes(at now: TimeInterval) -> Bool { now - since >= Self.settle }
 }
 
 /// Which display the island is on: where the bar is, else the room\u{2019}s window, else the main one. Never one that

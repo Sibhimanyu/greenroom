@@ -48,7 +48,12 @@ import XCTest
 
         for entry in [RoomPersonMenu.askUnmute, .stopVideo, .askVideo] { actions.personMenu("zoom:1", entry) }
         XCTAssertEqual(engine.asked, ["askUnmute 1", "stopVideo 1", "askVideo 1"])
-        XCTAssertEqual(said, ["Asked Maya to unmute", "Turned off Maya\u{2019}s camera", "Asked Maya to turn on their camera"])
+        // Turned off is said once their camera is off, not at the press.
+        XCTAssertEqual(said, ["Asked Maya to unmute", "Asked Maya to turn on their camera"])
+        var page = model
+        page.people[0].cameraOn = false
+        door.waits(&page)
+        XCTAssertEqual(said.last, "Turned off Maya\u{2019}s camera")
         engine.refusesAsks = true
         actions.personMenu("zoom:1", .askUnmute)
         XCTAssertEqual(visit.state.toast?.text, "Couldn\u{2019}t ask Maya to unmute.")

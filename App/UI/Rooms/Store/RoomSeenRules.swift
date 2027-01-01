@@ -131,6 +131,7 @@ extension RoomSeenRules {
     static func listForEveryone(_ model: RoomModel) -> RoomModel {
         var m = model
         (m.knocks, m.waiting, m.invited, m.callIsOpen, m.callMutable) = ([], [], [], false, false)
+        m.mutingEveryone = nil
         m.people = model.participants.map {
             var person = $0
             // Not how an invitation to help stands.
@@ -139,6 +140,7 @@ extension RoomSeenRules {
             }
             person.menu = nil
             person.face = nil
+            (person.waits, person.problem) = ([], nil)
             return person
         }
         return m

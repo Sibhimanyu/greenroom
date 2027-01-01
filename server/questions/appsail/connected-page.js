@@ -11,6 +11,7 @@ const csp = (policy, env) => (isOn(env) ? policy.replace("default-src 'none';", 
 const RECORDINGS = '/rooms/#recordings';
 const ACCOUNT = '/rooms/account/#connections';
 const WORKDRIVE_DONE = 'Recordings you share are kept in your own WorkDrive.';
+const MAIL_DONE = ' Invites are sent from your own address.';
 const uploadsTo = (nameEscaped) => `Recordings can now be uploaded to ${nameEscaped}.`;
 
 const escA = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -94,4 +95,4 @@ function shell(icon, title, message, ok, t, status) {
   };
 }
 
-module.exports = { isOn, csp, tail, card, shell, backLabel, uploadsTo, WORKDRIVE_DONE };
+module.exports = { isOn, csp, tail, card, shell, backLabel, uploadsTo, WORKDRIVE_DONE, MAIL_DONE };

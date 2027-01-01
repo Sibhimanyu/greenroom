@@ -20,6 +20,8 @@ enum RoomEditFixtures {
         writer.add(audio)
         XCTAssertTrue(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
+        // Read once and kept: asking the writer for it again at every picture crashed on a busy Mac (1 Jan).
+        let pool = try XCTUnwrap(pictures.pixelBufferPool)
         let frames = Int((seconds * 30).rounded()), samples = Int(seconds * rate), block = 4_800
         var frame = 0, sample = 0
         var format: CMAudioFormatDescription?
@@ -33,10 +35,10 @@ enum RoomEditFixtures {
             var moved = false
             if frame < frames, video.isReadyForMoreMediaData {
                 var buffer: CVPixelBuffer?
-                CVPixelBufferPoolCreatePixelBuffer(nil, pictures.pixelBufferPool!, &buffer)
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
                 CVPixelBufferLockBaseAddress(buffer!, [])
                 memset(CVPixelBufferGetBaseAddress(buffer!)!, isOn(Double(frame) / 30) ? 235 : 16,
-                       CVPixelBufferGetDataSize(buffer!))
+                       CVPixelBufferGetBytesPerRow(buffer!) * CVPixelBufferGetHeight(buffer!))
                 CVPixelBufferUnlockBaseAddress(buffer!, [])
                 pictures.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
                 frame += 1

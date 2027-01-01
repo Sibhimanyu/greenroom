@@ -21,10 +21,22 @@ struct PanelGroup: View {
 private struct PanelNameLines: View {
     let name: String
     let detail: String
+    /// Something pressed for them is still going; `problem`: the last press did not work.
+    var wait: RoomWaitSign? = nil
+    var problem: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(name).font(.rooms(.body, .semibold)).lineLimit(1)
-            Text(detail).font(.rooms(.small)).foregroundStyle(Brand.muted).lineLimit(1)
+            if let wait, wait.spinner {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text(wait.words).font(.rooms(.small, .semibold)).foregroundStyle(Brand.muted).lineLimit(1)
+                }
+            } else if let problem {
+                RoomDoorProblem(problem)
+            } else {
+                Text(detail).font(.rooms(.small)).foregroundStyle(Brand.muted).lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -71,7 +83,7 @@ struct PersonRow: View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
                 PersonSquare(person).accessibilityHidden(true)
-                PanelNameLines(name: person.name, detail: person.place)
+                PanelNameLines(name: person.name, detail: person.place, wait: person.waits.first, problem: person.problem)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
@@ -85,7 +97,11 @@ struct PersonRow: View {
                 if person.hasMic { device(person.micOn, on: RoomsSymbol.mic, off: RoomsSymbol.micOff) }
                 if person.hasCamera { device(person.cameraOn, on: RoomsSymbol.camera, off: RoomsSymbol.cameraOff) }
             }
+            // The press shows at once; the spinner and words follow only if it is still going.
+            .opacity(person.waits.isEmpty ? 1 : 0.4)
         }
+        // Why a press did not work takes two lines: kept off the rows above and below.
+        .padding(.vertical, person.problem == nil ? 0 : RoomsSpace.x2)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
     }
@@ -99,7 +115,7 @@ struct PersonRow: View {
     }
 
     private var spoken: String {
-        var words = [person.name, person.place]
+        var words = [person.name, person.place] + person.waits.map(\.spoken) + [person.problem].compactMap { $0 }
         if person.hand != nil { words.append("hand raised") }
         if let emoji { words.append("reacted \(emoji)") }
         if person.tier == .team && person.isSharing { words.append("sharing") }
@@ -116,7 +132,10 @@ extension RoomPerson {
     /// What can be done with them: the same rows from their line and from their face.
     func menuRows(_ actions: RoomActions) -> [RoomsMenuRow] {
         (menu ?? []).map { entry in
-            RoomsMenuRow(title: cardTitle(entry), unavailable: unavailable(entry)) { actions.personMenu(id, entry) }
+            let going = wait(for: entry)
+            return RoomsMenuRow(title: cardTitle(entry), unavailable: going?.words ?? unavailable(entry)) {
+                actions.personMenu(id, entry)
+            }
         }
     }
 }

@@ -192,7 +192,7 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
     await connectedNow(lib, userId, (got && got.email) || d.email, req);
     cache.delete(userId);
   }
-  const connectedWords = (mail) => Rooms.isOn() ? Rooms.WORKDRIVE_DONE : (mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.');
+  const connectedWords = (mail) => Rooms.isOn() ? Rooms.WORKDRIVE_DONE + (mail ? Rooms.MAIL_DONE : '') : (mail ? 'Greenroom can now save and share your sessions through your WorkDrive, and send invites from your own Zoho Mail.' : 'Greenroom can now save and share your sessions through your WorkDrive.');
   async function connectedNow(lib, userId, email, req) {
     if (!onConnected) return;
     try { await onConnected({ lib, userId: String(userId), email, req }); } catch (e) { console.error('grants after connect failed', e && e.message ? e.message : String(e)); }
@@ -304,11 +304,10 @@ function makeWorkDrive({ auth, libFor, onConnected = null, fetch = globalThis.fe
           userId = me.userId;
           who = { name: me.name, email: me.email };
         }
-        // WorkDrive is asked alone; Mail only when the person pressed "Allow Zoho Mail" (mail=1). Someone who already holds Mail keeps being asked
-        // for it, and someone remembered as refused is not asked again. The retry (nomail=1) asks WorkDrive only and saves "mail not allowed".
+        // Mail is always asked with WorkDrive; someone remembered as refused is not asked again, unless mail=1. The retry (nomail=1) asks WorkDrive only and saves "mail not allowed".
         let mark = '';
         if (query.nomail === '1') mark = R.NOMAIL_MARK;
-        else { try { mark = R.connectMark(await linkOf(libFor(req), userId), query.mail === '1'); } catch (_) { mark = query.mail === '1' ? R.MAIL_MARK : ''; } }
+        else { try { mark = R.connectMark(await linkOf(libFor(req), userId), query.mail === '1'); } catch (_) { mark = R.MAIL_MARK; } }
         const origin = R.originOf(headers, env);
         const state = R.signTicket(CR.withCtx(String(userId) + mark, { ...ctx, who }), env, clock());
         return { status: 302, redirect: R.authUrl({ clientId: c.clientId, origin, state, extra: mark === R.MAIL_MARK ? R.MAIL_SCOPES : '' }) };

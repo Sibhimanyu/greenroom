@@ -160,14 +160,14 @@ test('tokenFor gives the server-side hosts and refuses with a WdError when not c
   assert.equal(t.accessToken, 'AT1'); assert.equal(t.api, 'https://www.zohoapis.in'); assert.equal(t.upload, 'https://upload.zoho.in'); assert.equal(t.download, 'https://download.zoho.in');
 });
 
-// crew-invites.md I12 (owner decision 2026-12-20): Mail always rides with WorkDrive; Zoho refusing it retries WorkDrive only and remembers.
+// crew-invites.md I12 (owner decision 2027-01-01): Mail always rides with WorkDrive; Zoho refusing it retries WorkDrive only and remembers.
 const scopeOf = (redirect) => new URL(redirect).searchParams.get('scope');
 const stateOf = (redirect) => { const s = R.stateId(R.verifyTicket(new URL(redirect).searchParams.get('state'), ENV, 1_700_000_000_000)); return { userId: s.userId, mail: s.mail, blocked: s.blocked }; };
 const WITH_MAIL = R.SCOPES + ',' + R.MAIL_SCOPES;
-test('a plain connect asks WorkDrive only; connect?mail=1 (Allow Zoho Mail) adds the Mail scopes; a held Mail is kept; a refusal is remembered', async () => {
+test('every connect asks for WorkDrive and Mail together, one made before Mail was part of it too', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });
   const plain = await s.call(ADA, 'GET', '/api/workdrive/connect');
-  assert.equal(scopeOf(plain.redirect), R.SCOPES); assert.deepEqual(stateOf(plain.redirect), { userId: '1', mail: false, blocked: false });
+  assert.equal(scopeOf(plain.redirect), WITH_MAIL); assert.deepEqual(stateOf(plain.redirect), { userId: '1', mail: true, blocked: false });
   const mail = await s.call(ADA, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
   assert.equal(scopeOf(mail.redirect), WITH_MAIL); assert.deepEqual(stateOf(mail.redirect), { userId: '1', mail: true, blocked: false });
   const out = await s.call(null, 'GET', '/api/workdrive/connect', { query: { mail: '1' } });
@@ -176,8 +176,8 @@ test('a plain connect asks WorkDrive only; connect?mail=1 (Allow Zoho Mail) adds
   const u = new URL(post.body.url); assert.equal(u.searchParams.get('mail'), '1');
   const go = await s.call(null, 'GET', '/api/workdrive/connect', { query: { t: u.searchParams.get('t'), mail: '1' } });
   assert.equal(scopeOf(go.redirect), WITH_MAIL);
-  await s.lib.insert('WorkDriveLink', { user_id: '1', dc: 'in', refresh_token: 'x', scopes: R.scopesFor(true), created: 1, updated: 1 });
-  assert.equal(scopeOf((await s.call(ADA, 'GET', '/api/workdrive/connect')).redirect), WITH_MAIL, 'a reconnect keeps Mail');
+  await s.lib.insert('WorkDriveLink', { user_id: '1', dc: 'in', refresh_token: 'x', scopes: R.SCOPES, created: 1, updated: 1 });
+  assert.equal(scopeOf((await s.call(ADA, 'GET', '/api/workdrive/connect')).redirect), WITH_MAIL, 'connecting again adds Mail');
 });
 test('the callback saves the Mail scopes; status says on', async () => {
   const s = setup({ fetchImpl: tokenAnswer() });

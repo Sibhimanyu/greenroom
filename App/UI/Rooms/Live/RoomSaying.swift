@@ -75,7 +75,7 @@ import Foundation
         takeBack(words, after: 6)
     }
 
-    static let undoButton = "Undo"
+    static let undoButton = RoomIslandSaid.undo
     /// The one thing Undo would take back; a newer one replaces it.
     private var undoing: (words: String, run: () -> Void)?
     private var offering: (words: String, button: String, run: () -> Void)?

@@ -20,6 +20,7 @@ import SwiftUI
     private var keptOff: Set<UInt32> = []
     /// When the card up now came, so a press meant for the display before does nothing.
     private var came: (key: String, at: TimeInterval) = ("", 0)
+    private var steady = IslandSteadyButtons()
 
     private var island: NotchStatusController { .shared }
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -64,6 +65,7 @@ import SwiftUI
         desk.clear()
         told = .nothing
         came = ("", 0)
+        steady = IslandSteadyButtons()
         island.setCountdownLook(nil)
         island.showRoom(nil)
         island.model.onRoomPress = nil
@@ -103,15 +105,21 @@ import SwiftUI
     private func show() {
         let card = desk.card
         if let card, card.key != came.key { came = (card.key, Self.now) }
+        steady.see(card, at: Self.now)
         island.showRoom(card)
     }
 
     private func press(_ press: IslandCardPress, on key: String) {
+        guard steady.takes(at: Self.now) else { return }
         // Two displays are asked about one after the other: a second press meant for the first does nothing.
         if key.hasPrefix("display|"), store?.current?.audience?.ask?.at ?? 1 > 1, came.key == key,
            Self.now - came.at < 0.6 { return }
-        run(press)
-        desk.answered(key)
+        if press == .close {
+            if let own = desk.close(key, at: Self.now) { run(own) }
+        } else {
+            run(press)
+            desk.answered(key)
+        }
         show()
     }
 
@@ -155,7 +163,7 @@ import SwiftUI
         case .watchSaved: open { a.unfold(); a.watchSaved() }
         case .showInFinder(let id): a.showInFinder(id)
         case .dismissSaved: a.dismissSaved()
-        case .putAway: break   // the desk keeps it (`answered`)
+        case .close: break   // the desk says what an x runs (`press`)
         case let .displayShow(id, role): a.audience.pickDisplay(nil); a.audience.give(id, RoomScreenRole(word: role))
         case .displayPick(let id): a.audience.pickDisplay(id)
         case .displayNotNow(let id): a.audience.pickDisplay(nil); a.audience.displayNotNow(id)

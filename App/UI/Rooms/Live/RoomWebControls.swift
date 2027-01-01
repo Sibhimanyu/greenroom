@@ -227,7 +227,7 @@ enum RoomWebControls {
     private static func atTheDoor(_ m: RoomModel) -> [(knock: RoomKnock, waiting: Bool)] {
         (m.knocks.map { ($0, false) } + m.waiting.map { ($0, true) })
             // Being let in: the page has no busy button, so their row goes until it is done or has failed.
-            .filter { !$0.0.lettingIn && ($0.0.id.hasPrefix("zoom:") || $0.0.id.hasPrefix("direct:")) }
+            .filter { !$0.0.lettingIn && $0.0.turningAway == nil && ($0.0.id.hasPrefix("zoom:") || $0.0.id.hasPrefix("direct:")) }
     }
 
     /// What a row of your own gear is: the second camera, chosen whether or not its picture is there yet (your phone

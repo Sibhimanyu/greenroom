@@ -55,17 +55,18 @@
     if (i.mail === "needs_mail") return { label: "Email not sent", tone: "warn", copy: true };
     return { label: "Email not set up", tone: "warn", copy: true };
   };
-  // I12 (owner decisions 2026-12-20): Mail is asked for when it is needed. "Allow Zoho Mail" opens the Mail consent (WorkDrive's too when it is not connected yet).
+  // Connecting WorkDrive always asks for Mail too (owner decision 2027-01-01). Someone connected before that connects once more.
   R.MAIL_ALLOW_PATH = "/api/workdrive/connect?mail=1";
   R.MAIL_ASK_LINE = "Send from your own address?";
-  R.MAIL_ALLOW_LABEL = "Allow Zoho Mail";
+  R.MAIL_ALLOW_LABEL = "Connect WorkDrive";
+  R.MAIL_AGAIN_LABEL = "Connect WorkDrive again";
   // The small line under an invite or share form: what /api/workdrive/status says about the sender's own mail.
   // st = {configured, connected, mailState: "on" | "blocked" | "off", mailFrom?}. null when invites leave from their own address (or the status is unknown).
   R.mailNotice = (st) => {
     if (!st || st.configured === false) return null;
     if (st.connected && st.mailState === "on") return null;
     if (st.connected && st.mailState === "blocked") return { text: "Your organization doesn\u2019t allow Greenroom to send from your mail. Sharing works; invites come from " + (st.mailFrom || "Greenroom\u2019s address") + ".", action: "", href: "", note: st.adminNote || "" };
-    return { text: R.MAIL_ASK_LINE, action: R.MAIL_ALLOW_LABEL, href: R.MAIL_ALLOW_PATH };
+    return { text: R.MAIL_ASK_LINE, action: st.connected ? R.MAIL_AGAIN_LABEL : R.MAIL_ALLOW_LABEL, href: R.MAIL_ALLOW_PATH };
   };
   // What a resend button says: from the person's own address once they have allowed Mail.
   R.resendLabel = (mailState, fallback) => (mailState === "on" ? "Resend from my address" : fallback);

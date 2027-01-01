@@ -447,7 +447,14 @@ title bar row (`RoomElsewhereRow`, `RoomModel.takePill`).
 island only (top of the screen, out of the notch; a black pill under the menu bar without one). Not the room, the bar
 or a title pill. `Store/RoomIslandRules.swift` (pure): `RoomIslandSaid` is what stands (urgent problem, call ending,
 door, a display, a laptop, cable, a helper’s note, a problem with a button, …), `news` and `events` what passes, and
-`RoomIslandDesk` which card is up (one at a time in the whole room, by `RoomAskingQueue`; news 3 s, held while pointed at or read by VoiceOver).
+and `Store/RoomIslandDesk.swift` (`RoomIslandDesk`) which card is up (one at a time in the whole room, by `RoomAskingQueue`).
+**The x (1 Jan).** `RoomIslandRules.closable` alone says which cards have one (`IslandCard.close`): every suggestion, news
+and warning. Not one with “Not now” (one way out, not two), nor one with a `busy` button. An “OK” or “Later” button is
+dropped and the x runs its press (`.run`); else the desk only puts the card away (`.putAway`), pressing nothing. Put away
+lasts while the room holds the card (a message said again comes back, by `toastsSaid`; the door for several, when somebody
+new is there). `RoomIslandDesk.close` is the way in (`IslandCardPress.close`, drawn by `IslandCloseButton`).
+**How long** (held while pointed at; three times as long with VoiceOver): news 3 or 4 s, with a button 4 s, Undo 6 s.
+The slide show offer and “the call is on again” go after 8 s on screen, as if closed. Other questions and warnings stay.
 `Live/LiveRoomIsland.swift` feeds it from `LiveRoomStore.publish`, runs the presses through `actions` and picks the
 display (`IslandPlace`: the bar’s, else the room window’s, else main; never one the people see). Shapes and words:
 `UI/IslandCardRules.swift`, `UI/RoomsIslandView.swift`, `UI/IslandShape.swift`, `UI/NotchStatusController+Rooms.swift`
@@ -498,6 +505,15 @@ whiteboard sheet are in `App/Recording/ScreenAnnotation.swift`; `ShotDrawing.sha
   on the island a button with `busy`, and `RoomIslandRules.door` moves on to the next person). Gone from the door:
   forgotten, nothing said. Still there after 10 s, or refused: "Maya couldn't be let in. Try again." A second press,
   the key (`RoomKeys`) and Let all pass over them; the web's door list leaves them out. Tests `RoomLettingInTests`.
+- The other presses that wait (1 January, `reports/j1-B.md`): turn away, mute, stop video, remove, make or take back a
+  role, mute everyone. `Store/RoomPressWaits` owns them per person and kind (in `RoomVisitState.presses`; it and
+  `RoomLettingIn` both hold `Store/RoomAsked`): the same press does nothing again, the spinner comes after 0.3 s, it
+  ends when the room's people say so (`sync`), and after 10 s or a "no" the button is back with why.
+  `Live/RoomEntrance+Waits` begins it and, after the roles are on the page, writes `RoomPerson.waits`/`.problem`,
+  `RoomKnock.turningAway` and `RoomModel.mutingEveryone`; roles are pressed in `Live/RoomEntrance+Roles`. Drawn by
+  `RoomBusyPill` (`People/DoorList.swift`), `PersonRow`, `PersonCard`, the Participants foot and the people tiles
+  (`PeopleWindowView`). A card that changed its buttons takes no press for 0.4 s (`IslandSteadyButtons`,
+  `UI/IslandCardRules.swift`). Tests `RoomPressWaitsTests`.
 - One count of the people (night 4): `RoomModel.counted` (title bar faces, People button, People window header). A face
   in the People window has the same menu as its line (`RoomPerson.menuRows`, `RoomPeopleWindowRules.content`), and only
   in the host's own window. A recordings drive plugged in later is searched for unfinished takes

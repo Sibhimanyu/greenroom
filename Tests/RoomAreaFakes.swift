@@ -93,12 +93,12 @@ import XCTest
         return knock.hasPrefix("direct:") ? directAnswer : .notOurs
     }
     func admitToCall(_ id: UInt32) -> Bool { asked.append("admit \(id)"); return !gone.contains(id) }
-    func turnAwayFromCall(_ id: UInt32) { asked.append("turn away \(id)") }
-    func muteInCall(_ id: UInt32) { asked.append("mute \(id)") }
+    func turnAwayFromCall(_ id: UInt32) -> Bool { asked.append("turn away \(id)"); return !gone.contains(id) }
+    func muteInCall(_ id: UInt32) -> Bool { asked.append("mute \(id)"); return !gone.contains(id) }
     var refusesAsks = false
     func lowerHandInCall(_ id: UInt32) -> Bool { asked.append("lower \(id)"); return !refusesAsks }
     func askInCall(_ id: UInt32, _ entry: RoomPersonMenu) -> Bool { asked.append("\(entry) \(id)"); return !refusesAsks }
-    func removeFromCall(_ id: UInt32) { asked.append("remove \(id)") }
+    func removeFromCall(_ id: UInt32) -> Bool { asked.append("remove \(id)"); return !gone.contains(id) }
     /// Set: letting a laptop in is refused, true for no place left. `laptopLater` keeps the refusal to be said by the test.
     var laptopRefusal: Bool?
     var laptopLater: ((Bool) -> Void)?

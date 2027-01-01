@@ -108,7 +108,7 @@ import XCTest
         model.callMutable = true
         model.people = [heard("zoom:1"), heard("zoom:2")]
         actions.muteEveryone()
-        XCTAssertEqual(words, "Everyone couldn\u{2019}t be muted.")
+        XCTAssertEqual(words, "Everyone couldn\u{2019}t be muted. Try again.")
     }
 
     func testGuestsAreAddedAndTheRoomKeepsItsLink() {

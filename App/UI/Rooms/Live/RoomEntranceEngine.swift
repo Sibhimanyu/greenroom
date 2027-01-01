@@ -38,8 +38,9 @@ enum RoomKnockAnswer { case notOurs, done, needsCall }
     // The door and the people.
     func answerDirectKnock(_ knock: String, allow: Bool) -> RoomKnockAnswer
     func admitToCall(_ id: UInt32) -> Bool
-    func turnAwayFromCall(_ id: UInt32)
-    func muteInCall(_ id: UInt32)
+    /// False when the call refused; so too `muteInCall` and `removeFromCall`.
+    func turnAwayFromCall(_ id: UInt32) -> Bool
+    func muteInCall(_ id: UInt32) -> Bool
     func lowerHandInCall(_ id: UInt32) -> Bool
     /// Ask to unmute, turn off the camera, ask to turn it on; false when the call refused.
     func askInCall(_ id: UInt32, _ entry: RoomPersonMenu) -> Bool
@@ -48,7 +49,7 @@ enum RoomKnockAnswer { case notOurs, done, needsCall }
     /// Nobody new may join, or may again; false when the call refused.
     func lockCall(_ locked: Bool) -> Bool
     func chooseRoomOnlyYouShare(_ on: Bool)
-    func removeFromCall(_ id: UInt32)
+    func removeFromCall(_ id: UInt32) -> Bool
     /// `refused` hears when a presenter could not be let in: at once when all four places are taken (true), else later.
     func answerRoomLaptop(_ key: String, allow: Bool, refused: @escaping (_ full: Bool) -> Void)
     func admitRoomCrew(_ key: String, allow: Bool)

@@ -16,58 +16,36 @@ struct RoomLettingIn: Equatable {
     static let button = "Letting in\u{2026}"
     static func spoken(_ name: String) -> String { "Letting \(name) in" }
 
-    private struct Asked: Equatable {
-        var name: String
-        var since: Date
-    }
-
-    private var asked: [String: Asked] = [:]
+    private var held = RoomAsked<String, String>()
     /// It did not work for these, and they are still at the door: their button is back, with why.
-    private(set) var failed: [String: String] = [:]
+    var failed: [String: String] { held.failed }
 
-    func has(_ knock: String) -> Bool { asked[knock] != nil }
+    func has(_ knock: String) -> Bool { held.asked[knock] != nil }
 
     /// A press. False while they are already being let in: nothing is asked again.
     @discardableResult
-    mutating func begin(_ knock: String, _ name: String, now: Date) -> Bool {
-        guard asked[knock] == nil else { return false }
-        failed[knock] = nil
-        asked[knock] = Asked(name: name, since: now)
-        return true
-    }
+    mutating func begin(_ knock: String, _ name: String, now: Date) -> Bool { held.begin(knock, name, now: now) }
 
     /// Refused at once.
-    mutating func refused(_ knock: String, words: String) {
-        asked[knock] = nil
-        failed[knock] = words
-    }
+    mutating func refused(_ knock: String, words: String) { held.refused(knock, words: words) }
 
     /// "Not now" or "Turn away": what was held about them is over.
-    mutating func forget(_ knock: String) {
-        asked[knock] = nil
-        failed[knock] = nil
-    }
+    mutating func forget(_ knock: String) { held.forget(knock) }
 
     /// When somebody next runs out of time.
-    var deadline: Date? { asked.values.map { $0.since + Self.patience }.min() }
+    var deadline: Date? { held.deadline(patience: Self.patience) }
 
     /// A look at the door. Whoever has gone is forgotten, in or not: nothing is said of them. Whoever has stayed
     /// too long has failed, and is returned, once, in the order they were asked for.
     mutating func sync(present: Set<String>, now: Date) -> [(knock: String, name: String)] {
-        asked = asked.filter { present.contains($0.key) }
-        failed = failed.filter { present.contains($0.key) }
-        let late = asked.filter { now.timeIntervalSince($0.value.since) >= Self.patience }
-            .sorted { ($0.value.since, $0.key) < ($1.value.since, $1.key) }
-        for (knock, one) in late {
-            asked[knock] = nil
-            failed[knock] = RoomLetAll.said(failed: [one.name])
-        }
-        return late.map { ($0.key, $0.value.name) }
+        held.drop { knock, _ in !present.contains(knock) }
+        return held.late(after: Self.patience, now: now) { _, name in RoomLetAll.said(failed: [name]) ?? "" }
+            .map { ($0.key, $0.value) }
     }
 
     func mark(_ knocks: inout [RoomKnock]) {
         for i in knocks.indices {
-            knocks[i].lettingIn = asked[knocks[i].id] != nil
+            knocks[i].lettingIn = has(knocks[i].id)
             knocks[i].problem = failed[knocks[i].id]
         }
     }

@@ -18,12 +18,14 @@ enum RoomsIslandSize {
     static let flare: CGFloat = 11
     static let corner: CGFloat = 22
     static let row: CGFloat = 44
+    /// The x and the gap before it.
+    static let close: CGFloat = 40
 
     static func width(_ words: RoomsIslandWords, look: Bool) -> CGFloat {
         switch words.style {
         case .go: return go
         case .countdown: return look ? countdownPicture : countdown
-        case .message: return words.choices.isEmpty ? message : buttons
+        case .message: return (words.choices.isEmpty ? message : buttons) + (words.close == nil ? 0 : close)
         }
     }
 }
@@ -134,6 +136,7 @@ struct RoomsIslandView: View {
                 }
                 text(words, lines: nil).frame(maxWidth: .infinity, alignment: .leading)
                 if words.waiting { ProgressView().controlSize(.small).accessibilityHidden(true) }
+                cross(words)
             }
             // At the right where they fit in one row; else they wrap.
             ViewThatFits(in: .horizontal) {
@@ -159,6 +162,7 @@ struct RoomsIslandView: View {
             HStack(spacing: RoomsSpace.x3) {
                 mark(words)
                 text(words, lines: 2).frame(maxWidth: .infinity, alignment: .leading)
+                cross(words)
             }
             IslandFlow(spacing: RoomsSpace.x2) {
                 ForEach(Array(words.choices.enumerated()), id: \.offset) { _, choice in
@@ -172,11 +176,12 @@ struct RoomsIslandView: View {
     private func line(_ words: RoomsIslandWords) -> some View {
         ViewThatFits(in: .horizontal) {
             // One line with the buttons beside it, where all of it fits.
-            HStack(spacing: RoomsSpace.x3) {
+            HStack(spacing: 0) {
                 mark(words)
-                text(words, lines: 1).fixedSize()
-                Spacer(minLength: 0)
+                text(words, lines: 1).fixedSize().padding(.leading, RoomsSpace.x3)
+                Spacer(minLength: RoomsSpace.x3)
                 buttons(words)
+                cross(words).padding(.leading, RoomsSpace.x2)
             }
             VStack(alignment: .leading, spacing: RoomsSpace.x3) {
                 HStack(spacing: RoomsSpace.x3) {
@@ -187,6 +192,7 @@ struct RoomsIslandView: View {
                             .font(.system(size: 10, weight: .bold)).foregroundStyle(Brand.islandMuted)
                             .accessibilityHidden(true)
                     }
+                    cross(words)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { if isLong(words) { model.failureOpen.toggle() } }
@@ -256,6 +262,10 @@ struct RoomsIslandView: View {
             }
         }
         .fixedSize()
+    }
+
+    @ViewBuilder private func cross(_ words: RoomsIslandWords) -> some View {
+        if let close = words.close { IslandCloseButton(reduceMotion: model.reduceMotion) { press(close) } }
     }
 
     @ViewBuilder private func button(_ choice: RoomsIslandWords.Choice, main: Bool) -> some View {
@@ -362,6 +372,28 @@ struct IslandPressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.6 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+/// The round x on a card: a small circle, easier to hit than it looks.
+private struct IslandCloseButton: View {
+    var reduceMotion: Bool
+    var press: () -> Void
+    @State private var under = false
+
+    var body: some View {
+        Button(action: press) {
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(under ? Brand.onAct : Brand.islandMuted)
+                .frame(width: 22, height: 22)
+                .background(Brand.islandButton, in: Circle())
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(IslandPressStyle(reduceMotion: reduceMotion))
+        .onHover { under = $0 }
+        .accessibilityLabel("Close")
     }
 }
 

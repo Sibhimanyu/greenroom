@@ -43,6 +43,8 @@ struct RoomsIslandWords: Equatable {
     var stacked = false
     /// Choices of one kind: they wrap under the words.
     var grid = false
+    /// The round x; nil: the card has none.
+    var close: Press? = nil
 
     /// Nil: nothing to draw.
     static func from(_ content: IslandContent) -> RoomsIslandWords? {
@@ -82,7 +84,8 @@ struct RoomsIslandWords: Equatable {
                                                chosen: $0.chosen, busy: $0.busy, spoken: $0.spoken)
                                     },
                                     still: card.still, note: card.note, owed: card.owed,
-                                    waiting: card.waiting, stacked: card.stacked, grid: card.grid)
+                                    waiting: card.waiting, stacked: card.stacked, grid: card.grid,
+                                    close: card.close == nil ? nil : .room(.close))
         }
     }
 }

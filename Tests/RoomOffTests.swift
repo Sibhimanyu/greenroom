@@ -182,10 +182,11 @@ final class RoomOffTests: XCTestCase {
         XCTAssertTrue(look().hold)
     }
 
-    func testOKIsOnTheSharingBarWhenRecordingDidntStart() {
+    func testTheXStandsForOKWhenRecordingDidntStart() {
         var m = RoomModel(room: SavedRoom(name: "A"))
         m.problem = RoomProblem(kind: .recordFailed, text: "Recording didn\u{2019}t start.", button: "Try again", second: "OK")
-        XCTAssertEqual(RoomIslandRules.standing(m).first?.buttons.map(\.label), ["Try again", "OK"])
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.buttons.map(\.label), ["Try again"])
+        XCTAssertEqual(RoomIslandRules.standing(m).first?.close, .run(.dismissProblem))
     }
 
     func testTheHostsMuteIsFollowedAndAnUnmuteOnItsWayIsNotUndone() {

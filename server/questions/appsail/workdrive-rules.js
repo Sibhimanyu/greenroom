@@ -19,8 +19,8 @@ const ENTRY_ACCOUNTS = 'https://accounts.zoho.com';
 // The sharing scopes (grants.js shares a session folder to Can edit people, lists and removes those permissions) joined in 2026-12-19: a link
 // made before has no `scopes` containing them, so its owner connects again (grant-rules.js hasSharingScopes).
 const SCOPES = 'WorkDrive.users.READ,WorkDrive.team.READ,WorkDrive.files.ALL,WorkDrive.files.sharing.CREATE,WorkDrive.files.sharing.READ,WorkDrive.files.sharing.DELETE,ZohoFiles.files.ALL,ZohoCliq.Users.READ';
-// Owner decision 2026-12-20 (crew-invites.md I12): Mail is asked for when it is needed (an invite or share goes out without it: "Allow Zoho Mail",
-// connect?mail=1), never up front. WorkDrive connects ask WorkDrive only. When Zoho refuses because of the Mail scopes the connect is retried with WorkDrive only, and the link remembers "mail not allowed"
+// Owner decision 2027-01-01 (replaces 2026-12-20's "asked when needed"): connecting WorkDrive always asks for Mail too, so invites leave from the
+// person's own address. There is no separate Mail permission. When Zoho refuses because of the Mail scopes the connect is retried with WorkDrive only, and the link remembers "mail not allowed"
 // (MAIL_BLOCKED, a marker kept in the link's `scopes` text: no new column) so it is not asked again on every connect.
 const MAIL_SCOPES = 'ZohoMail.accounts.READ,ZohoMail.messages.CREATE';
 const MAIL_BLOCKED = 'Greenroom.mail.blocked';
@@ -42,8 +42,8 @@ const stateId = (v) => {
   if (s.endsWith(NOMAIL_MARK)) return { userId: s.slice(0, -NOMAIL_MARK.length), mail: false, blocked: true, ...ctx };
   return { userId: s, mail: false, blocked: false, ...ctx };
 };
-// How a connect asks (the state mark to sign): Mail when asked (`wantMail`) or already held; WorkDrive only ('') otherwise; 'refused before' keeps the marker.
-const connectMark = (link, wantMail = false) => (wantMail ? MAIL_MARK : link && hasMailScopes(link.scopes) ? MAIL_MARK : link && mailBlockedIn(link.scopes) ? NOMAIL_MARK : '');
+// How a connect asks (the state mark to sign): always with Mail, except where Zoho refused it before; `wantMail` (mail=1) asks even then.
+const connectMark = (link, wantMail = false) => (!wantMail && link && mailBlockedIn(link.scopes) ? NOMAIL_MARK : MAIL_MARK);
 // True when Zoho's answer (callback error, or the token call's error) is a refusal because of the scopes asked, not the person saying no.
 function mailRefused(error, description) {
   const e = String(error || '').toLowerCase();

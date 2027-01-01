@@ -38,7 +38,7 @@ import Foundation
     /// A line that goes by itself.
     var sayBriefly: ((String) -> Void)?
     /// Roles asked to be changed, said on the page once the change is in: seat to role, for one opening.
-    private var roleChanges: (room: UUID?, wanted: [String: RoomRole]) = (nil, [:])
+    var roleChanges: (room: UUID?, wanted: [String: RoomRole]) = (nil, [:])
     var openChat: () -> Void = {}
     var laptop: (Int, RoomPersonMenu) -> Void = { _, _ in }
     var showOnly: (UInt32) -> Void = { _ in }
@@ -148,11 +148,18 @@ import Foundation
             return !allow
         }
         if allow && visit.state.lettingIn.has(knock) { return true }
+        // Being turned away: nothing else is asked about them until that is over.
+        if visit.state.presses.has(knock, .door) { return true }
         let atTheDoor = (shown()?.knocks ?? []) + (shown()?.waiting ?? [])
         let name = atTheDoor.first(where: { $0.id == knock })?.name
         if allow, let name { _ = startLettingIn(knock, name) } else if !allow { visit.state.lettingIn.forget(knock) }
-        // Let in from Waiting, they stay there until they arrive or it fails (`lettingIn`).
-        if !allow || shown()?.waiting.contains(where: { $0.id == knock }) != true { visit.state.door.answered(knock) }
+        // The call and the service take a while to turn somebody away; a laptop and the one link are answered here.
+        let turningAway = !allow && (knock.hasPrefix("zoom:") || knock.hasPrefix("crew:"))
+        // From Waiting, they stay there until they arrive or have gone, or it fails (`lettingIn`, `waits`).
+        if shown()?.waiting.contains(where: { $0.id == knock }) != true || !(allow || turningAway) {
+            visit.state.door.answered(knock)
+        }
+        if turningAway, let name { startWaiting(knock, .init(kind: .turnAway, name: name)) }
         if let name {
             if allow { visit.state.door.welcomed(name); visit.state.trouble.letIn(name); visit.state.straightIn.welcomed(knock, name) } else { visit.state.door.refused(name) }
         }
@@ -172,8 +179,12 @@ import Foundation
         switch RoomDoor.way(knock) {
         case (.call, let key)?:
             guard let id = UInt32(key) else { done = false; break }
-            if allow { done = engine.admitToCall(id) } else { engine.turnAwayFromCall(id) }
-            if !done { failed(name.flatMap { RoomLetAll.said(failed: [$0]) }) }
+            if allow {
+                done = engine.admitToCall(id)
+                if !done { failed(name.flatMap { RoomLetAll.said(failed: [$0]) }) }
+            } else if !engine.turnAwayFromCall(id), let name {
+                couldNot(knock, .turnAway, name)
+            }
             readCall()
         case (.laptop, let key)?:
             engine.answerRoomLaptop(key, allow: allow) { [weak self] full in
@@ -237,6 +248,9 @@ import Foundation
             toast(why)
             return redraw()
         }
+        // The same press, still waiting, does nothing again.
+        if let kind = RoomWaitKind(entry), visit.state.presses.has(person, kind.group) { return }
+        if entry == .sendLinkAgain && visit.state.presses.has(person, .role) { return }
         let kinds = ["zoom:", "direct:", "laptop:", "crew:", "joining:", "away:", "moving:"]
         let name = shown()?.people.first { $0.id == person }?.name
         if entry == .remove, let name {
@@ -267,6 +281,7 @@ import Foundation
 
     /// The yes has been given.
     private func remove(_ person: String, name: String, device: Bool) {
+        guard startWaiting(person, .init(kind: .remove, name: name)) else { return redraw() }
         if !device {
             visit.state.door.refused(name)
             visit.state.trouble.removed(name)
@@ -277,70 +292,6 @@ import Foundation
             if person.hasPrefix("crew:") { return redraw() }
         }
         act(on: person, .remove)
-    }
-
-    // MARK: Somebody in the call made a Moderator or an Operator
-
-    /// True when the press was about somebody\u{2019}s role and has been seen to.
-    private func helperPress(_ person: String, _ entry: RoomPersonMenu) -> Bool {
-        let row = shown()?.people.first { $0.id == person }
-        let presence = row?.presence
-        switch entry {
-        case .makeOperator, .makeModerator:
-            let role: RoomRole = entry == .makeOperator ? .operatorRole : .moderator
-            if person.hasPrefix("crew:") {
-                changeRole(String(person.dropFirst("crew:".count)), to: role)
-            } else if presence?.role != nil, let seat = presence?.crewID {
-                changeRole(seat, to: role)
-            } else {
-                pick(row, role)
-            }
-        case .sendLinkAgain:
-            if let role = presence?.sent { pick(row, role) }
-        case .takeBack, .makeParticipant:
-            if let presence { engine.roomHelperCode?.unpick(presence.ref) }
-        default:
-            return false
-        }
-        return true
-    }
-
-    private func changeRole(_ seat: String, to role: RoomRole) {
-        if roleChanges.room != visit.openID { roleChanges = (visit.openID, [:]) }
-        roleChanges.wanted[seat] = role
-        engine.setRoomCrew(seat, operator: role == .operatorRole)
-    }
-
-    private func sayRoleChanges() {
-        guard roleChanges.room == visit.openID, !roleChanges.wanted.isEmpty else { return }
-        for person in shown()?.people ?? [] {
-            let seat = person.presence?.crewID
-                ?? (person.id.hasPrefix("crew:") ? String(person.id.dropFirst("crew:".count)) : nil)
-            guard let seat, let role = person.helperRole, roleChanges.wanted[seat] == role else { continue }
-            roleChanges.wanted[seat] = nil
-            tellPage(seat, RoomPickRules.roleNote(role))
-        }
-    }
-
-    private func pick(_ row: RoomPerson?, _ role: RoomRole) {
-        guard canAct, let row, let ref = row.presence?.ref, let room = shown()?.room.name, let id = visit.openID else { return }
-        let made: (String?, String?) -> Void = { [weak self] link, why in
-            guard let self, self.visit.isStillOpen(id) else { return }
-            guard let link else {
-                self.toast(why ?? RoomPickRules.notMade)
-                return self.redraw()
-            }
-            // Found again by who they are: a rejoin gives them another row.
-            let now = self.shown()?.people.first { $0.presence?.ref == ref }?.presence?.callID
-            if now.map({ self.tell($0, RoomPickRules.message(role: role, room: room, link: link)) }) != true {
-                self.copy(link)
-                self.toast(RoomPickRules.notSent)
-            }
-            self.redraw()
-        }
-        if engine.roomHelperCode?.pick(ref: ref, name: row.name, role: role, done: made) != true {
-            toast(RoomPickRules.notMade)
-        }
     }
 
     /// Confirmed on the web page: the same removal, with no question here.
@@ -362,18 +313,28 @@ import Foundation
             laptop(Int(id), entry)
             return redraw()
         }
+        let name = shown()?.people.first { $0.id == person }?.name ?? ""
+        if person.hasPrefix("direct:"), entry == .mute || entry == .stopVideo, let kind = RoomWaitKind(entry) {
+            startWaiting(person, .init(kind: kind, name: name))
+        }
         if engine.actOnOneLink(person, entry) {   // step 20 L
             if person.hasPrefix("direct:"), entry == .askUnmute || entry == .askVideo { sayAsked(person, entry, done: true) }
             return redraw()
         }
         if person.hasPrefix("zoom:"), let id = UInt32(person.dropFirst("zoom:".count)) {
             switch entry {
-            case .mute: engine.muteInCall(id)
-            case .askUnmute, .stopVideo, .askVideo: ask(id, person, entry)
+            case .mute:
+                startWaiting(person, .init(kind: .mute, name: name))
+                if !engine.muteInCall(id) { couldNot(person, .mute, name) }
+            case .stopVideo:
+                // Said once their camera is off (`waits`), not when asked.
+                startWaiting(person, .init(kind: .stopVideo, name: name, saysDone: true))
+                if !engine.askInCall(id, entry) { couldNot(person, .stopVideo, name) }
+            case .askUnmute, .askVideo: ask(id, person, entry)
             case .message:
                 openChat()
                 writeTo(person)
-            case .remove: engine.removeFromCall(id)
+            case .remove: if !engine.removeFromCall(id) { couldNot(person, .remove, name) }
             case .lowerHand: if !engine.lowerHandInCall(id) { sayAsked(person, entry, done: false) }
             default: break
             }
@@ -419,8 +380,10 @@ import Foundation
     /// The call\u{2019}s people with one order, those who came by the link one by one. Your own microphone is not touched.
     private func muteEveryone() {
         let heard = shown()?.mutable ?? []
+        guard !heard.isEmpty,
+              startWaiting(RoomPressWaits.everyone, .init(kind: .muteEveryone, name: "", heard: heard)) else { return }
         if heard.contains(where: { $0.hasPrefix("zoom:") }) {
-            if !engine.muteEveryoneInCall() { toast("Everyone couldn\u{2019}t be muted.") }
+            if !engine.muteEveryoneInCall() { couldNot(RoomPressWaits.everyone, .muteEveryone, "") }
             readCall()
         }
         for person in heard where person.hasPrefix("direct:") { _ = engine.actOnOneLink(person, .mute) }

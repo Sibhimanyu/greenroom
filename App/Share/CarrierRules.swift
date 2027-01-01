@@ -23,16 +23,16 @@ struct CarrierStatus: Equatable {
     var mailFrom: String = ""
 }
 
-/// The one small line under the invite and share forms when the sender has no Mail permission (I12; owner decision 2026-12-20: Mail is asked for
-/// at the moment it is needed, not when WorkDrive is connected).
+/// The one small line under the invite and share forms when the sender has no Mail permission (I12). Mail is asked for with
+/// WorkDrive, always (owner decision 2027-01-01).
 enum MailNotice: Equatable {
-    /// "Send from your own address?" with the button "Allow Zoho Mail" (it also connects WorkDrive when that is not connected yet).
+    /// "Send from your own address?": connecting WorkDrive asks for Mail too (2027-01-01), so somebody connected before that connects once more.
     case ask
     /// The organisation does not allow it: plain words, no button.
     case blocked(from: String)
 
     static let askLine = "Send from your own address?"
-    static let allowTitle = "Allow Zoho Mail"
+    static let allowTitle = "Connect WorkDrive"
     static let resendTitle = "Resend from my address"
     var text: String {
         switch self {

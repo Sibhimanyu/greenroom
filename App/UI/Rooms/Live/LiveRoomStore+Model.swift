@@ -194,6 +194,7 @@ extension LiveRoomStore {
         entrance.comeStraightIn(&m, facts: facts)   // before the door is drawn anywhere
         entrance.lettingIn(&m)
         pickedHelpers(&m, facts: facts, room: room)
+        entrance.waits(&m)   // once its people and their roles are all on it
         sayRunsOn(m, facts: facts)
         chat.write(into: &m)
         // Before the audience screen and the windows read the people and the lines.

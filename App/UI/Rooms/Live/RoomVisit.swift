@@ -112,6 +112,8 @@ struct RoomVisitState {
     /// Those told "Not now": they stay under Waiting, however they came.
     var door = RoomDoor()
     var lettingIn = RoomLettingIn()
+    /// Turn away, mute, remove and the other presses that wait for an answer.
+    var presses = RoomPressWaits()
     /// "Let people in automatically": who has been asked for, and who was put back in this meeting.
     var straightIn = RoomStraightIn()
     /// "Lock the room": this meeting\u{2019}s only, and the call\u{2019}s own word as last seen.

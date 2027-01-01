@@ -129,6 +129,8 @@ struct PeoplePiece: View {
         HStack(spacing: RoomsSpace.x2) {
             if knock.lettingIn {
                 RoomLettingInPill(name: knock.name)
+            } else if let sign = knock.turningAway {
+                RoomBusyPill(sign)
             } else {
                 MainButton("Let in", size: .small, spoken: "Let \(knock.name) in") { actions.letIn(knock.id) }
                 if !content.doorWaits {
@@ -156,6 +158,23 @@ struct RoomPersonPress: ViewModifier {
                 .accessibilityAction { actions.openPerson(person.id) }
                 .accessibilityAddTraits(.isButton)
                 .roomsContextMenu(name: "More for \(person.name)") { person.menuRows(actions) }
+                .overlay(alignment: .topLeading) {
+                    // The tile says it too, once it has waited long enough.
+                    if let sign = person.waits.first, sign.spinner {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(sign.words).font(.rooms(.small, .semibold))
+                        }
+                        .foregroundStyle(Brand.paper)
+                        .padding(.horizontal, RoomsSpace.x2)
+                        .frame(minHeight: 30)
+                        .background(Brand.tagScrim, in: Capsule())
+                        .environment(\.colorScheme, .dark)
+                        .padding(RoomsSpace.x1)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(sign.spoken)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if button {
                         RoomsMenuButton(name: "More for \(person.name)", rows: { person.menuRows(actions) }) {

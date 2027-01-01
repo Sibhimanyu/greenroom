@@ -46,7 +46,7 @@ final class ShareConnectTests: XCTestCase {
         }
         XCTAssertEqual(line(.sent), R.DeliveryLine(text: "Sent", tone: .ok, action: nil))
         let fb = line(.sentFallback, via: "noreply@greenroom.app")
-        XCTAssertEqual(fb.text, "Sent from noreply@greenroom.app"); XCTAssertEqual(fb.action, .allowMail); XCTAssertEqual(fb.actionTitle, "Allow Zoho Mail")
+        XCTAssertEqual(fb.text, "Sent from noreply@greenroom.app"); XCTAssertEqual(fb.action, .allowMail); XCTAssertEqual(fb.actionTitle, "Connect WorkDrive")
         XCTAssertNil(line(.sentFallback, on: true).action, "Mail is allowed: it is being sent again")
         let blocked = line(.sentFallback, via: "noreply@greenroom.app", blocked: true)
         XCTAssertNil(blocked.action, "no Allow button that would only loop"); XCTAssertTrue(blocked.text.contains("doesn\u{2019}t allow"))

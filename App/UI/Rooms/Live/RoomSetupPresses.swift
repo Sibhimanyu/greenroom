@@ -72,6 +72,8 @@ extension RoomSetupEngine {
 
     /// The room whose settings are up over the list.
     var listSettingsID: UUID?
+    /// One short line: on the island with a room open, else over the list.
+    var say: (String) -> Void = { _ in }
     /// The page it was asked for at.
     private(set) var listSettingsPart = RoomSetupPart.main
 
@@ -210,6 +212,7 @@ extension RoomSetupEngine {
             if !changes.isEmpty { self.changer.make(changes, in: id, confirmed: true) }
             // "Only them", picked for this visit, is not in the room\u{2019}s setup: the recording is put as it is kept now.
             if id == self.visit.openID, let now = self.visit.library.room(id)?.setup { self.applyRecording(now) }
+            self.say(RoomLayoutReset.done)
             self.redraw()
         }
         redraw()

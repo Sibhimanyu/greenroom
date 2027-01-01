@@ -139,6 +139,10 @@ extension LiveRoomStore {
         }
         made.takeQuestions = { [weak self] in self?.panels.takeQuestions($0) }; made.offer = { [weak self] in self?.saying.offer($0, button: $1, run: $2) }
         made.applyRecording = { [weak self] in self?.recordingView.restore($0) }
+        made.say = { [weak self] words in
+            guard let self else { return }
+            if self.visit.openID != nil { self.saying.sayBriefly(words) } else { self.saying.say(words) }
+        }
         return made
     }
 

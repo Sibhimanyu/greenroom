@@ -124,6 +124,7 @@ enum RoomLayoutReset {
     static let question = "Reset layouts?"
     static let standard = "Recording, the audience screen and your displays go back to the standard layouts."
     static let atOnce = "The recording changes at once."
+    static let done = "Layouts are reset"
 
     static func deletes(_ count: Int) -> String? {
         count == 0 ? nil : count == 1 ? "Your own layout is deleted." : "Your \(count) own layouts are deleted."

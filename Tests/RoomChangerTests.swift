@@ -145,10 +145,14 @@ import XCTest
             XCTAssertTrue(RoomLayoutReset.shows(before))
             questions = []
             recordings = 0
+            var said: [String] = []
+            setup.say = { said.append($0) }
             actions.setup.resetLayouts()
             XCTAssertEqual(room.setup, before, "nothing before the yes")
+            XCTAssertEqual(said, [])
             try XCTUnwrap(questions.first).1()
             let now = try XCTUnwrap(room.setup), new = RoomSetup()
+            XCTAssertEqual(said, [RoomLayoutReset.done])
             XCTAssertEqual(now.ownLayouts, [])
             XCTAssertEqual(now.separateRecording, new.separateRecording)
             XCTAssertEqual(now.recordingLayout, new.recordingLayout)

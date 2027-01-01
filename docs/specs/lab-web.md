@@ -101,3 +101,7 @@ Nothing is prepared and nothing is switched on: a host adds a section while reco
 - Host and Operator add and change them; a Moderator sees them. The tester never does. Names are never logged outside the recording's own files.
 - **Stored as before** (LW8 "Tasks": `name`, `n`, `from`, `to`), so uploads, the server and older recordings keep working; `n` is the section's number. On screen the word is "Section": the Mac player and the web page say "Sections" for the row.
 - Shortcut: ⌘↩ adds a section.
+
+## LW10. Lab's own sign-in and first screen (owner, 2027-01-01)
+- The Mac app signs in on a page of Lab's own server, with Lab's name. Nothing on the way leads to Greenroom's rooms. The account behind it is the same one.
+- The Machines page with no machine yet, and the laptop's set-up from install to joined, are redrawn and shown to the owner before they are built.

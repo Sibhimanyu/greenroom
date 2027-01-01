@@ -114,3 +114,10 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - History also has `laptop_claimed` (the admin's part of a join).
 - `GET .../laptops` also lists codes typed and not yet answered (`joining`), so the page can tell added, refused and ran out apart.
 - A booking finished 14 days ago is marked `ended` and leaves the calendar.
+
+## LA8. An admin schedules for somebody (owner, 2027-01-01; drawn first)
+- **Schedule** on the admin's calendar: a person (an email of an allowed domain, in the lab or not), laptops, days and hours, and what it is for if they like. It is held at once under LA3's rules; nobody has to ask or approve. The person becomes a host of exactly those laptops until the last booking ends, as with an approved request (LA4); a live member row is left alone.
+- They get a mail with the time and a link, and see it under their bookings like one they made. They can cancel it.
+- **Give to somebody else**: an upcoming booking moves to another person at the same time and laptops. Both are mailed; the first loses only what that booking gave them. One that is running is not moved: hosting is handed over inside the session (lab-crew.md).
+- Access without any booking stays as it is: People, add as host, with the laptops and an end date or none.
+- All of it is in History: who, for whom, which laptops, when. Owner and admins only.

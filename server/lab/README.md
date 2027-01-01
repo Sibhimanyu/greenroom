@@ -39,7 +39,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
 | `LAB_PERMIT_KEY` | Ed25519 private key, PKCS#8 DER in base64 on one line, that signs live sessions' permissions: `openssl genpkey -algorithm ed25519 -outform DER \| base64`. One per environment, and keep it: joined laptops pin the public half, so a new key means joining them again. Unset: no session can be started (503) |
 | `LAB_UPLOAD_TRIAL` | `1`: the upload trial is there. Anything else: its page and routes are 404. Development only |
-| `LIVE_CACHE_SEGMENT` | only if this app runs more than one instance (a sign-in link state cache) |
+| `LIVE_CACHE_SEGMENT` | the Catalyst Cache segment: sign-in link state (needed with more than one instance) and laptops’ status (CR42). Unset: every check-in is written to `LabLaptop` |
 
 Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.
 

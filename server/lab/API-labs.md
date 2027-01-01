@@ -454,6 +454,12 @@ and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only
 A request is handed out once, and is `started` from then on. Nothing is handed out while `session` is true or another is started; during a
 booking only the booker's own. A removed laptop is given nothing.
 
+**Where the status is kept (CR42).** With `LIVE_CACHE_SEGMENT`, each `here` puts `{seen, health}` in the Catalyst Cache, one key a laptop
+(`lap:<laptop>`, 48 hours). The `LabLaptop` row is written only when the laptop was not online before, when the version or anything but
+`battery`, `charging` and `disk_free` changed, or when the row is 6 hours old. A put Catalyst did not take, or no segment: the row is written
+every time. Everything that says `seen`, `online` or health reads the newer of the two; a miss leaves the row. A laptop removed or gone loses
+its key. Nothing about the answers changes.
+
 ## `POST /api/labs/agent/upload`
 
 A finished recording of a live session going to its host's WorkDrive: [API-live.md](API-live.md), "Uploading".

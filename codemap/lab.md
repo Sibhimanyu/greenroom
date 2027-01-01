@@ -336,6 +336,7 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 | `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, scheduling for somebody and giving a booking on (LA8), calendar, laptops, people, offers, history |
 | `labs-agent.js` | the laptop's six calls (join, joined, confirm, here, did, leave), by signature only, for the host in `LAB_ORIGIN` |
 | `labs-care.js`, `labs-care-rules.js` | looking after a laptop (LA7): asking, cancelling, handing out in `here`, `did`, lazy expiry, newest version; the pure limits and health reading |
+| `laptop-status.js` | CR42: a laptop’s seen and health in the Catalyst Cache, when its row is still written, and the merge of the two (every `LabLaptop` row `labs-store.js` reads goes through it) |
 | `labs-store.js` | the seven tables (column names that differ from the code's are mapped here only), members, history, and `hold`, which keeps two bookings from overlapping with two servers |
 | `labs-rules.js` | pure: roles, `mayUseNow`, overlap, validation, key and signed text |
 | `labs-codes.js`, `labs-mail.js` | the six-digit join code (kept as a keyed hash); the emails |

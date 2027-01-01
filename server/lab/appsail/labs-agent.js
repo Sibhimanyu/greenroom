@@ -20,7 +20,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 
 const { num } = L;
 
-function makeLabsAgent({ store, care, codes, live, uploads = null, env = process.env, clock = Date.now }) {
+function makeLabsAgent({ store, care, codes, live, status, uploads = null, env = process.env, clock = Date.now }) {
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
@@ -156,10 +156,9 @@ function makeLabsAgent({ store, care, codes, live, uploads = null, env = process
       }
       if (what === 'here') {
         const version = L.clean(body.version, 40);
-        await v.lib.update('LabLaptop', laptop.id, { seen: now, ...(version ? { version } : {}) });
-        // Written apart, so that a table without these two columns yet still has the laptop as seen.
         const health = C.parseHealth(body);
-        await v.lib.update('LabLaptop', laptop.id, { health: JSON.stringify(health), health_ms: now });
+        // CR42: into the cache; into the row only when it says something new or the row is old.
+        await status.here(laptop, { version, health, now }, (patch) => v.lib.update('LabLaptop', laptop.id, patch));
         // CR39: its TLS certificate and Bonjour name, for the Mac app. Apart again, and only when they change.
         const tls = typeof body.tls === 'string' && HEX64.test(body.tls) ? body.tls : '';
         const bonjour = L.clean(body.bonjour, 64);

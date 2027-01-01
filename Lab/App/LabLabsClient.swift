@@ -1,0 +1,163 @@
+//
+//  LabLabsClient.swift
+//
+//  Signed-in calls to the labs server (server/lab/API-labs.md), typed, with the server's own words for a refusal.
+//  One door: `send` (and `get`), which Admin's calls use from extensions in files of their own:
+//
+//      extension LabLabsClient {
+//          func history(_ place: String) async throws -> LabHistory { try await get(path(place, "history")) }
+//      }
+//
+//  The account's device token goes with every call (`ServiceClient`), so no `x-greenroom` header is needed. Never log
+//  an answer: it holds names, emails and what is tested.
+//
+import Foundation
+
+/// Why a call did not answer what was asked.
+enum LabLabsError: Error, Equatable, LocalizedError {
+    case signedOut
+    /// This build has no Lab server.
+    case unavailable
+    /// No answer at all.
+    case unreachable
+    /// Refused: `message` is the server's `error`, to show as it is; `code` its `code`. `taken`: the times in the way.
+    case refused(status: Int, code: String, message: String, taken: [LabTakenSlot])
+    /// An answer this app cannot read.
+    case badAnswer
+
+    var errorDescription: String? {
+        switch self {
+        case .signedOut: return "You are signed out."
+        case .unavailable: return "This build has no Lab server."
+        case .unreachable: return "Greenroom Lab\u{2019}s server could not be reached. Check your internet connection and try again."
+        case .refused(let status, let code, let message, _): return Self.words(status: status, code: code, message: message)
+        case .badAnswer: return "The server\u{2019}s answer could not be read. Try again."
+        }
+    }
+
+    var code: String { if case .refused(_, let code, _, _) = self { return code }; return "" }
+
+    /// The server's words, made a sentence; a route that says nothing useful gets ours.
+    private static func words(status: Int, code: String, message: String) -> String {
+        if code == "not_found" { return "That is not there any more." }
+        if code == "labs_domain" { return "Labs are for company accounts." }
+        if code == "not_ready" || code == "unavailable" { return "The server is not ready. Try again in a moment." }
+        if message.isEmpty || message == "forbidden" || message == "method not allowed" { return "That did not work (\(status))." }
+        return message
+    }
+}
+
+struct LabLabsClient: Sendable {
+    let service: ServiceClient
+    /// False in a build without a Lab server: nothing is sent.
+    var available = LabService.hasLabServer(LabService.labOrigin)
+
+    static let route = "/api/labs"
+
+    /// `/api/labs/<place>/<part>/…`. Each part is escaped, so an email is safe.
+    func path(_ place: String, _ parts: String...) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~"))
+        return ([place] + parts).reduce(Self.route) { $0 + "/" + ($1.addingPercentEncoding(withAllowedCharacters: allowed) ?? "") }
+    }
+
+    func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
+        try await send(path, method: "GET", body: nil, as: type)
+    }
+
+    /// A write. `body` nil sends `{}`.
+    func send<T: Decodable>(_ path: String, method: String, body: (any Encodable)? = nil, as type: T.Type = T.self) async throws -> T {
+        guard available else { throw LabLabsError.unavailable }
+        var json: Data?
+        if method != "GET" {
+            if let body { json = try JSONEncoder().encode(body) } else { json = Data("{}".utf8) }
+        }
+        switch await service.call(path, method: method, json: json) {
+        case .ok(let data):
+            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
+            return value
+        case .signedOut: throw LabLabsError.signedOut
+        case .unreachable: throw LabLabsError.unreachable
+        case .refused(let status, let data): throw Self.refusal(status: status, data: data)
+        }
+    }
+
+    static func refusal(status: Int, data: Data) -> LabLabsError {
+        struct Body: Decodable { var error: String?; var code: String?; var taken: [LabTakenSlot]? }
+        let body = try? JSONDecoder().decode(Body.self, from: data)
+        return .refused(status: status, code: body?.code ?? "", message: body?.error ?? "", taken: body?.taken ?? [])
+    }
+
+    // MARK: Labs and membership
+
+    func labs() async throws -> LabPlaces { try await get(Self.route) }
+
+    func create(name: String) async throws -> LabPlaceName {
+        try await send(Self.route, method: "POST", body: ["name": name])
+    }
+
+    func rename(_ place: String, to name: String) async throws -> LabPlaceName {
+        try await send(path(place), method: "PATCH", body: ["name": name])
+    }
+
+    /// `name` must be the lab's, typed by the person.
+    func delete(_ place: String, name: String) async throws {
+        _ = try await send(path(place), method: "DELETE", body: ["name": name], as: LabDone.self)
+    }
+
+    func accept(_ place: String) async throws { _ = try await send(path(place, "accept"), method: "POST", as: LabDone.self) }
+    func refuse(_ place: String) async throws { _ = try await send(path(place, "refuse"), method: "POST", as: LabDone.self) }
+    func leave(_ place: String) async throws { _ = try await send(path(place, "leave"), method: "POST", as: LabDone.self) }
+
+    // MARK: Bookings and access requests (the same route: a host holds the time, anyone else asks)
+
+    struct Ask: Encodable, Equatable {
+        var laptops: [String]
+        var days: [LabSlot]
+        var about: String
+        var tz: String = TimeZone.current.identifier
+    }
+
+    func ask(_ place: String, _ ask: Ask) async throws -> LabAskAnswer {
+        try await send(path(place, "requests"), method: "POST", body: ask)
+    }
+
+    /// Mine: every waiting and held row of the request, or one `booking` of it.
+    func cancel(_ place: String, request: String, booking: String? = nil) async throws {
+        _ = try await send(path(place, "requests", request), method: "DELETE",
+                           body: booking.map { ["booking": $0] } ?? [String: String](), as: LabDone.self)
+    }
+
+    func mine(_ place: String) async throws -> LabMine { try await get(path(place, "mine")) }
+
+    // MARK: Setting a new lab up (admins; Admin uses these too)
+
+    func claim(_ place: String, code: String) async throws -> LabJoin {
+        try await send(path(place, "laptops", "claim"), method: "POST", body: ["code": code])
+    }
+
+    /// The codes typed for this lab that no laptop has been added for yet, and the ids of the laptops' joins that have.
+    struct Joining: Decodable, Equatable {
+        struct Added: Decodable, Equatable { var laptop: String; var join: String?; var name: String }
+        var laptops: [Added]
+        var joining: [LabJoin]
+    }
+
+    func joining(_ place: String) async throws -> Joining { try await get(path(place, "laptops")) }
+
+    struct NewPerson: Encodable, Equatable {
+        var email: String
+        /// `host` or `admin` (an admin: owner only).
+        var role: String
+        var laptops: [String] = []
+        var until: Double = 0
+    }
+
+    func addPerson(_ place: String, _ person: NewPerson) async throws -> LabPersonAnswer {
+        try await send(path(place, "people"), method: "POST", body: person)
+    }
+
+    func people(_ place: String) async throws -> [LabPerson] {
+        struct List: Decodable { var people: [LabPerson] }
+        return try await get(path(place, "people"), as: List.self).people
+    }
+}

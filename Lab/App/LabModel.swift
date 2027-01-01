@@ -60,6 +60,14 @@ final class LabModel: ObservableObject {
     private var pendingWebsite: (url: String, ids: Set<String>)?
     /// The toolbar search (recordings).
     @Published var search = ""
+    /// The server's side of the Recordings place.
+    private(set) lazy var recordings: LabRecordingsStore = {
+        let store = LabRecordingsStore(cloud: cloud)
+        store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        return store
+    }()
+    /// The row of a WorkDrive recording being watched (a session on this Mac is `openSession`).
+    @Published var openCloud: String?
     @Published var selection = Set<String>()
     @Published var arrangement: LabArrangement { didSet { if arrangement != oldValue { save() } } }
     /// "Not now" on the ready-to-pair banner.

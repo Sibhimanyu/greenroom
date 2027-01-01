@@ -553,6 +553,13 @@ targets:
       - path: App/LabUploadStore.swift
       - path: App/LabShareModel.swift
       - path: App/LabCloud.swift
+      # The Recordings place's rules, calls and streaming (LabRecordingsTests).
+      - path: App/Recordings/LabRecordingsRules.swift
+      - path: App/Recordings/LabRecordingsClient.swift
+      - path: App/Recordings/LabRecordingsStore.swift
+      - path: App/Recordings/LabStream.swift
+      - path: App/Recordings/LabCloudTake.swift
+      - path: App/Recordings/LabRecordingActivity.swift
       # Lab laptops without a pairing code (CR39)
       - path: App/LabLaptopRules.swift
       - path: App/LabLaptopSessions.swift

@@ -56,7 +56,7 @@ struct LabSessionStore {
             let notes = ScreenroomNotesFile.load(in: folder).map(\.text).joined(separator: "\n")
             return LabSessionSummary(folderName: name, title: title, createdAt: file.createdAt,
                                      deviceCount: file.devices.count,
-                                     testerLabels: file.testerLabels, notesText: notes)
+                                     testerLabels: file.testerLabels, notesText: notes, deviceNames: file.devices.map(\.name))
         }
         return LabSessionRules.sorted(found)
     }

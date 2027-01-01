@@ -21,6 +21,11 @@ import Foundation
 final class LabPlayerModel: ObservableObject {
     let session: LabSessionSummary
     let takeName: String
+    /// The take of a recording in WorkDrive, streamed; nil for one on this Mac. Nothing of it is on disk.
+    let remote: LabCloudTake?
+    /// What the tester did on the pages and in the apps, for the Activity tab. Empty for a person who may only view.
+    @Published private(set) var activity = LabRecordingActivity()
+    var canEdit: Bool { remote?.canEdit ?? true }
     private let folder: URL
     private let deviceIDs: [String: String]   // folderName -> device id
     private let deviceNames: [String: String] // device id -> name
@@ -107,6 +112,7 @@ final class LabPlayerModel: ObservableObject {
 
     init(session: LabSessionSummary, file: LabSessionFile, folder: URL, takeName: String, screens: LabScreensModel? = nil) {
         self.screens = screens ?? LabScreensModel()
+        self.remote = nil
         self.session = session
         self.takeName = takeName
         self.folder = folder
@@ -125,11 +131,41 @@ final class LabPlayerModel: ObservableObject {
         items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames,
                                        speakerNames: Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels)),
                                        marks: LabNotesFile.marks(in: folder))
+        start()
+    }
+
+    /// A recording in WorkDrive. The screens are those that came with it; nothing is analysed or written here.
+    init(cloud take: LabCloudTake, session: LabSessionSummary, screens: LabScreensModel? = nil) {
+        let loader = take.stream, known = take.screens
+        self.screens = screens ?? LabScreensModel(
+            analyze: { _, _, _ in throw CancellationError() }, load: { device, _ in known[device] }, save: { _, _, _ in false },
+            still: { await LabHeatmapRender.still(of: loader.asset($0), atMs: $1, maxWidth: 320) })
+        self.remote = take
+        self.session = session
+        self.takeName = take.contents.name
+        // Nothing is there: every read of the disk finds nothing, and no write can succeed.
+        self.folder = URL(fileURLWithPath: "/dev/null/cloud-" + session.folderName)
+        let folders = take.contents.devices.map(\.folderName)
+        self.deviceIDs = take.deviceIDs
+        self.deviceNames = Dictionary(take.deviceIDs.map { ($0.value, $0.key) }) { a, _ in a }
+        self.testerLabels = Dictionary(uniqueKeysWithValues: folders.map { ($0, $0) })
+        self.contents = take.contents
+        self.selected = take.contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? folders.first ?? ""
+        self.events = take.events
+        self.items = LabTimelineRules.items(events: take.events, notes: take.notes, deviceNames: deviceNames, speakerNames: [:], marks: take.marks)
+        self.totalMs = Int((take.seconds * 1000).rounded())
+        start()
+    }
+
+    private func start() {
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.timeChanged(time) }
         }
-        NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.isPlaying = false }
+        NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            let ended = (note.object as? AVPlayerItem).map(ObjectIdentifier.init)
+            MainActor.assumeIsolated {
+                if ended == self?.player.currentItem.map(ObjectIdentifier.init) { self?.isPlaying = false }
+            }
         }
         watchScreens()
         Task { await select(selected) }
@@ -147,6 +183,7 @@ final class LabPlayerModel: ObservableObject {
     init(preview session: LabSessionSummary, takeName: String, devices: [LabSessionDevice], labels: [String], events: [LabEvent], notes: [ScreenroomNote],
          totalMs: Int, currentMs: Int, aspect: CGFloat = 16.0 / 9, marks: [UUID: LabNoteMark] = [:]) {
         self.screens = LabScreensModel(still: { _, _ in nil })
+        self.remote = nil
         self.session = session
         self.takeName = takeName
         self.folder = URL(fileURLWithPath: "/dev/null")
@@ -185,6 +222,13 @@ final class LabPlayerModel: ObservableObject {
 
     var speechBars: [LabLaneBar] { LabLaneRules.speech(events: events, device: selectedDeviceID, totalMs: totalMs) }
 
+    /// The Voices lane: who spoke when, from the transcript when there is one, else from the take's log.
+    var voiceBars: [LabLaneBar] {
+        let lines = LabTranscriptRules.lines((remote.map(\.transcript) ?? LabTranscriptQueue.shared.transcript(for: takeURL))?.segments ?? [], tester: selected)
+        guard !lines.isEmpty else { return speechBars }
+        return lines.enumerated().map { i, l in LabLaneBar(id: "v\(i)", source: .tester, startMs: l.startMs, endMs: l.endMs) }
+    }
+
     deinit { if let observer { player.removeTimeObserver(observer) } }
 
     var deviceChoices: [LabTakeContents.DeviceTracks] { contents.devices }
@@ -206,7 +250,7 @@ final class LabPlayerModel: ObservableObject {
     }
 
     /// The finished stretches. A section still open (the app never got to Stop) ends where the take does.
-    var sectionSpans: [LabSectionSpan] { sectionRun?.spans(takeEnd: Double(totalMs) / 1000) ?? [] }
+    var sectionSpans: [LabSectionSpan] { remote.map { $0.sections[selected] ?? [] } ?? sectionRun?.spans(takeEnd: Double(totalMs) / 1000) ?? [] }
 
     /// The list beside the video: the tester's lines, narrowed by the chip, the types menu and the search.
     var visibleItems: [LabTimelineItem] {
@@ -295,7 +339,8 @@ final class LabPlayerModel: ObservableObject {
         player.pause(); isPlaying = false
         if screens.device != folderName { screens.close() }
         heatData = nil; heatmapError = nil; testerClicks = []; troubleItems = []; keysMs = []
-        sectionRun = LabSectionRun.load(from: LabTakeFiles.sectionsURL(device: folderName, for: takeURL))
+        sectionRun = remote == nil ? LabSectionRun.load(from: LabTakeFiles.sectionsURL(device: folderName, for: takeURL)) : nil
+        activity = remote.map { $0.activity[folderName] ?? LabRecordingActivity() } ?? Self.activity(take: takeURL, device: folderName)
         forgetScreenCaches()
         guard let device = contents.devices.first(where: { $0.folderName == folderName }) else { player.replaceCurrentItem(with: nil); return }
         guard LabPlayerRules.isPlayable(device) || device.micFile != nil || device.soundFile != nil else {
@@ -303,8 +348,11 @@ final class LabPlayerModel: ObservableObject {
         }
         message = nil
         let showScreen = !screenHidden(folderName), showCamera = !cameraHidden
+        let loader = remote?.stream
         let built = await LabPlayerComposition.build(device: device, control: contents.controlRoomVoice,
-                                                     showScreen: showScreen, showCamera: showCamera)
+                                                     showScreen: showScreen, showCamera: showCamera,
+                                                     asset: { loader?.asset($0) ?? AVURLAsset(url: $0) },
+                                                     offsets: remote?.offsets ?? [:], fromZero: remote != nil)
         guard selected == folderName else { return }
         guard let built else { message = "This take could not be opened."; return }
         mix = []
@@ -320,16 +368,22 @@ final class LabPlayerModel: ObservableObject {
         seek(toMs: keepingMs ?? LabPlayerRules.openingMs(screenStartMs: screenStartMs, totalMs: totalMs))
         loadObserverPointer(device: folderName)
         // Before the speech and sound are read, which takes seconds on a long take.
-        heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
-                                       aspect: Double(screenAspect), totalMs: totalMs)
+        if let remote {
+            heatData = LabHeatmapData(pointer: remote.heat[folderName]?.track, gaze: remote.gaze[folderName], screenFile: device.screenFile,
+                                      aspect: Double(screenAspect), totalMs: totalMs)
+        } else {
+            heatData = LabHeatmapData.load(take: LabTakeFiles.takeURL(name: takeName, in: folder), device: folderName, screenFile: device.screenFile,
+                                           aspect: Double(screenAspect), totalMs: totalMs)
+        }
         testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
         if heatMode != .off { pickHeatSource() }
-        keysMs = Self.keyTimes(take: takeURL, device: folderName)
+        keysMs = remote.map { $0.keys[folderName] ?? [] } ?? Self.keyTimes(take: takeURL, device: folderName)
         openScreens(device: device)
         findTrouble()
         await loadSpeech(device: device)
         soundSpans = []
-        if let url = device.soundFile {
+        // Reading a streamed sound to draw it would download all of it.
+        if remote == nil, let url = device.soundFile {
             let spans = LabSoundRules.audibleSpans(mono: await LabSpeechAnalyzer.samples(of: url))
             if selected == folderName { soundSpans = spans }
         }
@@ -359,6 +413,13 @@ final class LabPlayerModel: ObservableObject {
         next.hideScreen.removeAll { $0 == selected }
         if hidden { next.hideScreen.append(selected) }
         apply(next)
+    }
+
+    private static func activity(take: URL, device folderName: String) -> LabRecordingActivity {
+        func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
+        return LabRecordingActivity.read(web: data(LabTakeFiles.webURL(device: folderName, for: take)),
+                                         activity: data(LabTakeFiles.activityURL(device: folderName, for: take)),
+                                         events: data(LabTakeFiles.eventsURL(device: folderName, for: take)))
     }
 
     /// Kept in the session's `lab-session.json`, and the picture is built again where it stood.
@@ -403,6 +464,12 @@ final class LabPlayerModel: ObservableObject {
     private func pickHeatSource() {
         guard let data = heatData, !data.has(heatSource) else { return }
         if data.has(.clicks) { heatSource = .clicks } else if data.has(.pointer) { heatSource = .pointer }
+    }
+
+    /// The Heatmap tab came or went: its map is drawn over the picture only while it is the tab shown.
+    func showHeat(_ on: Bool) {
+        if on, heatMode == .off { heatMode = .whole }
+        else if !on, heatMode != .off { heatMode = .off }
     }
 
     /// What the map draws of `source`: up to the playhead in Live, everything in Whole take.
@@ -461,8 +528,9 @@ final class LabPlayerModel: ObservableObject {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let takeLabel = takeName, device = selected
+        let asset = data.screenFile.map { remote?.stream.asset($0) ?? AVURLAsset(url: $0) }
         Task { [weak self] in
-            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device, place: place),
+            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device, place: place, asset: asset),
                   let png = LabHeatmapRender.png(image) else {
                 self?.heatmapError = "The heatmap could not be saved."; return
             }

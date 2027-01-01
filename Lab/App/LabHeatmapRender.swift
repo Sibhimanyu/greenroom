@@ -70,7 +70,11 @@ enum LabHeatmapRender {
 
     /// The frame of `url` at `ms` (the nearest frame; nil when the file does not read).
     static func still(of url: URL, atMs ms: Int, maxWidth: CGFloat? = nil) async -> CGImage? {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        await still(of: AVURLAsset(url: url), atMs: ms, maxWidth: maxWidth)
+    }
+
+    static func still(of asset: AVAsset, atMs ms: Int, maxWidth: CGFloat? = nil) async -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         if let maxWidth { generator.maximumSize = CGSize(width: maxWidth, height: maxWidth) }
         generator.requestedTimeToleranceBefore = CMTime(value: 500, timescale: 1000)
@@ -139,10 +143,10 @@ struct LabHeatmapData {
     }
 
     /// The map over a still of the screen at `stillMs`, with its caption, for a file.
-    func exportImage(mode: LabHeatmapMode, points: [LabHeatPoint], clicks: [LabHeatPoint], stillMs: Int, take: String, device: String, place: String? = nil) async -> CGImage? {
+    func exportImage(mode: LabHeatmapMode, points: [LabHeatPoint], clicks: [LabHeatPoint], stillMs: Int, take: String, device: String, place: String? = nil, asset: AVAsset? = nil) async -> CGImage? {
         let grid = LabHeatmapRules.grid(points: points, aspect: aspect, sigma: LabHeatmapRules.sigma(mode))
         let still: CGImage?
-        if let screenFile { still = await LabHeatmapRender.still(of: screenFile, atMs: stillMs) } else { still = nil }
+        if let screenFile { still = await LabHeatmapRender.still(of: asset ?? AVURLAsset(url: screenFile), atMs: stillMs) } else { still = nil }
         return LabHeatmapRender.compose(still: still, grid: grid, clicks: clicks.map { CGPoint(x: $0.x, y: $0.y) }, aspect: aspect,
                                         caption: LabHeatmapRules.caption(take: take, device: device, mode: mode, place: place))
     }

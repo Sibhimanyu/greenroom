@@ -22,7 +22,10 @@ enum LabPlayerComposition {
         var soundID: CMPersistentTrackID?
     }
 
-    static func build(device: LabTakeContents.DeviceTracks, control: URL?, showScreen: Bool = true, showCamera: Bool = true) async -> Built? {
+    /// `asset`: how a file is opened (a streamed one needs its loader). `offsets`: when a sound starts, in seconds after
+    /// the take's zero. `fromZero`: every picture starts at zero, as the copies made for the web do.
+    static func build(device: LabTakeContents.DeviceTracks, control: URL?, showScreen: Bool = true, showCamera: Bool = true,
+                      asset open: (URL) -> AVURLAsset = { AVURLAsset(url: $0) }, offsets: [URL: Double] = [:], fromZero: Bool = false) async -> Built? {
         let comp = AVMutableComposition()
         var duration = 0.0
         var screenSize: CGSize?
@@ -33,23 +36,33 @@ enum LabPlayerComposition {
 
         /// A hidden layer still counts for the take's length and shape.
         func addVideo(_ url: URL, shown: Bool) async -> (AVMutableCompositionTrack?, CGSize, Double)? {
-            let asset = AVURLAsset(url: url)
+            let asset = open(url)
             guard let source = try? await asset.loadTracks(withMediaType: .video).first,
                   let range = try? await source.load(.timeRange), let size = try? await source.load(.naturalSize) else { return nil }
             duration = max(duration, range.end.seconds)
-            guard shown else { return (nil, size, await LabVideoStart.firstPicture(of: source, in: asset).seconds) }
+            guard shown else { return (nil, size, fromZero ? 0 : await LabVideoStart.firstPicture(of: source, in: asset).seconds) }
             guard let track = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+            if fromZero {
+                guard (try? track.insertTimeRange(range, of: source, at: .zero)) != nil else { return nil }
+                return (track, size, 0)
+            }
             let first = await LabVideoStart.insert(source, of: asset, range: range, into: track)
             return (track, size, first.seconds)
         }
         func addAudio(_ url: URL?) async -> CMPersistentTrackID? {
             guard let url else { return nil }
-            let asset = AVURLAsset(url: url)
+            let asset = open(url)
             guard let source = try? await asset.loadTracks(withMediaType: .audio).first,
-                  let range = try? await source.load(.timeRange),
+                  var range = try? await source.load(.timeRange),
                   let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
-            try? track.insertTimeRange(range, of: source, at: .zero)
-            duration = max(duration, range.end.seconds)
+            var at = CMTime.zero
+            let offset = offsets[url] ?? 0
+            // Started before the take: its first part is left out. Started after: it comes in then.
+            if offset < 0 { range = CMTimeRange(start: range.start + CMTime(seconds: -offset, preferredTimescale: 1000), end: range.end) }
+            else if offset > 0 { at = CMTime(seconds: offset, preferredTimescale: 1000) }
+            guard range.duration > .zero else { return track.trackID }
+            try? track.insertTimeRange(range, of: source, at: at)
+            duration = max(duration, (at + range.duration).seconds)
             return track.trackID
         }
         if let url = device.screenFile, let (track, size, first) = await addVideo(url, shown: showScreen) {

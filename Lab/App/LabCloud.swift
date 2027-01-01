@@ -48,6 +48,7 @@ final class LabCloud: ObservableObject {
     private let labOrigin: String
     /// Whether there is a Lab server to upload to and share from.
     var available: Bool { LabService.hasLabServer(labOrigin) }
+    var origin: String { labOrigin }
     private var bag = Set<AnyCancellable>()
     /// Whose connectors are held.
     private var connectionsFor: String?

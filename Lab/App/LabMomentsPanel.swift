@@ -1,8 +1,8 @@
 //
 //  LabMomentsPanel.swift
 //
-//  The watch page's side panel: Moments (chips by group, a types menu, rows that jump and can save a clip), Transcript
-//  (`LabTranscriptPanel.swift`) and Heatmaps (one map of the whole take). It sits on the window's own backdrop.
+//  The player's side panel: Notes (cards, narrowed by tag), Transcript (`LabTranscriptPanel.swift`), Activity (pages,
+//  clicks, keys, page problems and what happened in the session; only for people who can edit) and Heatmap.
 //
 import AppKit
 import SwiftUI
@@ -13,107 +13,149 @@ struct LabWatchPanel: View {
     @ObservedObject private var transcripts = LabTranscriptQueue.shared
     @ObservedObject private var gazeQueue = LabGazeQueue.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The tag the Notes tab is narrowed to.
+    @State private var tag: LabTag?
+
+    private var shownTab: LabWatchTab { LabWatchTab.shown(canEdit: player.canEdit).contains(tab) ? tab : .notes }
 
     var body: some View {
         VStack(spacing: 0) {
-            LabSegmented("Panel", selection: $tab, options: LabWatchTab.allCases, size: .small, track: LabColor.quietDeep) { Text($0.rawValue) }
+            LabSegmented("Panel", selection: Binding(get: { shownTab }, set: { tab = $0 }), options: LabWatchTab.shown(canEdit: player.canEdit),
+                         size: .small, track: LabColor.quietDeep) { Text($0.rawValue) }
                 .fullWidth()
-                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 4)
-            switch tab {
-            case .moments: moments
+                .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+            switch shownTab {
+            case .notes: notes
             case .transcript: LabTranscriptPanel(player: player)
-            case .heatmaps: heatmaps
+            case .activity: activity
+            case .heatmap: heatmaps
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .task(id: player.takeURL) { transcripts.load(take: player.takeURL) }
+        .task(id: player.takeURL) { if player.remote == nil { transcripts.load(take: player.takeURL) } }
     }
 
-    // MARK: Moments
+    // MARK: Notes
 
-    private var moments: some View {
-        VStack(spacing: 0) {
-            if !player.deviceItems.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    chips
-                    if player.deviceItems.contains(where: { $0.mark != nil }) { tagChips }
-                    HStack {
-                        Text(countWords).font(.lab(.caption)).foregroundStyle(LabColor.muted)
-                        Spacer()
-                        typesMenu
+    private var allNotes: [LabTimelineItem] { player.deviceItems.filter { $0.group == .note || $0.group == .tag } }
+
+    private var shownNotes: [LabTimelineItem] {
+        let words = player.search.lowercased().split(separator: " ")
+        return allNotes.filter { item in
+            (tag == nil || item.mark?.tag == tag) && words.allSatisfy { item.text.lowercased().contains($0) }
+        }
+    }
+
+    private var notes: some View {
+        let all = allNotes, shown = shownNotes
+        let current = shown.lastIndex { $0.ms <= player.currentMs + LabSeekRules.leadMs }
+        return VStack(spacing: 0) {
+            let marks = all.compactMap(\.mark)
+            if !marks.isEmpty {
+                LabFlowRow(spacing: 6) {
+                    noteChip("All \(all.count)", nil)
+                    ForEach(LabTag.allCases.filter { t in marks.contains { $0.tag == t } }, id: \.self) { t in
+                        noteChip("\(marks.last { $0.tag == t }?.name ?? t.defaultName) \(marks.filter { $0.tag == t }.count)", t)
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
             }
-            momentRows
-            if !player.deviceItems.isEmpty {
-                Rectangle().fill(LabColor.line).frame(height: 1).padding(.horizontal, 16)
-                Text("\u{2190} \u{2192} jump between moments \u{00B7} J K L skip and play")
-                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.bottom, 14).padding(.horizontal, 12)
-                    .multilineTextAlignment(.center)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        if shown.isEmpty {
+                            LabPanelEmpty(symbol: all.isEmpty ? "note.text" : "magnifyingglass", title: all.isEmpty ? "No notes" : "Nothing to show",
+                                          words: all.isEmpty ? "Notes and marks made while recording show up here." : "No note matches.")
+                        }
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                            LabNoteCard(item: item, current: current == index, jump: { player.jump(to: item) },
+                                        clip: { player.saveClip(aroundMs: item.ms) }, clipWhy: player.clipBlockReason)
+                                .id(item.id)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 12)
+                }
+                .onChange(of: current) { _, index in
+                    if let index, shown.indices.contains(index) {
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo(shown[index].id, anchor: .center) }
+                    }
+                }
             }
         }
     }
 
-    private var countWords: String {
-        LabScreenShowRules.countWords(shown: player.visibleItems, all: player.deviceItems, filtered: player.isFiltered)
-    }
-
-    private var chips: some View {
-        LabFlowRow(spacing: 6) {
-            chip("All", group: nil)
-            ForEach([LabMomentGroup.section, .note, .trouble, .control, .talk, .problem], id: \.self) { g in
-                if player.deviceItems.contains(where: { $0.matches(g) }) { chip(g.title, group: g) }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func chip(_ title: String, group: LabMomentGroup?) -> some View {
-        let on = player.focus == group
-        let count = group.map { g in player.deviceItems.filter { $0.matches(g) }.count }
-        return Button { player.focus = on ? nil : group } label: {
-            HStack(spacing: 4) {
-                if group == .tag { Image(systemName: "tag.fill").labIcon(9).foregroundStyle(on ? LabColor.onAct : LabColor.muted) }
-                else if group == .trouble { Circle().strokeBorder(on ? LabColor.onAct : LabColor.ink.opacity(0.65), lineWidth: 1).frame(width: 8, height: 8) }
-                else if let group { Circle().fill(on ? LabColor.onAct : group.color).frame(width: 7, height: 7) }
-                Text(title).font(.lab(.caption, .semibold)).lineLimit(1).fixedSize()
-            }
-            .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
-            .padding(.horizontal, 11).frame(height: 28)
-            .background(Capsule().fill(on ? LabColor.act : LabColor.surface))
-            .contentShape(Capsule())
+    private func noteChip(_ words: String, _ value: LabTag?) -> some View {
+        let on = tag == value
+        return Button { tag = on ? nil : value } label: {
+            Text(words).font(.lab(.caption, .semibold)).monospacedDigit().lineLimit(1).fixedSize()
+                .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
+                .padding(.horizontal, 11).frame(height: 28)
+                .background(Capsule().fill(on ? LabColor.act : LabColor.surface))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(count.map { "Show only \(title.lowercased()) (\($0))" + (group == .trouble ? ". Suggestions of where to look." : "") } ?? "Show every moment")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// The Tags chip on a line of its own; while it is on, one chip beside it for each tag this tester has.
-    private var tagChips: some View {
-        let marks = player.deviceItems.compactMap(\.mark)
-        let present = LabTag.allCases.compactMap { tag in marks.last { $0.tag == tag } }
-        return LabFlowRow(spacing: 6) {
-            chip(LabMomentGroup.tag.title, group: .tag)
-            ForEach(player.focus == .tag ? present : [], id: \.tag) { mark in
-                let on = player.tagFocus == mark.tag
-                let count = marks.filter { $0.tag == mark.tag }.count
-                Button { player.tagFocus = on ? nil : mark.tag } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: mark.tag.symbol).labIcon(11).foregroundStyle(on ? LabColor.onAct : mark.tag.color)
-                        Text(mark.name).font(.lab(.caption, .semibold)).lineLimit(1)
-                        Text("\(count)").font(.lab(.caption)).monospacedDigit().foregroundStyle(on ? LabColor.onAct : LabColor.muted)
+    // MARK: Activity
+
+    /// The moments that are not notes: the sections, the control room, the talking, what went wrong.
+    private var eventItems: [LabTimelineItem] { player.visibleItems.filter { $0.group != .note && $0.group != .tag && $0.category != .speech } }
+
+    private var activity: some View {
+        let found = player.activity.matching(player.search)
+        let events = eventItems
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if found.isEmpty, events.isEmpty {
+                    LabPanelEmpty(symbol: player.search.isEmpty ? "clock" : "magnifyingglass", title: player.search.isEmpty ? "Nothing was logged" : "Nothing to show",
+                                  words: player.search.isEmpty ? "Pages, clicks, keys and what happened during the session show up here." : "Nothing matches.")
+                }
+                activitySection("Pages", found.pages)
+                activitySection("Clicks and keys", found.inputs)
+                activitySection("Page problems", found.problems)
+                if !events.isEmpty {
+                    HStack {
+                        sectionTitle("In the session")
+                        Spacer()
+                        typesMenu.padding(.trailing, 8)
                     }
-                    .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
-                    .padding(.horizontal, 11).frame(height: 28)
-                    .background(Capsule().fill(on ? LabColor.act : LabColor.surface))
-                    .contentShape(Capsule())
+                    ForEach(events) { item in
+                        LabMomentRow(item: item, current: false, jump: { player.jump(to: item) }, clip: { player.saveClip(aroundMs: item.ms) },
+                                     clipWhy: player.clipBlockReason)
+                    }
+                }
+                if !player.hiddenCategories.isEmpty, events.isEmpty {
+                    Button("Show all moments") { player.clearFilters() }.buttonStyle(.labPill(.white, .small)).padding(8)
+                }
+            }
+            .padding(.horizontal, 8).padding(.bottom, 12)
+        }
+    }
+
+    private func sectionTitle(_ words: String) -> some View {
+        Text(words).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
+    }
+
+    @ViewBuilder private func activitySection(_ title: String, _ rows: [LabActivityRow]) -> some View {
+        if !rows.isEmpty {
+            sectionTitle(title)
+            ForEach(rows) { row in
+                Button { player.seek(toMs: LabSeekRules.target(forMomentAt: row.ms)) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ChatLogRules.clock(ms: row.ms)).font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted).frame(width: 40, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.text).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            if !row.detail.isEmpty { Text(row.detail).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityHint("Plays from here")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var typesMenu: some View {
@@ -137,39 +179,6 @@ struct LabWatchPanel: View {
         var all = LabMenuRow("Show all") { player.hiddenCategories = [] }
         all.isStaying = true
         return LabMenuRules.groups([types, [all]])
-    }
-
-    private var momentRows: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    let items = player.visibleItems
-                    let current = player.currentIndex
-                    // The search also looks in what was said.
-                    let said = player.search.isEmpty ? [] : player.transcriptLines(transcripts.transcript(for: player.takeURL))
-                    if items.isEmpty, said.isEmpty { momentsEmpty }
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        LabMomentRow(item: item, current: current == index,
-                                     jump: { player.jump(to: item) }, clip: { player.saveClip(aroundMs: item.ms) },
-                                     clipWhy: player.clipBlockReason)
-                            .id(item.id)
-                    }
-                    if !said.isEmpty {
-                        Text("In the transcript").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
-                            .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4)
-                        ForEach(Array(said.enumerated()), id: \.offset) { _, line in
-                            LabTranscriptRow(player: player, line: line, current: false)
-                        }
-                    }
-                }
-                .padding(.horizontal, 8).padding(.bottom, 8)
-            }
-            .onChange(of: player.currentIndex) { _, index in
-                if let index, player.visibleItems.indices.contains(index) {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { proxy.scrollTo(player.visibleItems[index].id, anchor: .center) }
-                }
-            }
-        }
     }
 
     private var gazeBusy: Bool {
@@ -205,67 +214,67 @@ struct LabWatchPanel: View {
         }
     }
 
-    private var momentsEmpty: some View {
-        let nothing = player.deviceItems.isEmpty
-        let words = nothing ? "Clicks, talk, notes, tags and lost contact show up here."
-            : player.search.isEmpty ? "No moment of this kind for this tester." : "No moment matches \u{201C}\(player.search)\u{201D}."
-        return VStack(spacing: 8) {
-            LabPanelEmpty(symbol: nothing ? "clock" : "magnifyingglass", title: nothing ? "Nothing was logged" : "Nothing to show", words: words)
-            if !nothing { Button("Show all moments") { player.clearFilters() }.buttonStyle(.labPill(.white, .small)) }
-        }
-    }
-
     // MARK: Heatmaps
 
     private var heatmaps: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                LabSegmented("Heatmap", selection: $player.heatMode, options: LabPlayerHeatMode.allCases, size: .small, track: LabColor.quietDeep) { mode in
-                    Text(mode.title)
-                }
-                .fullWidth()
-                gazeProgress
-                if player.heatMode == .off {
-                    Text("Live builds the map as the video plays. Whole take shows everything at once. Both are drawn over the video.")
-                        .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    HStack(spacing: 8) {
-                        ForEach([LabHeatmapMode.clicks, .pointer, .gaze], id: \.self) { source in
-                            Button(source.title) { player.heatSource = source }
-                                .buttonStyle(.labPill(player.heatSource == source ? .main : .white, .small))
-                                .accessibilityAddTraits(player.heatSource == source ? .isSelected : [])
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    LabSegmented("What the map is of", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze],
+                                 size: .small, track: LabColor.quietDeep) { source in
+                        HStack(spacing: 5) {
+                            Text(source.title)
+                            if source.isExperimental { Text("Experimental").font(.lab(size: 10, .semibold)).opacity(0.8) }
                         }
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Show")
+                    .fullWidth()
+                    LabSegmented("How much", selection: Binding(get: { player.heatMode == .live ? .live : .whole }, set: { player.heatMode = $0 }),
+                                 options: [LabPlayerHeatMode.live, .whole], size: .small, track: LabColor.quietDeep) { mode in
+                        Text(mode == .live ? "Up to now" : "Whole recording")
+                    }
+                    .fullWidth()
                     if player.screenFile != nil {
                         LabSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
                             .fullWidth()
                     }
-                    if player.heatSource.isExperimental { ExperimentalTag() }
+                    gazeProgress
                     // While the recording is still being read, "no gaze" would not be true.
                     if let why = player.heatNoData, !(player.heatSource == .gaze && gazeBusy) {
                         Label(why, systemImage: "exclamationmark.triangle")
                             .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
-                    } else if player.heatData != nil {
-                        Text(player.heatBadge).font(.lab(.small)).monospacedDigit().foregroundStyle(LabColor.muted)
                     }
                     if let note = player.gazeNote, player.heatNoData == nil {
                         Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
                             .font(.lab(.small)).foregroundStyle(note.isWarning ? LabColor.amber : LabColor.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    // Names of clicked things: people who can edit only; the server gives nobody else the files.
+                    if player.canEdit, !player.activity.clicked.isEmpty {
+                        Text("Most clicked").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).padding(.top, 8).padding(.horizontal, 4)
+                        VStack(spacing: 6) {
+                            ForEach(player.activity.clicked) { one in
+                                HStack {
+                                    Text(one.name).font(.lab(.small)).lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text("\(one.count)").font(.lab(.small, .semibold)).monospacedDigit()
+                                }
+                                .padding(.horizontal, 12).frame(height: 36)
+                                .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+                            }
+                        }
+                    }
                     if let error = player.heatmapError { Text(error).font(.lab(.small)).foregroundStyle(LabColor.amber) }
-                    Button("Export PNG\u{2026}") { player.exportHeatmap() }
-                        .buttonStyle(.labPill(.white, .small))
-                        .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
-                        .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                    LabScreenStrip(player: player)
                 }
-                LabScreenStrip(player: player)
+                .padding(.horizontal, 12).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onReceive(gazeQueue.$written.dropFirst()) { _ in player.reloadGaze() }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            Button { player.exportHeatmap() } label: { Text("Save picture").frame(maxWidth: .infinity) }
+                .buttonStyle(.labPill(.white, .large, fullWidth: true))
+                .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
+                .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                .padding(12)
         }
+        .onReceive(gazeQueue.$written.dropFirst()) { _ in player.reloadGaze() }
     }
 }
 
@@ -310,7 +319,7 @@ struct LabPanelEmpty: View {
     }
 }
 
-private struct LabMomentRow: View {
+struct LabMomentRow: View {
     let item: LabTimelineItem
     let current: Bool
     let jump: () -> Void
@@ -356,6 +365,57 @@ private struct LabMomentRow: View {
         }
         .help(suggested ? "A suggestion of where to look, not a finding" : "")
         .accessibilityHint("Jumps to this moment")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+/// One note: when, its tag, and the words. The one being watched is outlined.
+struct LabNoteCard: View {
+    let item: LabTimelineItem
+    let current: Bool
+    let jump: () -> Void
+    let clip: () -> Void
+    let clipWhy: String?
+
+    /// The words without the tag's name in front (the chip says it).
+    private var words: String {
+        guard let mark = item.mark else { return item.text }
+        guard item.hasWords else { return "" }
+        return item.text.hasPrefix(mark.name + ": ") ? String(item.text.dropFirst(mark.name.count + 2)) : item.text
+    }
+
+    var body: some View {
+        Button(action: jump) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(ChatLogRules.clock(ms: item.ms)).font(.lab(.caption, .semibold)).monospacedDigit().foregroundStyle(LabColor.muted)
+                    if let mark = item.mark {
+                        HStack(spacing: 4) {
+                            Image(systemName: mark.tag.symbol).labIcon(10).foregroundStyle(mark.tag.color)
+                            Text(mark.name).font(.lab(.caption, .semibold)).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).frame(height: 22)
+                        .background(LabColor.quiet, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+                if !words.isEmpty { Text(words).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+            }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+            .overlay { if current { RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous).strokeBorder(LabColor.act, lineWidth: 2) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .labContextMenu(name: "Note") {
+            [LabMenuRow("Jump Here", action: jump),
+             LabMenuRow("Save Clip\u{2026}", unavailable: clipWhy, action: clip),
+             LabMenuRow("Copy") {
+                 NSPasteboard.general.clearContents()
+                 NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)", forType: .string)
+             }]
+        }
+        .accessibilityHint("Jumps to this note")
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 }

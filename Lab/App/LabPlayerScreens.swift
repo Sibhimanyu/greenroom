@@ -64,7 +64,8 @@ extension LabPlayerModel {
 
     /// Starts on the screens of the tester now watched (or leaves them when the screen is hidden).
     func openScreens(device: LabTakeContents.DeviceTracks) {
-        guard !screenHidden(device.folderName) else { screens.close(); return }
+        // A streamed recording is never analysed here: it has the screens it came with, or none.
+        guard !screenHidden(device.folderName), remote == nil || remote?.screens[device.folderName] != nil else { screens.close(); return }
         screens.open(take: takeURL, device: device.folderName, screen: device.screenFile, pointer: heatData?.pointer)
     }
 

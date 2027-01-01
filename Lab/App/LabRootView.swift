@@ -48,7 +48,7 @@ struct LabRootView: View {
 
     @ViewBuilder private var undoBar: some View {
         if let t = model.trashed {
-            LabFloatingBar(text: "\u{201C}\(t.session.title)\u{201D} moved to the Trash", actionTitle: "Undo",
+            LabFloatingBar(text: "\u{201C}\(t.session.title)\u{201D} moved to the Trash on this Mac", actionTitle: "Undo",
                            action: { model.undoTrash() }, dismiss: { model.dismissTrashBar() })
                 .padding(.bottom, 16)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -69,14 +69,15 @@ private struct LabRootContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // A session being watched draws its own bar.
-            if tab != .recordings || model.openSession == nil { topBar }
+            topBar
             switch tab {
             case .laptops:
                 LabLaptopsView(model: model, fleet: fleet, hub: model.hub, labs: labs, laptops: model.laptops, account: model.cloud.account)
             case .recordings:
                 if let session = model.openSession { LabSessionPage(model: model, session: session) }
-                else { LabSessionsView(model: model) }
+                else if let opened = model.openCloud.flatMap({ id in model.recordingRows().first { $0.id == id } }) {
+                    LabCloudRecordingPage(model: model, recording: opened).id(opened.id)
+                } else { LabRecordingsView(model: model) }
             case .admin:
                 if let org = labs.current { LabAdminView(lab: org, client: labs.client, events: adminEvents, settings: $labSettings).id(org.place) }
             }
@@ -107,9 +108,6 @@ private struct LabRootContent: View {
             LabPageSwitcher(model: model)
         } trailing: {
             LabRecordingControls(model: model, fleet: fleet)
-            if tab == .recordings {
-                LabToolbarSearch(text: $model.search, prompt: "Search recordings", label: "Search recordings")
-            }
             LabAccountButton(cloud: model.cloud)
         }
     }

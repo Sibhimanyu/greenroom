@@ -359,7 +359,7 @@ Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/
 | `live-start.js` | the start page (9c) |
 | `live-rules.js` | pure: what each role sees, the words, the notice over the picture, polling |
 | `live-link.js` | one WebRTC connection to one laptop: certificate, permit and renewal, offer and answer, retries, the answer's signature, buffer |
-| `live-input.js` | pure: key names, where the pointer is, stamps, what is held and letting it all go, the pen |
+| `live-input.js` | pure: key names, where the pointer is, stamps, what is held and letting it all go, the draw bar's tools and inks (the Mac's), this page's strokes with Undo, and its picture of them (the eraser as the laptop rubs) |
 | `live-ui.js`, `live.css`, `tick.js` | small parts, styles, and the poll timer in a worker (hidden tabs slow their own timers) |
 
 Video elements, the talk button and the text boxes are made once; only the parts around them are redrawn (`LiveParts.patch`).

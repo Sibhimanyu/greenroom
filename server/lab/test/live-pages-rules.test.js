@@ -161,11 +161,41 @@ test('the ways out of control, and the pen', () => {
   assert.strictEqual(I.isExitChord({ ctrlKey: true, altKey: true, key: 'Alt' }), true);
   assert.strictEqual(I.isExitChord({ ctrlKey: true, altKey: true, key: 'a' }), false);
   const sent = [];
-  const pen = I.marks((m) => sent.push(m), '#B42318', () => 'id1');
-  pen.add({ x: 1, y: 1 }); pen.end();
+  let n = 0;
+  const pen = I.marks((m) => sent.push(m), () => 'id' + ++n);
+  pen.add({ x: 1, y: 1 }); pen.end(); pen.undo();
   assert.strictEqual(sent.length, 0);
-  pen.begin({ x: 0, y: 0 }); pen.add({ x: 0.5, y: 0.5 }); pen.end(); pen.clear();
+  pen.begin({ x: 0, y: 0 }, 'pen', '#FF4A4F'); pen.add({ x: 0.5, y: 0.5 }); pen.end(); pen.clear();
   assert.deepStrictEqual(sent.map((m) => m.type), ['mark.begin', 'mark.points', 'mark.end', 'mark.clear']);
+  // Undo takes back the last of this page's strokes, one at a time; a stroke still being drawn is ended first.
+  sent.length = 0;
+  pen.begin({ x: 0, y: 0 }, 'arrow', '#33D166'); pen.end(); pen.begin({ x: 0, y: 0 }, 'eraser', '#33D166');
+  pen.undo(); pen.undo(); pen.undo();
+  assert.deepStrictEqual(sent.map((m) => [m.type, m.id, m.tool]).filter((m) => m[0] !== 'mark.points'), [['mark.begin', 'id2', 'arrow'], ['mark.end', 'id2', undefined], ['mark.begin', 'id3', 'eraser'], ['mark.end', 'id3', undefined], ['mark.erase', 'id3', undefined], ['mark.erase', 'id2', undefined]]);
+  assert.strictEqual(pen.strokes().length, 0);
+});
+
+test('the draw bar is the Mac’s: its tools in order and its six inks', () => {
+  const swift = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../Lab', f), 'utf8');
+  assert.ok(swift('App/LabDrawRules.swift').includes('[' + I.TOOLS.map((t) => '.' + t.tool).join(', ') + ']'));
+  assert.ok(swift('App/LabDrawRules.swift').includes(JSON.stringify(I.COLORS.map((c) => c.name)).replace(/,/g, ', ')));
+  const inks = [...swift('Shared/Recording/ScreenAnnotation.swift').matchAll(/NSColor\(red: ([\d.]+), green: ([\d.]+), blue: ([\d.]+), alpha: 1\)/g)].slice(0, 4);
+  const hex = (m) => '#' + [1, 2, 3].map((i) => Math.round(m[i] * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  assert.deepStrictEqual(inks.map(hex), I.COLORS.slice(0, 4).map((c) => c.hex));
+});
+
+test('the page’s picture of the strokes: an eraser cuts a line, takes a whole arrow, and only what came before', () => {
+  const across = [{ x: 0.1, y: 0.5 }, { x: 0.9, y: 0.5 }];
+  const stroke = (tool, points) => ({ tool, color: '#FF4A4F', points });
+  const rub = stroke('eraser', [{ x: 0.5, y: 0.5 }]);
+  const of = (...strokes) => I.picture(strokes, 1440, 900);
+  assert.deepStrictEqual(of(stroke('pen', across)).map((m) => [m.tool, m.width, m.points.length]), [['pen', 4, 2]]);
+  const cut = of(stroke('pen', across), rub);
+  assert.strictEqual(cut.length, 2);
+  assert.ok(cut[0].points.at(-1).x < 720 - 14 && cut[1].points[0].x > 720 + 14);
+  assert.deepStrictEqual(of(stroke('arrow', across), rub), []);
+  assert.strictEqual(of(rub, stroke('arrow', across)).length, 1);
+  assert.strictEqual(of(stroke('highlighter', across), stroke('eraser', [{ x: 0.5, y: 0.1 }])).length, 1);
 });
 
 // ---- the connection

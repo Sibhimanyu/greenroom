@@ -19,6 +19,9 @@
     back: "M15 6l-6 6 6 6", x: "M6 6l12 12|M18 6L6 18", check: "M5 13l4 4L19 7", pen: "M4 20l4-1L19 8l-3-3L5 16z|M14 7l3 3",
     person: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z|M3 20a6 6 0 0 1 12 0|M18 8v6|M15 11h6", eye: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z|M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
     send: "M5 12h14|M13 6l6 6-6 6", plus: "M12 5v14|M5 12h14", sound: "M4 10v4h4l5 4V6l-5 4z|M17 9a4 4 0 0 1 0 6",
+    highlighter: "M9 15l-2-2 9-9 4 4-9 9z|M7 13l-2 5 5-2|M4 21h8", arrow: "M6 18L18 6|M9 6h9v9", eraser: "M9 20l-5-5L14 5l6 6-9 9z|M9 10l6 6|M11 20h9",
+    undo: "M9 7L4 12l5 5|M4 12h11a5 5 0 0 1 0 10", trash: "M5 7h14|M10 7V4h4v3|M7 7l1 13h8l1-13",
+    sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z|M12 2v2|M12 20v2|M2 12h2|M20 12h2|M5 5l1.5 1.5|M17.5 17.5L19 19|M19 5l-1.5 1.5|M6.5 17.5L5 19",
   };
   P.icon = (name) => {
     if (!PATHS[name]) return Sh.icon(name);

@@ -54,7 +54,7 @@ impl Server for Lab {
             Some((200, v))
         };
         let no = |code: &str| Some((409, json!({"state": "linked", "code": code})));
-        let name = |path: &str| path.replace('/', "-").replace(' ', "-");
+        let name = |path: &str| path.replace(['/', ' '], "-");
         match what.as_str() {
             "start" if c.done => ok(json!({"done": true})),
             "start" => ok(json!({"folder": "FOLDER1"})),

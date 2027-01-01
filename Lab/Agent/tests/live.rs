@@ -136,6 +136,7 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
     let out = node.0.stdout.take().unwrap();
     std::thread::spawn(move || BufReader::new(out).lines().map_while(Result::ok).for_each(|l| drop(tx.send(l))));
     let mut page = Page { stdin: node.0.stdin.take().unwrap(), lines };
+    let zoho = page.hear().await.strip_prefix("ZOHO ").expect("the pretend Zoho").to_string();
     let server = format!("http://127.0.0.1:{}", page.hear().await.strip_prefix("PORT ").expect("a port"));
 
     let state = StateDir::new(dir.path().join("state"));
@@ -145,6 +146,8 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
     // The helper converts a take's sound when it is finished.
     cfg.record_tool = Some(bin.clone().into());
     let faults = cfg.live_faults.clone();
+    // Debug builds only: uploads go to the pretend Zoho instead of Zoho's hosts.
+    cfg.record_faults.zoho.set(zoho).unwrap();
     let (helper_sock, admin_sock) = (cfg.helper_socket.clone(), cfg.admin_socket.clone());
     let running = agent::start(cfg).await.unwrap();
 
@@ -255,7 +258,7 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
                         assert_eq!(record(json!({"cmd": "status"})).await["live"]["on"], false);
                         let r = record(json!({"cmd": "record.state"})).await;
                         assert_eq!(r["recording"], false, "{r}");
-                        assert_eq!(record(json!({"cmd": "record.list"})).await.as_array().unwrap().len(), 1, "one take, never deleted");
+                        assert!(record(json!({"cmd": "record.list"})).await.as_array().unwrap().len() <= 1, "one take; it may already be uploaded");
                         let mut states: Vec<String> = events(&seen, "indicator").iter().filter_map(|(_, v)| v["state"].as_str().map(str::to_string)).collect();
                         states.dedup();
                         assert_eq!(states, ["watched", "recording", "watched", "none"]);
@@ -272,6 +275,20 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
             other => panic!("unexpected from the page: {other} {rest}"),
         }
     }
+    // The session is over, so the take is sent, and the laptop's copy goes once the server has checked it.
+    let began = Instant::now();
+    while !record(json!({"cmd": "record.list"})).await.as_array().unwrap().is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(90), "the take was never uploaded: {}", record(json!({"cmd": "record.list"})).await);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    page.say("UPLOADED");
+    let has = page.hear().await;
+    let has: Value = serde_json::from_str(has.strip_prefix("ZOHOHAS ").expect("what Zoho has")).unwrap();
+    let names = has["names"].to_string();
+    for name in ["Take 1 - ", "Take 1.lab.json", "lab-web.json", "greenroom-share.json"] {
+        assert!(names.contains(name), "{name} is not in {names}");
+    }
+    eprintln!("uploaded: {has}");
     delays.sort_unstable();
     let at = |q: f64| delays.get(((delays.len().max(1) - 1) as f64 * q) as usize).copied().unwrap_or(0);
     eprintln!("key press, page to the helper's injector, ms: median {}, 95th {}, worst {} of {}", at(0.5), at(0.95), at(1.0), delays.len());

@@ -365,6 +365,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const may = await rights(v, place, { user: me.userId, email: who });
     const denied = wanted.value.filter((id) => !may(id).may);
     if (denied.length) return err(409, 'You may not use every one of those laptops now.', 'no_access', { laptops: denied });
+    await v.freshen(chosen.filter((l) => !L.online(l, now)));          // never refused as offline from what was held
     for (const why of ['offline', 'old_agent']) {
       const list = chosen.filter((l) => unready(l, now) === why).map((l) => l.laptop);
       if (list.length) return err(409, why === 'offline' ? 'A laptop is not connected.' : 'A laptop needs a newer agent for live sessions.', why, { laptops: list });

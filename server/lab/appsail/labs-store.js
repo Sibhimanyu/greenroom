@@ -203,7 +203,7 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
       return { rows: rows.slice(0, PAGE_SIZE), next: rows.length > PAGE_SIZE ? L.num(rows[PAGE_SIZE - 1].at) : 0 };
     }
 
-    return { req, lib, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
+    return { req, lib, freshen: status.freshen, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
   };
 }
 

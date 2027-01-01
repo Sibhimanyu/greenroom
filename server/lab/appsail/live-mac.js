@@ -70,6 +70,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     if (!laptop) return notFound();
     const may = await rights(v, place, { user: me.userId, email: who });
     if (!may(laptop.laptop).may) return err(409, 'You may not use that laptop now.', 'no_access');
+    if (!L.online(laptop, now)) await v.freshen([laptop]);             // never refused as offline from what was held
     const why = unready(laptop, now);
     if (why) return err(409, why === 'offline' ? 'The laptop is not connected.' : 'The laptop needs a newer agent.', why);
 

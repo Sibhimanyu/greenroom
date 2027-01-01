@@ -196,10 +196,11 @@
         U.dialog(b.name || b.email, (body, close) => {
           const upcoming = L.canCancel(b, Date.now());
           const cancel = upcoming ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener); }) : null;
+          const move = upcoming && b.whole ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
           const give = upcoming && b.whole ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
-          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about]]
+          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
-            give || cancel ? el("div", { class: "lb-foot stack" }, give, cancel)
+            move || give || cancel ? el("div", { class: "lb-foot stack" }, move, give, cancel)
               : el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }

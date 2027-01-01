@@ -20,6 +20,7 @@ const WORDS = {
   cancelled: (o) => ({ subject: 'Your booking in ' + o.lab + ' was cancelled', heading: 'Your booking was cancelled', intro: o.by + ' cancelled it. You can ask again for other times.' }),
   scheduled: (o) => ({ subject: o.by + ' booked laptops for you in ' + o.lab, heading: 'Laptops were booked for you', intro: o.by + ' scheduled this for you. Sign in with this email address to see it. You can cancel it.' }),
   given: (o) => ({ subject: 'Your booking in ' + o.lab + ' was given to somebody else', heading: 'Your booking was given to somebody else', intro: o.by + ' gave it to ' + o.to + '. These times are no longer yours.' }),
+  changed: (o) => ({ subject: 'Your booking in ' + o.lab + ' was changed', heading: 'Your booking was changed', intro: o.by + ' changed it. These are your laptops and times now.' }),
   added: (o) => ({ subject: o.by + ' added you to ' + o.lab, heading: 'You were added to a lab', intro: 'Sign in with this email address. You can leave at any time.' }),
   invited: (o) => ({ subject: o.by + ' invited you to a session in ' + o.lab, heading: 'You were invited to a session', intro: 'Sign in with this email address to join. You can leave at any time.' }),
   offered: (o) => ({ subject: o.by + ' asked you to be ' + (o.role === 'owner' ? 'the owner' : 'an admin') + ' of ' + o.lab, heading: o.role === 'owner' ? 'You are offered ownership of a lab' : 'You are asked to be an admin', intro: 'Sign in with this email address to accept or refuse.' }),

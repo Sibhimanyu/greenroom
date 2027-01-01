@@ -107,6 +107,7 @@
 .rp-note.now { border-color: var(--brand-deep); }
 .rp-note .m { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
 .rp-note .m b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rp-note .m span { min-width: 0; overflow-wrap: anywhere; }
 .rp-note .t { display: block; margin-top: 3px; font-size: 14px; overflow-wrap: anywhere; }
 .rp-tag { border-radius: 8px; padding: 1px 8px; font-weight: 600; color: var(--ink); background: var(--tag); }
 .rp-tag.tag-note { background: var(--sand); }

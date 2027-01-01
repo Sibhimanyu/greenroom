@@ -750,13 +750,13 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return full ? { status: full.status, ...full.body } : null;
   }
 
-  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks(take, seconds)} | null.
+  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks(take, seconds), notes(take, seconds)} | null.
   async function takeFor(v, id, laptop, take) {
     const s = (await log.refresh(v, id, { fresh: true })).state;
     const found = s.n ? F.takeOf(s, laptop, take) : null;
     if (!found || !found.started) return null;
     const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
-    return { name: s.name, take: found, tasks };
+    return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds) };
   }
 
   // ---- what the rest of labs tells the sessions. Each acts at once; the sweep would find the same a little later.

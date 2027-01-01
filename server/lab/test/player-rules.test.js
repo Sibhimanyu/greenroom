@@ -145,3 +145,9 @@ test('the saved picture’s name and line', () => {
   assert.equal(P.exportName('Take 1', 'A', 'clicks', 'In/out: 1'), 'Take 1 A Clicks heatmap In-out- 1.png');
   assert.equal(P.caption('Take 1', 'A', 'pointer', 'Home'), 'Take 1 · A · Pointer heatmap · Home');
 });
+
+test('a web session’s note names its author, and is matched by the take’s file name when the take has another', () => {
+  const s = '{"atMs":5,"text":"x","timedFrom":"Take 3","author":"Grace"}';
+  assert.deepEqual(P.notes(s, 'Tester 1', 1, 3).map((n) => [n.by, n.name]), [['Grace', 'Note']]);
+  assert.equal(P.notes(s, 'Tester 1', 1, 2).length, 0);
+});

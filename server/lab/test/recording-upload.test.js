@@ -24,7 +24,10 @@ async function setup({ laptops = 1, zoho = {} } = {}) {
   let s = null;
   const z = await fakeZoho({ clock: () => (s ? s.w.clock.now : Date.now()), idPrefix: 'FILEID', ...zoho });
   const fetch = (url, o) => { const to = z.rewrite(url); return globalThis.fetch(to.url, { ...o, headers: { ...(o && o.headers), ...to.headers } }); };
-  s = await studio({ laptops, env: ZOHO_ENV, app: { fetch, uploadSend: makeHttp({ rewrite: z.rewrite, headStart: 20 }), uploadBig: BIG } });
+  const http = makeHttp({ rewrite: z.rewrite, headStart: 20 });
+  // `s.fail(request)` true: that one call to WorkDrive is answered with an error.
+  const uploadSend = async (o) => (s && s.fail && s.fail(o) ? { status: 500 } : http(o));
+  s = await studio({ laptops, env: ZOHO_ENV, app: { fetch, uploadSend, uploadBig: BIG } });
   const env = { ...ENV, ...ZOHO_ENV };
   for (const who of ['ada', 'grace']) {
     s.connect(who, false);
@@ -279,4 +282,73 @@ test('the permission: allowed once, kept encrypted, gone with the connection', a
     h.fake.data.WorkDriveLink.length = 0;
     assert.equal((await h.call('POST', '/api/internal/lab-purge', { headers: {} })).status, 404);
   } finally { await h.close(); }
+});
+
+// ---- crew notes (CR17) go with the recording, as the Mac app's notes.jsonl
+const notesOf = (got) => String(got.get('notes.jsonl') || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+test('the crew’s notes on that laptop’s recording go up with it; not chat, not another’s, not one written after', async () => {
+  const s = await setup({ laptops: 2 });
+  try {
+    await s.begin();
+    const n = await s.record(0);
+    await s.record(1);
+    const say = async (who, kind, text, i = 0) => must(await s.do(who, 'say', { kind, laptop: s.ids[i], text }));
+    s.w.tick(5000); await s.beat();
+    await say('grace', 'note', 'Missed the basket icon.');
+    await say('ada', 'chat', 'Chat stays here');
+    await say('ada', 'note', 'Other laptop', 1);
+    s.w.tick(7000); await s.beat();
+    await say('lin', 'note', 'Found it');
+    s.w.tick(8000); await s.beat();
+    await s.stop(0);
+    await say('ada', 'note', 'After it stopped');
+
+    // The first try fails while the notes are written; the next writes one file, with each note once.
+    const r = recording(n);
+    must(await s.up(n, 'start', { bytes: 10 }));
+    for (const [path, data] of r.files) await sendFile(s, n, path, data);
+    let failed = 0;
+    s.fail = (o) => o.method === 'POST' && o.url.endsWith('/upload') && String(o.body).includes('filename="lab-web.json"') && !failed++;
+    assert.equal((await s.up(n, 'finish', { entry: r.entry, files: r.list })).status, 503);
+    assert.equal(notesOf(inFolder(s.z, folderOf(s.z)[0])).length, 2, 'the notes were already written');
+    assert.equal(must(await s.up(n, 'finish', { entry: r.entry, files: r.list })).done, true);
+
+    const [folder] = folderOf(s.z), got = inFolder(s.z, folder);
+    assert.equal(live(s.z).filter((f) => f.name === 'notes.jsonl').length, 1);
+    const notes = notesOf(got);
+    assert.deepStrictEqual(notes.map((x) => [x.atMs, x.text, x.author, x.laptop, x.tester, x.timedFrom, x.v]),
+      [[5000, 'Missed the basket icon.', 'Grace', 'Lab-01', 'Tester 1', `Take ${n}`, 2], [12000, 'Found it', 'Lin', 'Lab-01', 'Tester 1', `Take ${n}`, 2]]);
+    for (const x of notes) { assert.match(x.id, /^[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-8[0-9A-F]{3}-[0-9A-F]{12}$/); assert.match(x.markedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/); }
+    assert.notEqual(notes[0].id, notes[1].id);
+    assert.doesNotMatch(String(got.get('notes.jsonl')), /@|Chat stays|Other laptop|After it/);
+    assert.equal(JSON.parse(got.get('lab-web.json')).notes, 'notes.jsonl');
+    assert.ok(JSON.parse(got.get('greenroom-share.json')).files.some((f) => f.path === 'notes.jsonl' && f.size === got.get('notes.jsonl').length));
+    // The laptop is told nothing of them (CR16).
+    assert.doesNotMatch(s.answers.join(' '), /basket|Found it|Grace|notes/);
+
+    // The recording page: the owner, and somebody who may only view.
+    s.w.tick(6000);
+    const id = (await s.state('ada')).recordings.find((x) => x.upload.state === 'done').upload.recording;
+    must(await s.w.call('ada', 'POST', `/api/lab/sessions/${id}/share`, { email: emailOf('sam'), role: 'view' }));
+    for (const who of ['ada', 'sam']) {
+      const view = must(await s.w.call(who, 'GET', `/api/lab/sessions/${id}/view`));
+      assert.equal(view.canEdit, who === 'ada');
+      assert.ok(view.notes && view.notes.url, who);
+      const text = (await s.w.call(who, 'GET', view.notes.url)).text;
+      assert.match(text, /Missed the basket icon/);
+    }
+  } finally { await s.close(); }
+});
+
+test('a recording with no notes gets no notes file', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const n = await s.take();
+    await upload(s, n);
+    const got = inFolder(s.z, folderOf(s.z)[0]);
+    assert.ok(!got.has('notes.jsonl'));
+    assert.ok(!('notes' in JSON.parse(got.get('lab-web.json'))));
+  } finally { await s.close(); }
 });

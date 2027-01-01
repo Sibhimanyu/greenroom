@@ -49,6 +49,14 @@ function sectionTasks(sections, start, end) {
   return list.map((m, i) => ({ name: sectionName(m), n: m.n, from: sec(m.at), to: sec(i + 1 < list.length ? list[i + 1].at : end) })).filter((t) => t.to > t.from);
 }
 
+// ---- a recording's notes (CR17): the crew's notes on that laptop while that recording ran, not chat. `ms` is counted from the recording's start,
+// as a section's time is; `author` is the name shown in the session, never the address.
+function takeNotes(s, take, seconds) {
+  const length = Math.max(0, (take.ended || take.started + (Number(seconds) || 0) * 1000) - take.started);
+  return s.messages.filter((m) => m.kind === 'note' && m.laptop === take.laptop && m.take === take.take)
+    .map((m) => ({ n: m.n, at: m.at, ms: Math.min(Math.max(0, m.at - take.started), length), text: m.text, author: m.name || '', laptop: m.laptopName || '', tester: m.tester || '' }));
+}
+
 // ---- the things that lapse with time, asked of the state as it is at `now`
 const controlOf = (l, now) => (l.control && now - l.control.at < CONTROL_IDLE ? l.control : null);
 const askOf = (l, now) => (l.ask && now - l.ask.at < ASK_LIFE && controlOf(l, now) ? l.ask : null);
@@ -298,5 +306,5 @@ function website(v) {
 module.exports = {
   CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
   MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
-  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, nightAfter, website,
+  empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, takeNotes, nightAfter, website,
 };

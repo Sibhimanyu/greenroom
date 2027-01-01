@@ -36,7 +36,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR8.** A laptop joins with the agent installed by its administrator: the agent shows a code, an admin types it in the lab's Laptops page, both sides confirm the lab's name. The laptop keeps
   its own key; the code works once, for 10 minutes.
 - **CR9.** A laptop belongs to one lab. Removing it on the web, or `grlab leave` on the laptop, ends it.
-- **CR10.** Pairing one laptop directly with one Mac, with no lab and no internet, stays as it is today.
+- **CR10 (changed by the owner, 2027-01-01).** Every laptop belongs to a lab and is added in Admin. Laptops paired directly with a Mac before keep working; no new ones are paired that way once the redrawn Mac app is built (lab-web.md LW10).
 
 ## Sessions
 - **CR11.** The session lives on the server; the host is a person. If the host drops, it goes on and an operator may take over.
@@ -106,6 +106,10 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Second trial (2027-01-01, 65 MiB files): works. The server creates and commits, the laptop sends the chunks; the file came back with the same SHA-256. Chunks are exactly the session's `chunk_size` (16 MiB at 64 to 200 MiB, 64 MiB at 3 GiB), in order; anything else is 412 and the answer's `next_chunk` says where to go on. A chunk sent twice and an early or second commit are 412 and do no harm. A new pass mid-upload works. Only the server can read the progress. Sessions last 7 days. Sessions are refused under a size between 40 and 64 MiB. WorkDrive gives no checksum: sizes are checked.
   - Third trial (2027-01-01): `ZohoFiles.files.CREATE` alone is refused everything, chunks too (403). So the pass needs both scopes, and what limits it is that it lasts an hour, stays in memory, and the laptop is told no id but that recording's own folder.
   - The owner knows what the pass can do (replace, copy or share a file whose id is known) and chose this way over Catalyst storage (2027-01-01).
+- **CR41. Web and Mac go hand in hand (owner, 2027-01-01).** Whatever one can do the other can: labs, booking, scheduling, laptops, people, crew, chat, control, drawing, recording, sections, recordings. Both use the same routes, and a new feature is planned for both.
+  - Missing in the Mac app: everything of a lab (create, book, ask, schedule, Admin), crew, chat, roles and next tester in a session. Comes with its redrawing (LW10) and CR39, step 2 (Mac and web people in one session).
+  - Missing on the web: the other drawing tools, volume and brightness and the other laptop switches, live eye tracking. Drawing tools and volume and brightness first.
+  - Only on the Mac: Newbie (its AI runs from there) and This Mac.
 - **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
   - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.

@@ -72,7 +72,7 @@ struct LabNewbieSetupSheet: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("Newbie on \(machine)").labHeading(.sheet).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    ExperimentalTag()
+                    ExperimentalTag(word: "Beta")
                 }
                 Text(LabNewbieWords.about).font(.lab(.small)).foregroundStyle(LabColor.muted)
                     .fixedSize(horizontal: false, vertical: true)

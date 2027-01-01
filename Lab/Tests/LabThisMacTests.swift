@@ -94,7 +94,7 @@ final class LabThisMacTests: XCTestCase {
         let rows = menu(.running, previewing: true)
         let words = titles(rows)
         for wanted in ["Turn off", "Open", "Record", "Calibrate Gaze (Experimental)", "Open Website\u{2026}", "Apps",
-                       "Show setup on This Mac", "Newbie: AI tester\u{2026} (Experimental)", LabThisMac.why] {
+                       "Show setup on This Mac", "Newbie: AI tester\u{2026} (Beta)", LabThisMac.why] {
             XCTAssertTrue(words.contains(wanted), "\(wanted) in \(words)")
         }
         for gone in ["Control", "Sound", "Display", "Power", "Wake", "Input", "Identity", "Agent", "Focus", "Wi-Fi",

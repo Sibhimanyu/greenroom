@@ -92,16 +92,18 @@ struct LabMonoField: View {
     }
 }
 
-/// The small word that goes with everything gaze (R44): in the control, over the picture. Neutral, not amber (amber means "leaves this Mac").
+/// The small word that goes with everything gaze (R44), in the control and over the picture, and "Beta" with Newbie (R53). Neutral, not amber (amber means "leaves this Mac").
 struct ExperimentalTag: View {
+    var word = "Experimental"
+
     var body: some View {
-        Text("Experimental")
+        Text(word)
             .font(.lab(.tiny, .semibold))
             .foregroundStyle(LabColor.ink2)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Capsule(style: .circular).fill(LabColor.surface))   // continuous grows ears on a short capsule
             .overlay(Capsule(style: .circular).strokeBorder(LabColor.controlLine, lineWidth: 1))
-            .accessibilityLabel("Experimental")
+            .accessibilityLabel(word)
     }
 }
 

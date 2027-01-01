@@ -785,11 +785,11 @@ struct LabMachineScreen: View {
             // While it runs, its card is the way in.
             if !newbie.isRunning && !newbie.isShown && fleet.offers(.newbie, on: tile.id) {
                 LabBarDivider()
-                Button(action: openNewbie) { LabBarLabel(area.width < 700 ? "Newbie\u{2026}" : "Newbie: AI tester\u{2026} (Experimental)", symbol: "sparkles") }
+                Button(action: openNewbie) { LabBarLabel(area.width < 700 ? "Newbie\u{2026}" : "Newbie: AI tester\u{2026} (Beta)", symbol: "sparkles") }
                     .buttonStyle(.plain)
                     .unavailable(because: newbieWhy)
                     .help(newbieWhy ?? "An AI tester tries a task on this machine")
-                    .accessibilityLabel("Newbie, experimental")
+                    .accessibilityLabel("Newbie, beta")
             }
         }
         .labPillBar()

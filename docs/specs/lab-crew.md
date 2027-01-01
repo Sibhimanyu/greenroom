@@ -106,10 +106,17 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Second trial (2027-01-01, 65 MiB files): works. The server creates and commits, the laptop sends the chunks; the file came back with the same SHA-256. Chunks are exactly the session's `chunk_size` (16 MiB at 64 to 200 MiB, 64 MiB at 3 GiB), in order; anything else is 412 and the answer's `next_chunk` says where to go on. A chunk sent twice and an early or second commit are 412 and do no harm. A new pass mid-upload works. Only the server can read the progress. Sessions last 7 days. Sessions are refused under a size between 40 and 64 MiB. WorkDrive gives no checksum: sizes are checked.
   - Third trial (2027-01-01): `ZohoFiles.files.CREATE` alone is refused everything, chunks too (403). So the pass needs both scopes, and what limits it is that it lasts an hour, stays in memory, and the laptop is told no id but that recording's own folder.
   - The owner knows what the pass can do (replace, copy or share a file whose id is known) and chose this way over Catalyst storage (2027-01-01).
+- **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
   - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.
   - The server checks the booking and signs a short-lived permit for that Mac's certificate, that laptop, session and role, and gives the Mac the laptop's public key. Each side checks the other; the connection is today's direct one, on the same network.
   - The permit is renewed while the booking or role allows it; when it ends or is taken away the laptop closes the connection.
+  - Build it now (owner, 2027-01-01), step 1 only. In detail:
+    - The server signs a `mac` permit (CR34's key, same 2 minutes): laptop, session, person, role, and `fp`, the SHA-256 of the Mac's TLS certificate. With it the Mac gets the laptop's TLS certificate fingerprint and Bonjour id, both reported by the laptop over its signed channel.
+    - The laptop lets a certificate it never paired with through the TLS handshake only while the server's signed order says that a Mac session is on, and then serves nothing until `open` carries a valid permit for the certificate actually used. Such a Mac is never put in the trust store.
+    - The Mac finds the laptop by its Bonjour id and pins the fingerprint. Not found: "not on this network", never another laptop.
+    - The Mac renews the permit on the control connection; 30 seconds after the last one ends the laptop closes every connection of that session. End, take-away and removal work as in a web session.
+    - Everything of CR20 stays: the server cannot itself see or control a laptop. One use at a time: a web session, a permitted Mac or a paired Mac; the others hear busy.
   - Step 1: the Mac connects this way. Step 2: a Mac host and web crew in one session at once (today the laptop is held by one or the other).
 
 ## Order

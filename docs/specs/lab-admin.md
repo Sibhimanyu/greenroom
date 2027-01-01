@@ -84,6 +84,7 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - **Never during a test.** The agent refuses everything while a session runs on it, whatever the server says. The server refuses all but `update` while somebody else's booking is running; `update` then waits until it ends. The page says which.
 - **Consent.** `grlab join` says, before its "(y/n)", that the lab's admins can update, restart, lock and reset this laptop. A laptop that joined takes nothing after `leave` or removal.
 - **Health.** `here` also sends the helper's five permissions, battery and charging, free disk space, whether a session is running, and the last update failure as a code. No app names, window titles, Wi-Fi names, addresses or error texts.
+- **Health at a glance (owner, 2027-01-01).** The admin's laptop list shows each laptop's online or offline state, battery with charging, and when it was last seen, without opening it; an offline laptop's battery is said to be old or left out.
 - **History** gets a row for each request and its result: who, which laptop, what. `restart`, `reset`, `restart_agent` and "Update all" ask first; `lock` and `sleep` do not.
 - Update all: one request per laptop that is behind; each shows its own result.
 - Not here, only in a session: seeing the screen, typing, opening apps or pages, network and permission switches.

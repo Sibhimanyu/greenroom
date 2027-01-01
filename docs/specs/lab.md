@@ -358,7 +358,7 @@ Taken out for now, kept in git history:
 - Leaving is kept by kind: back, a link, another site, another app, closed, ended by the observer. The end of a session is not a tester leaving. Counts are people ("3 of 5"), never percentages of a handful.
 - What is typed, values, selected text, message bodies and window titles are never logged.
 
-### R53. Newbie: an AI tester (experimental)
+### R53. Newbie: an AI tester (labelled "Beta" in the app since 2027-01-01)
 
 - The name is Newbie: someone who sees the app for the first time. It was "Skydive" until 2026-12-30; that is the name of OpenAI's computer-use agent.
 

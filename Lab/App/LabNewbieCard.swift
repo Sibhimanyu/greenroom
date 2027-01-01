@@ -100,7 +100,7 @@ struct LabNewbieCard: View {
         HStack(spacing: 8) {
             Text(finished ? "Newbie finished" : "Newbie").font(.lab(.heading, .semibold)).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            ExperimentalTag()
+            ExperimentalTag(word: "Beta")
             Spacer(minLength: 0)
             Button(action: collapse) { Image(systemName: "sidebar.right").labIcon(13) }
                 .buttonStyle(.labPill(.plain, .small, round: true))
@@ -379,7 +379,7 @@ struct LabNewbieStrip: View {
                 Text(state.isRunning ? "AI tester \u{00B7} \(LabNewbieWords.phase(state.phase, action: step?.action))" : "Newbie finished")
                     .font(.lab(.small, .semibold))
                 Spacer(minLength: 4)
-                ExperimentalTag()
+                ExperimentalTag(word: "Beta")
             }
             .accessibilityElement(children: .combine)
             Text(words(step)).font(.lab(.body)).lineLimit(2).fixedSize(horizontal: false, vertical: true)

@@ -52,11 +52,12 @@
       const yes = (x) => (x === true ? "yes" : x === false ? "no" : "not known");
       const summary = v ? el("div", { class: "lb-card pad ut-verdict" }, el("h2", null, "What to build"), el("dl", null,
         ...[["Design", v.design], ["The narrow permission can also", (v.narrowCanAlso || []).join(", ") || "nothing else that was tried"], ["Approved with your own account", yes(v.sameAccount)],
-          ["Chunks smaller than Zoho’s chunk size", yes(v.smallChunks)], ["Can replace an existing file", yes(v.overwrite)], ["Resumed after 70 minutes", res.wait ? yes(v.resumeAfterWait) : "not tried"],
+          ["Chunks smaller than Zoho’s chunk size", yes(v.smallChunks)], ["Small files as one stream", yes(v.smallStream)], ["Can replace an existing file", yes(v.overwrite)], ["Resumed after 70 minutes", res.wait ? yes(v.resumeAfterWait) : "not tried"],
           ["Main connection still works", yes(v.mainStillWorks)], ["Trial folder moved to the trash", yes(v.folderTrashed)]].flatMap(([k, val]) => [el("dt", null, k), el("dd", null, val)]))) : null;
       const rows = res.rows.map((r) => el("tr", null, cell(r.step), cell(r.who || ""), cell(r.status === undefined ? "" : String(r.status), "mono"), cell(r.code || "", "mono"),
         cell(r.ms === undefined ? "" : (r.ms / 1000).toFixed(1) + " s"), cell(r.bytes === undefined ? "" : r.bytes >= 1048576 ? Math.round(r.bytes / 1048576) + " MiB" : String(r.bytes)), cell(factText(r))));
       const copy = el("button", { class: "btn white", type: "button" }, "Copy results");
+      copy.disabled = !res.endedAt;
       copy.addEventListener("click", async () => {
         const all = JSON.stringify(res, null, 1);
         try { await navigator.clipboard.writeText(all); Sh.toast("Copied."); } catch (_) {

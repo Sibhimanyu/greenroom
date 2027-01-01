@@ -189,6 +189,14 @@ async function runTrial({ main, grant, send, renewMain, origin, record, signal, 
       await commit('c commit again', 'main', D, 'r.bin');
       await check('d after the repeats', 'r.bin', size, { download: false });
     }
+    // c. A file too small for chunks, as one stream to the upload address (the way in that may need no more than the chunks do).
+    const streamed = await call('c small file as one stream', 'narrow', {
+      method: 'POST', url: `${t.upload}/workdrive-api/v1/stream/upload`, bytes: 2 * U, timeout: 5 * 60 * 1000,
+      headers: { 'upload-id': crypto.randomBytes(12).toString('hex'), 'x-filename': 'stream.bin', 'x-parent_id': folder, 'x-override-name-exist': 'false', 'x-streammode': '1', 'Content-Length': 2 * U, 'Content-Type': 'application/octet-stream' },
+      body: T.pieces('stream.bin', 0, 2 * U),
+    });
+    spend(2 * U);
+    found.smallStream = ok(streamed) ? await check('d small stream', 'stream.bin', 2 * U) : answer(streamed);
     // c. The same name again.
     await create('c session, same name (fail)', 'narrow', 'b.bin', size);
     await create('c session, same name (update, nothing is sent)', 'narrow', 'b.bin', size, undefined, 'update');

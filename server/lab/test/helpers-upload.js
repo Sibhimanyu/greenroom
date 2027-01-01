@@ -59,6 +59,9 @@ async function fakeZoho(options = {}) {
     const may = (what) => who === 'main' || (z.narrow.has(what) && z.mainAccount);
     const scope = () => no(401, 'INVALID_OAUTHSCOPE');
 
+    if (chunkPath && req.headers['x-parent_id']) {
+      return say(200, { data: [{ attributes: { resource_id: add(req.headers['x-filename'], req.headers['x-parent_id'], raw) } }] });
+    }
     if (chunkPath) {
       const s = z.sessions.get(req.headers['upload-id']);
       if (!s) return no(404, 'R008');

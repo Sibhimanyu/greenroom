@@ -87,7 +87,7 @@ function verdict(f) {
   else if (f.narrowAll === true) design = 'The narrow permission must do everything: create, chunks and commit';
   else if (f.chunksOnly === false && f.narrowAll === false) design = 'Not possible with this permission';
   else design = 'Unknown: the run did not get far enough';
-  return { design, narrowCanAlso: can, sameAccount: f.sameAccount ?? null, smallChunks: f.smallChunks ?? null, overwrite: f.can ? f.can.overwrite ?? null : null, resumeAfterWait: f.resume ?? null };
+  return { design, narrowCanAlso: can, sameAccount: f.sameAccount ?? null, smallChunks: f.smallChunks ?? null, smallStream: f.smallStream ?? null, overwrite: f.can ? f.can.overwrite ?? null : null, resumeAfterWait: f.resume ?? null };
 }
 
 module.exports = { codeOf, find, keysOf, num, minutesLeft, sessionFacts, pieces, hashes, checksumFields, verdict };

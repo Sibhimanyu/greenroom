@@ -95,6 +95,7 @@ test('the smaller permission: bytes only, nothing else', async () => {
     assert.equal(new URL(a.start.body.url).searchParams.get('scope'), 'ZohoFiles.files.CREATE');
     const res = await h.run();
     assert.equal(res.verdict.design, 'Server creates and commits, the laptop only sends chunks (CR40)');
+    assert.equal(res.verdict.smallStream, true);
     assert.deepEqual([res.verdict.narrowCanAlso, res.verdict.sameAccount, res.verdict.overwrite, res.verdict.folderTrashed], [[], null, false, true]);
     assert.deepEqual(res.rows.filter((r) => r.step === 'a smallest session').map((r) => [r.what, r.status]), [['40 MiB', 401], ['64 MiB', 200]]);
     clean(res);

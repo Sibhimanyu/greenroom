@@ -1,9 +1,10 @@
 //
 //  LabService.swift
 //
-//  Where Lab's web calls go (docs/specs/lab-web.md LW5): the account and WorkDrive routes go to Greenroom's service
-//  (Debug is the Development one, Release the real one), Lab's own routes and the pages people open go to Lab's. The
-//  device token goes to these two hosts and no other (`ServiceClient`). Foundation only.
+//  Where Lab's web calls go (docs/specs/lab-web.md LW5): sign-in and Lab's own routes go to Lab's server, WorkDrive
+//  and the account's connectors to Greenroom's (Debug is the Development one, Release the real one). While Lab's server
+//  has no address, sign-in goes to Greenroom's. The token is good at both, and goes to these two hosts and no other
+//  (`ServiceClient`). Foundation only.
 //
 import Foundation
 
@@ -26,8 +27,9 @@ enum LabService {
 
     /// Which of the two a route belongs to; nil for any other, which is not sent at all.
     static func origin(for path: String, account: String, lab: String) -> String? {
-        if path.hasPrefix("/api/lab/") { return hasLabServer(lab) ? lab : nil }
-        if path.hasPrefix("/api/account/") || path.hasPrefix("/api/workdrive/") { return account }
+        if path.hasPrefix("/api/lab/") || path.hasPrefix("/api/labs/") { return hasLabServer(lab) ? lab : nil }
+        if path.hasPrefix("/api/workdrive/") || path == "/api/account/connections" { return account }
+        if path.hasPrefix("/api/account/") { return hasLabServer(lab) ? lab : account }
         return nil
     }
 

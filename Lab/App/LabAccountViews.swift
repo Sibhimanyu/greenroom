@@ -129,7 +129,7 @@ struct LabAccountPanel: View {
     }
 
     @ViewBuilder private var signIn: some View {
-        Text("Greenroom account").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
+        Text("Greenroom Lab").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
         if let linking = values.linking {
             LabSignInWaiting(linking: linking, openAgain: actions.openAgain, copyLink: actions.copyLink, cancel: actions.cancelSignIn)
         } else if values.starting {
@@ -250,7 +250,7 @@ struct LabAccountButton: View {
                                   initials: account.profile?.initials ?? "")
         }
         .buttonStyle(.labPill())
-        .help(account.signedIn ? "Your Greenroom account" : "Sign in with your Greenroom account")
+        .help(account.signedIn ? "Your Greenroom Lab account" : "Sign in to Greenroom Lab")
         .accessibilityLabel(account.signedIn ? "Account: \(account.profile?.name ?? AccountRules.unknownName)" : "Sign in")
         .labCardPopover(isPresented: $open, name: "Account") { LabAccountCard(cloud: cloud, close: { open = false }) }
     }

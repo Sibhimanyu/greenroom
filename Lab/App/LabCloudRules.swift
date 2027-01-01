@@ -155,7 +155,7 @@ enum LabUploadGate {
 
     static func line(_ step: LabUploadStep) -> String {
         switch step {
-        case .signIn: return "Sign in with your Greenroom account first. The upload starts after that."
+        case .signIn: return "Sign in to Greenroom Lab first. The upload starts after that."
         case .waitingBrowser: return "Waiting for your browser"
         case .checking: return "Checking your account\u{2026}"
         case .connect: return "Connect your WorkDrive first. The upload starts after that."

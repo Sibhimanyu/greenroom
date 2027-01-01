@@ -1,7 +1,7 @@
 //
 //  LabAccountStore.swift
 //
-//  The Greenroom account in Lab (docs/specs/lab-web.md LW2): the same device link as Greenroom, but Lab is its own
+//  Being signed in to Greenroom Lab (docs/specs/lab-web.md LW2): a device link, made at Lab's server, but Lab is its own
 //  device with its own token, kept in Lab's own Keychain item. Grown from App/Account/AccountStore.swift, without the
 //  session library, Zoom keys or anything of Greenroom's app.
 //
@@ -42,7 +42,10 @@ final class LabAccountStore: ObservableObject {
     /// Told when the signed-in account comes, goes or changes.
     var changed: () -> Void = {}
 
+    /// Greenroom's service. The keys things are kept under are named after it, wherever sign-in itself goes, so a Mac
+    /// that is signed in stays signed in.
     private let origin: String
+    private let labOrigin: String
     private let tokens: LabTokenStore
     private let defaults: UserDefaults
     private let openURL: (URL) -> Void
@@ -60,7 +63,7 @@ final class LabAccountStore: ObservableObject {
          tokens: LabTokenStore = LabKeychainTokenStore(), defaults: UserDefaults = .standard,
          openURL: @escaping (URL) -> Void, copy: @escaping (String) -> Void, deviceName: String,
          sleep: @escaping (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
-        self.origin = origin; self.tokens = tokens; self.defaults = defaults
+        self.origin = origin; self.labOrigin = labOrigin; self.tokens = tokens; self.defaults = defaults
         self.openURL = openURL; self.copy = copy; self.deviceName = deviceName; self.sleep = sleep
         client = ServiceClient(origin: origin, labOrigin: labOrigin, transport: transport, token: { tokens.read() },
                                onSignedOut: { [weak self] in Task { @MainActor in self?.lost() } })
@@ -102,7 +105,8 @@ final class LabAccountStore: ObservableObject {
         if Task.isCancelled { return }
         starting = false
         guard case .ok(let data) = answer, let start = AccountRules.decodeLinkStart(data),
-              let url = AccountRules.linkPage(origin: origin, path: start.path) else {
+              let page = LabService.origin(for: "/api/account/link", account: origin, lab: labOrigin),
+              let url = AccountRules.linkPage(origin: page, path: start.path) else {
             switch answer {
             case .unreachable: problem = "No internet connection."
             case .refused(426, _): problem = LabService.oldServerLine

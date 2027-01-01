@@ -301,8 +301,29 @@ final class LabCloudTests: XCTestCase {
         XCTAssertEqual(tokens.read(), service.token)
         XCTAssertEqual(cloud.account.profile?.initials, "AR")
         XCTAssertEqual(opened.first?.path, "/app/link")
+        XCTAssertEqual(opened.first?.host, "lab.example.test", "sign-in is at Lab's own server")
+        XCTAssertEqual(service.calls("/api/account/link").first?.host, "lab.example.test")
         XCTAssertNil(cloud.account.linking)
         XCTAssertNil(service.calls("/api/account/link").first?.headers["Authorization"])
+    }
+
+    func testWhileLabHasNoAddressSignInStaysWithGreenroom() {
+        let account = LabService.developmentOrigin, none = LabService.placeholderLabOrigin
+        for path in ["/api/account/link", "/api/account/me", "/api/account/devices/current/revoke", "/api/account/connections", "/api/workdrive/status"] {
+            XCTAssertEqual(LabService.origin(for: path, account: account, lab: none), account, path)
+        }
+        XCTAssertNil(LabService.origin(for: "/api/labs/mac", account: account, lab: none))
+        XCTAssertEqual(LabService.origin(for: "/api/account/me", account: account, lab: labTestOrigin), labTestOrigin)
+        XCTAssertEqual(LabService.origin(for: "/api/account/connections", account: account, lab: labTestOrigin), account)
+        XCTAssertEqual(LabService.origin(for: "/api/workdrive/connect", account: account, lab: labTestOrigin), account)
+    }
+
+    /// The token and the profile are kept under Greenroom's origin, so moving sign-in to Lab's server signs nobody out.
+    func testSomeoneSignedInStaysSignedIn() {
+        defaults.set(["name": "Asha Rao", "email": "me@example.com", "userId": "u1"], forKey: AccountRules.key("labAccountProfile", origin: LabService.developmentOrigin))
+        let cloud = makeCloud()
+        XCTAssertTrue(cloud.account.signedIn)
+        XCTAssertEqual(cloud.account.userID, "u1")
     }
 
     func testLabKeepsItsOwnToken() {

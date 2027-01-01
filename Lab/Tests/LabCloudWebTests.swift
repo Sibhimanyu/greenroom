@@ -196,7 +196,8 @@ extension LabWebCopiesTests {
         let account = URL(string: LabService.developmentOrigin)!.host!
         XCTAssertFalse(rig.service.calls.isEmpty)
         for call in rig.service.calls {
-            XCTAssertEqual(call.host, call.path.hasPrefix("/api/lab/") ? "lab.example.test" : account, call.path)
+            let greenroom = call.path.hasPrefix("/api/workdrive/") || call.path == "/api/account/connections"
+            XCTAssertEqual(call.host, greenroom ? account : "lab.example.test", call.path)
             XCTAssertEqual(call.headers["Authorization"], "Bearer " + String(repeating: "c", count: 64), call.path)
         }
         XCTAssertTrue(rig.service.calls.contains { $0.host == "lab.example.test" })

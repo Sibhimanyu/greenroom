@@ -38,7 +38,7 @@ made before this. `scheduledByName` is `""` when the lab knows no name for that 
 | `GET …/calendar` | each of `bookings[]` |
 | `GET …/laptops` | `laptops[].now` |
 | `GET …/laptops/:laptop` | `laptop.now` and `next` |
-| `POST …/schedule`, `POST …/requests/:request/give` | at the top of the answer and in each of `rows[]` |
+| `POST …/schedule`, `POST …/requests/:request/give` and `…/change` | at the top of the answer and in each of `rows[]` |
 
 Waiting requests (`GET …/requests`) and the answers to asking and approving never carry them: a scheduled booking is held at once.
 `GET /api/labs` carries no bookings.
@@ -200,6 +200,39 @@ approving or scheduling it, still unchanged) and nothing else. Both are mailed, 
 | 409 | `changed` | somebody else changed the booking at the same moment. Read the calendar again |
 | 503 | `not_ready` | the `scheduled_by` column is not there yet |
 
+## `POST /api/labs/:place/requests/:request/change` (owner, admin): change a booking's time or laptops
+
+```json
+{"laptops": ["1a…"], "days": [{"starts": 1798801200000, "ends": 1798808400000}], "about": "Onboarding test", "tz": "Europe/London"}
+```
+`laptops` and `days` as for scheduling: the **whole** booking as it should be now (start from its `whole` in `GET …/calendar`). `about` and
+`tz` are optional; without `about` it stays. The person stays the same. `:request` is the `request` of any of its rows.
+
+Replaces every laptop and day of the booking that has not ended. Its own present times are not in the way; anybody else's are. All of it or
+none: when the new times cannot be held, the booking stays exactly as it was. The `request` id **stays**; `booking` ids are **new**. Days that
+have ended, and rows still waiting for approval, are left as they are. Who scheduled it (`scheduledBy`) stays as it was.
+
+```json
+{"request": "9c…", "email": "sam@example.com", "name": "Sam", "scheduledBy": "ada@example.com", "scheduledByName": "Ada",
+ "rows": [{"booking": "8e…", "laptop": "1a…", "starts": 1798801200000, "ends": 1798808400000, "scheduledBy": "ada@example.com", "scheduledByName": "Ada"}],
+ "mail": "sent"}
+```
+The host access this booking gave the person (a host row made by approving or scheduling it, still unchanged) now covers the new laptops
+until the last new end (and whatever their other bookings need). Access they have from elsewhere is not touched. They are mailed, unless
+they changed it themself (then there is no `mail`).
+
+409 `taken` has `taken` and `held` exactly as `schedule`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | laptops, days or `about` not as above; the person may no longer use labs (`error` says what) |
+| 404 | `not_found` | not an owner or admin; a laptop that is not in the lab; no held booking of that id that has not ended |
+| 409 | `running` | part of it is running now |
+| 409 | `same` | nothing is different |
+| 409 | `taken` | somebody else has one of those times |
+| 409 | `changed` | somebody else changed the booking at the same moment. Read the calendar again |
+| 429 | `slow_down` | 60 writes a minute |
+
 ## `GET /api/labs/:place/calendar?from=<ms>` (admin)
 
 `from` is the start of the week in the page's time zone.
@@ -211,7 +244,7 @@ approving or scheduling it, still unchanged) and nothing else. Both are mailed, 
 `state` `held` or `asked` (draw `asked` as an outline). Bookings that ended more than 14 days ago are not kept on the calendar.
 
 A `held` booking also has `"whole": {"laptops": ["1a…", "2b…"], "days": [{"starts": …, "ends": …}]}`: every laptop and day of its
-`request` that has not ended, also outside this week. It is what `give` moves. Absent on `asked` ones and on a booking that is over.
+`request` that has not ended, also outside this week. It is what `give` moves and `change` replaces. Absent on `asked` ones and on a booking that is over.
 
 ## `GET /api/labs/:place/laptops` (admin)
 
@@ -350,6 +383,7 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 | `approved`, `declined` | `request`, `laptops`, `person`, `name` |
 | `scheduled` (an admin booked for somebody) | `request`, `laptops`, `person`, `name`, `days` (`[{starts, ends}]`) |
 | `given` (an admin moved a booking) | `request` (the new one), `laptops`, `person`, `name` (who has it now), `from`, `fromName` (who had it), `days` |
+| `changed` (an admin changed a booking's time or laptops) | `request`, `laptops`, `days` (now), `wasLaptops`, `wasDays`, `person`, `name` |
 | `laptop_claimed` (an admin typed its code) | `name` |
 | `laptop_added`, `laptop_removed`, `laptop_left` | `laptop`, `name` |
 | `laptop_renamed` | `laptop`, `name`, `from` |

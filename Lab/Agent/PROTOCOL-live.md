@@ -102,7 +102,10 @@ Reliable messages can arrive over a second late. For each connection the laptop 
 | `{"type":"mark.begin","id":"…32 hex","tool":"pen","color":"#B42318","points":[{"x":0.1,"y":0.2}]}` | host, operator | PROTOCOL.md 6.4; drawn on the laptop's overlay |
 | `{"type":"mark.points","id":"…","points":[{"x":0.12,"y":0.21}]}` | host, operator | at most 4096 points |
 | `{"type":"mark.end","id":"…"}` | host, operator | |
+| `{"type":"mark.erase","id":"…"}` | host, operator | removes that one stroke, the page's Undo (only with `undo`) |
 | `{"type":"mark.clear"}` | host, operator | removes all strokes |
+| `{"type":"device.set_volume","level":0.5,"muted":false}` | host, operator | PROTOCOL.md 6.13; answered by `device.levels` |
+| `{"type":"device.set_brightness","level":0.8}` | host, operator | the same |
 | `{"type":"talk.on"}` / `{"type":"talk.off"}` | the talker | opens or closes the speaker path for mid 3 |
 | `{"type":"calibrate"}` | host, operator | runs eye calibration on the laptop (only offered with the `calibrate` capability) |
 | `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera` or `mic`: the laptop asks its own person (only with `ask`) |
@@ -114,8 +117,9 @@ server's `control`, which the laptop reads each second.
 
 | message | when |
 |---|---|
-| `{"type":"ready","caps":["draw","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
+| `{"type":"ready","caps":["draw","undo","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
 | `{"type":"state","screen":"ok","browser":"ok","camera":"denied","mic":"ok","speaking":false}` | after `ready` and on every change. Each of `screen`, `browser` (the test website is open), `camera`, `mic`: `"ok"`, `"denied"`, `"missing"`; leave out what is unknown. `speaking`: the tester is talking now |
+| `{"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}` | to the host and operators: after `ready` and on every change. A value with no control is left out; with none at all, only after some were sent. The page shows a slider only for a value it was sent |
 | `{"type":"alive"}` | every second |
 | `{"type":"denied","of":"control.key","reason":"control"}` | a message was not obeyed: `role`, `control` (not yours), `late`. At most one a second |
 | `{"type":"bye","reason":"permit_expired"}` | before closing: `permit_expired`, `role`, `removed`, `session_over` |
@@ -124,7 +128,7 @@ The lobby's checks show only what `state` says.
 
 ## 4. Roles, and letting go
 
-- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `calibrate` and `permission.ask` only from
+- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `device.set_*`, `calibrate` and `permission.ask` only from
   `host` and `operator`. A moderator can watch and talk.
 - **The laptop releases every held key and button** of a connection when: no `control.hold` for 1 s while something is held; either channel closes; the
   connection fails or disconnects; `control` changes; the person leaves `crew` or changes role; the permit runs out; the session ends.
@@ -162,7 +166,7 @@ connections (500 kbit/s or more; 85 % of it, less 150 kbit/s), the camera giving
 screen is never below **70 %** of its normal rate (2.45 Mbit/s at 1080p) and the camera never below normal: a browser that cannot take that loses
 frames. With no recording the floors are 800 and 400 kbit/s. `streams.max` is not acted on: the laptop never scales a picture for one viewer.
 
-**Channels.** `ready.caps` lists `draw` and `calibrate` when the helper has an overlay, `ask` when it can ask for permissions. Messages from the page
+**Channels.** `ready.caps` lists `draw`, `undo` and `calibrate` when the helper has an overlay, `ask` when it can ask for permissions. Messages from the page
 over 16 KB, or more than 16 keys or buttons held at once, are not obeyed. `state.speaking` comes from the Mac helper's microphone level; the Windows
 helper does not send it (always `false`). Modifiers on a click are pressed around it.
 

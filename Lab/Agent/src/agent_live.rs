@@ -45,6 +45,8 @@ struct Conn {
     strokes: BTreeSet<String>,
     ready: bool,
     last_state: String,
+    /// The volume and brightness last said to it; empty: none yet.
+    last_levels: String,
 }
 
 /// The session the server says wants this laptop.
@@ -227,6 +229,19 @@ impl Shared {
     fn forward(&self, message: Message) {
         self.send_to_helper(&ToHelper::Forward { message });
     }
+}
+
+/// `device.levels` for the page: only what there is a control for.
+fn levels_message(volume: Option<f64>, muted: Option<bool>, brightness: Option<f64>) -> Value {
+    let mut m = json!({"type": "device.levels"});
+    if let Some(v) = volume {
+        m["volume"] = json!(v);
+        m["muted"] = json!(muted.unwrap_or(false));
+    }
+    if let Some(v) = brightness {
+        m["brightness"] = json!(v);
+    }
+    m
 }
 
 impl Live {
@@ -531,7 +546,7 @@ impl Live {
             Refused::Full => "full",
             Refused::Offer => "offer",
         })?;
-        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new() });
+        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new() });
         self.shared.live_capture();
         Ok(answer)
     }
@@ -550,7 +565,7 @@ impl Live {
                             Message::MarkBegin { id, .. } => {
                                 c.strokes.insert(id.clone());
                             }
-                            Message::MarkEnd { id } => {
+                            Message::MarkEnd { id } | Message::MarkErase { id } => {
                                 c.strokes.remove(id);
                             }
                             Message::MarkClear {} => c.strokes.clear(),
@@ -558,6 +573,12 @@ impl Live {
                         }
                     }
                     self.shared.forward(message);
+                }
+                Act::Device(message) => {
+                    // Only what the laptop has said it can set: on the person's own Mac (`this_mac`) it says nothing.
+                    if self.shared.levels().is_some() {
+                        self.shared.forward(message);
+                    }
                 }
                 Act::Denied { of, reason } => self.say(id, json!({"type": "denied", "of": of, "reason": reason})),
                 Act::Permit(text) => self.renew(id, &text),
@@ -680,7 +701,7 @@ impl Live {
                 let overlay = self.shared.display_available();
                 let mut caps = Vec::new();
                 if overlay {
-                    caps.extend(["draw", "calibrate"]);
+                    caps.extend(["draw", "undo", "calibrate"]);
                 }
                 if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
                     caps.push("ask");
@@ -690,6 +711,7 @@ impl Live {
                     c.ready = true;
                 }
                 self.send_state();
+                self.send_levels();
             }
             Happened::Message(id, channel, bytes) => {
                 let Some(s) = &self.session else { return };
@@ -748,6 +770,27 @@ impl Live {
             self.say(id, message.clone());
             if let Some(c) = self.conns.get_mut(&id) {
                 c.last_state = text.clone();
+            }
+        }
+    }
+
+    /// The laptop's volume and brightness, to the host and operators: when they connect and when they change. A value it
+    /// has no control for is left out (PROTOCOL.md 6.13).
+    fn send_levels(&mut self) {
+        let message = match self.shared.levels() {
+            Some(Message::DeviceLevels { volume, muted, brightness, .. }) => levels_message(volume, muted, brightness),
+            _ => levels_message(None, None, None),
+        };
+        let text = message.to_string();
+        let none = levels_message(None, None, None).to_string();
+        let stale: Vec<u64> = self.conns.iter()
+            .filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_levels != text && !(c.last_levels.is_empty() && text == none))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in stale {
+            self.say(id, message.clone());
+            if let Some(c) = self.conns.get_mut(&id) {
+                c.last_levels = text.clone();
             }
         }
     }
@@ -845,6 +888,7 @@ impl Live {
             self.say(id, json!({"type": "alive"}));
         }
         self.send_state();
+        self.send_levels();
         self.rates();
     }
 
@@ -1073,4 +1117,16 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
         live.bye(id, "session_over");
     }
     live.pump().await;
+}
+
+#[cfg(test)]
+mod levels_tests {
+    use super::*;
+
+    #[test]
+    fn only_what_there_is_a_control_for_is_said_to_the_page() {
+        assert_eq!(levels_message(Some(0.5), None, None), json!({"type": "device.levels", "volume": 0.5, "muted": false}));
+        assert_eq!(levels_message(None, Some(true), Some(1.0)), json!({"type": "device.levels", "brightness": 1.0}));
+        assert_eq!(levels_message(None, None, None), json!({"type": "device.levels"}));
+    }
 }

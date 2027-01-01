@@ -55,7 +55,6 @@
 .lv-pic.draw { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lv-screen { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
 .lv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lv-ink polyline { fill: none; stroke: var(--danger); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .lv-cam { position: absolute; right: 14px; bottom: 14px; width: 18%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
 .lv-over:empty { display: none; }
 .lv-over.big { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; overflow: auto; }
@@ -105,6 +104,19 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lb-page .btn.lv-talk.on { box-shadow: 0 0 0 4px var(--lime-tint), 0 0 0 6px var(--accent-lime); }
 .lb-page .btn.lv-on { background: var(--lime-tint); border-color: var(--lime-tint); color: var(--brand-green); }
 .lv-hint { margin: -4px 0 -4px; }
+/* ---- the draw bar, and volume and brightness: rows of their own under the picture, so that nothing covers the laptop's screen */
+.lv-tools[hidden], .lv-levels[hidden] { display: none; }
+.lv-tools, .lv-levels { min-height: 0; justify-content: center; column-gap: 20px; }
+.lv-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lb-page .btn.lv-tool { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
+.lb-page .btn.lv-tool.on { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.lb-page .btn.lv-ink-dot { width: 30px; min-height: 30px; padding: 0; justify-content: center; background: none; border: 2px solid transparent; border-radius: 50%; }
+.lb-page .btn.lv-ink-dot.on { border-color: var(--ink); }
+.lv-ink-dot span { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
+.lv-level { display: flex; flex: 1 1 220px; max-width: 360px; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; }
+.lv-level input { flex: 1; min-width: 60px; min-height: 38px; accent-color: var(--brand-deep); }
+.lv-level output { min-width: 44px; text-align: right; color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.lb-page .btn.lv-shut { width: 34px; padding: 0; justify-content: center; }
 .lv-tester { display: block; width: 190px; }
 .lv-tester .field { width: 100%; }
 .lb-page .lv-seg .btn, .lb-page .btn.lv-segbtn { min-height: 36px; border: 0; background: none; }

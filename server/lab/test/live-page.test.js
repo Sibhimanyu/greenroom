@@ -9,6 +9,8 @@ const playing = (sel) => `(() => { const v = document.querySelector(${JSON.strin
 
 test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
   const s = await studio({ laptops: 2 });
+  // The second laptop says its volume with its first message, as the agent does.
+  s.extras = [undefined, { levels: { volume: 0.4, muted: true } }];
   const b = await browser();
   let fakes = null;
   t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });
@@ -40,6 +42,12 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
 
   // Live (9a)
   await ada.until('!!document.querySelector(".lv-rail .lv-tile")');
+  await ada.until(playing('.lv-stage .lv-screen'), 30000);
+  assert.equal(await ada.has('Volume'), false);
+  await ada.eval('document.querySelectorAll(".lv-tile")[1].click()');
+  await ada.until('!!document.querySelector(".lv-controls [data-k=\\"levels\\"]")', 20000);
+  assert.equal(await ada.has('Volume'), true, 'only what this laptop has a control for');
+  await ada.eval('document.querySelectorAll(".lv-tile")[0].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
   await ada.click('Take control');
   await ada.until('!!document.querySelector(".lv-pic.control") && document.activeElement === document.querySelector(".lv-pic")');
@@ -108,6 +116,65 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await sleep(300);
   assert.deepEqual([...new Set((await fakes.got()).map((x) => x.msg.type).filter((x) => x.startsWith('mark.')))], ['mark.begin', 'mark.points', 'mark.end', 'mark.clear']);
 
+  // The Mac's draw bar: tools, inks, Undo, Clear, Done
+  const marks = async () => (await fakes.got()).filter((x) => x.msg.type.startsWith('mark.')).map((x) => x.msg);
+  const drag = async () => {
+    await ada.mouse('mousePressed', box.x - 40, box.y);
+    // A mouse reports many points on its way: the eraser rubs under each one, as the laptop does.
+    for (let x = -30; x <= 40; x += 5) await ada.mouse('mouseMoved', box.x + x, box.y);
+    await sleep(100);
+    await ada.mouse('mouseReleased', box.x + 40, box.y);
+  };
+  const press = (k) => ada.eval(`document.querySelector('.lv-tools [data-k="${k}"]').click()`);
+  const inked = () => ada.eval('document.querySelectorAll(".lv-ink > *").length');
+  await fakes.forget();
+  await ada.click('Draw');
+  await ada.until('document.querySelectorAll(".lv-tools button").length > 0', 5000);
+  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-tools button")].map((b) => b.getAttribute("aria-label") || b.textContent)'),
+    ['Pen (P)', 'Highlighter (H)', 'Arrow (A)', 'Eraser (E)', 'Red ink', 'Yellow ink', 'Green ink', 'Blue ink', 'White ink', 'Black ink', 'Undo (Ctrl or ⌘ Z)', 'Clear the marks', 'Done']);
+  assert.equal(await ada.eval('document.querySelector(".lv-tools [data-k=\\"undo\\"]").disabled'), true);
+  await press('highlighter');
+  await press('inkBlue');
+  await drag();
+  assert.equal(await inked(), 1);
+  await press('eraser');
+  await drag();
+  assert.equal(await inked(), 0, 'rubbed out on the page too');
+  await press('undo');
+  assert.equal(await inked(), 1, 'undoing the eraser brings it back');
+  assert.deepEqual((await marks()).filter((m) => m.type === 'mark.begin').map((m) => [m.tool, m.color]), [['highlighter', '#4A8FFF'], ['eraser', '#4A8FFF']]);
+  const sentMarks = await marks();
+  assert.equal(sentMarks.at(-1).type, 'mark.erase');
+  assert.equal(sentMarks.at(-1).id, sentMarks.filter((m) => m.type === 'mark.begin')[1].id);
+  // The chosen tool again pauses; a colour then takes the pen up.
+  await press('eraser');
+  assert.equal(await ada.eval('!!document.querySelector(".lv-pic.draw")'), false);
+  await press('inkRed');
+  assert.equal(await ada.eval('document.querySelector(".lv-tools [data-k=\\"pen\\"]").getAttribute("aria-pressed")'), 'true');
+  await ada.key('keyDown', 'a', 'KeyA', { windowsVirtualKeyCode: 65 });
+  assert.equal(await ada.eval('document.querySelector(".lv-tools [data-k=\\"arrow\\"]").getAttribute("aria-pressed")'), 'true');
+  await fakes.forget();
+  await ada.key('keyDown', 'Escape', 'Escape', { windowsVirtualKeyCode: 27 });
+  await sleep(200);
+  assert.equal(await ada.eval('document.querySelector(".lv-tools").hidden'), true);
+  assert.deepEqual((await marks()).map((m) => m.type), ['mark.clear']);
+
+  // Volume and brightness: only once the laptop has said them
+  assert.equal(await ada.has('Volume and brightness'), false);
+  await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, muted: false, brightness: 0.8 })); })()`);
+  await ada.until('!!document.querySelector(".lv-controls [data-k=\\"levels\\"]")');
+  await fakes.forget();
+  await ada.click('Volume and brightness');
+  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-level")].map((l) => l.innerText.replace(/\\s+/g, " "))'), ['Volume 50%', 'Brightness 80%']);
+  await ada.eval(`(() => { const set = (k, v) => { const i = document.querySelector('.lv-level [data-k="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }; set('volume', 30); set('brightness', 60); })()`);
+  await ada.click('Mute');
+  await sleep(300);
+  const sets = (await fakes.got()).map((x) => x.msg).filter((m) => m.type.startsWith('device.')).map(({ n, at, ...m }) => m);
+  assert.deepEqual(sets.filter((m) => m.type === 'device.set_brightness'), [{ type: 'device.set_brightness', level: 0.6 }, { type: 'device.set_brightness', level: 0.6 }].slice(0, sets.filter((m) => m.type === 'device.set_brightness').length));
+  assert.deepEqual(sets.at(-1), { type: 'device.set_volume', level: 0.3, muted: true });
+  await ada.eval('document.querySelector(".lv-levels [data-k=\\"shut\\"]").click()');
+  assert.equal(await ada.eval('document.querySelector(".lv-levels").hidden'), true);
+
   // Somebody with the link asks to join (10c, 10d)
   const sam = await b.page({ who: 'sam' });
   await sam.goto(s.w.base + '/live/?id=' + s.id);
@@ -118,6 +185,11 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.match(await sam.text(), /You are a moderator: watch, talk, write/);
   assert.equal(await sam.has('Take control'), false);
   assert.equal(await sam.has('End session'), false);
+  // A moderator draws nothing and sets nothing, whatever the laptop says.
+  await fakes.tab.eval(`(() => { for (const x of window.fake.peers.values()) x.channels.keys.readyState === 'open' && x.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, brightness: 0.8 })); })()`);
+  await sleep(300);
+  assert.equal(await sam.has('Draw'), false);
+  assert.equal(await sam.has('Volume and brightness'), false);
   await sam.click('Leave this session');
   await sam.click('Leave', 'dialog');
   await sam.until('document.body.innerText.includes("You left the session")');

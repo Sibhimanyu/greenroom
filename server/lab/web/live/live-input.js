@@ -88,18 +88,65 @@
   I.ESC_HOLD = 1500;
   I.isExitChord = (e) => e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && (e.key === "Control" || e.key === "Alt");
 
-  // The pen: stroke messages of PROTOCOL.md 6.4.
-  I.marks = (send, color, newId) => {
-    let id = "", waiting = [];
+  // ---- drawing: the Mac's tools, colours and order (Lab/App/LabDrawRules.swift), as the stroke messages of PROTOCOL.md 6.4
+  I.TOOLS = [{ tool: "pen", name: "Pen", key: "p" }, { tool: "highlighter", name: "Highlighter", key: "h" }, { tool: "arrow", name: "Arrow", key: "a" }, { tool: "eraser", name: "Eraser", key: "e" }];
+  // Inks on the laptop's screen, the same six as Greenroom's (Shared/Recording/ScreenAnnotation.swift).
+  I.COLORS = [{ name: "Red", hex: "#FF4A4F" }, { name: "Yellow", hex: "#FFCC26" }, { name: "Green", hex: "#33D166" }, { name: "Blue", hex: "#4A8FFF" }, { name: "White", hex: "#FFFFFF" }, { name: "Black", hex: "#121724" }];
+
+  // The strokes this page has on one laptop. Undo takes back the last of its own, whatever the tool (an eraser's too).
+  I.marks = (send, newId) => {
+    let id = "", waiting = [], strokes = [];
     const flush = () => { if (id && waiting.length) send({ type: "mark.points", id, points: waiting.splice(0, 4096) }, "keys"); };
+    const end = () => { if (!id) return; flush(); send({ type: "mark.end", id }, "keys"); id = ""; };
     return {
-      begin(p) { id = newId(); waiting = []; send({ type: "mark.begin", id, tool: "pen", color, points: [p] }, "keys"); },
-      add(p) { if (id) waiting.push(p); },
+      begin(p, tool, color) { end(); id = newId(); waiting = []; strokes.push({ id, tool, color, points: [p] }); send({ type: "mark.begin", id, tool, color, points: [p] }, "keys"); },
+      add(p) { if (!id) return; waiting.push(p); strokes[strokes.length - 1].points.push(p); },
       flush,
-      end() { if (!id) return; flush(); send({ type: "mark.end", id }, "keys"); id = ""; },
-      clear() { id = ""; waiting = []; send({ type: "mark.clear" }, "keys"); },
+      end,
+      undo() { end(); const last = strokes.pop(); if (last) send({ type: "mark.erase", id: last.id }, "keys"); },
+      clear() { id = ""; waiting = []; strokes = []; send({ type: "mark.clear" }, "keys"); },
+      strokes: () => strokes,
       drawing: () => !!id,
     };
+  };
+
+  // What those strokes look like on a picture `w` by `h`, as the laptop paints them: an eraser rubs out what came before it (a line loses
+  // that stretch, an arrow goes whole). Sizes are the laptop's display points, taken as a screen about 1440 across.
+  const WIDTH = { pen: 4, highlighter: 22, arrow: 5 }, REACH = 14;
+  const rub = (points, c, radius) => {
+    const dense = [points[0]], step = Math.max(1, radius / 3);
+    for (const q of points.slice(1)) {
+      const from = dense[dense.length - 1], n = Math.floor(Math.hypot(q.x - from.x, q.y - from.y) / step);
+      for (let i = 1; i <= n; i++) { const t = i / (n + 1); dense.push({ x: from.x + (q.x - from.x) * t, y: from.y + (q.y - from.y) * t }); }
+      dense.push(q);
+    }
+    const pieces = [];
+    let run = [], cut = false;
+    for (const q of dense) {
+      if (Math.hypot(q.x - c.x, q.y - c.y) <= radius) { cut = true; if (run.length > 1) pieces.push(run); run = []; } else run.push(q);
+    }
+    if (run.length > 1) pieces.push(run);
+    return cut ? pieces : [points];
+  };
+  const toSegment = (c, a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((c.x - a.x) * dx + (c.y - a.y) * dy) / len)) : 0;
+    return Math.hypot(c.x - a.x - t * dx, c.y - a.y - t * dy);
+  };
+  I.picture = (strokes, w, h) => {
+    const k = w / 1440;
+    let out = [];
+    for (const s of strokes) {
+      const points = s.points.map((p) => ({ x: p.x * w, y: p.y * h }));
+      if (s.tool !== "eraser") { out.push({ tool: s.tool, color: s.color, width: WIDTH[s.tool] * k, points }); continue; }
+      for (const c of points) {
+        out = out.flatMap((m) => {
+          const radius = REACH * k + m.width / 2;
+          if (m.tool === "arrow") return toSegment(c, m.points[0], m.points[m.points.length - 1]) <= radius ? [] : [m];
+          return rub(m.points, c, radius).map((piece) => ({ ...m, points: piece }));
+        });
+      }
+    }
+    return out;
   };
 
   root.LiveInput = I;

@@ -107,6 +107,9 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - The hour limits and same-site checks of the other admin writes apply; at most 20 requests per laptop in an hour.
 
 ## Decided while building the server (`server/lab/API-labs.md` has the shapes)
+- LA8: `LabBooking.scheduled_by` says who scheduled or gave a booking. Giving takes back only a host row still exactly as approving or
+  scheduling that booking made it; somebody with other bookings keeps the access those give. Waiting rows of the same request stay with
+  who asked, and the moved ones get a new request id. Scheduling for yourself mails nobody and says no "Scheduled by".
 - LA3: "lowest `updated` wins" alone lets two servers both keep a time (the later write can carry the earlier stamp). So a row stays only when no other
   overlapping held row can be seen; when the only others are later ones, it waits 400 ms for them to step back.
 - Booking at once is all or nothing. Approving is per laptop, all its days or none; what is not held, or not chosen, stays waiting.

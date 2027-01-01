@@ -26,6 +26,23 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 Roles are `"owner"`, `"admin"`, `"host"`, or `""` for none. `offered` is `"admin"`, `"owner"` or `""`.
 A member's `laptops` is a list of laptop ids; `[]` means all. `until` is 0 for no end date.
 
+## Bookings an admin made (LA8): `scheduledBy`
+
+Every booking object in an answer may carry `"scheduledBy": "ada@example.com"` and `"scheduledByName": "Ada"`: an owner or admin
+scheduled it for the person, or gave it to them. Both keys are **absent** on a booking the person made or asked for, and on every row
+made before this. `scheduledByName` is `""` when the lab knows no name for that address: show the address.
+
+| Answer | Where the two keys are |
+|---|---|
+| `GET …/mine` | each of `requests[].rows[]` |
+| `GET …/calendar` | each of `bookings[]` |
+| `GET …/laptops` | `laptops[].now` |
+| `GET …/laptops/:laptop` | `laptop.now` and `next` |
+| `POST …/schedule`, `POST …/requests/:request/give` | at the top of the answer and in each of `rows[]` |
+
+Waiting requests (`GET …/requests`) and the answers to asking and approving never carry them: a scheduled booking is held at once.
+`GET /api/labs` carries no bookings.
+
 ## `GET /api/labs` (anyone allowed)
 
 ```json
@@ -125,6 +142,64 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 
 `{}` or `{"laptops": ["2b…"]}` → `{"ok": true, "mail": "sent"}`. 404 when nothing is waiting.
 
+## `POST /api/labs/:place/schedule` (owner, admin): schedule for somebody
+
+```json
+{"email": "sam@example.com", "laptops": ["1a…", "2b…"], "days": [{"starts": 1798714800000, "ends": 1798725600000}], "about": "Onboarding test", "tz": "Europe/London"}
+```
+`email`: any address of an allowed domain, in the lab or not. `laptops` and `days` as for asking (1 to 20; 1 to 31, each at most 24 hours,
+ending in the future, starting within a year, none overlapping). `about` (at most 1000 characters) and `tz` are optional.
+
+Held at once, all of it or none. Nobody asks or approves. The person becomes a host of exactly those laptops until the last booking
+ends; somebody who has access now is left as they are. They are mailed.
+
+```json
+{"request": "9c…", "state": "held", "email": "sam@example.com", "name": "Sam", "scheduledBy": "ada@example.com", "scheduledByName": "Ada",
+ "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000, "scheduledBy": "ada@example.com", "scheduledByName": "Ada"}],
+ "mail": "sent"}
+```
+`name` is `""` for somebody the lab does not know. Scheduling for yourself is allowed: nobody is mailed and there is no `scheduledBy`.
+
+When something is taken, nothing is held:
+```json
+{"error": "Some of those times are taken.", "code": "taken",
+ "taken": [{"laptop": "2b…", "starts": 1798714800000, "ends": 1798725600000, "held": {"name": "Grace", "email": "grace@example.com", "starts": 1798714800000, "ends": 1798722000000}}]}
+```
+`starts` and `ends` are the time asked for; `held` is the booking in the way, one entry each (absent if it was gone again by the time of
+the answer).
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | the email is not of an allowed domain; laptops, days or `about` not as above (`error` says what) |
+| 404 | `not_found` | not an owner or admin of this lab; a laptop that is not in it |
+| 409 | `taken` | as above |
+| 429 | `slow_down` | 60 writes a minute |
+| 503 | `not_ready` | the `scheduled_by` column is not there yet |
+
+## `POST /api/labs/:place/requests/:request/give` (owner, admin): give a booking to somebody else
+
+`{"email": "lin@example.com", "tz": "Europe/London"}` (`tz` optional). `:request` is the `request` of any of its rows in `GET …/calendar`.
+
+Moves **the whole booking**, every laptop and every day that has not ended, to the same hours. Rows still waiting for approval stay with
+the person who asked. The moved rows get a **new** `request` id (booking ids stay).
+
+```json
+{"request": "7f…", "email": "lin@example.com", "name": "Lin", "scheduledBy": "ada@example.com", "scheduledByName": "Ada",
+ "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000, "scheduledBy": "ada@example.com", "scheduledByName": "Ada"}],
+ "mail": "sent"}
+```
+The new person gets access as with scheduling. The person who had it loses the access this booking gave them (a host row made by
+approving or scheduling it, still unchanged) and nothing else. Both are mailed, except whoever pressed it.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | the email is not of an allowed domain |
+| 404 | `not_found` | not an owner or admin; no held booking of that id that has not ended (waiting, declined, cancelled or over) |
+| 409 | `running` | part of it is running now: hosting is handed over inside the session |
+| 409 | `same` | it is theirs already |
+| 409 | `changed` | somebody else changed the booking at the same moment. Read the calendar again |
+| 503 | `not_ready` | the `scheduled_by` column is not there yet |
+
 ## `GET /api/labs/:place/calendar?from=<ms>` (admin)
 
 `from` is the start of the week in the page's time zone.
@@ -134,6 +209,9 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
                "state": "held", "name": "Lin", "email": "lin@example.com", "about": "The new sign-up form"}]}
 ```
 `state` `held` or `asked` (draw `asked` as an outline). Bookings that ended more than 14 days ago are not kept on the calendar.
+
+A `held` booking also has `"whole": {"laptops": ["1a…", "2b…"], "days": [{"starts": …, "ends": …}]}`: every laptop and day of its
+`request` that has not ended, also outside this week. It is what `give` moves. Absent on `asked` ones and on a booking that is over.
 
 ## `GET /api/labs/:place/laptops` (admin)
 
@@ -270,6 +348,8 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 | `asked`, `booked` | `request`, `laptops` (names) |
 | `cancelled` | `request`; when an owner or admin cancelled somebody else's booking, also `laptops`, `person`, `name` |
 | `approved`, `declined` | `request`, `laptops`, `person`, `name` |
+| `scheduled` (an admin booked for somebody) | `request`, `laptops`, `person`, `name`, `days` (`[{starts, ends}]`) |
+| `given` (an admin moved a booking) | `request` (the new one), `laptops`, `person`, `name` (who has it now), `from`, `fromName` (who had it), `days` |
 | `laptop_claimed` (an admin typed its code) | `name` |
 | `laptop_added`, `laptop_removed`, `laptop_left` | `laptop`, `name` |
 | `laptop_renamed` | `laptop`, `name`, `from` |

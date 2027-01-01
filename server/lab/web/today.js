@@ -114,7 +114,10 @@
               Sh.toast(r.status === 404 ? "That was already cancelled or over." : "Cancelled."); await load(); return "";
             },
           }), { "aria-label": "Cancel " + names + ", " + when }) : null;
-          return el("li", { class: "lb-row lb-book" }, U.named(names, when), tag, el("div", { class: "acts" }, cancel));
+          const by = L.scheduledBy(q.rows.find((r) => r.scheduledBy));
+          const named = U.named(names, when);
+          if (by) named.append(el("p", { class: "lb-sub" }, by));
+          return el("li", { class: "lb-row lb-book" }, named, tag, el("div", { class: "acts" }, cancel));
         })));
     }
     // Sessions I am in that are running now: mine to host or invited to.

@@ -305,6 +305,20 @@
       : (b.name || b.email) + ": " + when + " They get an email, and somebody else can then book the time.";
   };
 
+  // ---- scheduling for somebody (LA8)
+  // "Scheduled by Ada" for a booking an owner or admin made for somebody, else "".
+  L.scheduledBy = (b) => (b && b.scheduledBy ? "Scheduled by " + (b.scheduledByName || b.scheduledBy) : "");
+  // Why nothing was scheduled: who has what when. `taken`: the server's list.
+  L.scheduleTaken = (taken, nameOf) => {
+    const t = (taken || [])[0];
+    if (!t) return "Nothing was scheduled: some of that time is taken. Change the laptops, days or hours.";
+    const at = t.held || t, who = t.held ? t.held.name || t.held.email : "";
+    const when = L.day(at.starts) + ", " + L.time(at.starts) + " to " + L.time(at.ends);
+    const more = taken.length - 1;
+    return "Nothing was scheduled. " + (who ? who + " has " + nameOf(t.laptop) + " on " + when : nameOf(t.laptop) + " is taken on " + when) + "." +
+      (more ? " " + more + (more === 1 ? " more time is" : " more times are") + " taken too." : "") + " Change the laptops, days or hours.";
+  };
+
   // ---- History: what an admin did, after their name
   L.history = (item) => {
     const a = item.about || {};
@@ -313,12 +327,15 @@
     const on = laps ? " on " + laps : "";
     const lap = a.name || "a laptop";
     const role = a.role === "owner" ? "the owner" : a.role === "admin" ? "an admin" : "a host";
+    const when = (days) => (days && days.length ? ", " + L.dateRange(days.map((d) => d.starts)) + ", " + L.hoursLabel(days) : "");
     switch (item.what) {
       case "lab_created": return "created the lab";
       case "lab_renamed": return "renamed the lab" + (a.from ? " from " + a.from : "") + (a.lab ? " to " + a.lab : "");
       case "lab_deleted": return "deleted the lab";
       case "asked": return "asked to use " + (laps || "laptops");
       case "booked": return "booked " + (laps || "laptops");
+      case "scheduled": return "scheduled " + (laps || "laptops") + " for " + who + when(a.days);
+      case "given": return "gave a booking" + on + " from " + (a.fromName || a.from || "someone") + " to " + who + when(a.days);
       case "cancelled": return a.person ? "cancelled a booking of " + who + on : "cancelled a booking" + on;
       case "approved": return "approved " + who + on;
       case "declined": return "declined " + who + on;

@@ -82,7 +82,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
         const state = L.laptopState(l, own, now);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), allowed: L.mayUseNow(place, member, l.laptop, own.filter((b) => String(b.user_id) === me.userId), now) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), allowed: L.mayUseNow(place, member, l.laptop, own.filter((b) => L.isTheirs(b, me.userId, me.email)), now) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role ? num(member.until) : 0, laptops });
@@ -139,6 +139,10 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
   });
   const rowOut = (b) => ({ booking: b.booking, laptop: b.laptop, ...slot(b) });
 
+  // LA8: who made a booking for somebody. Rows a person made themself, and rows from before this, say nothing.
+  const namesByEmail = async (v, placeId) => new Map((await v.members(placeId)).filter((m) => m.name).map((m) => [m.email, m.name]));
+  const scheduled = (b, people) => (b.scheduled_by ? { scheduledBy: b.scheduled_by, scheduledByName: people.get(b.scheduled_by) || '' } : {});
+
   async function ask(ctx) {
     const { v, me, place, member, body, now } = ctx;
     const wanted = L.parseLaptops(body.laptops);
@@ -168,7 +172,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
       return ok({ request, state: 'held', rows: held.map(rowOut) });
     }
 
-    const waiting = (await v.bookings({ place: place.place, user_id: me.userId, state: 'asked' })).filter((b) => num(b.ends) > now);
+    const waiting = (await v.bookingsOf(me, { place: place.place, state: 'asked' })).filter((b) => num(b.ends) > now);
     if (new Set(waiting.map((b) => b.request)).size >= MAX_WAITING) return err(429, 'You have many requests waiting here. Wait for an answer, or cancel one.', 'too_many');
     const rows = wanted.value.flatMap(rowsFor);
     for (const r of rows) await v.lib.insert('LabBooking', r);
@@ -185,7 +189,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     if (booking !== undefined && !L.isId(booking)) return bad('Which booking?');
     return v.lock('request:' + request, async () => {
       const which = (b) => booking === undefined || b.booking === booking;
-      const n = await v.cancel({ place: place.place, request }, (b) => String(b.user_id) === me.userId && which(b), ctx.who);
+      const n = await v.cancel({ place: place.place, request }, (b) => L.isTheirs(b, me.userId, ctx.who) && which(b), ctx.who);
       if (n) { await v.record(place.place, ctx.who, 'cancelled', { request }); return ok(); }
       return booking !== undefined && L.isAdmin(ctx.role) ? cancelTheirs(ctx, request, booking) : notFound();
     });
@@ -193,7 +197,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
   async function cancelTheirs(ctx, request, booking) {
     const { v, me, place, now } = ctx;
     const b = (await v.bookings({ place: place.place, request, state: 'held' })).find((x) => x.booking === booking);
-    if (!b || String(b.user_id) === me.userId || num(b.ends) <= now) return notFound();
+    if (!b || L.isTheirs(b, me.userId, ctx.who) || num(b.ends) <= now) return notFound();
     if (num(b.starts) <= now) return err(409, 'That booking is running now. Use Free up on the laptop.', 'running');
     await v.patchBooking(b, { state: 'cancelled', decided_by: ctx.who });
     const laptop = namesOf(await v.lib.select('LabLaptop', { place: place.place }))(b.laptop);
@@ -203,12 +207,12 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
 
   async function mine({ v, me, place, now }) {
     const name = namesOf(await v.lib.select('LabLaptop', { place: place.place }));
-    const groups = new Map();
+    const groups = new Map(), people = await namesByEmail(v, place.place);
     for (const state of ['asked', 'held', 'declined']) {
-      for (const b of await v.bookings({ place: place.place, user_id: me.userId, state })) {
+      for (const b of await v.bookingsOf(me, { place: place.place, state })) {
         if (num(b.ends) <= now) continue;
         if (!groups.has(b.request)) groups.set(b.request, { request: b.request, about: b.about || '', rows: [] });
-        groups.get(b.request).rows.push({ ...rowOut(b), laptopName: name(b.laptop), state });
+        groups.get(b.request).rows.push({ ...rowOut(b), laptopName: name(b.laptop), state, ...scheduled(b, people) });
       }
     }
     const requests = [...groups.values()];
@@ -247,7 +251,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
   // the held booking. Somebody with no live row becomes a host of exactly these laptops until the last booking ends.
   async function makeHost(ctx, asker, laptops, until) {
     const { v, place, now } = ctx;
-    const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(asker.user_id) : m.email === asker.email)) || null;
+    const member = (await v.members(place.place)).find((m) => (m.user_id && asker.user_id ? String(m.user_id) === String(asker.user_id) : m.email === asker.email)) || null;
     if (member && (L.isOwnerRow(place, member) || L.active(member, now))) return;
     const host = { role: 'host', offered: 'none', laptops: JSON.stringify(laptops), until, updated: now };
     // One whose access had ended comes back as a host, whatever they were.
@@ -306,15 +310,149 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     });
   }
 
+  // ---- LA8: an owner or admin books for somebody, or hands their booking on
+  // The person an admin names: the address, and the account and name the lab already has for it. Neither for somebody new to it.
+  async function personFor(v, placeId, email) {
+    const rows = await rowsOfPerson(v, placeId, email);
+    return { email, user_id: String((rows.find((m) => m.user_id) || {}).user_id || ''), name: (rows.find((m) => m.name) || {}).name || '' };
+  }
+  const answerFor = (request, person, by, people, rows, laptopRows) => {
+    const marks = scheduled({ scheduled_by: by }, people);
+    return { request, email: person.email, name: person.name, ...marks, rows: rows.map((b) => ({ ...laptopRows(b), ...marks })) };
+  };
+  const daysOf = (rows) => [...new Map(rows.map((b) => [num(b.starts) + ':' + num(b.ends), slot(b)])).values()].sort((a, b) => a.starts - b.starts);
+  // Who is in the way of these times, laptop by laptop.
+  async function inTheWay(v, placeId, laptops, days) {
+    const held = await v.heldOf(placeId);
+    return laptops.flatMap((laptop) => days.flatMap((d) => held.filter((b) => b.laptop === laptop && L.overlaps(b, d)).sort(bySoonest)
+      .map((b) => ({ laptop, ...slot(d), held: { name: b.name || '', email: b.email, ...slot(b) } }))));
+  }
+
+  async function schedule(ctx) {
+    const { v, place, body, now } = ctx;
+    const email = L.memberEmail(body.email, domains());
+    if (!email) return bad('Use an email address of your company.');
+    const wanted = L.parseLaptops(body.laptops);
+    if (wanted.error) return bad(wanted.error);
+    if (!wanted.value.length) return bad('Choose at least one laptop.');
+    const days = L.parseDays(body.days, now);
+    if (days.error) return bad(days.error);
+    if (typeof body.about === 'string' && body.about.length > L.ABOUT_MAX) return bad(`Say what it is for in at most ${L.ABOUT_MAX} characters.`);
+    const about = L.clean(body.about, L.ABOUT_MAX);
+    const all = await laptopsOf(v, place.place);
+    if (!wanted.value.every((id) => all.some((l) => l.laptop === id))) return notFound();
+
+    return v.lock('people:' + place.place, async () => {
+      const person = await personFor(v, place.place, email);
+      const by = email === ctx.who ? '' : ctx.who;
+      const request = L.newId();
+      const held = [];
+      const undo = async () => { for (const b of held) await v.lib.remove('LabBooking', b.id); };
+      // Always in the same order, so that of two asking for the same laptops at once, on two servers, one can get them.
+      const laptops = [...wanted.value].sort();
+      try {
+        for (const laptop of laptops) {
+          const r = await v.hold(laptop, days.value.map((d) => ({
+            booking: L.newId(), request, place: place.place, laptop, email, user_id: person.user_id, name: person.name, starts: d.starts, ends: d.ends,
+            state: 'asked', about, decided_by: ctx.who, updated: now, ...(by ? { scheduled_by: by } : {}),
+          })));
+          if (!r.held) {
+            await undo();
+            const taken = await inTheWay(v, place.place, laptops, days.value);
+            return takenAnswer(taken.length ? taken : r.taken.map((t) => ({ laptop, ...t })));
+          }
+          held.push(...r.held);
+        }
+        await makeHost(ctx, person, wanted.value, Math.max(...days.value.map((d) => d.ends)));
+      } catch (e) {
+        try { await undo(); } catch (_) { /* a laptop wrongly busy, never wrongly shared */ }
+        throw e;
+      }
+      const names = wanted.value.map(namesOf(all));
+      await v.record(place.place, ctx.who, 'scheduled', { request, laptops: names, person: email, name: person.name, days: days.value });
+      const sent = by ? await mail(ctx, [email], 'scheduled', { laptops: names, rows: days.value, about }) : undefined;
+      const people = await namesByEmail(v, place.place);
+      return said({ state: 'held', ...answerFor(request, person, by, people, held, rowOut) }, sent);
+    });
+  }
+
+  // What the booking gave its person, taken back (LA8): the host row that approving or scheduling it made, still as it was made (a host,
+  // those laptops, ending exactly when one of its days ends). Somebody who holds other bookings is left the access those give.
+  async function takeBack(ctx, from, request, rows) {
+    const { v, place, now } = ctx;
+    const ends = new Set(rows.map((b) => num(b.ends))), laptops = new Set(rows.map((b) => b.laptop));
+    const theirs = await rowsOfPerson(v, place.place, from.email);
+    const made = theirs.filter((m) => {
+      const own = L.laptopList(m.laptops);
+      return !L.isOwnerRow(place, m) && m.role === 'host' && !L.offeredOf(m) && ends.has(num(m.until)) && own.length > 0 && own.every((l) => laptops.has(l));
+    });
+    if (!made.length) return;
+    const others = (await v.heldOf(place.place)).filter((b) => b.request !== request && theirs.some((m) => bookingsOfPerson([m])(b)));
+    for (const m of made) {
+      if (!others.length) await v.lib.remove('LabMember', m.id);
+      else await v.lib.update('LabMember', m.id, { laptops: JSON.stringify([...new Set(others.map((b) => b.laptop))]), until: Math.max(...others.map((b) => num(b.ends))), updated: now });
+    }
+  }
+
+  async function give(ctx, request) {
+    const { v, place, body, now } = ctx;
+    const email = L.memberEmail(body.email, domains());
+    if (!email) return bad('Use an email address of your company.');
+    return v.lock('people:' + place.place, () => v.lock('request:' + request, async () => {
+      const all = await v.bookings({ place: place.place, request });
+      const rows = all.filter((b) => b.state === 'held' && num(b.ends) > now).sort(bySoonest);
+      if (!rows.length) return notFound();
+      if (rows.some((b) => num(b.starts) <= now)) return err(409, 'This booking is running now. Hosting is handed over inside the session.', 'running');
+      const from = { email: rows[0].email, name: rows[0].name || '' };
+      if (from.email === email) return err(409, 'It is their booking already.', 'same');
+      const person = await personFor(v, place.place, email);
+      const by = email === ctx.who ? '' : ctx.who;
+      const next = L.newId();
+      const moved = [];
+      try {
+        for (const b of rows) {
+          await v.patchBooking(b, { request: next, email, user_id: person.user_id, name: person.name, scheduled_by: by, decided_by: ctx.who });
+          moved.push(b);
+        }
+      } catch (e) {
+        try {
+          for (const b of moved) await v.patchBooking(b, { request, email: b.email, user_id: b.user_id || '', name: b.name || '', scheduled_by: b.scheduled_by || '', decided_by: b.decided_by || '' });
+        } catch (_) { /* the rows that moved stay moved: still one person each, never two on one time */ }
+        throw e;
+      }
+      // Another server may have given or cancelled it in the same moment.
+      const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
+      if (now2.length !== rows.length) return err(409, 'Somebody else changed this booking. Look again.', 'changed');
+      await makeHost(ctx, person, [...new Set(rows.map((b) => b.laptop))], Math.max(...rows.map((b) => num(b.ends))));
+      await takeBack(ctx, from, request, all.filter((b) => b.email === from.email));
+
+      const name = namesOf(await laptopsOf(v, place.place));
+      const names = [...new Set(rows.map((b) => b.laptop))].map(name), days = daysOf(rows);
+      await v.record(place.place, ctx.who, 'given', { request: next, laptops: names, person: email, name: person.name, from: from.email, fromName: from.name, days });
+      const told = [];
+      if (by) told.push(await mail(ctx, [email], 'scheduled', { laptops: names, rows: days, about: rows[0].about || '' }));
+      if (from.email !== ctx.who) told.push(await mail(ctx, [from.email], 'given', { laptops: names, rows: days, to: person.name || email }));
+      const sent = !told.length ? undefined : told.every((s) => s === 'sent') ? 'sent' : 'not_sent';
+      const people = await namesByEmail(v, place.place);
+      return said(answerFor(next, person, by, people, rows, rowOut), sent);
+    }));
+  }
+
   async function calendar({ v, place, query, now }) {
     const from = Number(query.from);
     if (!Number.isSafeInteger(from) || from <= 0) return bad('Which week?');
     const week = { starts: from, ends: from + 7 * L.DAY };
-    const bookings = [];
+    const bookings = [], people = await namesByEmail(v, place.place);
+    const held = await v.heldOf(place.place);
+    // All of a held booking, also what falls outside this week: giving it on moves all of it.
+    const whole = (request) => {
+      const rows = held.filter((b) => b.request === request);
+      return rows.length ? { whole: { laptops: [...new Set(rows.map((b) => b.laptop))], days: daysOf(rows) } } : {};
+    };
     for (const state of ['held', 'asked']) {
       for (const b of await v.bookings({ place: place.place, state })) {
         if (!L.overlaps(b, week) || (state === 'asked' && num(b.ends) <= now)) continue;
-        bookings.push({ ...rowOut(b), request: b.request, state, name: b.name || '', email: b.email, about: b.about || '' });
+        bookings.push({ ...rowOut(b), request: b.request, state, name: b.name || '', email: b.email, about: b.about || '', ...scheduled(b, people), ...(state === 'held' ? whole(b.request) : {}) });
       }
     }
     bookings.sort(bySoonest);
@@ -323,7 +461,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
 
   // ---- laptops
   // What the list and the laptop's own page both say about one. `newest` is '' when it cannot be read: then nothing is behind.
-  function laptopOut(l, held, newest, me, now) {
+  function laptopOut(l, held, newest, me, now, people) {
     const own = held.filter((b) => b.laptop === l.laptop);
     const running = own.find((b) => num(b.starts) <= now && num(b.ends) > now);
     const health = C.readHealth(l.health), isBehind = C.behind(l.version, newest);
@@ -332,7 +470,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
       state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created),
       // null: nothing said yet. false: its agent is too old to take requests.
       care: health ? health.care === 1 : null, behind: isBehind, problem: C.problemOf(health, isBehind), session: !!(health && health.session) && L.online(l, now),
-      ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running) } } : {}),
+      ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running), ...scheduled(running, people) } } : {}),
     };
   }
   // Battery and charging for the admins' list (LA7, health at a glance). Only while it is online: an older figure says nothing about now.
@@ -347,9 +485,10 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     const linked = await laptopsOf(v, place.place);
     const newest = await care.latest(now);
     const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
+    const people = await namesByEmail(v, place.place);
     const list = linked.map((l) => {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      return { ...laptopOut(l, held, newest, who, now), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
+      return { ...laptopOut(l, held, newest, who, now, people), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))
       .filter((j) => (j.state === 'claimed' || j.state === 'refused') && num(j.expires) > now)
@@ -373,11 +512,11 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     const health = C.readHealth(l.health);
     const next = held.filter((b) => b.laptop === l.laptop && num(b.starts) > now).sort(bySoonest)[0];
     return ok({
-      laptop: laptopOut(l, held, newest, who, now),
+      laptop: laptopOut(l, held, newest, who, now, people),
       newest,
       health: health && health.care === 1 ? health : null,
       healthAt: health && health.care === 1 ? num(l.health_ms) : 0,
-      next: next ? { name: next.name || '', email: next.email, ...slot(next) } : null,
+      next: next ? { name: next.name || '', email: next.email, ...slot(next), ...scheduled(next, people) } : null,
       // Everything still open, then the last few finished.
       requests: [...rows.filter(C.open), ...rows.filter((r) => !C.open(r)).slice(0, 6)].map(out1),
     });
@@ -669,8 +808,10 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
     if (what === 'requests') {
       if (count === 2) return method === 'GET' ? waiting(ctx) : wrongMethod();
       if (count === 4 && L.isId(id) && (then === 'approve' || then === 'decline')) return method !== 'POST' ? wrongMethod() : then === 'approve' ? approve(ctx, id) : decline(ctx, id);
+      if (count === 4 && L.isId(id) && then === 'give') return method === 'POST' ? give(ctx, id) : wrongMethod();
       return notFound();
     }
+    if (what === 'schedule' && count === 2) return method === 'POST' ? schedule(ctx) : wrongMethod();
     if (what === 'calendar' && count === 2) return method === 'GET' ? calendar(ctx) : wrongMethod();
     if (what === 'history' && count === 2) return method === 'GET' ? history(ctx) : wrongMethod();
     if (what === 'care' && count === 3 && id === 'update-all') return method === 'POST' ? updateAll(ctx) : wrongMethod();

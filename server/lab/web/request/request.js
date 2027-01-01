@@ -33,7 +33,7 @@
         ? el("p", { class: "lb-muted" }, mail === "not_sent" ? "Your request is waiting for the admins of " + lab.name + "." : "We sent your request to the admins of " + lab.name + ".",
           el("br"), mail === "not_sent" ? "The email to them could not be sent, so you may want to tell them." : "You will get an email at " + ctx.me.email + ".")
         : el("p", { class: "lb-muted" }, kind === "yes" ? "It is booked in " + lab.name + "." : "You can ask again for another time.");
-      const facts = el("dl", { class: "lb-card lb-facts" }, ...[["Laptops", L.list(L.laptopNames(rows))], ["Dates", L.dateRange(rows.map((x) => x.starts)) + ", " + L.hoursLabel(rows)], ["Testing", mine.about]]
+      const facts = el("dl", { class: "lb-card lb-facts" }, ...[["Laptops", L.list(L.laptopNames(rows))], ["Dates", L.dateRange(rows.map((x) => x.starts)) + ", " + L.hoursLabel(rows)], ["Testing", mine.about], ["Booked", L.scheduledBy(rows.find((x) => x.scheduledBy)).replace(/^Scheduled by /, "by ")]]
         .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])]));
       const cancel = kind !== "no" ? U.btn(kind === "wait" ? "Cancel request" : "Cancel booking", "soft", (b) => U.confirm({
         title: kind === "wait" ? "Cancel your request?" : "Cancel this booking?", words: kind === "wait" ? "The admins will no longer see it." : "Somebody else can then book the time.",

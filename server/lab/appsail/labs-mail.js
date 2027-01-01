@@ -18,15 +18,17 @@ const WORDS = {
   partly: (o) => ({ subject: 'Part of your request in ' + o.lab + ' was approved', heading: 'Part of your request was approved', intro: 'These times are yours. The rest is not decided yet.' }),
   declined: (o) => ({ subject: 'Your request in ' + o.lab + ' was declined', heading: 'Your request was declined', intro: 'You can ask again for other times.' }),
   cancelled: (o) => ({ subject: 'Your booking in ' + o.lab + ' was cancelled', heading: 'Your booking was cancelled', intro: o.by + ' cancelled it. You can ask again for other times.' }),
+  scheduled: (o) => ({ subject: o.by + ' booked laptops for you in ' + o.lab, heading: 'Laptops were booked for you', intro: o.by + ' scheduled this for you. Sign in with this email address to see it. You can cancel it.' }),
+  given: (o) => ({ subject: 'Your booking in ' + o.lab + ' was given to somebody else', heading: 'Your booking was given to somebody else', intro: o.by + ' gave it to ' + o.to + '. These times are no longer yours.' }),
   added: (o) => ({ subject: o.by + ' added you to ' + o.lab, heading: 'You were added to a lab', intro: 'Sign in with this email address. You can leave at any time.' }),
   invited: (o) => ({ subject: o.by + ' invited you to a session in ' + o.lab, heading: 'You were invited to a session', intro: 'Sign in with this email address to join. You can leave at any time.' }),
   offered: (o) => ({ subject: o.by + ' asked you to be ' + (o.role === 'owner' ? 'the owner' : 'an admin') + ' of ' + o.lab, heading: o.role === 'owner' ? 'You are offered ownership of a lab' : 'You are asked to be an admin', intro: 'Sign in with this email address to accept or refuse.' }),
   freed: (o) => ({ subject: 'Your time on ' + o.laptop + ' was ended', heading: 'An admin freed up a laptop', intro: o.by + ' took the laptop back. A recording that was running is saved first.' }),
 };
 
-function mailFor(kind, { lab, by = '', role = '', laptop = '', laptops = [], rows = [], about = '', link, tz }) {
+function mailFor(kind, { lab, by = '', role = '', laptop = '', laptops = [], rows = [], about = '', to = '', link, tz }) {
   const name = ML.oneLine(lab, 80), who = ML.oneLine(by, 80) || 'Someone';
-  const w = WORDS[kind]({ lab: name, by: who, role, laptop: ML.oneLine(laptop, 80) });
+  const w = WORDS[kind]({ lab: name, by: who, role, laptop: ML.oneLine(laptop, 80), to: ML.oneLine(to, 254) });
   const details = [];
   if (laptops.length) details.push([laptops.length > 1 ? 'Laptops' : 'Laptop', ML.oneLine(laptops.join(', '), 400)]);
   if (rows.length) details.push(['When', whenLines(rows, tz)]);

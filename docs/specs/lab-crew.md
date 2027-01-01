@@ -109,6 +109,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR41. Web and Mac go hand in hand (owner, 2027-01-01).** Whatever one can do the other can: labs, booking, scheduling, laptops, people, crew, chat, control, drawing, recording, sections, recordings. Both use the same routes, and a new feature is planned for both.
   - Missing in the Mac app: everything of a lab (create, book, ask, schedule, Admin), crew, chat, roles and next tester in a session. Comes with its redrawing (LW10) and CR39, step 2 (Mac and web people in one session).
   - Missing on the web: the other drawing tools, volume and brightness and the other laptop switches, live eye tracking. Drawing tools and volume and brightness first.
+  - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
 - **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).

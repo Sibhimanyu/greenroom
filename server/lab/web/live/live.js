@@ -116,11 +116,14 @@
         stamp: () => I.stamper(() => performance.now()),
         onChange: () => { if (!links.has(which)) return; const k = x.link; if (k.state !== "on") { x.holder.forget(); if (talk.laptop === which) stopTalk(); } else if (k.stalled) x.holder.releaseAll(); if (k.connecting()) poller.replan(); render(); },
         onMessage: (m) => {
+          // Kept with the connection it came over: it can arrive before that connection counts as on, and is not said again.
+          if (m.type === "device.levels") { x.levels = m; x.levelsConn = x.link.conn; return render(); }
           if (m.type !== "denied") return;
           if (m.reason !== "late") Sh.toast(m.reason === "control" ? "You do not have control of this laptop." : "The laptop did not allow that.", true);
         },
       });
       x.holder = I.holder((msg, channel) => x.link.send(msg, channel));
+      x.pen = I.marks((msg, channel) => x.link.send(msg, channel), () => K.newId());
       links.set(which, x);
     }
     function unlink(which) {
@@ -145,40 +148,67 @@
     }
 
     // ---- control: keys and the pointer go to the laptop only while it is mine and the picture has the focus
-    const input = { last: 0, sent: 0, wheel: { x: 0, y: 0 }, moveTo: null, frame: 0, down: false, esc: 0, pen: null };
+    const input = { last: 0, sent: 0, wheel: { x: 0, y: 0 }, moveTo: null, frame: 0, down: false, esc: 0 };
+    // The draw bar: the chosen tool ("" while paused, and the pointer is the laptop's again) and ink.
+    let tool = "arrow", ink = I.COLORS[0].hex, levelsShown = false;
     const holderNow = () => (links.get(open) || {}).holder || null;
     const canSend = () => !narrow() && mine(openLap()) && document.activeElement === view.pic && linkOf(open) && linkOf(open).state === "on";
     const canDraw = () => !narrow() && !!openLap() && may("operate") && linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("draw");
+    const inking = () => drawing && !!tool && canDraw();
+    const penNow = () => (links.get(open) || {}).pen || null;
     const at = (e, clamp) => I.point(e.clientX, e.clientY, view.screen.getBoundingClientRect(), view.screen.videoWidth, view.screen.videoHeight, clamp);
     function letGo() {
       clearTimeout(input.esc); input.esc = 0; input.down = false; input.moveTo = null;
       const h = holderNow();
       if (h) h.releaseAll();
-      if (input.pen) input.pen.end();
+      if (penNow()) penNow().end();
     }
     function release() { letGo(); if (mine(openLap())) press(null, "/control", { laptop: open, do: "release" }); if (view.pic) view.pic.blur(); }
     const used = () => { input.last = Date.now(); };
 
-    function penFor() {
-      const link = linkOf(open), color = getComputedStyle(document.documentElement).getPropertyValue("--danger").trim();
-      if (!input.pen || input.penLink !== link) { input.penLink = link; input.pen = I.marks((m, c) => link.send(m, c), color, () => K.newId()); }
-      return input.pen;
-    }
-    function stroke(p, start) {
-      const w = view.screen.videoWidth || 16, h = view.screen.videoHeight || 10;
+    // What this page has drawn on the open laptop, over its picture.
+    function drawInk() {
+      const pen = penNow(), w = view.screen.videoWidth || 16, h = view.screen.videoHeight || 10;
+      const shape = (name, attrs) => { const n = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+      const line = (points) => points.map((p) => p.x + "," + p.y).join(" ");
       view.ink.setAttribute("viewBox", "0 0 " + w + " " + h);
-      if (start) { const line = document.createElementNS(SVG, "polyline"); view.ink.append(line); input.line = line; }
-      if (input.line) input.line.setAttribute("points", (input.line.getAttribute("points") || "") + " " + p.x * w + "," + p.y * h);
+      view.ink.replaceChildren(...(pen ? I.picture(pen.strokes(), w, h) : []).flatMap((m) => {
+        const stroke = { fill: "none", stroke: m.color, "stroke-width": m.width, "stroke-linecap": m.tool === "highlighter" ? "square" : "round", "stroke-linejoin": "round" };
+        if (m.tool === "highlighter") stroke.opacity = 0.35;
+        if (m.tool !== "arrow") return [shape("polyline", Object.assign(stroke, { points: line(m.points.length > 1 ? m.points : [m.points[0], m.points[0]]) }))];
+        const from = m.points[0], to = m.points[m.points.length - 1], length = Math.hypot(to.x - from.x, to.y - from.y);
+        if (length < 1) return [];
+        const angle = Math.atan2(to.y - from.y, to.x - from.x), head = Math.min(m.width * 22 / 5, length), side = (turn) => ({ x: to.x - head * Math.cos(angle + turn), y: to.y - head * Math.sin(angle + turn) });
+        const base = { x: to.x - head * 0.8 * Math.cos(angle), y: to.y - head * 0.8 * Math.sin(angle) };
+        return [shape("polyline", Object.assign(stroke, { points: line([from, base]) })), shape("polygon", { fill: m.color, points: line([to, side(-Math.PI / 7), side(Math.PI / 7)]) })];
+      }));
     }
-    const clearInk = () => { view.ink.replaceChildren(); if (canDraw()) penFor().clear(); };
+    function pickTool(next) { if (penNow()) penNow().end(); input.down = false; tool = next; render(); }
+    function undo() { input.down = false; if (penNow() && penNow().strokes().length && linkOf(open).caps.includes("undo")) penNow().undo(); render(); }
+    function clearMarks() { input.down = false; if (penNow() && canDraw()) penNow().clear(); render(); }
+    function stopDrawing() { clearMarks(); drawing = false; render(); }
+    // The Mac's keys, while the draw bar is open and the keys are not going to the laptop.
+    function drawKeys(e) {
+      if (e.defaultPrevented || e.altKey || !(drawing || levelsShown) || document.querySelector("dialog[open]")) return;
+      const a = document.activeElement;
+      if (a && a.matches("textarea, select, [contenteditable], input:not([type=range])")) return;
+      if (a === view.pic && mine(openLap())) return;
+      const key = String(e.key).toLowerCase(), chosen = I.TOOLS.find((t) => t.key === key);
+      if (key === "escape") { if (drawing) stopDrawing(); else { levelsShown = false; render(); } }
+      else if (!drawing || !canDraw()) return;
+      else if ((e.metaKey || e.ctrlKey) && key === "z") undo();
+      else if (chosen && !e.metaKey && !e.ctrlKey) pickTool(chosen.tool);
+      else return;
+      e.preventDefault();
+    }
 
     function listen(pic) {
       pic.addEventListener("pointerdown", (e) => {
-        if (drawing && canDraw()) {
+        if (inking()) {
           const p = at(e);
           if (!p || e.button !== 0) return;
           e.preventDefault(); pic.setPointerCapture(e.pointerId); used();
-          penFor().begin(p); stroke(p, true); input.down = true;
+          penNow().begin(p, tool, ink); input.down = true; render(); drawInk();
           return;
         }
         if (narrow() || !mine(openLap())) return;
@@ -192,17 +222,17 @@
       pic.addEventListener("pointermove", (e) => {
         const p = at(e, input.down || (holderNow() && holderNow().held()));
         if (!p) return;
-        if (input.down) { penFor().add(p); stroke(p); } else if (canSend() && !drawing) input.moveTo = p; else return;
+        if (input.down) { penNow().add(p); drawInk(); } else if (canSend() && !inking()) input.moveTo = p; else return;
         used();
         if (!input.frame) input.frame = requestAnimationFrame(() => {
           input.frame = 0;
-          if (input.down && input.pen) input.pen.flush();
+          if (input.down && penNow()) penNow().flush();
           if (input.moveTo && canSend()) holderNow().move(input.moveTo);
           input.moveTo = null;
         });
       });
       const up = (e) => {
-        if (input.down) { input.down = false; if (input.pen) input.pen.end(); return; }
+        if (input.down) { input.down = false; if (penNow()) penNow().end(); return; }
         const h = holderNow();
         if (h && h.button(["left", "middle", "right"][e.button] || "left", false, at(e, true), I.modifiers(e))) used();
       };
@@ -210,7 +240,7 @@
       pic.addEventListener("pointercancel", letGo);
       pic.addEventListener("contextmenu", (e) => { if (mine(openLap())) e.preventDefault(); });
       pic.addEventListener("wheel", (e) => {
-        if (!canSend() || drawing) return;
+        if (!canSend() || inking()) return;
         e.preventDefault();
         const w = I.wheel(input.wheel, e.deltaX, e.deltaY, e.deltaMode), p = at(e);
         input.wheel = w.left;
@@ -383,6 +413,9 @@
       view.float = el("div", { class: "lv-float" });
       view.stage = el("section", { class: "lv-stage", "aria-label": "Laptop screen" }, view.stagehead, el("div", { class: "lv-fit" }, view.frame), view.float);
       view.controls = el("div", { class: "lv-controls" });
+      view.tools = el("div", { class: "lv-bar lv-tools", role: "toolbar", "aria-label": "Drawing", hidden: true });
+      view.levels = el("div", { class: "lv-bar lv-levels", hidden: true });
+      document.addEventListener("keydown", drawKeys);
       view.hint = el("p", { class: "lb-sub lv-hint" });
       view.talk = el("button", { class: "btn primary lv-talk", type: "button" }, P.icon("mic"), el("span", null, ""));
       view.talk.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; view.talk.setPointerCapture(e.pointerId); startTalk(); });
@@ -396,7 +429,7 @@
       view.after = el("div", { class: "lv-after" });
       view.recbox = el("div", { class: "lv-rec" });
       view.bar2 = el("div", { class: "lv-bar" }, view.testerBox, view.after, sections.node, view.recbox);
-      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.bar1, view.hint, view.bar2);
+      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.tools, view.levels, view.bar1, view.hint, view.bar2);
       view.sound = el("audio", { "aria-hidden": "true" });
       view.sound.autoplay = true;
       // The side panel
@@ -662,7 +695,7 @@
       P.attach(view.cam, camTrack ? link.camera : null);
       view.cam.hidden = !cam;
       view.pic.classList.toggle("control", controlling && on);
-      view.pic.classList.toggle("draw", drawing && on);
+      view.pic.classList.toggle("draw", drawing && !!tool && on);
       view.pic.setAttribute("tabindex", controlling && on ? "0" : "-1");
       view.pic.setAttribute("aria-label", controlling ? "Screen of " + l.name + ". Keys and pointer go to the laptop while this has the focus. Hold Escape to give control back." : "Screen of " + l.name);
 
@@ -708,6 +741,58 @@
       });
     }
 
+    function drawTools(show, link) {
+      const pen = penNow(), any = !!pen && pen.strokes().length > 0, undoes = !!show && link.caps.includes("undo");
+      view.tools.hidden = !show;
+      if (show) drawInk(); else view.ink.replaceChildren();
+      const round = (icon, name, k, run, attrs, on) => P.btn(P.icon(icon), "soft lv-tool" + (on ? " on" : ""), k, run, Object.assign({ "aria-label": name, title: name }, attrs));
+      P.patch(view.tools, JSON.stringify([!!show, tool, ink, any, undoes]), () => (!show ? null : [
+        el("div", { class: "lv-group", role: "group", "aria-label": "Tools" }, ...I.TOOLS.map((t) => round(t.tool, t.name + " (" + t.key.toUpperCase() + ")", t.tool, () => pickTool(tool === t.tool ? "" : t.tool), { "aria-pressed": String(tool === t.tool) }, tool === t.tool))),
+        el("div", { class: "lv-group", role: "group", "aria-label": "Ink colour" }, ...I.COLORS.map((c) => {
+          const dot = el("span", { "aria-hidden": "true" });
+          dot.style.background = c.hex;
+          return P.btn(dot, "lv-ink-dot" + (ink === c.hex ? " on" : ""), "ink" + c.name, () => { ink = c.hex; pickTool(tool || "pen"); }, { "aria-label": c.name + " ink", title: c.name, "aria-pressed": String(ink === c.hex) });
+        })),
+        el("div", { class: "lv-group" }, undoes ? round("undo", "Undo (Ctrl or \u2318 Z)", "undo", undo, { disabled: !any }) : null,
+          // Not only this page's marks: somebody else in the crew may have drawn.
+          round("trash", "Clear the marks", "clear", clearMarks), P.btn("Done", "primary small", "done", stopDrawing, { title: "Stop drawing and clear the marks (Esc)" })),
+      ]));
+    }
+
+    // ---- volume and brightness: only what the laptop says it can set, and only to the host and operators (PROTOCOL-live.md)
+    const levelsName = (m) => (m.volume === undefined ? "Brightness" : m.brightness === undefined ? "Volume" : "Volume and brightness");
+    const sliding = { at: 0, timer: 0 };
+    // `what`: "volume" or "brightness". At most five a second while it is dragged; the last value always goes.
+    function setLevel(what, value, muted, now) {
+      const x = links.get(open);
+      if (!x || !x.levels || x.levelsConn !== x.link.conn) return;
+      x.levels = Object.assign({}, x.levels, what === "volume" ? { volume: value, muted } : { brightness: value });
+      const send = () => { sliding.timer = 0; sliding.at = Date.now(); x.link.send(what === "volume" ? { type: "device.set_volume", level: value, muted } : { type: "device.set_brightness", level: value }, "keys"); };
+      clearTimeout(sliding.timer);
+      if (now || Date.now() - sliding.at >= 200) send(); else sliding.timer = setTimeout(send, 200);
+    }
+    function drawLevels(m) {
+      view.levels.hidden = !m;
+      const slider = (what, icon, label) => {
+        const input = el("input", { type: "range", min: "0", max: "100", step: "1", "data-k": what, "aria-label": label });
+        const move = (now) => { setLevel(what, Number(input.value) / 100, false, now); render(); };
+        input.addEventListener("input", () => move(false));
+        input.addEventListener("change", () => move(true));
+        return el("label", { class: "lv-level" }, P.icon(icon), el("span", null, label), input, el("output", null));
+      };
+      P.patch(view.levels, JSON.stringify(m && [m.volume !== undefined, m.brightness !== undefined, !!m.muted]), () => (!m ? null : [
+        m.volume === undefined ? null : slider("volume", "sound", "Volume"),
+        m.volume === undefined ? null : P.btn(m.muted ? "Unmute" : "Mute", "soft small" + (m.muted ? " lv-on" : ""), "mute", () => { setLevel("volume", links.get(open).levels.volume, !m.muted, true); render(); }, { "aria-pressed": String(!!m.muted) }),
+        m.brightness === undefined ? null : slider("brightness", "sun", "Brightness"),
+        P.btn(P.icon("x"), "ghost small lv-shut", "shut", () => { levelsShown = false; render(); const b = view.controls.querySelector('[data-k="levels"]'); if (b) b.focus(); }, { "aria-label": "Close volume and brightness" }),
+      ]));
+      for (const row of view.levels.querySelectorAll(".lv-level")) {
+        const input = row.querySelector("input"), value = Math.round(m[input.dataset.k] * 100);
+        if (String(value) !== input.value) input.value = value;
+        row.querySelector("output").textContent = input.dataset.k === "volume" && m.muted ? "Muted" : value + "%";
+      }
+    }
+
     function bars(l, link, on, controlling) {
       const bar = R.controlBar(l, snap.you), drawable = on && may("operate") && !narrow() && link.caps.includes("draw");
       if (!drawable) drawing = false;
@@ -715,14 +800,17 @@
       const others = l.connected ? [] : snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
       view.talk.hidden = !l.connected;
       view.bar1.classList.toggle("lost", !l.connected);
-      P.patch(view.controls, JSON.stringify([show1, bar, drawable, drawing, l.connected, others.map((x) => x.laptop)]), () => [
+      const x = links.get(l.laptop), got = on && may("operate") && x.levelsConn === link.conn ? x.levels : null, levels = got && (got.volume !== undefined || got.brightness !== undefined) ? got : null;
+      drawTools(drawable && drawing, link);
+      drawLevels(levelsShown ? levels : null);
+      P.patch(view.controls, JSON.stringify([show1, bar, drawable, drawing, levels && levelsName(levels), levelsShown, l.connected, others.map((x) => x.laptop)]), () => [
         !l.connected ? P.btn("Try again now", "primary", "retry", () => { if (link) link.retry(); poller.now(); }) : null,
         others[0] ? P.btn("Open " + others[0].name, "soft", "other", () => show(others[0].laptop)) : null,
         show1 && bar.seg ? el("div", { class: "lb-seg", role: "group", "aria-label": "Control" },
           P.btn("View", "lv-segbtn", "view", release, { title: "Give control back" }), P.btn("Control", "lv-segbtn on", "control", () => view.pic.focus(), { "aria-pressed": "true" })) : null,
         show1 && bar.take ? P.btn(bar.take, "soft", "take", (b) => press(b, "/control", { laptop: l.laptop, do: bar.takeDo }).then((ok) => { if (ok && bar.takeDo === "take") view.wantFocus = l.laptop; }), { disabled: bar.disabled }) : null,
-        drawable ? P.btn([P.icon("pen"), "Draw"], "soft" + (drawing ? " lv-on" : ""), "draw", () => { letGo(); drawing = !drawing; if (!drawing) clearInk(); render(); }, { "aria-pressed": String(drawing) }) : null,
-        drawable && drawing ? P.btn("Clear", "soft", "clear", clearInk) : null,
+        drawable ? P.btn([P.icon("pen"), "Draw"], "soft" + (drawing ? " lv-on" : ""), "draw", () => { letGo(); if (drawing) return stopDrawing(); drawing = true; tool = "arrow"; render(); }, { "aria-pressed": String(drawing) }) : null,
+        levels ? P.btn([P.icon(levels.volume !== undefined ? "sound" : "sun"), levelsName(levels)], "soft" + (levelsShown ? " lv-on" : ""), "levels", () => { levelsShown = !levelsShown; render(); }, { "aria-expanded": String(levelsShown) }) : null,
       ]);
       const t = R.talkButton(l, snap.you, on), talking = talk.laptop === l.laptop;
       view.talk.lastChild.textContent = talking ? "Talking to " + l.name : t.words;

@@ -12,6 +12,8 @@ import SwiftUI
 
 @MainActor final class LiveRoomIsland {
     private var desk = RoomIslandDesk()
+    /// The turn the room was last drawn with.
+    private var told = RoomTurn.nothing
     private var clock: Task<Void, Never>?
     private weak var store: LiveRoomStore?
     /// The room window or the bar, and the displays that show the audience screen.
@@ -22,7 +24,14 @@ import SwiftUI
     private var island: NotchStatusController { .shared }
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// The room as it is now.
+    /// A new look at the room: whose turn it is to ask, for the model before anything draws it.
+    func turn(_ m: RoomModel) -> RoomTurn {
+        desk.take(m, at: Self.now)
+        told = desk.turn
+        return told
+    }
+
+    /// The room as it is now; `turn` has looked at it.
     func present(_ m: RoomModel, store: LiveRoomStore) {
         self.store = store
         let coordinator = store.coordinator
@@ -39,7 +48,6 @@ import SwiftUI
         island.setCountdownLook(m.countsDownToAnotherPicture ? IslandCountdownLook(layout: m.layoutLine) : nil)
         // The picture is made while the island shows it, whatever the room\u{2019}s window does.
         LiveRoomPictureDemand.shared.bar(up: m.countsDownToAnotherPicture, coordinator)
-        desk.take(m, at: Self.now)
         show()
         start()
     }
@@ -49,6 +57,7 @@ import SwiftUI
         clock?.cancel()
         clock = nil
         desk.clear()
+        told = .nothing
         came = ("", 0)
         island.setCountdownLook(nil)
         island.showRoom(nil)
@@ -78,8 +87,11 @@ import SwiftUI
     private func tick() {
         let key = desk.card?.key
         let after = desk.tick(at: Self.now, showing: key != nil && island.roomShowing == key,
-                              held: island.pointerOnIsland, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+                              held: island.pointerOnIsland, voiceOver: NSWorkspace.shared.isVoiceOverEnabled,
+                              dialog: RoomAskingNow.up > 0)
         show()
+        // The share\u{2019}s turn comes by time too (the displays\u{2019} three seconds, the moment after an answer).
+        if desk.turn != told { store?.sync() }
         if let after { run(after) }
     }
 

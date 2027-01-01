@@ -257,15 +257,11 @@ import XCTest
         world.beat.run()
         XCTAssertEqual(world.engine.peopleSee.onePicture, true)
         XCTAssertEqual(world.engine.peopleSee.layout, "beside")
-        XCTAssertEqual(world.visit.state.toast?.text, RoomPictureLayout.blurry)
-        world.visit.state.toast = nil
-        world.beat.run()
-        XCTAssertNil(world.visit.state.toast, "once")
+        XCTAssertTrue(world.visit.state.blurry, "the island says it, after every question")
+        XCTAssertNil(world.visit.state.toast)
         world.visit.library.keep(hall) { $0.onePicture = false }
         world.beat.run()
-        world.visit.library.keep(hall) { $0.onePicture = true }
-        world.beat.run()
-        XCTAssertEqual(world.visit.state.toast?.text, RoomPictureLayout.blurry, "switched on again")
+        XCTAssertFalse(world.visit.state.blurry)
     }
 }
 

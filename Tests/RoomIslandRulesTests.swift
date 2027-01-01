@@ -121,9 +121,9 @@ final class RoomIslandRulesTests: XCTestCase {
         desk.take(m, at: 0)
         m.recording = RoomTake(seconds: 0)
         desk.take(m, at: 1)
-        _ = desk.tick(at: 20, showing: true, held: false)
+        _ = desk.tick(at: 22, showing: true, held: false)
         m.problem = nil
-        desk.take(m, at: 21)
+        desk.take(m, at: 23)
         XCTAssertNil(desk.card)
     }
 

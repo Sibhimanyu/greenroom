@@ -262,16 +262,33 @@ extension RoomProblem {
     var asks: Bool { unavailable == nil && !button.isEmpty && button != RoomIslandSaid.ok }
 }
 
-/// Which card is up. An urgent one first; else news for its few seconds; else what waits to be answered. News
-/// that has waited too long for its turn is not said.
+/// Which card is up, and whose turn it is in the whole room (`RoomAskingQueue`): the island shows the one question
+/// whose turn it is. News waits while anything is asked, here or over the picture, and is then told if it is still
+/// true and not old. "Text may look blurry" comes after everything.
 struct RoomIslandDesk {
-    static let stale: TimeInterval = 10
+    static let stale: TimeInterval = 20
     /// How much longer news stays while VoiceOver reads it.
     static let voiceOver: Double = 3
+    /// How long after the last question before the blurry line.
+    static let quiet: TimeInterval = 1
+    static let blurryCard = "blurry"
+    /// Said with the count down, question or not.
+    static let recordingCard = "event|" + RoomIslandSaid.recording
 
     private var last: RoomModel?
+    private var standing: [IslandCard] = []
+    private var queue = RoomAskingQueue()
+    /// Whose turn it is; the store puts it on the model.
+    private(set) var turn = RoomTurn.nothing
     private var waits: [IslandCard] = []
+    /// Something is asked, here or over the picture, up or about to be.
+    private var asked = false
+    private var quietSince: TimeInterval?
+    /// A dialog or a sheet is open in the room\u{2019}s window.
+    private var dialog = false
+    private var saidBlurry = false
     private var passing: IslandCard?
+    private var passingSince: TimeInterval = 0
     private var shownFor: TimeInterval = 0
     private var line: [(card: IslandCard, since: TimeInterval)] = []
     /// News the model still holds that has been said.
@@ -281,8 +298,8 @@ struct RoomIslandDesk {
     private var countedAt: TimeInterval = -.infinity
 
     var card: IslandCard? {
-        if let first = waits.first, first.urgent { return first }
-        return passing ?? waits.first
+        if let passing, passing.key == Self.recordingCard, waits.first?.urgent != true { return passing }
+        return waits.first ?? passing
     }
 
     /// The room went: nothing of it is said in the next.
@@ -291,14 +308,16 @@ struct RoomIslandDesk {
     /// A new look at the room.
     mutating func take(_ m: RoomModel, at now: TimeInterval) {
         if m.countdown != nil { countedAt = now }
-        waits = RoomIslandRules.standing(m).filter { !putAway.contains($0.key) }
+        standing = RoomIslandRules.standing(m).filter { !putAway.contains($0.key) }
         let held = RoomIslandRules.news(m)
         let keys = Set(held.map(\.key))
         heard.formIntersection(keys)
         // What the model no longer holds is not said late.
-        let ours = { (card: IslandCard) in !card.key.hasPrefix("event|") }
+        let ours = { (card: IslandCard) in !card.key.hasPrefix("event|") && card.key != Self.blurryCard }
         if let showing = passing, ours(showing), !keys.contains(showing.key) { passing = nil }
         line.removeAll { ours($0.card) && !keys.contains($0.card.key) }
+        if m.room.setup?.onePicture != true { saidBlurry = false }
+        if passing?.key == Self.blurryCard && !m.pictureBlurry { passing = nil }
         var fresh: [IslandCard] = []
         if let last, last.room.id == m.room.id {
             fresh = RoomIslandRules.events(from: last, to: m, counted: now - countedAt < 15)
@@ -311,31 +330,72 @@ struct RoomIslandDesk {
         }
         line += fresh.map { ($0, now) }
         last = m
+        settle(at: now)
+    }
+
+    /// Whose turn it is now, and what that leaves of the news.
+    private mutating func settle(at now: TimeInterval) {
+        guard let m = last else { return }
+        let share = m.shareAsk != nil
+        turn = queue.take(standing.map { RoomQuestionWaiting(key: $0.key, urgent: $0.urgent) }, share: share,
+                          countingDown: m.countdown != nil, roomUp: m.phase != .opening,
+                          displaysRead: m.audience?.displaysRead == true, at: now)
+        if case .island(let key) = turn { waits = standing.filter { $0.key == key } } else { waits = [] }
+        asked = !standing.isEmpty || (share && m.countdown == nil)
+        let busy = asked || dialog || m.sheet != nil || m.confirm != nil || m.windowChooser != nil
+        quietSince = busy || m.phase == .opening || !queue.opened ? nil : quietSince ?? now
+        if let up = passing {
+            if up.key == Self.blurryCard {
+                if busy { passing = nil }   // said again, after
+            } else if asked && up.key != Self.recordingCard {
+                line.insert((up, passingSince), at: 0)
+                passing = nil
+            }
+        }
         next(at: now)
     }
 
     /// Time goes by. `showing`: the island has the desk\u{2019}s card up (not a count down); `held`: the pointer is on
-    /// it. Returns what to run when a piece of news ends.
-    mutating func tick(at now: TimeInterval, showing: Bool, held: Bool, voiceOver: Bool = false) -> IslandCardPress? {
+    /// it; `dialog`: one is open in the room. Returns what to run when a piece of news ends.
+    mutating func tick(at now: TimeInterval, showing: Bool, held: Bool, voiceOver: Bool = false,
+                       dialog: Bool = false) -> IslandCardPress? {
         defer { clock = now }
+        self.dialog = dialog
         line.removeAll { now - $0.since > Self.stale }
-        guard let up = passing, card?.key == up.key else { next(at: now); return nil }
+        settle(at: now)
+        guard let up = passing, card?.key == up.key else { return nil }
         if showing && !held { shownFor += max(0, now - (clock ?? now)) }
         guard shownFor >= (up.seconds ?? 3) * (voiceOver ? Self.voiceOver : 1) else { return nil }
         passing = nil
+        if up.key == Self.blurryCard { saidBlurry = true }
         next(at: now)
         return up.after
     }
 
     /// A button was pressed on the card with this key.
     mutating func answered(_ key: String) {
-        if passing?.key == key { passing = nil }
-        if key.hasPrefix("sound|") { putAway.insert(key); waits.removeAll { $0.key == key } }
+        if passing?.key == key {
+            passing = nil
+            if key == Self.blurryCard { saidBlurry = true }
+        }
+        if key.hasPrefix("sound|") {
+            putAway.insert(key)
+            standing.removeAll { $0.key == key }
+            waits.removeAll { $0.key == key }
+        }
     }
 
     private mutating func next(at now: TimeInterval) {
-        guard passing == nil, !line.isEmpty, waits.first?.urgent != true else { return }
-        passing = line.removeFirst().card
+        guard passing == nil else { return }
+        if let at = line.firstIndex(where: { !asked || ($0.card.key == Self.recordingCard && waits.first?.urgent != true) }) {
+            (passing, passingSince) = line.remove(at: at)
+        } else if line.isEmpty, !saidBlurry, last?.pictureBlurry == true, let quietSince,
+                  now - quietSince >= Self.quiet {
+            passing = IslandCard(key: Self.blurryCard, title: RoomPictureLayout.blurry, symbol: "info.circle.fill", seconds: 4)
+            passingSince = now
+        } else {
+            return
+        }
         shownFor = 0
         clock = now
     }

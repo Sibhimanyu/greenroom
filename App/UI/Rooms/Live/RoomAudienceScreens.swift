@@ -415,6 +415,7 @@ struct RoomProjectorWindow: Equatable {
         audience.known = rules.known
         audience.isMirrored = rules.mirrored || rules.someMirrored
         audience.hasNewScreen = rules.hasNewScreen
+        audience.displaysRead = rules.held != nil
         audience.note = note
     }
 }

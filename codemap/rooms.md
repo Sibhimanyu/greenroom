@@ -146,7 +146,7 @@ A person's card by their state (day 28): `RoomPersonMenu.devices` (mic on: Mute;
 
 **Participants and Team** (day 28). One owner of the split: `RoomPerson.tier` (`Store/RoomPeopleValues.swift`). Team: moderators and operators, presenters (`laptop:`), your own phone or camera (`isYourDevice`, `isSecondCamera`), those joining and away too; a participant given a role stays a participant. `RoomModel.participants` / `team`; `counted`, names, Faces, Gallery, the second display's people, the audience screen's people, what a shown window lists and `hasRemote` are participants only. A team row shows only what it has (`hasMic`, `hasCamera`; a presenter's sharing and sound); who to write to is under two names (`RoomChatRules.menu`); the web's people carry `tier: "team"`, and your own camera is listed there with nothing to press. Tests `Tests/RoomTeamTierTests.swift`; render `scripts/render/swift/rooms-team-main.swift`.
 
-Moderators and operators are of the team, listed in the Participants panel under Team (`People/PeoplePanel.swift`), each with "Send a message"; `RoomModel.hasHelperHere` is company for the chat and never for call things. What you and one of them write privately is `Live/RoomHelperChat.swift` (this visit only, read and sent over `RoomHelperLine`, `CoordinatorController+RoomEngine.swift`), the chat\u{2019}s `RoomHelperChatSource`, owned by `LiveRoomHelpers`. `RoomHelperMail` now only says what the service refused. Tests: `RoomHelperMailTests.swift`.
+Moderators and operators are of the team, listed in the Participants panel under Team (`People/PeoplePanel.swift`), each with "Send a message"; `RoomModel.hasHelperHere` is company for the chat and never for call things. What you and one of them write privately is `Live/RoomHelperChat.swift` (this visit only, read and sent over `RoomHelperLine`, `CoordinatorController+RoomEngine.swift`), the chat’s `RoomHelperChatSource`, owned by `LiveRoomHelpers`. `RoomHelperMail` now only says what the service refused. Tests: `RoomHelperMailTests.swift`.
 
 **Chat with a presenter** (day 27, `plans/rooms/briefs/day-27-host-chat.md`): one conversation per presenter whose screen is shared, `RoomPerson` id `present:<seat>`, shared by you, Moderators and Operators. `Live/RoomPresenterChat.swift` (memory only; `people`, `lines` with `RoomChatLine.team`, never `toEveryone`; 5 s ack; `chat-log` to that seat only; `helperSays(crew:)` takes name and role from this Mac; `talks` goes out as the snapshot’s `presenters`, with can `presenterChat`), owned by `LiveRoomHelpers`. A helper writes with the room action `presenterChat` (`cohost-rules.js`, `CoHostService.roomPresenterSay`, set in `CoordinatorController+RoomWeb.swift`; answered when the presenter’s ack is in); their page is `server/short-link/site/rooms/` (`rules.js` `R.presenters`, `rules-view.js`, `control.js`). Words and seats: `App/Presentation/StageChatRules.swift` over `control` (`StageControlMessage.chat`, `caps.chat` only where there is a room’s `big` wish); `PresenterRTC.chatSlots/chatters/sayOnChat`. A conversation comes back only for the random page id in `chat-can` (`StageSeats`); no id or another id is a fresh one. Tests `Tests/RoomPresenterChatTests.swift`; end to end `Tests/RoomRehearsalPresenter.swift` (stand-in `control` channel, service in shared-cache mode).
 
@@ -441,7 +441,7 @@ title bar row (`RoomElsewhereRow`, `RoomModel.takePill`).
 island only (top of the screen, out of the notch; a black pill under the menu bar without one). Not the room, the bar
 or a title pill. `Store/RoomIslandRules.swift` (pure): `RoomIslandSaid` is what stands (urgent problem, call ending,
 door, a display, a laptop, cable, a helper’s note, a problem with a button, …), `news` and `events` what passes, and
-`RoomIslandDesk` which card is up (one at a time; news 3 s, held while pointed at or read by VoiceOver).
+`RoomIslandDesk` which card is up (one at a time in the whole room, by `RoomAskingQueue`; news 3 s, held while pointed at or read by VoiceOver).
 `Live/LiveRoomIsland.swift` feeds it from `LiveRoomStore.publish`, runs the presses through `actions` and picks the
 display (`IslandPlace`: the bar’s, else the room window’s, else main; never one the people see). Shapes and words:
 `UI/IslandCardRules.swift`, `UI/RoomsIslandView.swift`, `UI/IslandShape.swift`, `UI/NotchStatusController+Rooms.swift`
@@ -676,10 +676,18 @@ the Mac, and the page does not alert for it. Tests: `Tests/RoomLineRouteTests.sw
 
 ## Where the day's features meet, the Mac (26 Dec, `plans/rooms/briefs/day-26-where-they-meet.md`)
 
-- `Store/RoomAskingRules.swift`: the one order of the questions that come by themselves (door, then "Share your screen?", then a new
-  screen; nothing on the count down). `RoomModel.asking(on:)`, asked by `RoomModel.card`, `RoomView`, `RoomsScreen` and the
-  bar; only “Share your screen?” is left in it, the door and displays being the island’s. A new surface asks it too. `openCard` ("New screen", More) always leaves the panel open; the card hides it
-  only while the screen's question is up.
+- **One thing asks at a time, in the whole room** (1 Jan; `plans/rooms/briefs/jan-1-one-question.md`). `Store/RoomAskingRules.swift`
+  (pure, time comes in): `RoomAskingQueue` says whose turn it is (`RoomTurn`: the share, an island card, nothing). First an
+  urgent problem, the call ending, the door (the share steps aside and comes back). As a room opens the displays are asked
+  before "Share your screen?" (`RoomAudience.displaysRead`; 3 s without a read and the share comes anyway). Else a question
+  that is up stays until answered; 0.4 s between two. Nothing on the count down. `RoomIslandDesk` holds the queue;
+  `LiveRoomStore.publish` puts `RoomModel.turn` on the model (`LiveRoomIsland.turn`) before anything draws, and the island’s
+  clock calls `sync` when time alone changes it. `RoomModel.asking` (room picture, bar, web, Return and Esc with the card)
+  follows it: a new surface asks it too. News waits behind any question, here or over the picture, and is dropped after
+  20 s or once untrue ("Recording" is said regardless). "Text may look blurry" (`RoomVisitState.blurry`, `RoomModel.pictureBlurry`)
+  is the desk’s: after every question, sheet and dialog, 1 s of quiet, once; only a picture no longer limited drops it.
+  No "New display" pill while that display is asked about. `openCard` ("New screen", More) always leaves the panel open; the
+  card hides it only while the screen’s question is up. Tests `Tests/RoomAskingRulesTests.swift`.
 - Your own web page is not in `RoomPeopleHere.helpers`. "The link you sent" only after a copy or an email this visit
   (`RoomVisitState.sentALink`, `RoomVisit.handedOutLink`). Words: `UI-RULES.md` §8. Test `RoomMeetTests`.
 

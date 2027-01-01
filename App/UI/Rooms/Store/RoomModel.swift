@@ -244,6 +244,10 @@ struct RoomModel: Equatable {
     var layoutPanel: RoomRecordingView? = nil
     /// "Share your screen?", as the room opens.
     var shareAsk: RoomShareCard? = nil
+    /// Which question is up in the whole room (`RoomAskingQueue`); nil before the store has asked.
+    var turn: RoomTurn? = nil
+    /// The call\u{2019}s video is small and One picture is on: said on the island after every question.
+    var pictureBlurry = false
     /// This window fills the shared screen: the screen's place in your view, as shares of the picture.
     var screenFilled: CGRect? = nil
 }
@@ -355,7 +359,8 @@ extension RoomModel {
     /// The title bar's pill for the audience screen, when there is one to show: its words, and what is read out.
     var audiencePill: (title: String, spoken: String)? {
         guard let audience, card != .audience else { return nil }
-        if audience.hasNewScreen { return ("New display", "A new display is waiting. Open it") }
+        // Not while that display is asked about on the island: it is the same thing twice.
+        if audience.hasNewScreen && audience.ask == nil && !audience.saysMirrored { return ("New display", "A new display is waiting. Open it") }
         if audience.laptop?.lost != nil { return ("Audience screen", "The audience screen came off a laptop. Open it") }
         if audience.laptop?.waiting != nil { return ("Audience screen", "The audience screen is waiting for a laptop. Open it") }
         if audience.isOn || audience.laptop?.live != nil { return ("Audience screen", "The audience screen is on. Open it") }

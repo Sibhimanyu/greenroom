@@ -164,15 +164,10 @@ extension RoomBeatEngine {
         }
     }
 
-    /// "Participants see", and the one line when One picture is switched on into a small video.
+    /// "Participants see", and whether One picture goes into a small video.
     private func followPeopleSee(_ setup: RoomSetup) {
         engine.followRoomPeopleSee(RoomPeopleSee(onePicture: setup.onePicture, layout: setup.pictureLayout, own: setup.ownLayouts))
-        if !setup.onePicture {
-            visit.state.saidBlurry = false
-        } else if engine.roomPictureBlurry && !visit.state.saidBlurry {
-            visit.state.saidBlurry = true
-            toast(RoomPictureLayout.blurry)
-        }
+        visit.state.blurry = setup.onePicture && engine.roomPictureBlurry
     }
 
     private func cameUp(_ room: SavedRoom) {

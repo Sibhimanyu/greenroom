@@ -161,7 +161,7 @@ enum RoomWebControls {
         if up && m.isRecording && m.showsControls { can("mark") }
 
         out.alert = (m.problem?.away ?? (m.notice?.kind == .cameraBlocked ? m.notice?.title : nil)).map { cut($0, to: 200) }
-        if up, let card = m.shareAsk, let ask = ask(card, share: share) {
+        if up, m.asking == .share, let card = m.shareAsk, let ask = ask(card, share: share) {
             can("shareAsk")
             out.ask = ask
         }

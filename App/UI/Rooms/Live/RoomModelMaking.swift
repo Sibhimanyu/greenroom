@@ -58,6 +58,7 @@ extension RoomModel {
         // Step 9: questions, a laptop and help work with guests too.
         m.writeQuestions(facts)
         m.askDraft = visit.askDraft
+        m.pictureBlurry = visit.blurry
         m.writeShown(facts, hold: &memory.shownHold)
         m.writeDoor(facts, visit: visit)
         m.helperNotes = visit.helpers.notesForYou.waiting

@@ -97,8 +97,8 @@ struct RoomVisitState {
     var closeFromBack = false
     /// Changes waiting for a Save: in the layout editor, and in "Describe changes" of this room.
     var unsavedLayout = false, unsavedBuilder = false
-    /// The small-video line was said for One picture as it is on now.
-    var saidBlurry = false
+    /// One picture is on and the call\u{2019}s video is small (`RoomIslandDesk` says so).
+    var blurry = false
     var unsaved: Bool { unsavedLayout || unsavedBuilder }
     var add: RoomAddPanel?
     var tab = RoomTab.people

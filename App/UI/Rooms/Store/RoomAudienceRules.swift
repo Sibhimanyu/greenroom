@@ -176,8 +176,8 @@ struct RoomAudience: Equatable {
     var isCardOpen = false
     /// The card was asked for by hand, not raised by a screen's question.
     var asked = false
-    /// Something waits behind the "New screen" pill.
-    var hasNewScreen = false
+    /// Something waits behind the "New screen" pill. `displaysRead`: the screens have been looked at once.
+    var hasNewScreen = false, displaysRead = false
     /// The one display being asked about (day 27, displays by device).
     var ask: DisplayAsk? = nil
     /// The displays this room has met: those here first, then the remembered ones.

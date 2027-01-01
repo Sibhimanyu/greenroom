@@ -62,6 +62,7 @@ private struct LabRootContent: View {
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var labs: LabLabsStore
     @Binding var window: NSWindow?
+    @State private var labSettings = false
 
     private var isAdmin: Bool { labs.current?.role.isAdmin == true }
     private var tab: LabTab { model.tab == .admin && !isAdmin ? .laptops : model.tab }
@@ -77,11 +78,18 @@ private struct LabRootContent: View {
                 if let session = model.openSession { LabSessionPage(model: model, session: session) }
                 else { LabSessionsView(model: model) }
             case .admin:
-                if let org = labs.current { LabAdminView(lab: org, client: labs.client).id(org.place) }
+                if let org = labs.current { LabAdminView(lab: org, client: labs.client, events: adminEvents, settings: $labSettings).id(org.place) }
             }
         }
         .background(LabColor.surface)
         .sheet(item: $model.sheet) { LabAppSheetView(sheet: $0, model: model, labs: labs) }
+    }
+
+    /// What Admin changes that the top bar shows.
+    private var adminEvents: LabAdminEvents {
+        LabAdminEvents(requestCount: { [labs] in labs.setWaiting($0) },
+                       renamed: { [labs] _ in Task { await labs.refresh() } },
+                       gone: { [labs, model] in model.tab = .laptops; Task { await labs.refresh() } })
     }
 
     private var topBar: some View {
@@ -113,7 +121,7 @@ private struct LabRootContent: View {
                     LabMenuRow.choice(org.name, id: org.place, chosen: org.place == current.place) { labs.select(org.place) }
                 }
                 var rows = [LabMenuRow("Create a lab\u{2026}") { model.sheet = .createLab }]
-                if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin }) }
+                if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin; labSettings = true }) }
                 if current.role == .host || current.role == .admin { rows.append(LabMenuRow("Leave lab\u{2026}") { model.sheet = .leaveLab }) }
                 return LabMenuRules.groups([choices, rows])
             }) {

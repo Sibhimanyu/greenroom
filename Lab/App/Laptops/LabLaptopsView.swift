@@ -99,7 +99,7 @@ struct LabLaptopsView: View {
             hero.button = button
             hero.machine = connected?.id
             hero.badge = connected?.name ?? span.names.first ?? ""
-            if running.isEmpty, startable(now: now).allSatisfy({ $0.why != nil }) { hero.why = startable(now: now).first?.why ?? "None of them can be reached yet." }
+            if running.isEmpty, startable(now: now).allSatisfy({ $0.why != nil }) { hero.why = startable(now: now).first?.why ?? "\(LabLaptopsRules.names(span.names)) can\u{2019}t be reached yet." }
             return hero
         }
         // A session with no booking behind it: an admin's.

@@ -84,6 +84,9 @@ final class LabLabsStore: ObservableObject {
         }
     }
 
+    /// Admin has just read the requests.
+    func setWaiting(_ count: Int) { if waiting != count { waiting = count } }
+
     private func forget() {
         reading += 1
         loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0

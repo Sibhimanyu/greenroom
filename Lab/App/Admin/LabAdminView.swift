@@ -12,10 +12,12 @@ struct LabAdminView: View {
     let client: LabLabsClient
     /// What the shell wants to hear: the number waiting, a new name, and that this lab is no longer mine to manage.
     var events = LabAdminEvents()
+    /// "Lab settings" in the lab menu: opens that dialog, then turns itself off.
+    var settings: Binding<Bool> = .constant(false)
 
     var body: some View {
         // Another lab is another Admin: nothing of the last one stays.
-        LabAdminHost(lab: LabAdminLab(place: lab.place, name: lab.name, role: lab.role, myEmail: ""), client: client, events: events)
+        LabAdminHost(lab: LabAdminLab(place: lab.place, name: lab.name, role: lab.role, myEmail: ""), client: client, events: events, settings: settings)
             .id(lab.place + " " + lab.role.rawValue)
     }
 }
@@ -23,7 +25,10 @@ struct LabAdminView: View {
 private struct LabAdminHost: View {
     @StateObject private var model: LabAdminModel
 
-    init(lab: LabAdminLab, client: LabLabsClient, events: LabAdminEvents) {
+    @Binding private var settings: Bool
+
+    init(lab: LabAdminLab, client: LabLabsClient, events: LabAdminEvents, settings: Binding<Bool>) {
+        _settings = settings
         _model = StateObject(wrappedValue: LabAdminModel(lab: lab, client: client, events: events))
     }
 
@@ -33,6 +38,11 @@ private struct LabAdminHost: View {
             .task {
                 await model.identify()
                 if model.tab != .requests { await model.loadRequests() }
+            }
+            .task(id: settings) {
+                guard settings else { return }
+                settings = false
+                model.sheet = .settings
             }
             // Read again when the tab is chosen and when the person comes back to the app.
             .task(id: model.tab) { await model.load(model.tab) }

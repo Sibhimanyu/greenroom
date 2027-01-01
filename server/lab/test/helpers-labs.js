@@ -16,7 +16,8 @@ const ENV = { ZOHO_CLIENT_SECRET: 'test-secret', LAB_EMAIL_DOMAINS: 'example.com
 const T0 = 1_798_700_000_000;
 const HOUR = 3600000, DAY = 24 * HOUR;
 
-async function world({ env = ENV, missing = [], ordered = true, unique = true } = {}) {
+// `app`: more for makeLabApp (a pretend Zoho).
+async function world({ env = ENV, missing = [], ordered = true, unique = true, app = {} } = {}) {
   // As the console must have them: the unique columns that decide races between servers (API-live.md).
   const fake = makeFakeDatastore({ missing, unique: unique ? { LabLive: ['live_id'], LabLiveEvent: ['slot'], LabLiveSlot: ['slot'] } : {} });
   const clock = { now: T0 };
@@ -38,7 +39,7 @@ async function world({ env = ENV, missing = [], ordered = true, unique = true } 
       return PEOPLE[who] ? { user_id: PEOPLE[who], email_id: emailOf(who), first_name: who[0].toUpperCase() + who.slice(1) } : null;
     };
     const auth = makeAuth({ lookup });
-    const made = makeLabApp({ storeFor: () => store, tablesFor: ordered ? () => tables : null, auth, env, clock: () => clock.now + skew, fetch: publicFetch });
+    const made = makeLabApp({ storeFor: () => store, tablesFor: ordered ? () => tables : null, auth, env, clock: () => clock.now + skew, fetch: publicFetch, ...app });
     made.modules.sessions.deliver = async ({ to, content }) => { mails.push({ to, ...content }); return mails.down ? { mail: 'failed' } : { mail: 'sent' }; };
     const s = http.createServer(made.handler);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));

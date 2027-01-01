@@ -9,8 +9,8 @@ const HEALTH = { permissions: { screen: true, camera: true }, session: false };
 const here = (l, more = {}) => l.call('here', { laptop: l.id, version: '0.2.0', care: 1, live: 1, health: HEALTH, ...more });
 
 // laptops: how many. hosts: who besides Ada is a host of the lab.
-async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordered = true } = {}) {
-  const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered });
+async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordered = true, app = {} } = {}) {
+  const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered, app });
   const place = await lab(w, 'Northside Lab');
   const list = [];
   for (let i = 0; i < laptops; i++) {
@@ -24,12 +24,19 @@ async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordere
   const connect = (who, on = true) => {
     const user = PEOPLE[who], all = rows();
     for (let i = all.length - 1; i >= 0; i--) if (all[i].user_id === user) all.splice(i, 1);
-    if (on) all.push({ ROWID: 'wd' + user, user_id: user, email: emailOf(who) });
+    if (on) all.push({ ROWID: 'wd' + user, user_id: user, dc: 'in', email: emailOf(who) });
+    allow(who, on);
+  };
+  // And has allowed uploads (CR40): allow(name, false) takes only that away.
+  const allow = (who, on = true) => {
+    const user = PEOPLE[who], all = (w.fake.data.LabUploadPermission ||= []);
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].user_id === user) all.splice(i, 1);
+    if (on) all.push({ ROWID: 'up' + user, user_id: user, dc: 'in', created: 1 });
   };
   for (const who of Object.keys(PEOPLE)) connect(who);
   const L = '/api/labs/live';
   const s = {
-    w, place, laptops: list, ids: list.map((l) => l.id), L, connect,
+    w, place, laptops: list, ids: list.map((l) => l.id), L, connect, allow,
     start: (who = 'ada', more = {}, on = w) => on.call(who, 'POST', L, { place, name: 'Checkout test', website: 'https://shop.example.com', laptops: s.ids, ...more }),
     // Start with Grace as operator and Lin as moderator, who have both opened it.
     async begin(more = {}) {

@@ -5,9 +5,10 @@
 //   /api/lab/...                         lab.js
 //   /api/labs/...                        labs.js (the pages) and, under /api/labs/agent/, labs-agent.js (the laptops)
 //   /api/labs/live/...                   live.js (live sessions, ../API-live.md); the laptops' part of them comes through labs-agent.js
+//   /api/labs/upload-permission/...      the host's create-only upload permission (CR40, upload-permission.js); laptops upload recordings
+//                                        through /api/labs/agent/upload (recording-upload.js)
 //   /api/account/me                      who is signed in: the web sign-in, or a linked Mac's device token
-//   /upload-trial/, /api/labs/upload-trial..., /api/labs/upload-permission/...   the trial of the create-only upload permission (CR40);
-//                                        only with LAB_UPLOAD_TRIAL=1, else 404
+//   /upload-trial/, /api/labs/upload-trial...   the trial of that permission; only with LAB_UPLOAD_TRIAL=1, else 404
 //   /api/workdrive/status, /api/directory/search|recent|people   what the Share dialog asks
 //   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
 //                                        a POST connect answers that address
@@ -29,7 +30,7 @@ const { serveStatic } = require('./static');
 const { isProduction } = require('./environment');
 const { clientIp, makeLimits } = require('./limits');
 const { makeLab } = require('./lab');
-const { makeLabLib, TABLES, LABS_TABLES, LIVE_TABLES } = require('./lab-lib');
+const { makeLabLib, TABLES, LABS_TABLES, LIVE_TABLES, UPLOAD_TABLES } = require('./lab-lib');
 const { makeLabs } = require('./labs');
 const { makeLabsAgent, BODY_MAX, SIGNAL_BODY_MAX } = require('./labs-agent');
 const { makeLabsStore } = require('./labs-store');
@@ -40,6 +41,11 @@ const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
 const { makePermits } = require('./live-permit');
 const { makeUploadTrial } = require('./upload-trial');
+const { makeUploadPermission } = require('./upload-permission');
+const { makeUploadGrant } = require('./upload-grant');
+const { makeRecordingUpload } = require('./recording-upload');
+const { makeHttp } = require('./upload-http');
+const { BASE: PERMISSION } = require('./upload-permission-rules');
 const { resolve: fileFor } = require('./static-rules');
 
 // Greenroom's store only opens the tables it knows; Lab's four are added to this app's copy. Until they are made, reading one finds nothing.
@@ -48,7 +54,7 @@ for (const t of Object.values(TABLES)) {
   OPTIONAL_READS.add(t);
 }
 // The tables of labs are not optional to read: until one is made, Production answers 503 rather than "nobody" or "free".
-for (const t of [...LABS_TABLES, ...LIVE_TABLES]) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
+for (const t of [...LABS_TABLES, ...LIVE_TABLES, ...UPLOAD_TABLES]) if (!LIB_TABLES.includes(t)) LIB_TABLES.push(t);
 
 function json(res, asked, said, headers = {}) {
   const { status, body } = T.answer(res.req, { status: asked, body: said });   // a failed store is 503, whatever the route made of it
@@ -60,7 +66,7 @@ const broke = (res, what, e) => {
   if (!res.headersSent) json(res, 500, { error: 'internal error' }); else res.destroy();
 };
 
-function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined, trialOptions = {} } = {}) {
+function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth: authIn = null, clock = Date.now, env = process.env, fetch = undefined, root = undefined, trialOptions = {}, uploadSend = trialOptions.send || makeHttp(), uploadBig = undefined } = {}) {
   // Said at start, so that a forgotten setting is seen in the logs. Without it nobody may use Lab here (lab-who.js).
   if (!labDomains(env.LAB_EMAIL_DOMAINS).length) console.warn('LAB_EMAIL_DOMAINS has no domain: nobody may use Lab');
   let lastReq = null;
@@ -85,11 +91,19 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const codes = makeCodes({ env });
   const care = makeCare({ clock, ...net });
   const permits = makePermits({ env });
-  const live = makeLive({ auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o) });
+  // CR40: the host's second permission, and the uploads of recordings that use it.
+  const grant = makeUploadGrant({ libFor: (req) => makeLabLib(libFor(req)), workdrive, env, clock, send: uploadSend });
+  const permission = makeUploadPermission({ auth, libFor, env, clock, send: uploadSend, keep: grant.keep, trial: env.LAB_UPLOAD_TRIAL === '1' });
+  let uploads = null;
+  const live = makeLive({
+    auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o),
+    mayUpload: grant.has, statuses: (req, session, takes) => uploads.statuses(req, session, takes),
+  });
+  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
   const labs = makeLabs({ auth, store: labsStore, care, codes, live, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, care, codes, live, env, clock });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, live, uploads, env, clock });
 
-  const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, ...trialOptions }) : null;
+  const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, permission, send: uploadSend, ...trialOptions }) : null;
 
   const greenroom = String(env.GREENROOM_ORIGIN || '').replace(/\/+$/, '');
   const toGreenroom = (res, path) => {
@@ -103,6 +117,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     const want = env.PURGE_SECRET || '';
     // The same answer for "no secret set", a wrong secret and a wrong method: nothing to learn from outside.
     if (!want || req.method !== 'POST' || !crypto.timingSafeEqual(hash(req.headers['x-purge-secret'] || ''), hash(want))) return json(res, 404, { error: 'not found' });
+    await grant.sweep(req).catch((e) => console.error('upload permission sweep failed', e && (e.code || e.name)));
     return json(res, 200, { purged: await lab.sweepNow(req) });
   }
 
@@ -135,16 +150,22 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
 
   async function labsRoute(req, res, url) {
     const p = url.pathname, ip = clientIp(req);
-    if (trial && trial.mine(p)) {
+    if (p.startsWith(PERMISSION + '/')) {
       const body = req.method === 'POST' ? await readBody(req, 2000) : {};
       if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
-      const r = await trial.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
+      const r = await permission.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
       if (!r.redirect) return json(res, r.status, r.body, r.headers);
       res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
       return res.end();
     }
+    if (trial && trial.mine(p)) {
+      const body = req.method === 'POST' ? await readBody(req, 2000) : {};
+      if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
+      const r = await trial.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
+      return json(res, r.status, r.body, r.headers);
+    }
     if (p.startsWith('/api/labs/agent/')) {
-      const raw = req.method === 'POST' ? await readRaw(req, p.startsWith('/api/labs/agent/signal') ? SIGNAL_BODY_MAX : BODY_MAX) : Buffer.alloc(0);
+      const raw = req.method === 'POST' ? await readRaw(req, /^\/api\/labs\/agent\/(signal|upload)/.test(p) ? SIGNAL_BODY_MAX : BODY_MAX) : Buffer.alloc(0);
       const r = await agent.handle({ method: req.method, path: p, req, raw, ip });
       return r ? json(res, r.status, r.body) : json(res, 404, { error: 'not found', code: 'not_found' });
     }

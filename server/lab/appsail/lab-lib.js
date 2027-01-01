@@ -11,11 +11,13 @@ const SHARED = new Set(['DeviceLink', 'WorkDriveLink', 'ConnectionVault', 'Conne
 const LABS_TABLES = ['LabPlace', 'LabMember', 'LabLaptop', 'LabBooking', 'LabHistory', 'LabJoin', 'LabCare'];
 // The four of live sessions (API-live.md).
 const LIVE_TABLES = ['LabLive', 'LabLiveEvent', 'LabLiveSlot', 'LabLiveSignal'];
+// The host's lasting create-only upload permission (upload-grant.js).
+const UPLOAD_TABLES = ['LabUploadPermission'];
 
 function makeLabLib(lib) {
   // OwnerNudge is keyed by session id, and Lab's ids can be the same numbers as Greenroom's: Lab's keys carry a prefix.
   const keyed = (t, values) => (t === 'OwnerNudge' && values && values.session !== undefined ? { ...values, session: 'lab:' + values.session } : values);
-  const nameOf = (t) => (Object.hasOwn(TABLES, t) ? TABLES[t] : SHARED.has(t) || LABS_TABLES.includes(t) || LIVE_TABLES.includes(t) ? t : '');
+  const nameOf = (t) => (Object.hasOwn(TABLES, t) ? TABLES[t] : SHARED.has(t) || [LABS_TABLES, LIVE_TABLES, UPLOAD_TABLES].some((list) => list.includes(t)) ? t : '');
   const writable = (t) => {
     const name = nameOf(t);
     if (!name) throw new Error(`Lab does not write ${t}`);
@@ -29,4 +31,4 @@ function makeLabLib(lib) {
   };
 }
 
-module.exports = { makeLabLib, TABLES, SHARED, LABS_TABLES, LIVE_TABLES };
+module.exports = { makeLabLib, TABLES, SHARED, LABS_TABLES, LIVE_TABLES, UPLOAD_TABLES };

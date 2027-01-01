@@ -1,6 +1,8 @@
 //! The set-up window's lab requests, through the running agent and its helper socket: a stand-in helper (which, like
 //! any program of the person logged in, may say anything), a stand-in curl and a stand-in for macOS's password box.
 
+#![cfg(unix)]
+
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

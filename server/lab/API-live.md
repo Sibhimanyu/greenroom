@@ -344,7 +344,7 @@ Signed as the other laptop calls. Body `{"laptop", "session", "take", "do", …}
 | `commit` | `path`, `size`, `upload` | `{}`: the session is committed with the main connection and the file is in its place |
 | `progress` | `done`, `total` (bytes) | `{}` |
 | `fail` | | `{}` |
-| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
+| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `notes.jsonl` (when the take has notes, see below), `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
 
 A whole file is `POST <api>/workdrive/api/v1/upload` (multipart, `override-name-exist=false`); a chunk is
 `POST <upload_host>/workdrive-api/v1/stream/upload`. Both carry the pass and nothing else of the account. Files are sent under `name` into
@@ -363,6 +363,14 @@ folders and share links if an id is known: **the only WorkDrive ids a laptop is 
 | 503 | `unavailable` | Zoho or the Data Store. Try later |
 
 The package is Greenroom's (`packages.js`), key `w-<session>-<laptop>-<take>`, mode `record`.
+
+**The crew's notes.** At `finish` the server writes the recording's notes into the package as `notes.jsonl` and names it in `lab-web.json`
+(`"notes": "notes.jsonl"`). The laptop is never sent them (CR16) and may not upload a file of that name. Only notes written while that laptop
+was recording that take, oldest first; no chat. One line each:
+`{"v": 2, "id", "atMs", "text", "markedAt", "timedFrom": "Take N", "author", "laptop", "tester"}`. `atMs` is from the take's start, never past its
+length; `author` is the name shown in the session, never the email; `id` stays the same when `finish` is sent again, and the file is replaced,
+so nothing doubles. A take without notes has no file and no `notes` key. **A note written after the recording stopped belongs to no recording
+and is not added, before or after `finish`.**
 
 ### What the pages are told
 

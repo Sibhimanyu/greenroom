@@ -38,7 +38,7 @@
       }
       out.push(el("p", { class: "rp-taskline", hidden: true }));
       out.push(rowList(tab.notes.filter((n) => filter === "all" || n.tag === filter), (n) => button([
-        el("span", { class: "m" }, el("b", null, P.clock(n.ms)), el("span", { class: "rp-tag tag-" + n.tag }, n.name)),
+        el("span", { class: "m" }, el("b", null, P.clock(n.ms)), el("span", { class: "rp-tag tag-" + n.tag }, n.name), n.by ? el("span", null, n.by) : null),
         n.text ? el("span", { class: "t" }, n.text) : null,
       ].filter(Boolean).reduce((f, k) => { f.append(k); return f; }, document.createDocumentFragment()), "rp-note", jump(n))));
       return out;

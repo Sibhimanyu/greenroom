@@ -197,20 +197,22 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env 
   async function finish(x, body) {
     const y = await open(x);
     const files = U.fileList(body.files, x.take.take);
-    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds));
+    const notes = U.notesFile(x.notes(x.take, body.entry && body.entry.seconds), x.key, x.take.take);
+    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds), !!notes);
     if (!web) no(400, 'bad_request');
     const d = await driveOf(x.me.userId, x.req);
     const root = y.pkg.folder_id, dirs = new Map();
     for (const f of files) if (!(await place(d, root, f.path, f.size, dirs)).there) no(409, 'missing');
-    const all = [...files, { path: U.WEB, size: Buffer.byteLength(web), hash: U.hashOf(web) }];
+    const own = [[U.NOTES, notes], [U.WEB, web]].filter(([, text]) => text);   // what the server writes: never sent to the laptop (CR16)
+    const all = [...files, ...own.map(([path, text]) => ({ path, size: Buffer.byteLength(text), hash: U.hashOf(text) }))];
     const link = (await x.lib.select('WorkDriveLink', { user_id: String(x.me.userId) }))[0] || {};
     const share = U.manifest({ title: y.row.title || '', owner: x.me.name, zuid: String(link.zuid || ''), started: x.take.started, seconds: JSON.parse(web).takes[0].seconds, files: all });
     // Written afresh each time: one of an earlier, cut off try may be there.
-    for (const c of await d.list(root)) if (!c.isFolder && (c.name === U.WEB || c.name === U.MANIFEST)) await d.trash(c.id);
-    await d.write(root, U.WEB, web);
+    for (const c of await d.list(root)) if (!c.isFolder && (c.name === U.WEB || c.name === U.MANIFEST || c.name === U.NOTES)) await d.trash(c.id);
+    for (const [name, text] of own) await d.write(root, name, text);
     await d.write(root, U.MANIFEST, share);
     const main = U.mainVideo(files);
-    const claimed = [{ path: U.MANIFEST, size: Buffer.byteLength(share) }, { path: U.WEB, size: Buffer.byteLength(web) }, ...(main ? [main] : []),
+    const claimed = [{ path: U.MANIFEST, size: Buffer.byteLength(share) }, ...own.map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), ...(main ? [main] : []),
       ...files.filter((f) => f.path === 'thumbnail.jpg').map((f) => ({ ...f, poster: true }))];
     const r = await lifecycle(y, 'commit', {
       folderId: root, size: all.reduce((n, f) => n + f.size, 0), lengthSeconds: Math.round(JSON.parse(web).takes[0].seconds),
@@ -237,7 +239,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, env 
         if (pkg && S.isLive(pkg)) return ok({ done: true });
         // Asked of the row itself: an access token may still be at hand after the host disconnected.
         if (!(await lib.select('WorkDriveLink', { user_id: String(owner.user) })).length) no(409, 'host_workdrive');
-        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
+        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, notes: found.notes, me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
         return DO[body.do](x, body);
       });
     } catch (e) {

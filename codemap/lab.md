@@ -317,7 +317,7 @@ The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `
 
 Every call and rule: `server/lab/API-live.md` "Uploading". Server (`server/lab/appsail/`): `upload-permission.js` (the host's consent) → `upload-grant.js`
 (`LabUploadPermission`, passes) → `recording-upload.js` (the laptop's `upload` call via `labs-agent.js`: folder, package through `packages.js`, upload
-sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`). `live.js`
+sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`, and the crew's `notes.jsonl`, written by the server at `finish` from `live-fold.js` `takeNotes`). `live.js`
 refuses Record without the permission (`host_upload`). Pages: `web/live/` (`R.upload` words, "Allow uploads"). Laptop: `Lab/Agent/src/upload.rs`
 (state in `<session>/uploads/Take N.json`; `agent_live.rs` marks a web session's take, `agent.rs` `upload_loop` sends when nothing is on).
 Tests: `server/lab/test/recording-upload.test.js`, `Lab/Agent/tests/upload.rs`, and the whole way in `Lab/Agent/tests/live.rs`.

@@ -40,12 +40,13 @@
   // ---- notes (notes.jsonl, one a line; the tag keys are LabTagRules.swift's)
   P.TAGS = [["confused", "Confused"], ["bug", "Bug"], ["quote", "Quote"], ["delight", "Delight"], ["moment", "Moment"], ["note", "Note"]];
   const TAG_NAME = Object.fromEntries(P.TAGS);
-  // A note says which take it was timed in (`timedFrom`, the take's name). One that says nothing belongs to the only take there is.
-  P.notes = (s, takeName, takeCount) => P.parseLines(s)
-    .filter((n) => num(n.atMs) !== null && (n.timedFrom === takeName || (n.timedFrom === undefined && takeCount === 1)))
+  // A note says which take it was timed in (`timedFrom`, the name the take's files have, "Take 2", which is also the take's name until somebody
+  // gives it another). One that says nothing belongs to the only take there is. `author` is there on a note taken in a web session (CR17).
+  P.notes = (s, takeName, takeCount, takeNo) => P.parseLines(s)
+    .filter((n) => num(n.atMs) !== null && (n.timedFrom === takeName || n.timedFrom === "Take " + takeNo || (n.timedFrom === undefined && takeCount === 1)))
     .map((n, i) => {
       const tag = Object.hasOwn(TAG_NAME, n.tag) ? n.tag : "note";
-      return { id: text(n.id) || "note" + i, ms: Math.max(0, n.atMs), text: text(n.text, 2000), tag, name: (tag !== "note" && tag !== "moment" && text(n.tagName, 40)) || TAG_NAME[tag] };
+      return { id: text(n.id) || "note" + i, ms: Math.max(0, n.atMs), text: text(n.text, 2000), by: text(n.author, 80), tag, name: (tag !== "note" && tag !== "moment" && text(n.tagName, 40)) || TAG_NAME[tag] };
     }).sort(byTime);
   // [{key, label, count}], "All" first. Empty when there is only one kind: a filter with one choice does nothing.
   P.noteFilters = (notes) => {

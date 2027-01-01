@@ -507,7 +507,7 @@
       if (mine !== run) return;
       const [notes, transcript, log, web, apps, raw, gaze] = got;
       if (got.includes(null)) Sh.toast("Some of the recording\u2019s details couldn\u2019t be loaded. Reload to try again.", true);
-      extra.notes = P.notes(notes, t.name, takes.length);
+      extra.notes = P.notes(notes, t.name, takes.length, t.no);
       extra.lines = P.transcript(transcript, dev.name, t.devices.length);
       extra.activity = view.canEdit ? P.activity({ web, apps, raw }) : null;
       extra.gaze = P.gaze(gaze);

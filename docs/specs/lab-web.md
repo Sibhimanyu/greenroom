@@ -50,6 +50,7 @@ The session folder as it is (so a download opens in Lab), without live `.jsonl` 
     "data": {"pointer": "...", "events": "...", "web": "...", "gaze": "...", "screens": "...", "activity": "...", "newbie": "..."}}]}],
  "notes": "notes.jsonl"}
 ```
+A web session's recording gets its `notes.jsonl` from the server at `finish`, not from the laptop (CR16): the crew's notes of that laptop and take (CR17), no chat, each with `author` (the name shown in the session), `laptop`, `tester` and `timedFrom: "Take N"`. Details in `server/lab/API-live.md`, "Uploading".
 A device's `sound` (the same `{path, offset}` shape) is listed only when that sound is not already inside its screen MP4, so a page can never play it twice, and before a layer's first picture its web copy is black.
 `controlRoom` has the same `{path, offset}` shape as `mic`. `offset` = seconds after the take's zero at which the file starts (may be negative).
 

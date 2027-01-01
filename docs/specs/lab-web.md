@@ -54,7 +54,7 @@ A device's `sound` (the same `{path, offset}` shape) is listed only when that so
 `controlRoom` has the same `{path, offset}` shape as `mic`. `offset` = seconds after the take's zero at which the file starts (may be negative).
 
 ## LW5. Server
-- Lab's Mac app calls Lab's address for `/api/lab/`, `/api/labs/` and `/api/account/`, and Greenroom's for `/api/workdrive/` and `/api/account/connections` (and for all of `/api/account/` while Lab has no address). It sends `X-Greenroom-Lab: <version>` and no Greenroom version.
+- Lab's Mac app calls Lab's address for `/api/lab/`, `/api/labs/` and the sign-in routes (`/api/account/link`, `link/<code>`, `me`, `devices/current/revoke`), and Greenroom's for `/api/workdrive/` and `/api/account/connections` (and for sign-in too while Lab has no address). It sends `X-Greenroom-Lab: <version>` and no Greenroom version.
 - 401 only for a missing, revoked or unknown token; a sign-in check that fails is 503; no permission is 403, or 404 for a recording the person may not see.
 - Under `/api/lab/`, with the same requests and answers as their `/api/library/` twins: `sessions` (list, `?trashed=1`), `sessions/<id>` (detail, rename, trash, restore, delete now),
   `sessions/<id>/share`, `unshare`, `package/*` (begin, progress, commit, cancel, fail, access), `preview`, `preview/stream`, `thumb`, and `packages`. Trash is kept 30 days, then Lab's

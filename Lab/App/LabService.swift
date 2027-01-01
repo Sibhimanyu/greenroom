@@ -25,11 +25,14 @@ enum LabService {
     /// Whether `origin` is a real address for Lab's server.
     static func hasLabServer(_ origin: String) -> Bool { origin != placeholderLabOrigin }
 
+    /// The sign-in routes Lab's server has (and `link/<code>` under the first). The account's connectors are not among them.
+    private static let signInPaths: Set<String> = ["/api/account/link", "/api/account/me", "/api/account/devices/current/revoke"]
+
     /// Which of the two a route belongs to; nil for any other, which is not sent at all.
     static func origin(for path: String, account: String, lab: String) -> String? {
         if path.hasPrefix("/api/lab/") || path.hasPrefix("/api/labs/") { return hasLabServer(lab) ? lab : nil }
         if path.hasPrefix("/api/workdrive/") || path == "/api/account/connections" { return account }
-        if path.hasPrefix("/api/account/") { return hasLabServer(lab) ? lab : account }
+        if signInPaths.contains(path) || path.hasPrefix("/api/account/link/") { return hasLabServer(lab) ? lab : account }
         return nil
     }
 

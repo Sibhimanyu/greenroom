@@ -315,6 +315,8 @@ final class LabCloudTests: XCTestCase {
         XCTAssertNil(LabService.origin(for: "/api/labs/mac", account: account, lab: none))
         XCTAssertEqual(LabService.origin(for: "/api/account/me", account: account, lab: labTestOrigin), labTestOrigin)
         XCTAssertEqual(LabService.origin(for: "/api/account/connections", account: account, lab: labTestOrigin), account)
+        XCTAssertEqual(LabService.origin(for: "/api/account/link/abc", account: account, lab: labTestOrigin), labTestOrigin)
+        XCTAssertNil(LabService.origin(for: "/api/account/other", account: account, lab: labTestOrigin), "not a route either server is asked for")
         XCTAssertEqual(LabService.origin(for: "/api/workdrive/connect", account: account, lab: labTestOrigin), account)
     }
 

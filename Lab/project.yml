@@ -541,6 +541,10 @@ targets:
       - path: Shared/Layout/UnitRect.swift
       # Account, upload and sharing (LabCloudTests)
       - path: App/LabService.swift
+      # Admin and the labs client it calls through (LabAdmin*Tests)
+      - path: App/LabLabsClient.swift
+      - path: App/LabLabsModels.swift
+      - path: App/Admin
       - path: App/LabSessionZip.swift
       - path: App/LabWakeHold.swift
       - path: App/LabCloudRules.swift

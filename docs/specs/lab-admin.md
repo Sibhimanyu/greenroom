@@ -8,7 +8,7 @@ Every id below is our own random text, never a ROWID. Times are bigint milliseco
 - `LabPlace`: `place`, `name`, `owner_id`, `owner_email`, `created`, `state` (`open`, `deleted`).
 - `LabMember`: `place`, `email`, `user_id` (empty until they first sign in), `name`, `role` (`owner`, `admin`, `host`), `offered` (a role waiting for their yes: `admin` or `owner`),
   `laptops` (Long Text, JSON list; empty = all), `until_ms` (0 = no end date), `added_by`, `updated`. The owner has a row too.
-- `LabLaptop`: `laptop`, `place`, `name`, `kind`, `os_name`, `version`, `fingerprint`, `public_key` (Long Text), `seen`, `state` (`linked`, `removed`), `created`.
+- `LabLaptop`: `laptop`, `place`, `name`, `kind`, `os_name`, `version`, `fingerprint`, `public_key` (Long Text), `seen`, `state` (`linked`, `removed`), `created`, and for CR39 `tls_fp` and `bonjour_id` (the laptop's TLS certificate fingerprint and Bonjour id, from `here`).
 - `LabBooking`: `booking`, `request_id` (shared by the laptops asked for together), `place`, `laptop`, `email`, `user_id`, `name`, `starts_ms`, `ends_ms`,
   `state` (`asked`, `held`, `declined`, `cancelled`, `ended`), `about`, `decided_by`, `updated`. "Mon to Fri, 10:00 to 13:00" is one row per day and laptop.
 - `LabHistory`: `place`, `at_ms`, `who_email`, `action` (a fixed word), `about` (JSON: the names and ids the sentence needs, never what is being tested).

@@ -156,6 +156,12 @@ function makeLabsAgent({ store, care, codes, live, env = process.env, clock = Da
         // Written apart, so that a table without these two columns yet still has the laptop as seen.
         const health = C.parseHealth(body);
         await v.lib.update('LabLaptop', laptop.id, { health: JSON.stringify(health), health_ms: now });
+        // CR39: its TLS certificate and Bonjour name, for the Mac app. Apart again, and only when they change.
+        const tls = typeof body.tls === 'string' && HEX64.test(body.tls) ? body.tls : '';
+        const bonjour = L.clean(body.bonjour, 64);
+        if (tls && bonjour && (laptop.tls_fp !== tls || laptop.bonjour_id !== bonjour)) {
+          try { await v.lib.update('LabLaptop', laptop.id, { tls_fp: tls, bonjour_id: bonjour }); } catch (_) { /* the columns are not there yet */ }
+        }
         // LA7 "never during a test": a session holding the laptop counts, whatever the agent says.
         const held = health.care === 1 && !!(await live.holds(v, laptop.place, laptop.laptop));
         const next = await care.hand(v, { ...laptop, seen: now }, held ? { ...health, session: true } : health, now);

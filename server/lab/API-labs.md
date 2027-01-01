@@ -327,6 +327,10 @@ answers every agent request 503 `not_ready`; it never takes the host from the re
 → `{"state": "linked", "time": …}`, with `"do": {"id": "5b…", "name": "restart"}` when there is something to do, or
 `{"state": "removed", "time": …}` (forget the lab). 404 for an id the server does not know: change nothing.
 
+CR39 (a Mac agent): `"mac": 1` says the laptop can let the Lab Mac app in by a permit, `"tls"` is its TLS certificate's SHA-256 (64 lower-case hex) and
+`"bonjour"` its Bonjour id (at most 64). All optional; kept in `LabLaptop.tls_fp` and `bonjour_id`. `here` follows `confirm` at once, so `join` does not
+carry them.
+
 `care: 1` says the agent takes requests; without it none is ever handed out. Every key of `health` is optional, unknown ones are ignored
 and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only the permissions it has. `update_failed` is one of
 `download`, `checksum`, `start`, `newest`, `not_installed`, `no_helper`, `unknown`, `other`.

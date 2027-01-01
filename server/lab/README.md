@@ -112,7 +112,7 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 |---|---|
 | `LabPlace` | `place` Varchar 32, `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
 | `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
-| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying) |
 | `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
 | `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
 | `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |

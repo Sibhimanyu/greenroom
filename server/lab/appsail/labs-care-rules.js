@@ -37,6 +37,7 @@ function parseHealth(body) {
   const h = body.health && typeof body.health === 'object' ? body.health : {};
   const out = { care: 1 };
   if (body.live === 1) out.live = 1;               // this agent can run live sessions (API-live.md)
+  if (body.mac === 1) out.mac = 1;                 // and let the Lab Mac app in by a permit (CR39)
   const given = h.permissions && typeof h.permissions === 'object' ? h.permissions : {};
   const permissions = {};
   for (const k of PERMISSIONS) if (typeof given[k] === 'boolean') permissions[k] = given[k];

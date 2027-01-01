@@ -121,3 +121,4 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - **Give to somebody else**: an upcoming booking moves to another person at the same time and laptops. Both are mailed; the first loses only what that booking gave them. One that is running is not moved: hosting is handed over inside the session (lab-crew.md).
 - Access without any booking stays as it is: People, add as host, with the laptops and an end date or none.
 - All of it is in History: who, for whom, which laptops, when. Owner and admins only.
+- **Approved (owner, 2027-01-01), built as drawn:** the person's booking says "Scheduled by" and who did it. Giving a booking moves all of it, every laptop and day.

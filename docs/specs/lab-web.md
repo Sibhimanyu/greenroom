@@ -109,3 +109,9 @@ Nothing is prepared and nothing is switched on: a host adds a section while reco
 - **Recordings** is one list of a person's recordings wherever they are: in WorkDrive (the normal case, no badge), on the laptop and waiting or uploading, or only on this Mac (older ones, This Mac, and laptops paired directly). One in WorkDrive plays from there, without a full download.
 - **No "Add machine" in the Mac app (owner, 2027-01-01).** Laptops are added by a lab's owner or admins, in Admin, by the code the laptop shows. Every laptop belongs to a lab. Laptops paired directly before keep working; no new ones are paired that way once this is built.
 - **Admin in the Mac app**, for a lab's owner and admins only: the same as the web panel (Requests, Calendar, Laptops, People, History) over the same routes of `lab-admin.md`, drawn for the Mac. Hosts book and ask for laptops in the app too. The server decides who may do what, as on the web.
+- **Approved (owner, 2027-01-01): build the screens as drawn, with these choices.**
+  - Laptops opens with your own booking on top, the lab's laptops below (layout A).
+  - A lab laptop's screen can be seen only during your own booking. A free one shows as free, with Book: no live picture and no Open.
+  - People without access see the lab's laptops: names, and free or in use. Never who is using them.
+  - Two laptops in one session share one window, switched at the top.
+  - Joining or leaving a lab from the laptop's own set-up window asks for an administrator's password.

@@ -300,7 +300,7 @@ None of this is edited or called in M1. M2 must route around it (a Lab-side wrap
 
 ### R46. Setting up a tester Mac
 
-- The installer prints four short steps; the helper then shows a set-up window on the tester Mac that asks for the permissions, leads through pairing and says when the Mac is ready (lab-ux.md, "Setting up a tester Mac"). macOS does not let an app grant itself permissions, so Screen Recording, Accessibility and Input Monitoring remain one switch each in System Settings.
+- The installer prints four short steps; the helper then shows a set-up window on the tester Mac that names it, asks for the permissions, joins it to a lab and says when it is ready (lab-ux.md, "Setting up a tester Mac"). macOS does not let an app grant itself permissions, so Screen Recording, Accessibility and Input Monitoring remain one switch each in System Settings.
 - The tester can rename the Mac there. The agent reports permissions in `hello` and `status`, advertises `setup=1` while a required one is missing, and takes `setup.show` from a paired host (PROTOCOL.md 6.12, section 9).
 - Friendly instructions: `docs/lab/index.html`. Admin reference: `docs/lab-setup.md`.
 - Status: built in 0.1.1. Tested: rules, message fixtures on both sides, a loopback test (name, pairing state, permissions, `setup.show`), window and host renders off-screen. Not done: the installer under sudo, the real prompts, restart and window on a real tester Mac.

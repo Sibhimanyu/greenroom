@@ -98,14 +98,22 @@ with Input Monitoring granted, multi-display placement.
 
 ## Set-up window (docs/specs/lab-ux.md, "Setting up a tester Mac")
 
-The one normal window the helper ever shows: 1 Allow, 2 Pair, 3 Ready. It opens at start when a required permission is missing or no
-host is paired, on `setup.show` and on `grlab setup` (`--show-setup`), and never during a session. While it is on step 2 it shows the
-pairing code itself; otherwise the code is on the overlay card, which floats above it.
+The one normal window the helper ever shows: Name, Allow, Lab, Ready. `Rules/HelperSetupFlow.swift` is the whole of it as
+pure values (facts, presses and the service's news in; a page and effects out), `Platform/HelperSetupCoordinator.swift`
+does the effects, `Platform/HelperSetupView.swift` draws the page. It never opens during a session.
+
+* A start opens it on a new laptop, or on one that has been through it and has since lost a required permission (one
+  page for that permission). A laptop that was already joined or paired before this window existed counts as set up.
+* A person opens **Greenroom Lab** in Applications (or the helper): what is still missing, "Not in a lab yet", or the
+  name, lab and permissions with Rename and Leave lab.
+* `setup.show` and `grlab setup` (`--show-setup`) open it when something is to be allowed.
+* Joining and leaving go to the service as `lab.*` (PROTOCOL.md 14) with an authorisation from
+  `Platform/HelperAuthorization.swift`; the service, not the helper, asks for the administrator's password.
 
 macOS does not tell a running process about some new grants (Screen Recording above all), so while the window is open a fresh child
 (`--permission-probe`) asks, and the helper restarts itself (`launchctl kickstart -k`, at most once in two minutes) when the child sees a
 grant it does not. A helper started by hand or by macOS's "Quit & Reopen" hands over to the LaunchAgent's job.
-`--render-cards DIR` also writes `tester-setup-*.png`, `tester-ask-*.png` and `tester-drag-tile.png` (`-1x` for 1x).
+`--render-cards DIR` also writes `tester-setup-*.png` (01 to 20 as drawn, `extra-*` for states not drawn), `tester-ask-*.png` and `tester-drag-tile.png` (`-1x` for 1x).
 
 **Asking when something is missing** (0.1.5, `Rules/HelperPermissionAskRules.swift`, PROTOCOL.md 6.19): a session, take control or the
 host's `permissions.ask` raises macOS's prompt, or a one-permission card in a non-activating panel (`tester-ask-*.png`), also during
@@ -153,4 +161,5 @@ grant itself these: Camera and Microphone have a macOS prompt, the other three n
 also reported as `capture.state … denied`, and as `helper.permissions`.
 
 Not tested for the window: the real prompts and System Settings panes, the grant probe and restart, "Quit & Reopen", `--show-setup`
-reaching the LaunchAgent's process, and the window on a real tester Mac (it has only been rendered off-screen).
+reaching the LaunchAgent's process, macOS's password box for joining and leaving, opening Greenroom Lab from
+Applications, and the window on a real tester Mac (it has only been rendered off-screen).

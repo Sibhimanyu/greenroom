@@ -50,6 +50,7 @@ The agent already has an ECDSA P-256 key and certificate; the server keeps its p
    `POST /api/labs/agent/confirm` `{fingerprint, yes}`, signed. Only a yes makes the `LabLaptop` row, and answers `{laptop}`. The admin's page waits, and then shows "Laptop added".
 4. The service sends `POST /api/labs/agent/here` `{laptop, version}`, signed, every 60 seconds with some jitter, slower after failures (to 10 minutes). Online = seen in the last 3 minutes.
    Answer `{state: "linked"}`, or `{state: "removed"}`: the agent forgets the lab. Any other answer or error changes nothing on the laptop.
+   The set-up window does the same (PROTOCOL.md 14): a yes there, like leaving there, needs an administrator's password.
 5. `sudo grlab leave`: `POST /api/labs/agent/leave` `{laptop}`, signed, and forgets it here even when the server cannot be reached. `grlab status` shows the lab.
 
 **Signature.** Headers `x-lab-time` (ms), `x-lab-nonce` (16 random bytes, hex), `x-lab-signature` (base64; ECDSA P-256 with SHA-256, ASN.1 DER) over this UTF-8 text, joined with `\n` and no trailing newline:

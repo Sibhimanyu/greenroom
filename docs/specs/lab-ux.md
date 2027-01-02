@@ -30,7 +30,7 @@ One main window with three places, a switcher in its top bar: **Laptops**, **Rec
 
 **Sections** (lab-web.md LW9): while the laptop records, a row under the toolbar has **Add section** (⌘↩), the current section's name and time (press the name to rename) and, once there is something in it, its menu. It is a row of its own so that the name has room and the recording clock stays whole in a narrow window. In full screen the same row floats under the picture. The name is typed in a card: Return or a press outside saves, Esc leaves it as it was.
 
-**Full screen** works while only viewing too. The bar at the top edge has Pointer, Draw, Talk and Listen, and Take control, or in control End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). **Draw in control** (the toolbar, the bar or ⇧⌘D) keeps the session and pauses what is sent: the mouse draws, the keys stay on your Mac, Esc ends the drawing and the picture says "Drawing · control paused". While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking or ending control stays in full screen.
+**Full screen** works while only viewing too. The bar at the top edge has Pointer, Draw, Talk and Listen, and Take control, or in control End control. While viewing, holding Space talks and M listens, as in the machine window; in control the keyboard is the tester's, so only the bar's buttons do (right ⌥ stays off). **Draw in control** (the toolbar, the bar or ⇧⌘D) keeps the session and pauses what is sent: the mouse draws, the keys stay on your Mac, Esc ends the drawing and the picture says "Drawing · control paused". While a talk runs and the bar is away, the "Talking to …" pill shows at the top. Taking control stays in full screen; ending it (End control, holding Esc, or ⌃⌥) leaves it. Exit full screen and ⌃⌘F leave with control still on.
 
 **Talk.** Hold the Talk button, or hold the **right ⌥** key; a quick click on the button keeps talk on until the next click. Right ⌥ talks only once it has been held alone for 0.4 seconds, and never while a text field has the cursor or a tester has the keyboard (in control, give the keyboard back first with ⌃⌥): any other key or a click makes it an ordinary chord, so special characters can still be typed, and nothing is swallowed.
 
@@ -122,7 +122,7 @@ While you control a laptop, use Talk and Listen in the bar at the top.
 
 | Keys | What it does |
 |---|---|
-| Hold Esc | Leave full screen |
+| Hold Esc | Leave full screen; in control, end control too (so does ⌃⌥) |
 | Hold Space | Talk to this laptop, while viewing |
 | M | Listen, or stop listening, while viewing |
 | L or P | Point at its screen, while viewing |

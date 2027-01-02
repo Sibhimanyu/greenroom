@@ -1402,14 +1402,51 @@ async fn the_menu_bar_says_recording_while_the_sessions_mac_records() {
     drop(c);
     assert_eq!(helper.next_text_matching("indicator").await, none);
     let mut other = control(&l, &b, &peer.fingerprint).await;
-    let _ = other.recv().await.unwrap();
-    other.send(&on).await.ok();
-    assert!(["busy", "no_session"].contains(&error_code(&mut other).await.as_str()));
+    assert_eq!(error_code(&mut other).await, "busy");
     drop(other);
     tokio::time::sleep(Duration::from_millis(300)).await;
     let mut c = control(&l, &a, &peer.fingerprint).await;
     let _ = c.recv().await.unwrap();
     c.send(&on).await.unwrap();
     helper.next_text_matching(recording).await; // said again by the Mac
+    l.agent.shutdown().await;
+}
+
+/// A session is its own Mac's: another is told the computer is busy, also while that Mac is away, and hears nothing.
+#[tokio::test]
+async fn only_the_mac_whose_session_it_is_acts_on_it_and_hears_the_tester() {
+    let l = lab().await;
+    let (a, b) = (host("A"), host("B"));
+    let peer = pair_host(&l, &a).await;
+    pair_host(&l, &b).await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let mut c = control(&l, &a, &peer.fingerprint).await;
+    let _ = c.recv().await.unwrap();
+    c.send(&start("s1", false)).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    drop(c);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let mut other = control(&l, &b, &peer.fingerprint).await;
+    match other.recv().await.unwrap() {
+        Some(Message::Error { code, fatal, holder, .. }) => assert_eq!((code.as_str(), fatal, holder.as_deref()), ("busy", true, Some("A"))),
+        m => panic!("another Mac got in during A's session: {m:?}"),
+    }
+
+    // A comes back in time and goes on as before, with the tester's input.
+    let mut c = control(&l, &a, &peer.fingerprint).await;
+    let Some(Message::Hello { session_id, .. }) = c.recv().await.unwrap() else { panic!("hello") };
+    assert_eq!(session_id.as_deref(), Some("s1"));
+    let click = Message::InputEvent { t: 1, kind: InputKind::Click, x: Some(0.5), y: Some(0.5), button: None, key: None, down: None, modifiers: vec![] };
+    helper.send(Frame::Text(FromHelper::Relay { message: click.clone() }.to_json())).await;
+    c.recv_until(|m| (*m == click).then_some(())).await.unwrap();
+
+    // Once it is over, the other Mac may come.
+    c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStopped { .. }).then_some(())).await.unwrap();
+    drop(c);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut other = control(&l, &b, &peer.fingerprint).await;
+    assert!(matches!(other.recv().await.unwrap(), Some(Message::Hello { .. })));
     l.agent.shutdown().await;
 }

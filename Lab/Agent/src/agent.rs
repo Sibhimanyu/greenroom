@@ -515,6 +515,32 @@ impl Shared {
         }
     }
 
+    /// The one meaning of "in use": a session (not a preview), a recording, a web session or a lab Mac's. For whoever
+    /// would restart, update or reset this computer. `session` is what the session lock holds.
+    fn in_use(&self, session: Option<&Session>) -> bool {
+        session.is_some_and(|s| !s.preview) || self.recorder.is_recording() || self.live_on.load(Ordering::SeqCst) || self.mac_on()
+    }
+
+    /// Why the Mac on `fp` may only read now: the web, or another Mac by permit, has this computer. Never said to the
+    /// Mac whose session is running.
+    fn held_elsewhere(&self, fp: &str) -> Option<&'static str> {
+        let why = if self.live_on.load(Ordering::SeqCst) {
+            "this device is in a session run from the web"
+        } else if self.mac_held_from(fp) {
+            "this device is in a session of another Mac"
+        } else {
+            return None;
+        };
+        let own = self.session.lock().unwrap().as_ref().is_some_and(|s| !s.local && !s.preview && s.host_fp == fp);
+        (!own).then_some(why)
+    }
+
+    /// The certificate of the Mac whose session is running, when it is not `fp`. It stays theirs while their link is
+    /// down, until the session is over.
+    fn session_of_another(&self, fp: &str) -> Option<String> {
+        self.session.lock().unwrap().as_ref().filter(|s| !s.local && !s.preview && s.host_fp != fp).map(|s| s.host_fp.clone())
+    }
+
     /// The link to the session's Mac is new or gone: what it said of recording goes with the old one.
     fn forget_host_records(&self) {
         if let Some(s) = self.session.lock().unwrap().as_mut() {
@@ -1564,8 +1590,10 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
     // One active control connection: the same host replaces its old one, another host is turned away.
     let holder = {
         let mut c = shared.control.lock().unwrap();
+        let theirs = shared.session_of_another(&fp).map(|owner| shared.trust.lock().unwrap().peers().iter().find(|p| p.fingerprint == owner).map_or_else(|| "another Mac".to_string(), |p| card_text(&p.name)));
         match c.as_ref() {
             Some(old) if old.fp != fp => Some(old.host_name.clone()),
+            _ if theirs.is_some() => theirs,
             other => {
                 if let Some(old) = other {
                     old.kick.notify_one();
@@ -1741,6 +1769,15 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
     if shared.this_mac() && !this_mac::message_allowed(&msg) {
         return vec![Message::error(this_mac::CODE, this_mac::REASON, false)];
     }
+    if let Some(why) = shared.held_elsewhere(fp) {
+        if !reads_only(&msg) {
+            return vec![match &msg {
+                Message::Command(req) => CommandOutcome::failed(req, "busy", why),
+                Message::AgentUpdate { .. } => Message::AgentUpdateFailed { reason: "A session is running on this device. Try again when it ends.".into() },
+                _ => Message::error("session_active", why, false),
+            }];
+        }
+    }
     // Commands answer with `command.result`, so the host can match a refusal to what it asked for.
     let msg = match msg {
         Message::Command(req) => return run_command(shared, *req),
@@ -1817,6 +1854,15 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
     }
 }
 
+/// What changes nothing on this computer and takes nothing of the tester's but a list.
+fn reads_only(m: &Message) -> bool {
+    match m {
+        Message::ClockPing { .. } | Message::ClockPong { .. } => true,
+        Message::Command(req) => matches!(req.name.as_str(), "apps.list" | "audio.list_outputs"),
+        _ => false,
+    }
+}
+
 /// `command`: check it, then run it here (power) or pass it to the helper. A refusal is answered at once; otherwise
 /// whoever does the work answers. Command text and clipboard contents are never logged.
 fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
@@ -1846,8 +1892,13 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
     if control::ENDS_RECORDING.contains(&name) && shared.recorder.is_recording() {
         return no("busy", "This computer is recording. Stop the recording first.");
     }
-    if (destructive || control::ENDS_RECORDING.contains(&name)) && shared.live_on.load(Ordering::SeqCst) {
-        return no("busy", "This computer is in a session run from the web.");
+    if destructive || control::ENDS_RECORDING.contains(&name) {
+        if shared.live_on.load(Ordering::SeqCst) {
+            return no("busy", "This computer is in a session run from the web.");
+        }
+        if shared.mac_on() {
+            return no("busy", "A lab session has this computer.");
+        }
     }
     let service = control::SERVICE_COMMANDS.contains(&name);
     if !service && !shared.helper_connected() {
@@ -1914,7 +1965,8 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     }
     {
         let session = shared.session.lock().unwrap();
-        if session.is_some() || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) {
+        // A preview was ended above; whatever holds the capture now is in the way.
+        if session.is_some() || shared.in_use(session.as_ref()) {
             return refuse("A session is running on this device. Try again when it ends.".into());
         }
         if env.is_none() {
@@ -2708,6 +2760,7 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "updating": shared.updating.load(Ordering::SeqCst),
                 "care": shared.caring.load(Ordering::SeqCst),
                 "recording": shared.recorder.is_recording(),
+                "in_use": shared.in_use(shared.session.lock().unwrap().as_ref()),
                 "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
@@ -2758,6 +2811,80 @@ pub async fn admin_ask(socket: &std::path::Path, req: serde_json::Value) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One of each thing a Mac can ask that does something.
+    fn asks() -> Vec<Message> {
+        let command = |name: &str| Message::Command(Box::new(CommandRequest { request_id: "r".into(), name: name.into(), text: Some("x".into()), bundle_id: Some("com.example.app".into()), confirm: Some("confirm-123".into()), ..Default::default() }));
+        vec![
+            command("input.type_text"),
+            command("power.lock"),
+            command("apps.force_quit"),
+            command("clipboard.get"),
+            command("power.restart"),
+            Message::NetworkSwitch { ssid: "Lab".into() },
+            Message::NetworkAllowChanges { minutes: Some(5), off: false },
+            Message::DeviceSetVolume { level: 0.5, muted: false },
+            Message::Identify { tester_label: "T".into() },
+            Message::SetupShow {},
+            Message::WebClose { test_id: "live-1".into() },
+            Message::MarkClear {},
+            Message::ControlStart { control_id: "c".into() },
+            Message::TalkOn {},
+            Message::SessionStop { session_id: "s".into() },
+            Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false, sound: false },
+            Message::AgentUpdate { version: "9.0.0".into(), url: "https://example.com/a".into(), sha256: "0".repeat(64) },
+            Message::RecordingState { on: true, screen: true, camera: false, mic: false, sound: false },
+        ]
+    }
+
+    /// The answer says somebody else has the computer.
+    fn held(replies: &[Message]) -> bool {
+        match replies {
+            [Message::CommandResult(o)] => !o.ok && o.code.as_deref() == Some("busy"),
+            [Message::Error { code, .. }] => code == "session_active",
+            [Message::AgentUpdateFailed { .. }] => true,
+            _ => false,
+        }
+    }
+
+    async fn idle_agent() -> (tempfile::TempDir, RunningAgent) {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = start(AgentConfig::loopback(crate::config::StateDir::new(dir.path()))).await.unwrap();
+        (dir, agent)
+    }
+
+    #[tokio::test]
+    async fn while_the_web_or_another_mac_has_the_computer_a_mac_may_only_read() {
+        let (dir, agent) = idle_agent().await;
+        let shared = agent.shared.clone();
+        let ask = |m: &Message| on_control_text(&shared, "paired", &m.to_json(), 0);
+        let admin = crate::config::StateDir::new(dir.path()).admin_socket();
+        for web in [true, false] {
+            if web {
+                shared.live_on.store(true, Ordering::SeqCst);
+            } else {
+                shared.mac_hold("another");
+            }
+            for m in asks() {
+                assert!(held(&ask(&m)), "web {web}: {m:?} got {:?}", ask(&m));
+            }
+            assert!(matches!(ask(&Message::ClockPing { id: 1, t1: 1 })[..], [Message::ClockPong { .. }, ..]));
+            for name in ["apps.list", "audio.list_outputs"] {
+                let read = Message::Command(Box::new(CommandRequest { request_id: "r".into(), name: name.into(), ..Default::default() }));
+                assert!(!held(&ask(&read)), "{name} only reads");
+            }
+            // In use, by the one meaning: for an update from here or by hand, and for the lab.
+            assert!(shared.in_use(None));
+            assert!(matches!(start_update(&shared, update::Request { version: "9.0.0".into(), url: "u".into(), sha256: "s".into() })[..], [Message::AgentUpdateFailed { .. }]));
+            assert!(care_run::claim(&shared, false).is_none());
+            let status = admin_ask(&admin, serde_json::json!({"cmd": "status"})).await.unwrap().data.unwrap();
+            assert_eq!(status["in_use"], true);
+            shared.live_on.store(false, Ordering::SeqCst);
+            shared.mac_release();
+            assert!(!shared.in_use(None));
+        }
+        agent.shutdown().await;
+    }
 
     #[test]
     fn a_link_is_dropped_only_after_the_whole_silence_limit() {

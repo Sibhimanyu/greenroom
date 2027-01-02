@@ -65,6 +65,19 @@ impl Shared {
         self.mac.0.lock().unwrap().as_ref().map(|g| g.session.clone())
     }
 
+    /// A test's grant to `fp`, as a poll would give it.
+    #[cfg(test)]
+    pub(super) fn mac_hold(&self, fp: &str) {
+        let der = [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], &[7; 32]].concat();
+        let key = ServerKey::parse(&base64::engine::general_purpose::STANDARD.encode(der)).expect("a key");
+        *self.mac.0.lock().unwrap() = Some(Grant { session: "s".into(), laptop: "lp".into(), key, fp: fp.into(), server_ms: 0, heard: Instant::now(), order_until: 60_000, permit_until: None });
+    }
+
+    #[cfg(test)]
+    pub(super) fn mac_release(&self) {
+        *self.mac.0.lock().unwrap() = None;
+    }
+
     /// A Mac session is on and `fp` is not its Mac.
     pub(super) fn mac_held_from(&self, fp: &str) -> bool {
         self.mac.0.lock().unwrap().as_ref().is_some_and(|g| g.fp != fp)

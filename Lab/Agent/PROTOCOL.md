@@ -443,6 +443,16 @@ The agent accepts it only from the Mac whose session it is. While it is on, the 
 stream that is captured and not named is listed as seen but not recorded. A paired Mac that sends nothing gets no item,
 as before; a lab's Mac that sends nothing is "Watched". No card, sound or notification.
 
+### 6.26 Whose computer it is now
+
+* A session is the Mac's that started it until it is over, also while that Mac's link is down (the 10 s of 7). Any other
+  Mac's control stream is answered `error{code:"busy","holder":…}` and closed; only the session's Mac hears the tester.
+* While a web session runs, or another Mac holds the laptop by permit (18), a Mac may only read: `clock.*`, `apps.list`
+  and `audio.list_outputs`. Any other command is a `command.result` with `busy`; `agent.update` is
+  `agent.update.failed`; any other message is `error{code:"session_active"}`.
+* "In use" (a session that is not a preview, a recording, a web session, or a lab Mac's) stops the lab's requests,
+  `agent.update`, `grlab update`, and restart, shut down, log out and sleep asked during a web or lab Mac session.
+
 ### 6.13 Volume, brightness and Bluetooth
 
 ```json

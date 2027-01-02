@@ -20,6 +20,7 @@ struct LabRootView: View {
             .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
             .onAppear { LabNewbie.shared.showMachine = { [openWindow, model] id in openWindow.machine(id, model: model) } }
             .frame(minWidth: 960, minHeight: 620)
+            .labAppUpdate(model)
             .labStopQuestion(fleet, in: .main)
             .navigationTitle("Greenroom Lab")
             .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: {}))

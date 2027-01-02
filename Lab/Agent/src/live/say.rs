@@ -13,7 +13,7 @@ pub struct Sources {
 
 /// `ready`'s caps: what the page may offer.
 pub fn caps(overlay: bool, pointer: bool, ask: bool, input_log: bool) -> Vec<&'static str> {
-    [(overlay, "draw"), (overlay, "undo"), (overlay, "calibrate"), (overlay && pointer, "point"), (ask, "ask"), (overlay, "identify"), (input_log, "heat")]
+    [(overlay, "draw"), (overlay, "undo"), (overlay, "calibrate"), (overlay && pointer, "point"), (ask, "ask"), (overlay, "identify"), (input_log, "heat"), (true, "microphone")]
         .into_iter()
         .filter_map(|(has, name)| has.then_some(name))
         .collect()

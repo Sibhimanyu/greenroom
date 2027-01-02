@@ -193,7 +193,7 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/host` | operator; the starter | `{"do": "takeover"}` or `{"do": "takeback"}` |
 | `/tester` | host, operator | `{"laptop", "label"}` (1 to 40) |
 | `/next` | host, operator | `{"laptop", "round", "label"?}`: `round` is the one in your snapshot, so two presses are one |
-| `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true, "camera"?: false, "microphone"?: false}`: all together or none. Already so: still 200, and a different `camera` or `microphone` changes nothing. `camera: false`: record without the camera. `microphone: false`: record no microphone track (a page offers it only for a laptop with `microphone` in `ready.caps`) |
+| `/record` | host, operator | `{"laptops": ["1a…", "2b…"], "on": true, "camera"?: false, "microphone"?: false}`: all together or none. Already so: still 200, and a different `camera` or `microphone` changes nothing. `camera: false`: record without the camera. `microphone: false`: no microphone track in the file; Listen and the crew's voices are as before. 409 `old_agent` with `laptops`: that agent cannot, and nothing starts |
 | `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
 | `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
 | `/section` | host, operator | `{"do": "add", "laptop" \| "all": true, "name"?, "ago"?}` → `{"ok": true, "sections": [{"laptop", "take", "id", "n"}]}`; `{"do": "rename", "sections": [{"laptop", "take", "id"}], "name"}`; `{"do": "remove", "sections": […]}` |
@@ -340,7 +340,8 @@ asked for. `got`: signal ids handled. Body at most 8192 bytes. **The answer can 
              "crew": [{"person": "17000000001", "role": "host"}], "control": "17000000001", "talk": "",
              "signals": [{"id": "5c…", "person": "17000000002", "conn": "7d…", "kind": "offer", "data": "…"}]}}
 ```
-`"camera": false` is in `session` and in the order only while a take that was asked for without the camera is wanted; otherwise neither has `camera`. `"microphone": false` is the same for a take asked for without the microphone.
+`"camera": false` is in `session` and in the order only while a take that was asked for without the camera is wanted; otherwise neither has `camera`.
+`"microphone": false` likewise. A laptop says it can do that with `"microphone": 1` in `here`.
 `record` and `take` say the same as the order, unsigned: a laptop may obey `record: false` without one, and starts only on an order. Asked to
 stop a take it never started, it reports `off` for that take.
 
@@ -362,7 +363,7 @@ A signed thing is `<payload>.<signature>`, both base64url without padding. The s
   `{"kind": "permit", "kid", "laptop", "session", "person", "role", "fp", "iat", "exp"}`. `fp`: SHA-256 of the browser's DTLS certificate, 64 lower-case
   hex (the page may send it with colons or capitals). `exp - iat` is 120000; the page renews it about every minute.
 - **order** (in every `live` answer): `{"kind": "order", "kid", "laptop", "session", "person", "role": "host", "record": true, "take": 2, "round": 3, "site": "https://…", "iat", "exp"}`:
-  what the server wants of this laptop now. `record` starts or stops take `take`; with `"camera": false` it records without the camera, with `"microphone": false` without a microphone track. A `round` higher than the last one seen: clear the test browser
+  what the server wants of this laptop now. `record` starts or stops take `take`; with `"camera": false` it records without the camera, with `"microphone": false` without the microphone. A `round` higher than the last one seen: clear the test browser
   and calibrate again (never delete a recording). `site`: the page to open.
 
 **The agent must check** the signature against its pinned key, `laptop` = itself, `session` = the one it is in, `exp` not passed (by the server's

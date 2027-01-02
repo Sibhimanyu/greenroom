@@ -109,7 +109,7 @@ final class LabAccountStore: ObservableObject {
               let url = AccountRules.linkPage(origin: page, path: start.path) else {
             switch answer {
             case .unreachable: problem = "No internet connection."
-            case .refused(426, _): problem = LabService.oldServerLine
+            case .refused(426, let body): problem = LabService.line426(body)
             default: problem = "Sign-in could not start. Try again."
             }
             return
@@ -125,7 +125,7 @@ final class LabAccountStore: ObservableObject {
             if Task.isCancelled { return }
             let answer = await client.call("/api/account/link/\(start.deviceCode)", as: .anonymous)
             if Task.isCancelled { return }
-            if case .refused(426, _) = answer { linking = nil; problem = LabService.oldServerLine; return }
+            if case .refused(426, let body) = answer { linking = nil; problem = LabService.line426(body); return }
             let poll: AccountRules.Poll
             switch answer {
             case .ok(let d): poll = AccountRules.decodePoll(d, status: 200)

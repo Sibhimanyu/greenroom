@@ -4,6 +4,18 @@
 <dict>
 	<!-- Merged with the keys Xcode generates (GENERATE_INFOPLIST_FILE). macOS only lets an app browse for Bonjour
 	     services it names here (Local Network privacy), and only on a network the person allowed. -->
+	<!-- Lab's own updates (docs/specs/lab-web.md LW13): never Greenroom's feed or key. The public key is put here when the
+	     key is made, with the owner present; while it is empty this app never looks for updates. -->
+	<key>SUFeedURL</key>
+	<string>https://sibhimanyu.github.io/greenroom/lab/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string></string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_greenroomlab._tcp</string>

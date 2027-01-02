@@ -1,5 +1,5 @@
-# Runs Lab's server tests. Lab copies modules and pages out of Greenroom's server when it is built (server/lab/build.sh), so a change to
-# Greenroom's can break Lab: this says so. It only tests; nothing is deployed.
+# Runs Lab's server tests, and Greenroom's. Lab copies modules and pages out of Greenroom's server when it is built (server/lab/build.sh), so a
+# change to one of them can break either app: this says so. It only tests; nothing is deployed.
 name: Lab server
 
 on:
@@ -9,6 +9,11 @@ on:
       - 'server/lab/**'
       - 'server/questions/**'
       - 'server/short-link/**'
+      # Files outside server/ that Lab's server tests read.
+      - 'Lab/Agent/protocol-examples/**'
+      - 'Lab/App/LabDrawRules.swift'
+      - 'Lab/Shared/Recording/ScreenAnnotation.swift'
+      - 'docs/specs/lab-words.md'
       - '.github/workflows/lab-server.yml'
   workflow_dispatch:
 
@@ -32,6 +37,10 @@ jobs:
         run: |
           npm ci --prefix server/lab/appsail --ignore-scripts
           npm ci --prefix server/questions/appsail --ignore-scripts
-      - name: Test
+      - name: Test Lab's
         working-directory: server/lab
+        run: npm test
+      - name: Test Greenroom's
+        if: success() || failure()
+        working-directory: server/questions
         run: npm test

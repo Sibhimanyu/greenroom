@@ -59,6 +59,23 @@ test('an app older than the server works with is told to update; with no minimum
   try { assert.notEqual((await open.call('GET', '/api/lab/sessions', { as: '', headers: mac('0.0.1') })).status, 426); } finally { await open.close(); }
 });
 
+test('Lab’s sign-in links are kept apart from Greenroom’s in a cache both may share', async () => {
+  const kept = new Map();
+  const segment = { put: async (k, v) => { kept.set(k, v); }, get: async (k) => ({ cache_value: kept.get(k) ?? null }), delete: async (k) => { kept.delete(k); } };
+  // The app's own sign-in, not the tests' one: it is what is given the cache.
+  const fake = makeFakeDatastore({ tables: {} });
+  const store = makeStore(makeTables({ zcql: fake.zcql, ds: fake.ds, warn: () => {} }));
+  const server = http.createServer(makeLabApp({ storeFor: () => store, env: { ...ENV, LIVE_CACHE_SEGMENT: segment } }).handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const at = 'http://127.0.0.1:' + server.address().port + '/api/account/link';
+  try {
+    const start = await (await globalThis.fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Mac"}' })).json();
+    assert.equal((await globalThis.fetch(`${at}/${start.deviceCode}`)).status, 200);
+    assert.equal(kept.size, 2, 'the link and its code went to the shared cache');
+    assert.deepEqual([...kept.keys()].filter((k) => !k.startsWith('lab:')), []);
+  } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
+});
+
 test('from upload to playing to the scheduled purge, in Lab’s own tables', async () => {
   const h = await app();
   try {

@@ -153,6 +153,8 @@ pub fn unmark(root: &Path, session: &str, take: u32) {
 pub enum Stop {
     /// A recording or a session is on.
     Busy,
+    /// Its owner deleted it for good, and its copy here is gone.
+    Removed,
     /// Try again later. A word for the log: never anything from an answer but the server's own code.
     Later(String),
 }
@@ -248,6 +250,39 @@ fn files_of(package: &Path, take: u32) -> BTreeMap<String, PathBuf> {
 
 pub type Busy = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// The recordings that wait on this computer to be sent (CR33): how many, and their bytes on disk, raw files
+/// included. Not the one being recorded, and not one that is up.
+pub fn waiting_size(root: &Path, recorder: &Recorder) -> (u32, u64) {
+    let recording = recorder.recording_take();
+    let (mut count, mut bytes) = (0, 0);
+    for session in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let dir = session.path();
+        let name = session.file_name().to_string_lossy().into_owned();
+        for e in std::fs::read_dir(dir.join("uploads")).into_iter().flatten().flatten() {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let Some(take) = file.strip_suffix(".json").and_then(finish::take_number) else { continue };
+            let raw = dir.join("raw").join(take_name(take));
+            let on_disk = raw.exists() || dir.join("takes").join(format!("{}.json", take_name(take))).exists();
+            let up = std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok()).is_some_and(|s| s.done);
+            if !on_disk || up || recording.as_ref().is_some_and(|(s, t)| *s == name && *t == take) {
+                continue;
+            }
+            count += 1;
+            bytes += files_of(&dir.join("package"), take).values().map(|at| size_of(at)).sum::<u64>() + size_of(&raw);
+        }
+    }
+    (count, bytes)
+}
+
+/// A file's bytes, or a folder's with all in it. Links are not followed.
+fn size_of(at: &Path) -> u64 {
+    match std::fs::symlink_metadata(at) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| size_of(&e.path())).sum(),
+        Ok(m) if m.is_file() => m.len(),
+        _ => 0,
+    }
+}
+
 pub struct Uploader {
     root: PathBuf,
     server: Arc<dyn Server>,
@@ -334,6 +369,11 @@ impl Uploader {
                 log("a recording is in WorkDrive");
             }
             Err(Stop::Busy) => {}
+            Err(Stop::Removed) => {
+                self.waits.remove(&key);
+                self.said.remove(&key);
+                log("a recording deleted for good is removed from here");
+            }
             Err(Stop::Later(why)) => {
                 let tries = self.waits.get(&key).map_or(0, |w| w.1);
                 let wait = FIRST_WAIT.saturating_mul(1 << tries.min(10)).min(LONGEST_WAIT);
@@ -359,7 +399,8 @@ impl Uploader {
     }
 
     /// While something else is on, nothing is sent, but the server is told which recordings are on their way: "start"
-    /// once for each, then now and then how far it got, so it does not read as stalled. Nothing depends on the answers.
+    /// once for each, then now and then how far it got, so it does not read as stalled. The one answer acted on is
+    /// that the recording is deleted for good.
     fn announce(&mut self) {
         for key in self.waiting() {
             let last = self.announced.get(&key).copied();
@@ -375,8 +416,13 @@ impl Uploader {
             let sent: u64 = state.files.values().map(|p| if p.done { p.size } else { p.sent }).sum();
             // A "start" for one already begun would set it back to nothing.
             let (what, more) = if state.folder.is_empty() && last.is_none() { ("start", json!({ "bytes": total })) } else { ("progress", json!({ "done": sent.min(total), "total": total })) };
-            let _ = self.ask(&state.laptop, &key.0, key.1, what, more);
-            self.announced.insert(key, Instant::now());
+            // Its owner deleted it for good: that does not wait until nothing is on (CR33).
+            match self.ask(&state.laptop, &key.0, key.1, what, more) {
+                Err(Stop::Later(why)) if why == "deleted_for_good" && self.recorder.delete(&key.0, key.1).is_ok() => {}
+                _ => {
+                    self.announced.insert(key, Instant::now());
+                }
+            }
         }
     }
 
@@ -440,7 +486,10 @@ impl Uploader {
         let began = match self.ask(&laptop, session, take, "start", json!({ "bytes": total })) {
             // Its owner deleted it and nobody can bring it back: no copy stays on a tester's laptop.
             Err(Stop::Later(why)) if why == "deleted_for_good" => {
-                return self.recorder.delete(session, take).or_else(|_| later("the copy here could not be removed yet"));
+                return match self.recorder.delete(session, take) {
+                    Ok(()) => Err(Stop::Removed),
+                    Err(_) => later("the copy here could not be removed yet"),
+                };
             }
             other => other?,
         };

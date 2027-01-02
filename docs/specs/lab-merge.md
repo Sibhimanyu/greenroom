@@ -14,6 +14,9 @@ This goes before the steps below where they differ.
    - Lab's server borrows modules from `server/questions` through `server/lab/build.sh` only. A change there runs Lab's tests and Greenroom's. What Greenroom gained for Lab is optional parameters and the header check, and with them unset it behaves as before.
    - Each has its own version numbers, tags, update feed, keys, AppSail app, tables, workflows and release scripts; neither script touches the other's.
    - Greenroom's recording fixes since Lab's copy (`Lab/scripts/shared-drift.sh`: 82 files changed) are read, and the ones Lab needs are taken over.
+   - Checked 2027-01-02: both build and pass alone. Greenroom's own files changed for the split, and no others: `docs/download-link.js` (the
+     Download button skips Lab's releases and looks at 100, not 15) and `scripts/publish-release.sh` (finds its release among 100, not 20).
+     Greenroom's `release.sh` goes on updating `docs/lab/*.html`: that page has Greenroom's own Download button.
 6. **Compare web and Mac** page by page (lab-same.md) and show the owner.
 7. **The owner's first go:** Development, a new agent, the Mac app rebuilt, then the real try. What it turns up is fixed.
 8. **The merge** as below. **The owner's second go** before the push to main.

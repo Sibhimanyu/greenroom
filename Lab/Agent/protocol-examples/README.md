@@ -9,3 +9,4 @@ side that reads it.
 - `laptop-to-page.json`: sent by the laptop.
 - `mac-session.json`: what only a Mac's own connection carries, and its permit.
 - `signalling.json`: the data of offers and answers.
+- `here.json`: a laptop's `here` with its health (PROTOCOL.md 14), as the server gets it.

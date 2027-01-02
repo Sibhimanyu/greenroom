@@ -15,7 +15,7 @@ DIST=dist
 REPO="Sibhimanyu/greenroom"
 git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || git tag "v$VERSION"
 git push origin "v$VERSION"
-release_id() { gh api "repos/$REPO/releases?per_page=20" --jq "[.[]|select(.tag_name==\"v$VERSION\")][0].id // empty"; }
+release_id() { gh api "repos/$REPO/releases?per_page=100" --jq "[.[]|select(.tag_name==\"v$VERSION\")][0].id // empty"; }
 RELEASE_ID="$(release_id)"
 if [ -z "$RELEASE_ID" ]; then
   gh release create "v$VERSION" --repo "$REPO" --draft --verify-tag --title "Greenroom $VERSION" --notes-file "$NOTES"

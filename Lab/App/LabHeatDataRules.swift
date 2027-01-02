@@ -61,7 +61,40 @@ enum LabInputRules {
     }
 }
 
+/// One of the three maps of a finished recording (LW12), and why it cannot be chosen.
+struct LabHeatChoice: Equatable, Identifiable {
+    var mode: LabHeatmapMode
+    var ok: Bool
+    var hint: String
+    var id: LabHeatmapMode { mode }
+}
+
 enum LabHeatWords {
+    static let order: [LabHeatmapMode] = [.clicks, .pointer, .gaze]
+
+    /// Always all three, with the website's words (`player-rules.js`, `heatModes`). `clicks`: how many; `gazeError`: of the
+    /// calibration, in percent; `web`: recorded on a laptop in a session, where gaze is not worked out yet.
+    static func choices(loading: Bool, clicks: Int, pointer: Bool, gaze: Bool, gazeError: Double?, calibrated: Bool, web: Bool) -> [LabHeatChoice] {
+        order.map { mode in
+            func out(_ ok: Bool, _ hint: String) -> LabHeatChoice { LabHeatChoice(mode: mode, ok: ok, hint: hint) }
+            if mode == .gaze {
+                if gaze { return out(true, "Where they looked. " + (gazeError.map { "Error about \(Int($0.rounded()))% of the width" } ?? "Not calibrated, so not reliable")) }
+                if loading { return out(false, "Loading\u{2026}") }
+                if !calibrated { return out(false, "Eyes were not calibrated") }
+                return out(false, web ? "Gaze is not worked out for recordings made on the web yet" : "Gaze has not been worked out for this recording")
+            }
+            if loading { return out(false, "Loading\u{2026}") }
+            if mode == .clicks { return clicks > 0 ? out(true, "\(clicks) \(clicks == 1 ? "click" : "clicks")") : out(false, "No clicks were recorded") }
+            return pointer ? out(true, "Where the pointer rested") : out(false, "The pointer was not recorded")
+        }
+    }
+
+    /// "Clicks and pointer"
+    static func names(_ modes: [LabHeatmapMode]) -> String {
+        let words = modes.map(\.title)
+        return words.enumerated().map { $0.offset == 0 ? $0.element : $0.element.lowercased() }.joined(separator: " and ")
+    }
+
     /// Why the take has nothing for this map, nil when it has.
     static func noData(source: LabHeatmapMode, hasSource: Bool, hasInput: Bool, inputWasOff: Bool, machine: String, mac: Bool) -> String? {
         if hasSource || source == .off { return nil }

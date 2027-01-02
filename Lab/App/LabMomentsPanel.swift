@@ -15,6 +15,13 @@ struct LabWatchPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The tag the Notes tab is narrowed to.
     @State private var tag: LabTag?
+    @State private var words = ""
+    /// When the first letter was typed: the note is timed there, not at Enter.
+    @State private var wordsAt: Int?
+    /// Kept for a second try.
+    @State private var noteID = UUID()
+    @State private var saving = false
+    @State private var removing: LabTimelineItem?
 
     private var shownTab: LabWatchTab { LabWatchTab.shown(canEdit: player.canEdit).contains(tab) ? tab : .notes }
 
@@ -33,6 +40,10 @@ struct LabWatchPanel: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .task(id: player.takeURL) { if player.remote == nil { transcripts.load(take: player.takeURL) } }
+        .sheet(item: $removing) { item in
+            LabAskDialog(title: "Delete this note?", message: "It is removed from the recording for everybody.", confirm: "Delete", destructive: true,
+                         cancel: { removing = nil }) { removing = nil; Task { await player.deleteNote(item) } }
+        }
     }
 
     // MARK: Notes
@@ -50,6 +61,10 @@ struct LabWatchPanel: View {
         let all = allNotes, shown = shownNotes
         let current = shown.lastIndex { $0.ms <= player.currentMs + LabSeekRules.leadMs }
         return VStack(spacing: 0) {
+            if let section = player.sectionNow {
+                Text(section).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
+            }
             let marks = all.compactMap(\.mark)
             if !marks.isEmpty {
                 LabFlowRow(spacing: 6) {
@@ -64,12 +79,14 @@ struct LabWatchPanel: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         if shown.isEmpty {
-                            LabPanelEmpty(symbol: all.isEmpty ? "note.text" : "magnifyingglass", title: all.isEmpty ? "No notes" : "Nothing to show",
-                                          words: all.isEmpty ? "Notes and marks made while recording show up here." : "No note matches.")
+                            LabPanelEmpty(symbol: all.isEmpty ? "note.text" : "magnifyingglass", title: all.isEmpty ? "No notes yet" : "Nothing to show",
+                                          words: !all.isEmpty ? "No note matches."
+                                              : player.canAddNotes ? "Notes written during the session show here, and you can add more now." : "Notes written during the session show here.")
                         }
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
                             LabNoteCard(item: item, current: current == index, jump: { player.jump(to: item) },
-                                        clip: { player.saveClip(aroundMs: item.ms) }, clipWhy: player.clipBlockReason)
+                                        clip: { player.saveClip(aroundMs: item.ms) }, clipWhy: player.clipBlockReason,
+                                remove: player.mayDeleteNote(item) ? { removing = item } : nil)
                                 .id(item.id)
                         }
                     }
@@ -81,6 +98,47 @@ struct LabWatchPanel: View {
                     }
                 }
             }
+            if player.canAddNotes { composer }
+        }
+    }
+
+    private var composer: some View {
+        let at = wordsAt ?? player.currentMs
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField("Add a note at \(ChatLogRules.clock(ms: at))", text: $words)
+                    .textFieldStyle(.plain).font(.lab(.small))
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .background(LabColor.surface, in: Capsule())
+                    .onSubmit(save)
+                    .onChange(of: words) { _, new in
+                        if new.isEmpty { wordsAt = nil; noteID = UUID() } else if wordsAt == nil { wordsAt = player.currentMs }
+                        if new.count > 1000 { words = String(new.prefix(1000)) }
+                    }
+                    .accessibilityLabel("Add a note at \(ChatLogRules.clock(ms: at))")
+                Button(action: save) { Image(systemName: "arrow.up").labIcon(13, .semibold) }
+                    .buttonStyle(.labPill(.main, .small, round: true))
+                    .disabled(saving || words.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the note").accessibilityLabel("Save the note")
+            }
+            if let problem = player.noteProblem {
+                Text(problem).font(.lab(.caption)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
+            } else if saving {
+                Text("Saving\u{2026}").font(.lab(.caption)).foregroundStyle(LabColor.muted)
+            } else if let wordsAt {
+                Text("At \(ChatLogRules.clock(ms: wordsAt)).").font(.lab(.caption)).foregroundStyle(LabColor.muted)
+            }
+        }
+        .padding(12)
+    }
+
+    private func save() {
+        let text = words
+        guard !saving, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        saving = true
+        Task {
+            if await player.addNote(text, atMs: wordsAt ?? player.currentMs, id: noteID) { words = ""; wordsAt = nil; noteID = UUID() }
+            saving = false
         }
     }
 
@@ -220,33 +278,28 @@ struct LabWatchPanel: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    LabSegmented("What the map is of", selection: $player.heatSource, options: [LabHeatmapMode.clicks, .pointer, .gaze],
-                                 size: .small, track: LabColor.quietDeep) { source in
-                        HStack(spacing: 5) {
-                            Text(source.title)
-                            if source.isExperimental { Text("Experimental").font(.lab(size: 10, .semibold)).opacity(0.8) }
+                    VStack(spacing: 6) { ForEach(player.heatChoices) { heatSwitch($0) } }
+                    gazeProgress
+                    if player.heatOn.isEmpty {
+                        if player.heatChoices.contains(where: \.ok) { heatSay("Switch on what to draw over the video.") }
+                    } else {
+                        LabSegmented("How much of the recording", selection: $player.heatLive, options: [true, false], size: .small,
+                                     track: LabColor.quietDeep) { Text($0 ? "Live" : "Whole recording") }
+                            .fullWidth()
+                        heatSay(player.heatLive ? "Builds up as the video plays." : "Everything from start to end.")
+                        if player.screenFile != nil {
+                            LabSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
+                                .fullWidth()
+                        }
+                        if let note = player.gazeNote {
+                            Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
+                                .font(.lab(.small)).foregroundStyle(note.isWarning ? LabColor.amber : LabColor.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .fullWidth()
-                    LabSegmented("How much", selection: Binding(get: { player.heatMode == .live ? .live : .whole }, set: { player.heatMode = $0 }),
-                                 options: [LabPlayerHeatMode.live, .whole], size: .small, track: LabColor.quietDeep) { mode in
-                        Text(mode == .live ? "Up to now" : "Whole recording")
-                    }
-                    .fullWidth()
-                    if player.screenFile != nil {
-                        LabSegmented("Screens", selection: $player.heatScope, options: LabHeatScope.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
-                            .fullWidth()
-                    }
-                    gazeProgress
-                    // While the recording is still being read, "no gaze" would not be true.
-                    if let why = player.heatNoData, !(player.heatSource == .gaze && gazeBusy) {
-                        Label(why, systemImage: "exclamationmark.triangle")
+                    if player.inputWasOff {
+                        Label("Clicks and the pointer were not being read for part of this recording.", systemImage: "exclamationmark.triangle")
                             .font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let note = player.gazeNote, player.heatNoData == nil {
-                        Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "info.circle")
-                            .font(.lab(.small)).foregroundStyle(note.isWarning ? LabColor.amber : LabColor.muted)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     // Names of clicked things: people who can edit only; the server gives nobody else the files.
                     if player.canEdit, !player.activity.clicked.isEmpty {
@@ -268,13 +321,51 @@ struct LabWatchPanel: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button { player.exportHeatmap() } label: { Text("Save picture").frame(maxWidth: .infinity) }
-                .buttonStyle(.labPill(.white, .large, fullWidth: true))
-                .unavailable(because: player.canExportHeatmap ? nil : "There is no map to save yet.")
-                .help(player.heatSource.isExperimental ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+            if !player.heatOn.isEmpty {
+                HStack(spacing: 8) {
+                    Button("Turn off") { player.heatOn = [] }.buttonStyle(.labPill(.white, .large))
+                    Button { player.exportHeatmap() } label: { Text("Save picture").frame(maxWidth: .infinity) }
+                        .buttonStyle(.labPill(.white, .large, fullWidth: true))
+                        .unavailable(because: player.canExportHeatmap ? nil : "There is nothing on the map yet.")
+                        .help(player.heatOn.contains(.gaze) ? "Saves the picture with \"Experimental\" in its name and caption" : "Saves the picture as a PNG")
+                }
                 .padding(12)
+            }
         }
         .onReceive(gazeQueue.$written.dropFirst()) { _ in player.reloadGaze() }
+    }
+
+    private func heatSay(_ words: String) -> some View {
+        Text(words).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// One of the three maps: its colour, what it is, and a switch. One with nothing says why and cannot be chosen.
+    private func heatSwitch(_ choice: LabHeatChoice) -> some View {
+        let on = player.heatOn.contains(choice.mode)
+        return Button { player.switchHeat(choice.mode, on: !on) } label: {
+            HStack(spacing: 10) {
+                Circle().fill(LabHeatShow.tint(choice.mode).color).frame(width: 9, height: 9)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(choice.mode.title).font(.lab(.small, .semibold))
+                        if choice.mode.isExperimental { Text("Experimental").font(.lab(size: 10, .semibold)).foregroundStyle(LabColor.muted) }
+                    }
+                    Text(choice.hint).font(.lab(.caption)).foregroundStyle(LabColor.muted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if choice.ok || on {
+                    Capsule().fill(on ? LabColor.act : LabColor.quietDeep).frame(width: 34, height: 20)
+                        .overlay(alignment: on ? .trailing : .leading) { Circle().fill(LabColor.surface).padding(2) }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!choice.ok && !on)
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityHint(choice.hint)
     }
 }
 
@@ -376,6 +467,8 @@ struct LabNoteCard: View {
     let jump: () -> Void
     let clip: () -> Void
     let clipWhy: String?
+    /// Nil when this person may not take it out.
+    var remove: (() -> Void)? = nil
 
     /// The words without the tag's name in front (the chip says it).
     private var words: String {
@@ -400,7 +493,7 @@ struct LabNoteCard: View {
                     Spacer(minLength: 0)
                     if let author = item.author, !author.isEmpty { Text(author).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
                 }
-                if !words.isEmpty { Text(words).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+                if !words.isEmpty { Text(words).font(.lab(.small)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(.trailing, remove == nil ? 0 : 24) }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
@@ -408,13 +501,20 @@ struct LabNoteCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            if let remove {
+                Button(action: remove) { Image(systemName: "xmark").labIcon(10, .semibold) }
+                    .buttonStyle(.labPill(.quiet, .mini, round: true)).padding(6)
+                    .help("Delete this note").accessibilityLabel("Delete the note at \(ChatLogRules.clock(ms: item.ms))")
+            }
+        }
         .labContextMenu(name: "Note") {
             [LabMenuRow("Jump Here", action: jump),
              LabMenuRow("Save Clip\u{2026}", unavailable: clipWhy, action: clip),
              LabMenuRow("Copy") {
                  NSPasteboard.general.clearContents()
                  NSPasteboard.general.setString("\(ChatLogRules.clock(ms: item.ms))  \(item.text)", forType: .string)
-             }]
+             }] + (remove.map { [LabMenuRow("Delete\u{2026}", action: $0)] } ?? [])
         }
         .accessibilityHint("Jumps to this note")
         .accessibilityAddTraits(current ? .isSelected : [])

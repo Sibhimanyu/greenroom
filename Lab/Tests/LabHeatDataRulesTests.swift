@@ -163,6 +163,55 @@ final class LabHeatTakeTests: XCTestCase {
         XCTAssertEqual(model.heatSource, .pointer, "a map that has something")
     }
 
+    /// LW12: always all three, and one with nothing says why in the website's words.
+    func testTheThreeMapsSayWhatTheyHaveOrWhyNot() {
+        func hints(gaze: Bool = false, error: Double? = nil, calibrated: Bool = false, web: Bool = false, clicks: Int = 0, pointer: Bool = false,
+                   loading: Bool = false) -> [String] {
+            LabHeatWords.choices(loading: loading, clicks: clicks, pointer: pointer, gaze: gaze, gazeError: error, calibrated: calibrated, web: web).map(\.hint)
+        }
+        XCTAssertEqual(hints(), ["No clicks were recorded", "The pointer was not recorded", "Eyes were not calibrated"])
+        XCTAssertEqual(hints(calibrated: true, web: true, clicks: 1, pointer: true), ["1 click", "Where the pointer rested", "Gaze is not worked out for recordings made on the web yet"])
+        XCTAssertEqual(hints(calibrated: true)[2], "Gaze has not been worked out for this recording")
+        XCTAssertEqual(hints(gaze: true, error: 7.4)[2], "Where they looked. Error about 7% of the width")
+        XCTAssertEqual(hints(gaze: true)[2], "Where they looked. Not calibrated, so not reliable")
+        XCTAssertEqual(hints(loading: true), ["Loading\u{2026}", "Loading\u{2026}", "Loading\u{2026}"])
+        XCTAssertEqual(LabHeatWords.names([.clicks, .pointer]), "Clicks and pointer")
+        XCTAssertEqual(LabHeatmapRules.exportName(take: "Take 1", device: "Lab-01", modes: [.clicks, .gaze]), "Take 1 Lab-01 Clicks and gaze (Experimental) heatmap.png")
+        XCTAssertEqual(LabHeatmapRules.caption(take: "Take 1", device: "Lab-01", modes: [.clicks, .pointer]), "Take 1 \u{00B7} Lab-01 \u{00B7} Clicks and pointer heatmap")
+        XCTAssertEqual(LabGeometryRules.keptInside(CGPoint(x: -5, y: 900), size: CGSize(width: 100, height: 50), in: CGSize(width: 800, height: 600)), CGPoint(x: 0, y: 550))
+    }
+
+    func testMapsAreSwitchedInAnyMixAndNoneComesOnByItself() async throws {
+        let model = try await player(events: [(100, .move(x: 0.1, y: 0.1)), (300, .click(x: 0.25, y: 0.5))])
+        XCTAssertTrue(model.heatOn.isEmpty)
+        model.switchHeat(.pointer, on: true)
+        model.switchHeat(.clicks, on: true)
+        XCTAssertEqual(model.heatModes, [.clicks, .pointer])
+        XCTAssertEqual(model.heatBadge, "Clicks and pointer so far")
+        XCTAssertTrue(model.heatLive)
+        model.switchHeat(.clicks, on: false)
+        XCTAssertEqual(model.heatSource, .pointer)
+        model.switchHeat(.pointer, on: false)
+        XCTAssertEqual(model.heatMode, .off)
+        XCTAssertFalse(model.canExportHeatmap)
+    }
+
+    func testANoteIsAddedAtItsTimeAndTakenOutAgain() async throws {
+        let model = try await player(events: [])
+        XCTAssertTrue(model.canAddNotes)
+        let added = await model.addNote("  Missed the button  ", atMs: 700)
+        XCTAssertTrue(added)
+        let item = try XCTUnwrap(model.items.first(where: \.isNote))
+        XCTAssertEqual(item.text, "Missed the button")
+        XCTAssertEqual(item.ms, 700)
+        XCTAssertTrue(model.mayDeleteNote(item))
+        let folder = model.takeURL.deletingLastPathComponent()
+        XCTAssertEqual(ScreenroomNotesFile.load(in: folder).map(\.timedFrom), ["Take 1"])
+        await model.deleteNote(item)
+        XCTAssertFalse(model.items.contains(where: \.isNote))
+        XCTAssertTrue(ScreenroomNotesFile.load(in: folder).isEmpty)
+    }
+
     func testATakeWithNoInputSaysWhy() async throws {
         let model = try await player(events: [], log: [LabEventRules.inputState("off", at: 0, device: "d1")])
         model.heatMode = .live

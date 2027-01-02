@@ -1660,6 +1660,7 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Mouth to ear for a laptop's voice, for its details (CR50). Nil before it has been listened to.
     func soundDelayMs(of tile: LabTile) -> Int? { router.monitor.delayMs(device: tile.id) }
+    func soundBufferMs(of tile: LabTile) -> Int? { router.monitor.bufferMs(device: tile.id) }
 
     /// The talk microphone made ready before the first press (CR50). The session window asks.
     func prepareTalk() {

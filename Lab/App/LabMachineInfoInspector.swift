@@ -44,8 +44,8 @@ struct LabInspector: View {
                 factSection(title: "Power and network", [
                     Fact("Battery", LabMachineInfoRules.batteryLine(percent: facts.batteryPercent, charging: info?.charging, onAC: info?.onAC)),
                     Fact(status?.network == nil ? "Wi-Fi" : "Wi-Fi signal", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
-                    Fact("Round trip", tile.roundTripMs.map { "\($0) ms" }, mono: true),
-                ] + (model.fleet.soundDelayMs(of: tile).map { [Fact("Sound delay", "about \($0) ms", mono: true)] } ?? []))
+                ] + soundFacts)
+                if tile.isConnected { quiet(LabSoundDelayRules.detailsNote) }
                 if let report = status?.network, model.hub.offers(.wifi, on: tile.id) {
                     section("Wi-Fi") {
                         LabWifiSection(machine: tile.label, report: report, blocked: model.hub.networkBlockReason(for: tile.id),
@@ -110,6 +110,14 @@ struct LabInspector: View {
                 model.hub.requestNetwork(.switchTo(picked.ssid), on: tile.id)
             })
         }
+    }
+
+    /// The delay in numbers (CR50), with the website's words.
+    private var soundFacts: [Fact] {
+        guard tile.isConnected else { return [] }
+        func words(_ ms: Int?) -> String { ms.map { "\($0) ms" } ?? "Not measured yet" }
+        return [Fact("Sound buffer", words(model.fleet.soundBufferMs(of: tile)), mono: true), Fact("Round trip", words(tile.roundTripMs), mono: true)]
+            + (model.fleet.soundDelayMs(of: tile).map { [Fact("Sound delay", "about \($0) ms", mono: true)] } ?? [])
     }
 
     // MARK: Update

@@ -221,9 +221,17 @@ struct LabCloudRecordingPage: View {
         take = number
         guard let loaded = await loader.load(view, take: number), take == number else { return }
         if loaded.partial { model.recordings.notice = "Some of the recording\u{2019}s details couldn\u{2019}t be loaded. Open it again to try once more." }
+        var take = loaded
+        take.fromWeb = recording.cloud?.device?.isEmpty == false
         let session = LabSessionSummary(folderName: copy.id, title: recording.title, createdAt: recording.started, deviceCount: loaded.contents.devices.count)
-        let made = LabPlayerModel(cloud: loaded, session: session)
+        let made = LabPlayerModel(cloud: take, session: session)
         made.search = query
+        if take.canEdit {
+            let client = store.client, id = copy.id, no = take.number
+            made.notesServer = LabNotesServer(owner: recording.mine,
+                                              add: { try await client.addNote(id, take: no, atMs: $0, text: $1, noteID: $2) },
+                                              remove: { try await client.deleteNote(id, noteID: $0) })
+        }
         player = made
     }
 }

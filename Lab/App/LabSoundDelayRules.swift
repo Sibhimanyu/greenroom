@@ -64,6 +64,7 @@ struct LabLiveQueue: Equatable {
 }
 
 enum LabSoundDelayRules {
+    static let detailsNote = "The buffer is measured while you listen. Bluetooth headphones add 100 to 300 ms of their own."
     static let bluetoothWords = "Your headphones are Bluetooth. They add a short delay that Lab can\u{2019}t remove."
 
     /// One line of numbers for the log: from the laptop's microphone to here, waiting here, and this Mac's output.

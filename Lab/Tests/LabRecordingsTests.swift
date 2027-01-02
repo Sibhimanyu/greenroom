@@ -208,6 +208,21 @@ final class LabRecordingsClientTests: XCTestCase {
         XCTAssertEqual(body?["baseRev"] as? Int, 3)
     }
 
+    /// LW12: a note is added at its time and taken out by its id; who added which is read from the file.
+    func testNotesOfAFinishedRecording() async throws {
+        let id = UUID()
+        let t = FakeTransport { _, _ in (200, [:], Data(#"{"note":{"id":"A","text":"hi","addedBy":"me"}}"#.utf8)) }
+        let line = try await client(t).addNote("s1", take: 2, atMs: 1500, text: "hi", noteID: id)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: line) as? [String: Any])?["addedBy"] as? String, "me")
+        try await client(t).deleteNote("s1", noteID: id)
+        XCTAssertEqual(t.requests.map { $0.httpMethod! }, ["POST", "DELETE"])
+        XCTAssertEqual(t.requests.map { $0.url!.path }, ["/api/lab/sessions/s1/notes", "/api/lab/sessions/s1/notes/" + id.uuidString.lowercased()])
+        let body = try JSONSerialization.jsonObject(with: t.requests[0].httpBody!) as? [String: Any]
+        XCTAssertEqual(body?["take"] as? Int, 2)
+        XCTAssertEqual(body?["atMs"] as? Int, 1500)
+        XCTAssertEqual(LabCloudTakeRules.addedBy(Data("{\"id\":\"\(id.uuidString)\",\"addedBy\":\"me\"}\n{\"id\":\"\(UUID().uuidString)\"}\n".utf8)), [id: "me"])
+    }
+
     func testTooManyAtOnceIsWaitedOutAndARefusalKeepsItsWords() async throws {
         let t = FakeTransport { _, n in n < 3 ? (429, [:], Data()) : (200, [:], Data("x".utf8)) }
         let data = try await client(t).data(at: "/api/lab/sessions/s1/preview/file?t=made-up")

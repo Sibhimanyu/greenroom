@@ -54,9 +54,6 @@ struct LabWatchView: View {
         }
         .background(LabColor.surface)
         .background(LabKeyCatcher(handle: handle))
-        // The map is drawn while its tab is the one shown.
-        .onAppear { player.showHeat(tab == .heatmap) }
-        .onChange(of: tab) { _, new in player.showHeat(new == .heatmap) }
         .sheet(isPresented: Binding(get: { player.clipError != nil }, set: { if !$0 { player.clipError = nil } })) {
             LabMessageDialog(title: "Clip", message: player.clipError ?? "") { player.clipError = nil }
         }
@@ -92,9 +89,7 @@ struct LabWatchView: View {
     // MARK: Picture
 
     private var stage: some View {
-        picture.padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(LabColor.stageDark, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+        picture.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var picture: some View {
@@ -102,13 +97,15 @@ struct LabWatchView: View {
             let fit = LabGeometryRules.fit(aspect: player.screenAspect, in: proxy.size)
             ZStack(alignment: .topLeading) {
                 if let message = player.message {
-                    Text(message).foregroundStyle(LabColor.onAct.opacity(0.85)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text(message).foregroundStyle(LabColor.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     Group {
                         if let still = player.stillImage { Image(decorative: still, scale: 1).resizable().aspectRatio(contentMode: .fill) }
                         else { LabPlayerLayer(player: player.player) }
                     }
-                    .frame(width: fit.width, height: fit.height).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).offset(x: fit.minX, y: fit.minY)
+                    .frame(width: fit.width, height: fit.height).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LabColor.quietDeep, lineWidth: 1) }
+                    .offset(x: fit.minX, y: fit.minY)
                     if screenShown, let words = LabPlayerRules.screenStartsNote(currentMs: player.currentMs, screenStartMs: player.screenStartMs) {
                         Text(words)
                             .labPill()
@@ -116,17 +113,24 @@ struct LabWatchView: View {
                             .allowsHitTesting(false)
                     }
                     if !screenShown, player.cameraHidden {
-                        Text("Screen and camera are hidden. The sound still plays.").font(.lab(.small)).foregroundStyle(LabColor.onAct.opacity(0.85))
+                        Text("Screen and camera are hidden. The sound still plays.").font(.lab(.small)).foregroundStyle(LabColor.muted)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     if screenShown, player.heatMode != .off {
                         LabPlayerHeatLayer(player: player)
-                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                            .frame(width: fit.width, height: fit.height)
+                            // The camera stays on top of the map.
+                            .mask { LabHole(hole: player.cameraHidden ? nil : player.cameraBox).fill(style: FillStyle(eoFill: true)) }
+                            .offset(x: fit.minX, y: fit.minY)
                     }
                     LabMarksOverlay(marks: screenShown ? player.marks : [], aspect: player.screenAspect)
                         .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY).allowsHitTesting(false)
                     if screenShown, player.showObserverPointer, !player.observerPointer.isEmpty {
                         LabObserverPointerOverlay(track: player.observerPointer, offs: player.pointerOffs, ms: { player.playheadMs }, playing: player.isPlaying)
+                            .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
+                    }
+                    if screenShown, !player.cameraHidden, let box = player.cameraBox {
+                        LabCameraHandle(box: box, frame: fit.size) { player.moveCamera(to: $0) }
                             .frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
                     }
                     if screenShown, player.heatMode != .off {
@@ -169,6 +173,7 @@ struct LabWatchView: View {
             Spacer(minLength: 8)
             speedMenu
             soundMenu(compact)
+            cameraButton(compact)
             showMenu(compact)
             clipButton(compact)
             Button(action: toggleBig) { Image(systemName: big.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").labIcon(13, .semibold) }
@@ -179,6 +184,18 @@ struct LabWatchView: View {
                     .buttonStyle(.labPill(.white, .small, round: true))
                     .help(panel ? "Hide the side panel" : "Show the side panel").accessibilityLabel(panel ? "Hide the side panel" : "Show the side panel")
             }
+        }
+    }
+
+    /// Only for a recording with a camera video.
+    @ViewBuilder private func cameraButton(_ compact: Bool) -> some View {
+        if device?.cameraFile != nil {
+            let words = player.cameraHidden ? "Show camera" : "Hide camera"
+            Button { player.setCameraHidden(!player.cameraHidden) } label: {
+                if compact { Image(systemName: player.cameraHidden ? "video.slash" : "video").labIcon(13, .semibold) } else { Text(words) }
+            }
+            .buttonStyle(.labPill(.white, .small, round: compact))
+            .help(words).accessibilityLabel(words)
         }
     }
 
@@ -227,21 +244,16 @@ struct LabWatchView: View {
 
     /// What the picture is made of. Turning one off leaves the files alone.
     private func showMenu(_ compact: Bool) -> some View {
-        let hidden = !screenShown || player.cameraHidden
+        let hidden = !screenShown
         return chipMenu(compact ? nil : hidden ? "Show (some off)" : "Show", hidden ? "eye.slash" : "eye", help: "What the picture shows") {
             var layers: [LabMenuRow] = []
             if player.deviceChoices.count > 1 {
                 layers.append(.toggle("Screen", isOn: screenShown) { player.setScreenHidden(!$0) })
             }
-            let noCamera = device?.cameraFile == nil
-            var camera = LabMenuRow.toggle(noCamera ? "Camera (not recorded)" : "Camera", id: "camera", isOn: !player.cameraHidden) {
-                player.setCameraHidden(!$0)
-            }
-            camera.off = noCamera
             var pointer = LabMenuRow.toggle(player.observerPointer.isEmpty ? "Your pointer (not used)" : "Your pointer", id: "pointer",
                                             isOn: player.showObserverPointer) { player.showObserverPointer = $0 }
             pointer.off = player.observerPointer.isEmpty
-            layers += [camera, pointer]
+            layers += [pointer]
             return LabMenuRules.groups([layers, [.note("A hidden screen or camera is also left out of the zip.")]])
         }
         .overlay(alignment: .bottomTrailing) {
@@ -301,13 +313,84 @@ struct LabMarksOverlay: NSViewRepresentable {
     }
 }
 
-/// The player's map: it follows the playhead in Live.
+/// The player's maps: they follow the playhead in Live. Several lie one over another, each in its own colour (LW12).
 struct LabPlayerHeatLayer: View {
     @ObservedObject var player: LabPlayerModel
 
     var body: some View {
-        LabHeatLayerView(mode: player.heatSource, points: player.heatPoints(player.heatSource),
-                         clicks: player.heatSource == .pointer ? player.heatClicks() : [], aspect: Double(player.screenAspect))
+        let modes = player.heatModes
+        if modes.count == 1, let mode = modes.first {
+            LabHeatLayerView(mode: mode, points: player.heatPoints(mode), clicks: mode == .pointer ? player.heatClicks() : [],
+                             aspect: Double(player.screenAspect))
+        } else {
+            ZStack(alignment: .bottomLeading) {
+                ForEach(modes) { mode in
+                    let grid = LabHeatmapRules.grid(points: player.heatPoints(mode), aspect: Double(player.screenAspect), sigma: LabHeatmapRules.sigma(mode))
+                    if !grid.isEmpty, let image = LabHeatmapRender.heatImage(LabHeatmapRules.upsample(grid, by: 6), tint: LabHeatShow.tint(mode)) {
+                        Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                    }
+                }
+                HStack(spacing: 12) {
+                    ForEach(modes) { mode in
+                        HStack(spacing: 5) {
+                            Circle().fill(LabHeatShow.tint(mode).color).frame(width: 9, height: 9)
+                            Text(mode.title).font(.lab(.caption, .semibold))
+                        }
+                    }
+                }
+                .labPill().padding(10)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Everything but the camera's box (0 to 1), to mask with.
+struct LabHole: Shape {
+    let hole: CGRect?
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        if let hole {
+            path.addRect(CGRect(x: rect.width * hole.minX, y: rect.height * hole.minY, width: rect.width * hole.width, height: rect.height * hole.height))
+        }
+        return path
+    }
+}
+
+/// The camera is part of the picture; this is the hand that drags it. `box` and `move`'s place are 0 to 1 of the picture.
+struct LabCameraHandle: View {
+    let box: CGRect
+    let frame: CGSize
+    let move: (CGPoint) -> Void
+    @State private var drag = CGSize.zero
+    @State private var hovering = false
+
+    var body: some View {
+        let size = CGSize(width: box.width * frame.width, height: box.height * frame.height)
+        let at = LabGeometryRules.keptInside(CGPoint(x: box.minX * frame.width + drag.width, y: box.minY * frame.height + drag.height), size: size, in: frame)
+        Color.clear.contentShape(Rectangle())
+            .overlay {
+                if hovering || drag != .zero {
+                    Rectangle().strokeBorder(LabColor.surface, lineWidth: 2).shadow(color: LabColor.black.opacity(0.5), radius: 2)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .onHover { hovering = $0 }
+            .gesture(DragGesture(minimumDistance: 2)
+                .onChanged { drag = $0.translation }
+                .onEnded { value in
+                    drag = .zero
+                    move(CGPoint(x: box.minX + value.translation.width / max(1, frame.width), y: box.minY + value.translation.height / max(1, frame.height)))
+                })
+            .offset(x: at.x, y: at.y)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+            .help("Drag to move the camera")
+            .accessibilityElement()
+            .accessibilityLabel("Camera")
+            .accessibilityAction(named: "Move to the top left") { move(CGPoint(x: 0.01, y: 0.01)) }
+            .accessibilityAction(named: "Move to the top right") { move(CGPoint(x: 1, y: 0.01)) }
+            .accessibilityAction(named: "Move to the bottom left") { move(CGPoint(x: 0.01, y: 1)) }
+            .accessibilityAction(named: "Move to the bottom right") { move(CGPoint(x: 1, y: 1)) }
     }
 }
 

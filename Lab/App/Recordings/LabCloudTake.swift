@@ -35,6 +35,8 @@ struct LabWebView: Decodable, Equatable {
     var takes: [Take]
     var notes: Ref?
     var canEdit: Bool?
+    /// The marker of the notes this person added (LW12).
+    var you: String?
 }
 
 /// `GET /api/lab/sessions/<id>/heat`: [ms, x, y] clicks and [ms, x, y, weight] pointer samples.
@@ -66,6 +68,8 @@ struct LabCloudTake {
     var events: [LabEvent] = []
     var notes: [ScreenroomNote] = []
     var marks: [UUID: LabNoteMark] = [:]
+    /// Who added each note on the recording's page, as a marker.
+    var addedBy: [UUID: String] = [:]
     var transcript: LabTranscript?
     var sections: [String: [LabSectionSpan]] = [:]
     var heat: [String: LabWebHeat] = [:]
@@ -78,6 +82,9 @@ struct LabCloudTake {
     var stream: LabStreamLoader
     /// Some of the details did not come.
     var partial = false
+    /// Recorded on a laptop in a session, not from a Mac.
+    var fromWeb = false
+    var you: String?
 }
 
 enum LabCloudTakeRules {
@@ -133,6 +140,15 @@ enum LabCloudTakeRules {
         return (notes.sorted { $0.atMs < $1.atMs }, marks)
     }
 
+    static func addedBy(_ data: Data) -> [UUID: String] {
+        struct Line: Decodable { var id: UUID; var addedBy: String? }
+        var out: [UUID: String] = [:]
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            if let l = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)), let mark = l.addedBy { out[l.id] = mark }
+        }
+        return out
+    }
+
     /// With one machine in the take, whatever id its events carry is its own.
     static func deviceID(_ events: [LabEvent]) -> String? {
         let ids = events.compactMap(\.device)
@@ -168,8 +184,10 @@ struct LabCloudTakeLoader {
             catch { out.partial = true; return nil }
         }
         if let data = await read(t.log) { out.events = LabEventRules.sorted(LabEventRules.decodeList(data) ?? LabEventRules.parseLines(data)) }
+        out.you = view.you
         if let data = await read(view.notes) {
             (out.notes, out.marks) = LabCloudTakeRules.notes(data, take: "Take \(t.no)", takeCount: view.takes.count)
+            out.addedBy = LabCloudTakeRules.addedBy(data)
         }
         if let data = await read(t.transcript) { out.transcript = LabTranscript.decode(data) }
         for (i, d) in t.devices.enumerated() {

@@ -27,6 +27,7 @@ final class LabMonitorMix {
     /// Since the last line in the log.
     private var counts: [String: (skipped: Int, trimmed: Int, dropped: Int, said: TimeInterval)] = [:]
     private var delays: [String: Int] = [:]
+    private var buffers: [String: Int] = [:]
     /// This Mac's output delay, asked again with each line in the log. Tests give their own.
     var outputLatency: () -> Double? = { LabSoundOutput.latencyMs() }
     /// When each player last finished a buffer: a full queue that has not moved for a while is a stalled player, not lag.
@@ -90,6 +91,7 @@ final class LabMonitorMix {
         let act = queue.arrive(queuedMs: queuedMs, blockMs: Double(samples.count) / 48, silent: silent,
                                drySince: lastDrained[device].map { now - $0 } ?? 0, now: now)
         queues[device] = queue
+        buffers[device] = Int(queuedMs.rounded())
         var count = counts[device] ?? (0, 0, 0, now)
         var play = true
         switch act {
@@ -134,6 +136,12 @@ final class LabMonitorMix {
         lock.lock(); scheduled += 1; lock.unlock()
         tally.add("buffers")
         if !player.isPlaying { player.play() }
+    }
+
+    /// What waits to be played of a laptop's voice, as last measured.
+    func bufferMs(device: String) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        return buffers[device]
     }
 
     /// Mouth to ear for a laptop's voice, as last measured.

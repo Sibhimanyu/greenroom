@@ -83,7 +83,6 @@
           const to = U.dateField("To", Math.max(...starts));
           const from = U.dateField("From", Math.min(...starts), { onChange: (t) => { if (to.value() < t) to.set(t); } });
           const hours = U.hoursField("Hours each day", L.minutes(q2.rows[0].starts), L.minutes(q2.rows[0].ends));
-          const forever = U.check("lb-line switch", false, "No end date", el("span", null, "No end date"));
           const msg = el("p", { class: "msg", role: "alert" });
           const go = U.btn("Approve these dates", "primary", async () => {
             const ids = boxes.filter((b) => b.input.checked).map((b) => b.id);
@@ -96,15 +95,10 @@
             if (said === "nothing") { go.disabled = false; msg.textContent = "Nothing was booked: that time is taken."; return; }
             if (said) { go.disabled = false; msg.textContent = said; return; }
             close();
-            // "No end date" is about the person's access, a second change.
-            if (forever.input.checked) {
-              const r = await call("/people/" + U.enc(q2.email), "PATCH", { until: 0 });
-              Sh.toast(r.status === 200 ? "Access has no end date." : "The dates are approved, but the end date of their access did not change. Set it under People.", r.status !== 200);
-            }
           });
           body.append(el("p", { class: "lb-muted" }, (q2.name || q2.email) + " gets an email with the new dates."),
             laps.length > 1 ? el("fieldset", null, el("legend", { class: "label" }, "Laptops"), ...boxes.map((b) => b.node)) : null,
-            el("div", { class: "lb-when two" }, from.node, to.node), hours.node, forever.node, msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
+            el("div", { class: "lb-when two" }, from.node, to.node), hours.node, msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
         }, opener);
       }
 
@@ -137,12 +131,43 @@
       function draw() {
         setCount(list.length);
         out.replaceChildren(el("div", { class: "lb-narrow mid2" },
-          U.head("Requests", list.length ? list.length + " waiting. Access ends by itself on the last day." : ""), notice,
+          U.head("Requests", list.length ? list.length + " waiting. Approving gives the laptops in those hours only." : ""), notice,
           list.length ? el("ul", { class: "lb-rows gap" }, ...list.map(card)) : U.empty("check", "Nothing is waiting", "New requests show here, and you get an email.")));
       }
       U.onReturn(again);
     }
 
+    // ---- one booking, from the calendar or from People
+    // An approved booking that has not started can be cancelled; one that is running is freed up instead.
+    function cancelBooking(b, lapName, opener, run) {
+      U.confirm({
+        title: "Cancel this booking?", words: L.cancelWords(b, lapName, ctx.me.email), yes: "Cancel booking", opener,
+        run: async () => {
+          const r = await U.call(ctx.me, base + "/requests/" + U.enc(b.request), "DELETE", { booking: b.booking });
+          if (r.status === 409 && r.body.code === "running") { run(); setTimeout(() => freeInstead(b, lapName, opener, run), 0); return ""; }
+          if (r.status === 404) Sh.toast("That booking had already ended, or was declined or cancelled.");
+          else if (r.status !== 200) return U.why(r, "Couldn’t cancel it.");
+          else Sh.toast("Booking cancelled." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
+          run(); return "";
+        },
+      });
+    }
+    // It started before the press reached the server.
+    function freeInstead(b, lapName, opener, run) {
+      freeUp(b, lapName, opener, run, "Free up " + lapName + " instead?", "That booking is running now, so it cannot be cancelled. Freeing up the laptop ends it now.");
+    }
+    function freeUp(b, lapName, opener, run, title, words) {
+      U.confirm({
+        title, words, yes: "Free up", opener,
+        run: async () => {
+          const r = await U.call(ctx.me, base + "/laptops/" + U.enc(b.laptop) + "/free", "POST", {});
+          if (r.status === 409) Sh.toast("Nobody is using it now.");
+          else if (r.status !== 200) return U.why(r, "Couldn’t free it up.");
+          else Sh.toast(lapName + " is free." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
+          run(); return "";
+        },
+      });
+    }
     // ---- the week (screen 5)
     function calendar() {
       let from = L.weekStart(Date.now()), laptops = [], bookings = [], shown = 0;
@@ -165,37 +190,10 @@
         done: (first) => { if (first && (first < from || first >= L.addDays(from, 7))) from = L.weekStart(first); run(); },
         reload: run,
       });
-      // An approved booking that has not started can be cancelled; one that is running is freed up instead.
-      function cancelBooking(b, lapName, opener) {
-        U.confirm({
-          title: "Cancel this booking?", words: L.cancelWords(b, lapName, ctx.me.email), yes: "Cancel booking", opener,
-          run: async () => {
-            const r = await U.call(ctx.me, base + "/requests/" + U.enc(b.request), "DELETE", { booking: b.booking });
-            if (r.status === 409 && r.body.code === "running") { run(); setTimeout(() => freeInstead(b, lapName, opener), 0); return ""; }
-            if (r.status === 404) Sh.toast("That booking had already ended, or was declined or cancelled.");
-            else if (r.status !== 200) return U.why(r, "Couldn’t cancel it.");
-            else Sh.toast("Booking cancelled." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
-            run(); return "";
-          },
-        });
-      }
-      // It started before the press reached the server.
-      function freeInstead(b, lapName, opener) {
-        U.confirm({
-          title: "Free up " + lapName + " instead?", words: "That booking is running now, so it cannot be cancelled. Freeing up the laptop ends it now.", yes: "Free up", opener,
-          run: async () => {
-            const r = await U.call(ctx.me, base + "/laptops/" + U.enc(b.laptop) + "/free", "POST", {});
-            if (r.status === 409) Sh.toast("Nobody is using it now.");
-            else if (r.status !== 200) return U.why(r, "Couldn’t free it up.");
-            else Sh.toast(lapName + " is free." + window.LabPeople.sent(r.body.mail), r.body.mail === "not_sent");
-            run(); return "";
-          },
-        });
-      }
       function detail(b, lapName, opener) {
         U.dialog(b.name || b.email, (body, close) => {
           const upcoming = L.canCancel(b, Date.now());
-          const cancel = upcoming ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener); }) : null;
+          const cancel = upcoming ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener, run); }) : null;
           const move = upcoming && b.whole ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
           const give = upcoming && b.whole ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
           body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
@@ -309,6 +307,12 @@
         if (a.status !== 200) return a;
         list = a.body.people || []; laps = b.status === 200 ? b.body.laptops || [] : []; draw(); return true;
       });
+      // A host's actions are those of their booking (LA9).
+      const booking = window.LabSchedule.create({
+        me: ctx.me, call, tz, laptops: () => laps,
+        nameOf: (email) => (list.find((m) => m.email === email) || {}).name || "",
+        shownWeek: () => L.weekStart(Date.now()), done: () => run(), reload: run,
+      });
       const path = (p) => "/people/" + U.enc(p.email);
       // One change to one person. Resolves "" when it is done (or the person is gone), else what to say.
       async function change(p, data, done) {
@@ -322,34 +326,11 @@
       }
       const press = (label, p, run2, cls) => U.btn(label, cls || "white small", run2, { "aria-label": label + ": " + L.person(p) });
 
-      function addPerson(opener) {
-        U.dialog("Add person", (body, close) => {
-          const adder = window.LabPeople.adder({ me: ctx.me, place, owner, added: (p, mail, words) => { close(); Sh.toast(words, mail === "not_sent"); run(); } });
-          body.append(adder.form, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close)));
+      function addAdmin(opener) {
+        U.dialog("Add admin", (body, close) => {
+          const adder = window.LabPeople.adder({ me: ctx.me, place, added: (p, mail, words) => { close(); Sh.toast(words, mail === "not_sent"); run(); } });
+          body.append(el("p", { class: "lb-muted" }, "An admin can manage the lab’s laptops, people and bookings. They have to accept."), adder.form, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close)));
           setTimeout(() => adder.field.focus(), 0);
-        }, opener);
-      }
-      function changeAccess(p, opener) {
-        U.dialog("Change access", (body, close) => {
-          const all = U.check("lb-line", !(p.laptops || []).length, "All laptops", el("span", null, "All laptops"));
-          const boxes = laps.map((l) => ({ id: l.laptop, ...U.check("lb-line in", !(p.laptops || []).length || p.laptops.includes(l.laptop), l.name, el("span", null, l.name)) }));
-          const each = el("fieldset", null, el("legend", { class: "sr" }, "Laptops"), ...boxes.map((b) => b.node));
-          const forever = U.check("lb-line switch", !p.until, "No end date", el("span", null, "No end date"));
-          const last = U.dateField("Last day", p.until > Date.now() ? p.until : L.addDays(Date.now(), 14));
-          const sync = () => { each.hidden = all.input.checked; last.node.hidden = forever.input.checked; };
-          all.input.addEventListener("change", sync); forever.input.addEventListener("change", sync); sync();
-          const msg = el("p", { class: "msg", role: "alert" });
-          const go = U.btn("Save", "primary", async () => {
-            const ids = all.input.checked ? [] : boxes.filter((b) => b.input.checked).map((b) => b.id);
-            msg.className = "msg err";
-            if (!all.input.checked && !ids.length) { msg.textContent = "Choose at least one laptop."; return; }
-            go.disabled = true; msg.textContent = "";
-            // The last day counts to its end.
-            const said = await change(p, { laptops: ids, until: forever.input.checked ? 0 : L.addDays(last.value(), 1) - 60000 }, "Access changed.");
-            if (!said) return close();
-            go.disabled = false; msg.textContent = said;
-          });
-          body.append(el("p", { class: "lb-muted" }, L.person(p) + ". Bookings that no longer fit are cancelled."), all.node, each, forever.node, last.node, msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
         }, opener);
       }
       function handOver(opener) {
@@ -375,30 +356,51 @@
         }, opener);
       }
 
-      function row(p) {
-        const names = Object.fromEntries(laps.map((l) => [l.laptop, l.name]));
-        const me = p.email === ctx.me.email;
-        const acts = [];
+      const offeredTag = (p) => (p.offered === "owner" ? "Asked to be owner" : p.offered === "admin" ? "Asked to be admin" : "");
+      // The owner's: taking an offer back.
+      const takeBack = (p) => press("Take back the offer", p, async (b) => { b.disabled = true; const x = await change(p, { role: p.role === "admin" ? "admin" : "host" }, "The offer was taken back."); if (x) { b.disabled = false; Sh.toast(x, true); } });
+      const remove = (p) => press("Remove", p, (b) => U.confirm({
+        title: "Remove this person?", words: L.person(p) + " loses access at once, also in a running session. Their bookings are cancelled.", yes: "Remove", opener: b,
+        run: async () => {
+          const r = await call(path(p), "DELETE");
+          if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t remove them.");
+          Sh.toast(r.status === 404 ? "Someone already removed them." : L.person(p) + " was removed."); run(); return "";
+        },
+      }), "white small danger");
+      const item = (p, tags, line, acts) => el("li", { class: "lb-row lb-person" }, U.avatar(p.name, p.email), U.named(L.person(p), p.name ? p.email : ""), el("div", { class: "st" }, ...tags),
+        el("p", { class: "lb-sub line" }, line), el("div", { class: "acts" }, ...acts));
+
+      // The owner, the admins, and who is asked to be one.
+      function memberRow(p) {
+        const me = p.email === ctx.me.email, acts = [];
         if (p.role === "owner") { if (owner) acts.push(press("Hand over ownership", p, (b) => handOver(b))); }
-        else {
-          const special = p.role === "admin" || p.offered;
-          if (p.offered) {
-            if (owner) acts.push(press("Take back the offer", p, async (b) => { b.disabled = true; const x = await change(p, { role: p.role === "admin" ? "admin" : "host" }, "The offer was taken back."); if (x) { b.disabled = false; Sh.toast(x, true); } }));
-          } else if (owner && p.role === "host") acts.push(press("Make admin", p, async (b) => { b.disabled = true; const x = await change(p, { role: "admin" }, L.person(p) + " was asked to be an admin."); if (x) { b.disabled = false; Sh.toast(x, true); } }));
-          if (owner && p.role === "admin" && !me) acts.push(press("Make host", p, (b) => U.confirm({ title: "Make " + L.person(p) + " a host?", words: "They can no longer manage the lab.", yes: "Make host", opener: b, run: () => change(p, { role: "host" }, L.person(p) + " is now a host.") })));
-          if (p.role === "host") acts.push(press("Change access", p, (b) => changeAccess(p, b)));
-          if (!me && (owner || !special)) acts.push(press("Remove", p, (b) => U.confirm({
-            title: "Remove this person?", words: L.person(p) + " loses access at once, also in a running session. Their bookings are cancelled.", yes: "Remove", opener: b,
-            run: async () => {
-              const r = await call(path(p), "DELETE");
-              if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t remove them.");
-              Sh.toast(r.status === 404 ? "Someone already removed them." : L.person(p) + " was removed."); run(); return "";
-            },
-          }), "white small danger"));
+        else if (owner) {
+          if (p.offered) acts.push(takeBack(p));
+          if (p.role === "admin" && !me) acts.push(press("Remove as admin", p, (b) => U.confirm({ title: "Remove " + L.person(p) + " as admin?", words: "They can no longer manage the lab. Bookings they hold stay.", yes: "Remove as admin", opener: b, run: () => change(p, { role: "host" }, L.person(p) + " is not an admin any more.") })));
+          if (!me) acts.push(remove(p));
         }
-        const offered = p.offered === "owner" ? "Asked to be owner" : p.offered === "admin" ? "Asked to be admin" : "";
-        return el("li", { class: "lb-row lb-person" }, U.avatar(p.name, p.email), U.named(L.person(p), p.name ? p.email : ""), el("div", { class: "st" }, U.tag(L.ROLE[p.role] || "No access"), offered ? U.tag(offered, "a", "amber") : null),
-          el("p", { class: "lb-sub line" }, L.access(p, names, Date.now())), el("div", { class: "acts" }, ...acts));
+        const offered = offeredTag(p);
+        return item(p, [p.role ? U.tag(L.ROLE[p.role]) : null, offered ? U.tag(offered, "a", "amber") : null], L.adminLine(p), acts);
+      }
+      function hostRow(p) {
+        const n = p.next, names = Object.fromEntries(laps.map((l) => [l.laptop, l.name]));
+        const acts = [];
+        if (n) {
+          const b = Object.assign({}, n, { email: p.email, name: p.name }), lapName = names[n.laptop] || "a laptop";
+          if (n.running) acts.push(press("Free up", p, (x) => freeUp(b, lapName, x, run, "Free up " + lapName + "?", L.person(p) + " loses the laptop now. A recording that is running is finished first.")));
+          else acts.push(press("Change", p, (x) => booking.change(b, x)), press("Give", p, (x) => booking.give(b, x)), press("Cancel booking", p, (x) => cancelBooking(b, lapName, x, run)));
+        }
+        if (owner && p.offered) acts.push(takeBack(p));
+        if (p.email !== ctx.me.email && (owner || !p.offered)) acts.push(remove(p));
+        const offered = offeredTag(p);
+        return item(p, [U.tag(L.ROLE.host), offered ? U.tag(offered, "a", "amber") : null], L.hostLine(p, names, Date.now()), acts);
+      }
+      function hosts() {
+        const rows = list.filter((p) => p.role === "host");
+        const head = el("div", { class: "lb-head lb-hosts" }, el("h2", null, "Hosts"), el("span", { class: "lb-muted" }, "Everybody with a booking that has not ended"));
+        if (rows.length) return [head, el("ul", { class: "lb-rows" }, ...rows.map(hostRow))];
+        const next = laps.length ? U.btn("Schedule for somebody", "primary", (b) => booking.schedule(b)) : U.link("Add a laptop", href("laptops") + "&add=1", "soft");
+        return [head, U.empty("clock", "No hosts", laps.length ? "A booking makes somebody a host. Schedule a time for them, or they ask for one." : "A booking makes somebody a host. Add a laptop first, then schedule a time.", next)];
       }
       function labSettings() {
         const rename = U.btn("Rename lab", "soft small", (b) => U.ask({
@@ -430,10 +432,10 @@
         return el("section", { class: "lb-owner", "aria-label": "This lab" }, el("h3", null, "This lab"), el("div", { class: "lb-actions" }, rename, del));
       }
       function draw() {
-        const add = U.btn("", "primary", addPerson);
-        add.append(U.icon("people"), "Add person");
+        const add = owner ? U.btn("", "primary", addAdmin) : null;
+        if (add) add.append(U.icon("people"), "Add admin");
         out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "People"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), add),
-          el("ul", { class: "lb-rows" }, ...list.map(row)), owner ? labSettings() : null));
+          el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts(), owner ? labSettings() : null));
       }
       U.onReturn(run);
     }

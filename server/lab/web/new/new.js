@@ -1,8 +1,8 @@
-// /new/ creating a lab in three steps: name it, add a laptop, add people (screens 2a to 2d). ?place= keeps the lab between steps.
+// /new/ creating a lab in three steps: name it, add a laptop, add people (screens 2a to 2d). The third adds admins and can be skipped. ?place= keeps the lab between steps.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, Sh = window.GreenroomShell, U = window.LabUI, L = window.LabRules, el = S.el;
-  const STEPS = ["Name it", "Add a laptop", "Add people"];
+  const STEPS = ["Name it", "Add a laptop", "Add admins"];
 
   async function start() {
     const ctx = await Sh.boot({ page: "new", title: "Create a lab", nav: "", lab: () => "" });
@@ -57,15 +57,19 @@
 
     async function people() {
       const list = el("ul", { class: "lb-rows" });
-      const adder = window.LabPeople.adder({ me: ctx.me, place: lab.place, owner: true, added: (p, mail, words) => { Sh.toast(words, mail === "not_sent"); load(); adder.field.focus(); } });
-      show(2, "people", el("div", null, el("div", { class: "lb-mid-head" }, el("h1", null, "Add people"), el("p", { class: "lb-muted" }, "Admins manage the lab. Hosts run sessions on its laptops.")),
-        el("div", { class: "lb-narrow mid" }, adder.form, list,
-          el("div", { class: "lb-foot" }, U.btn("Back", "ghost", laptop), U.link("Done", "/admin/?place=" + U.enc(lab.place) + "&tab=laptops", "primary")))));
+      const done = U.link("Skip", "/admin/?place=" + U.enc(lab.place) + "&tab=laptops", "primary");
+      const adder = window.LabPeople.adder({ me: ctx.me, place: lab.place, added: (p, mail, words) => { Sh.toast(words, mail === "not_sent"); load(); adder.field.focus(); } });
+      show(2, "people", el("div", null, el("div", { class: "lb-mid-head" }, el("h1", null, "Add admins"),
+        el("p", { class: "lb-muted" }, "An admin can manage the lab’s laptops, people and bookings, and use any free laptop."),
+        el("p", { class: "lb-muted" }, "People who want to use the laptops ask for a time, or an admin schedules one for them.")),
+        el("div", { class: "lb-narrow mid" }, adder.form, list, el("div", { class: "lb-foot" }, U.btn("Back", "ghost", laptop), done))));
       async function load() {
         const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/people");
         if (r.status !== 200) return list.replaceChildren(el("li", null, U.notice(U.why(r, "Couldn’t load the people."), true)));
-        list.replaceChildren(...(r.body.people || []).filter((p) => p.role !== "owner").map((p) => el("li", { class: "lb-row lb-person short" }, U.avatar(p.name, p.email), U.named(L.person(p), p.email),
-          U.tag(p.offered === "admin" ? "Asked to be admin" : L.ROLE[p.role] || "Host"),
+        const admins = (r.body.people || []).filter((p) => p.role === "admin" || p.offered === "admin");
+        done.textContent = admins.length ? "Done" : "Skip";
+        list.replaceChildren(...admins.map((p) => el("li", { class: "lb-row lb-person short" }, U.avatar(p.name, p.email), U.named(L.person(p), p.name ? p.email : ""),
+          U.tag(p.offered === "admin" ? "Asked to be admin" : "Admin"),
           U.btn("Remove", "white small", (b) => U.confirm({
             title: "Remove this person?", words: L.person(p) + " loses access at once.", yes: "Remove", opener: b,
             run: async () => {

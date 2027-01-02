@@ -277,13 +277,14 @@
 
   // ---- people
   L.ROLE = { owner: "Owner", admin: "Admin", host: "Host" };
-  // names: laptop id -> name
-  L.access = (p, names, now) => {
-    if (p.role === "owner" || p.role === "admin") return "No end date";
-    if (p.active === false) return "Access ended";
-    const laps = (p.laptops || []).map((id) => names[id]).filter(Boolean);
-    const what = !(p.laptops || []).length ? "All laptops" : laps.length ? L.list(laps) : "No laptops";
-    return what + (p.until > 0 ? ", until " + L.day(p.until, now) : ", no end date");
+  L.adminLine = (p) => (p.offered === "admin" ? "Manages the lab once they accept." : "Manages the lab and can use any free laptop.");
+  // A host is their bookings (LA9): the laptops, and the one running or next with its end. names: laptop id -> name
+  L.hostLine = (p, names, now) => {
+    const laps = (p.laptops || []).map((id) => names[id]).filter(Boolean), n = p.next;
+    const today = (ms) => new Date(ms).toDateString() === new Date(now).toDateString();
+    const when = !n ? "" : n.running ? "Booked now, until " + (today(n.ends) ? "" : L.day(n.ends, now) + ", ") + L.time(n.ends)
+      : "Next: " + L.day(n.starts, now) + ", " + L.time(n.starts) + " to " + L.time(n.ends);
+    return [laps.length ? L.list(laps) : "", when].filter(Boolean).map((x) => x + ".").join(" ");
   };
   L.person = (p) => p.name || p.email;
   // M3: said before a laptop is removed (`name`) or the lab deleted, when finished recordings are still on it. '' for none.

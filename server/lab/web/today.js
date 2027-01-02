@@ -153,9 +153,19 @@
             const src = L.thumb(s);
             if (src) { const img = el("img", { alt: "", loading: "lazy", src }); img.addEventListener("error", () => img.remove()); th.append(img); }
             if (L.length(s)) th.append(el("em", null, L.length(s)));
-            return el("li", null, el("a", { href: "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, R.dayLabel(s.started, now)),
-              s.upload ? el("span", { class: "lb-sub" }, window.LabUpload.words(s.upload, { laptop: s.device || "", mine: s.mine !== false, owner: String((s.owner && s.owner.name) || "").split(/\s+/)[0], now }).title) : null));
+            return el("li", null, el("a", { href: "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, L.recLine(s, now)),
+              s.upload ? uploading(s, now) : null));
           })));
+    }
+    // Where its upload is, with the bar of Recordings' rows once a piece has arrived.
+    function uploading(s, now) {
+      const w = window.LabUpload.words(s.upload, { laptop: s.device || "", mine: s.mine !== false, owner: String((s.owner && s.owner.name) || "").split(/\s+/)[0], now });
+      let bar = null;
+      if (w.percent !== null) {
+        bar = el("span", { class: "lb-bar", role: "progressbar", "aria-label": "Uploaded", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(w.percent) }, el("i"));
+        bar.firstChild.style.width = w.percent + "%";
+      }
+      return el("span", { class: "lb-sub lb-recup" }, el("span", null, w.title), bar);
     }
     function leaveLink(lab) {
       return U.btn("Leave " + lab.name, "ghost small", (b) => U.confirm({

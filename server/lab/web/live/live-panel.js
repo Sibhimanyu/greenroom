@@ -132,7 +132,7 @@
       const dark = has("display.appearance") && !!info.appearance, night = has("display.night_shift") && info.night_shift !== undefined, bt = m.bluetooth !== undefined;
       const modes = has("power.mode") && Array.isArray(info.power_modes) ? POWER.filter(([v]) => info.power_modes.includes(v)) : [];
       const power = ["lock", "sleep", "restart"].filter((v) => has("power." + v));
-      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, has("apps.open_url"), has("apps.open")]);
+      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, info.os_version, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, has("apps.open_url"), has("apps.open")]);
       P.patch(node, key, () => {
         const sound = [
           vol ? slider("volume", "sound", "Volume", (v) => setVolume(v, false)) : null,
@@ -148,7 +148,7 @@
         const screen = [
           bright ? slider("brightness", "sun", "Brightness", (v) => { const c2 = live(); if (c2 && c2.levels) c2.levels = Object.assign({}, c2.levels, { brightness: v }); send({ type: "device.set_brightness", level: v }); }) : null,
           dark ? toggle("dark", "Dark mode", info.appearance === "dark", (on) => command("display.appearance", { mode: on ? "dark" : "light" })) : null,
-          night ? toggle("night", "Night Shift", !!info.night_shift, (on) => command("display.night_shift", { on })) : null,
+          night ? toggle("night", /windows/i.test(info.os_version || "") ? "Night light" : "Night Shift", !!info.night_shift, (on) => command("display.night_shift", { on })) : null,
         ];
         const links = [
           bt ? toggle("bluetooth", "Bluetooth", !!m.bluetooth, (on) => {

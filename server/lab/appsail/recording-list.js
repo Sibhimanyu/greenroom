@@ -15,6 +15,10 @@ const WAITING_MS = 30 * 24 * 3600 * 1000;   // a laptop that has not uploaded fo
 const WAITING_SESSIONS = 40;
 const UNSENT_SESSIONS = 200;
 const num = (v) => Number(v) || 0;
+const NOTE_CHARS = 2000;
+// What a search can find a recording's notes by: those written while it was recorded, from the session's log. Notes added or deleted on
+// the recording's page afterwards are only in WorkDrive, which a list never reads.
+const notesOf = (log, take, now) => { const text = F.takeNotes(log, take, (now - take.started) / 1000).map((n) => n.text).filter(Boolean).join(' ').slice(0, NOTE_CHARS); return text ? { notes: text } : {}; };
 
 // The take a package was made for, if that person owns it. The key of a Mac's own upload is not of this shape.
 async function takeOfPackage(live, req, pkg) {
@@ -22,7 +26,7 @@ async function takeOfPackage(live, req, pkg) {
   if (!m) return null;
   const s = await live.session(req, m[1]);
   const take = s && F.takeOf(s, m[2], Number(m[3]));
-  return take && take.owner && String(take.owner.user) === String(pkg.owner_id) ? { session: m[1], take } : null;
+  return take && take.owner && String(take.owner.user) === String(pkg.owner_id) ? { session: m[1], take, log: s } : null;
 }
 
 function makeRecordingList({ live = null, clock = Date.now } = {}) {
@@ -30,12 +34,12 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
   // The count, and, while there is no copy to play (so nothing else can say them), the sections themselves.
   const sectionsOf = (take, now, named) => { const parts = partsOf(take, now); return named ? { sections: parts.length, parts } : { sections: parts.length }; };
 
-  // {device, sections, parts?} of the laptop's recording behind a package, or {}.
-  async function about(req, pkg) {
+  // {device, sections, parts?, notes?} of the laptop's recording behind a package, or {}. `search`: also the notes' words, for its owner.
+  async function about(req, pkg, { search = false } = {}) {
     if (!live || !pkg) return {};
     try {
       const found = await takeOfPackage(live, req, pkg);
-      return found ? { device: found.take.laptopName, ...sectionsOf(found.take, clock(), !S.isLive(pkg)) } : {};
+      return found ? { device: found.take.laptopName, ...sectionsOf(found.take, clock(), !S.isLive(pkg)), ...(search ? notesOf(found.log, found.take, clock()) : {}) } : {};
     } catch (_) { return {}; }
   }
 
@@ -77,7 +81,7 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
         if (!t.ended || have.has(key)) continue;
         out.push({
           id: key, title: U.title(s.name, t.tester), started: t.started, ended: t.ended, length: Math.max(0, Math.round((t.ended - t.started) / 1000)),
-          device: t.laptopName, ...sectionsOf(t, now, true), upload: { state: 'waiting', ...await why(req, String(me.userId), t.laptop, once) },
+          device: t.laptopName, ...sectionsOf(t, now, true), ...notesOf(s, t, now), upload: { state: 'waiting', ...await why(req, String(me.userId), t.laptop, once) },
         });
       }
     }

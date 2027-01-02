@@ -508,6 +508,7 @@ snapshot (above); the words for somebody who is not the owner name the owner.
 |---|---|
 | `length`? | seconds: the package's, else `ended - started` |
 | `device`?, `sections`? | the laptop's name and how many sections, for a laptop's recording (package key `w-…`), read from the session's log |
+| `notes`? | only on one's own (also in `waiting`): the words of the notes written while it was recorded, from the session's log, at most 2000 characters, for search. Notes added or deleted on the recording's page later are only in WorkDrive and are not reflected |
 | `parts`? | only while there is no copy to play: the sections themselves, `[{n, name, from, to}]`, seconds from the start |
 | `upload`? | only while there is no copy to play: `{"state": "waiting" \| "uploading" \| "stalled" \| "failed", "percent"?, "need"?: "workdrive" \| "permission", "offline"?: true, "seen"?: ms, "removed"?: true}`. `percent`, `offline`, `seen`, `removed` as in "What the pages are told"; `need` is what the owner has to do. `need`, `offline` and `removed` only for a laptop's recording. For everybody who sees the row (the owner and those it is shared with) |
 

@@ -452,7 +452,7 @@
       }
       function draw() {
         const add = owner ? U.btn("", "primary", addAdmin) : null;
-        if (add) add.append(U.icon("people"), "Add admin");
+        if (add) add.append(U.icon("personplus"), "Add admin");
         out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "People"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), add),
           el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts()));
       }

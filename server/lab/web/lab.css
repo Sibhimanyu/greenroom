@@ -168,6 +168,9 @@ a.lb-plain { font-size: 14px; color: var(--faint); }
 .lb-recs em { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 10px; background: rgba(10, 24, 15, .78); color: #fff; font-style: normal; font-size: 13px; font-weight: 600; }
 .lb-recs .lb-name, .lb-recs .lb-sub { display: block; margin: 0 4px; }
 .lb-recs .lb-name { margin-top: 10px; }
+.lb-recs .lb-recup { display: flex !important; align-items: center; gap: 8px; }
+.lb-recup .lb-bar { flex: 1; min-width: 30px; height: 8px; border-radius: 8px; background: var(--sand); overflow: hidden; }
+.lb-recup .lb-bar i { display: block; height: 100%; border-radius: 8px; background: var(--brand-green); }
 
 /* ---- an account that may not use Lab */
 .page.lb-center { max-width: 608px; padding: 112px 24px 64px; text-align: center; }
@@ -195,7 +198,7 @@ input:focus-visible + .lb-tick { outline: 3px solid var(--brand-green); outline-
 .lb-line.switch .lb-tick .icon { display: none; }
 .lb-line.switch .lb-tick::after { content: ""; width: 16px; height: 16px; margin-left: 3px; border-radius: 50%; background: var(--control); }
 .lb-line.switch input:checked + .lb-tick::after { margin-left: 20px; background: #fff; }
-.lb-when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; align-items: end; }
+.lb-when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.4fr); gap: 12px; align-items: end; }
 .lb-when.two { grid-template-columns: 1fr 1fr; }
 .lb-datef { min-width: 0; }
 .lb-answer { max-width: 560px; padding-top: 84px; text-align: center; }

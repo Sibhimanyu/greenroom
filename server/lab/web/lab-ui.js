@@ -22,7 +22,8 @@
   };
   U.link = (label, href, cls) => el("a", { class: "btn " + (cls || "soft"), href }, label);
   // The shell's icons, and the two the admin side list adds.
-  const MORE = { inbox: "M4 13l2.5-7.5h11L20 13v6H4z|M4 13h5l1 2.5h4l1-2.5h5", pencil: "M4 20l1-4L16 5l3 3L8 19z|M14 7l3 3" };
+  const MORE = {
+    personplus: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z|M3 20a6 6 0 0 1 12 0|M18 8v6|M15 11h6", inbox: "M4 13l2.5-7.5h11L20 13v6H4z|M4 13h5l1 2.5h4l1-2.5h5", pencil: "M4 20l1-4L16 5l3 3L8 19z|M14 7l3 3" };
   U.icon = (name) => {
     const s = Sh.icon(name);
     if (!MORE[name]) return s;
@@ -64,7 +65,7 @@
       go.disabled = false; msg.textContent = said; msg.className = "msg err";
     });
     // `words`: a sentence, or several, each a paragraph of its own.
-    body.append(...[].concat(o.words).map((w) => el("p", { class: "lb-muted" }, w)), msg, el("div", { class: "lb-foot end" }, cancel, go));
+    body.append(...[].concat(o.words).map((w) => el("p", { class: "lb-muted" }, w)), ...(o.more ? [o.more] : []), msg, el("div", { class: "lb-foot end" }, cancel, go));
     setTimeout(() => cancel.focus(), 0);
   }, o.opener);
   // One text box and a button. o: {title, label, value, yes, opener, hint?, run(text) -> "" or words}

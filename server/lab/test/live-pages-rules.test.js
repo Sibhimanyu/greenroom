@@ -436,3 +436,19 @@ test('the microphone is asked for once, kept a short while after a talk, then le
   assert.strictEqual(await late, null);
   assert.strictEqual(made.at(-1).stopped, true, 'one that arrives after it was dropped is stopped');
 });
+
+test('a web address: https:// added, other schemes, user names and passwords refused, the same on the page and the server', () => {
+  const F = require('../appsail/live-fold.js');
+  for (const [typed, sent] of [['shop.example.com', 'https://shop.example.com'], [' example.com/a?b=1 ', 'https://example.com/a?b=1'], ['localhost:3000', 'https://localhost:3000'],
+    ['HTTP://example.com', 'http://example.com'], ['https://example.com/x', 'https://example.com/x'], ['', '']]) {
+    assert.strictEqual(R.address(typed), sent, typed);
+    assert.strictEqual(F.website(typed), sent && new URL(sent).href, typed);
+  }
+  for (const typed of ['ftp://example.com', 'javascript:alert(1)', 'mailto:lin@example.com', 'file:/etc/hosts', 'https://u:p@example.com', 'u:p@example.com', 'lin@example.com',
+    'https:example.com', 'https:///x', '//example.com', '/path', 'two words.com', 'https://', 'https:\\\\example.com']) {
+    assert.strictEqual(R.address(typed), null, typed);
+    assert.strictEqual(F.website(typed), null, typed);
+  }
+  assert.strictEqual(R.address('example.com/' + 'a'.repeat(500), 500), null);
+  assert.strictEqual(F.website('example.com/' + 'a'.repeat(500)), null);
+});

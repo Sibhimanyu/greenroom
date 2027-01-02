@@ -26,7 +26,7 @@
     const drive = el("div", null);
     const msg = el("p", { class: "msg err lv-say", role: "alert" });
     const nameIn = el("input", { class: "field", id: "lv-name", type: "text", maxlength: "80", autocomplete: "off" });
-    const siteIn = el("input", { class: "field", id: "lv-site", type: "url", maxlength: "500", autocomplete: "off", placeholder: "https://", spellcheck: "false" });
+    const siteIn = el("input", { class: "field", id: "lv-site", type: "text", inputmode: "url", maxlength: "500", autocomplete: "off", placeholder: "shop.example.com", spellcheck: "false" });
 
     // ---- crew
     const people = el("ul", { class: "lv-people" });
@@ -110,7 +110,7 @@
       msg.textContent = wrong;
       if (wrong) return;
       busy = true; go.disabled = true;
-      const r = await U.call(ctx.me, "/live", "POST", { place, name, website, laptops: ids, crew, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      const r = await U.call(ctx.me, "/live", "POST", { place, name, website: R.address(website, 500), laptops: ids, crew, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
       busy = false; go.disabled = false;
       if (r.status === 200) return started(r.body.session, r.body.mail);
       msg.textContent = R.startError(r.body, laptops) || U.why(r, "Couldn’t start the session.");

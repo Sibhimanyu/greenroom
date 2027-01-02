@@ -388,7 +388,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const name = L.clean(body.name, L.NAME_MAX);
     if (!name) return bad('Give the session a name.');
     const site = F.website(body.website);
-    if (site === null) return bad('The website must be an http or https address.');
+    if (site === null) return bad('The website must be a web address (http or https), with no user name or password in it.');
     const wanted = L.parseLaptops(body.laptops, F.MAX_LAPTOPS);
     if (wanted.error) return bad(wanted.error);
     if (!wanted.value.length) return bad('Choose at least one laptop.');

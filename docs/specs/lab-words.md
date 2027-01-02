@@ -53,8 +53,8 @@ Microphone, Accessibility, Input Monitoring.
 The page's words, which the Mac app follows. Two or more laptops are named "Lab-01 and Lab-02".
 
 - Title "Start a session"; fields "Name" and "Website to test"; button "Start session".
-- Before sending: "Choose at least one laptop." · "At most 10 laptops." · "Give the session a name." · "The website must start with
-  http:// or https:// and have no user name or password in it."
+- Before sending: "Choose at least one laptop." · "At most 10 laptops." · "Give the session a name." · "The website must be a
+  web address (http or https), with no user name or password in it."
 - Under a laptop that cannot be chosen: "Asleep" · "Not heard" · "In another session" · "Needs a newer agent" · "Needs … on that
   laptop" (or "Missing a permission").
 - Refused `asleep`: "Lab-01 is asleep. Open its lid or press a key." · "… are asleep. Open their lids or press a key on each."
@@ -65,3 +65,16 @@ The page's words, which the Mac app follows. Two or more laptops are named "Lab-
 - Refused `permissions`: "Lab-01 is missing a permission. See what under Laptops." (… "are")
 - Refused `no_access`: "You may not use Lab-01 now."
 - Anything else: the server's sentence, else "Couldn’t start the session."
+
+## Web addresses
+
+Everywhere an address is typed (Start a session, Open a website or app), and on the server:
+
+- One typed without `http://` or `https://` gets `https://` added ("shop.example.com", "localhost:3000").
+- Refused: another scheme (`ftp:`, `javascript:`, `mailto:`, `file:`), a user name or password, a space, a backslash, no host.
+- A session's website is at most 500 characters; an address to open at most 2000.
+- Said when refused: at a start, the sentence above; in Open a website or app, "That is not a web address. Use http or https, with
+  no user name or password."
+
+The same rule is in `server/lab/web/live/live-rules.js` (`R.address`), `server/lab/appsail/live-fold.js` (`website`) and the Mac
+app's `LabWebLink.check`.

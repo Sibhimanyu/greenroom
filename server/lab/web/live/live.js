@@ -346,23 +346,26 @@
       pic.addEventListener("blur", letGo);
     }
 
-    // ---- talk: held down, one laptop, the microphone only for as long
-    const talk = { laptop: "", track: null, timer: 0, said: false, turn: 0 };
+    // ---- talk: held down, one laptop. The microphone and the server are asked at once (CR50); nothing is sent until both said yes.
+    const talk = { laptop: "", timer: 0, said: false, turn: 0 };
+    const mic = K.mic(async () => (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]);
     async function startTalk() {
       const which = open, link = linkOf(which);
       if (talk.laptop || !link || link.state !== "on") return;
       const turn = ++talk.turn;
       talk.laptop = which; render();
-      let track = null;
-      try { track = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]; } catch (_) {
-        if (turn === talk.turn) { talk.laptop = ""; render(); Sh.toast("Allow the microphone in your browser to talk.", true); }
+      const off = () => send("/talk", { laptop: which, on: false });
+      const [said, track] = await Promise.all([send("/talk", { laptop: which, on: true }), mic.take().catch(() => null)]);
+      if (turn !== talk.turn) {   // let go meanwhile
+        if (!talk.laptop) mic.rest();
+        if (!said && talk.laptop !== which) off();
         return;
       }
-      if (turn !== talk.turn) return track.stop();
-      talk.track = track;
-      const said = await send("/talk", { laptop: which, on: true });
-      if (turn !== talk.turn) { if (!said) send("/talk", { laptop: which, on: false }); return; }
-      if (said) { stopTalk(); return Sh.toast(said, true); }
+      if (said || !track) {
+        talk.laptop = ""; render();
+        if (said) mic.drop(); else off();
+        return Sh.toast(said || "Allow the microphone in your browser to talk.", true);
+      }
       talk.said = true;
       link.talk(track);
       talk.timer = setInterval(() => send("/talk", { laptop: which, on: true }).then((w) => { if (w && turn === talk.turn) { stopTalk(); Sh.toast(w, true); } }), R.TALK_EVERY);
@@ -374,9 +377,9 @@
       talk.turn++;
       clearInterval(talk.timer);
       if (link) link.talk(null);
-      if (talk.track) talk.track.stop();
+      mic.rest();
       if (talk.said) send("/talk", { laptop: which, on: false });
-      talk.laptop = ""; talk.track = null; talk.said = false;
+      talk.laptop = ""; talk.said = false;
       render();
     }
 
@@ -396,6 +399,7 @@
       exitFull();
       sections.stop();
       stopTalk();
+      mic.drop();
       for (const which of [...links.keys()]) unlink(which);
       poller.stop();
       clearInterval(ticker);
@@ -764,7 +768,7 @@
       let over = null;
       if (!l.connected) {
         const others = snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
-        over = { big: true, lost: others.map((x) => [x.laptop, x.name]), title: R.lost(l), text: (l.asleep ? "It stays in the session and comes back when it wakes." : R.CHECK + " The page keeps trying.") + (l.rec.state === "on" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
+        over = { big: true, asleep: !!l.asleep, lost: others.map((x) => [x.laptop, x.name]), title: R.lost(l), text: (l.asleep ? "It stays in the session and comes back when it wakes." : R.CHECK + " The page keeps trying.") + (l.rec.state === "on" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
       } else if (!window.RTCPeerConnection) over = { big: true, title: "This browser cannot show the screen", text: "Use a current Chrome, Edge, Safari or Firefox." };
       else if (!on) over = Object.assign({ big: true, retry: !!(link && link.trouble) }, K.words(link, l.name));
       else if (link.stalled) over = { title: "No picture from " + l.name + " for a moment", text: "" };
@@ -773,7 +777,7 @@
         if (!over) return null;
         if (over.sound) return P.btn([P.icon("sound"), "Turn sound on"], "white small", "sound", () => { view.sound.play().then(() => { view.blocked = false; render(); }).catch(() => {}); });
         return [over.big ? Sh.icon("laptop") : null, el("h2", null, over.title), over.text ? el("p", null, over.text) : null,
-          over.retry || over.lost ? el("div", { class: "lb-actions" }, P.btn("Try again now", "white small", "retry", () => { if (link) link.retry(); poller.now(); }),
+          over.retry || over.lost ? el("div", { class: "lb-actions" }, over.asleep ? null : P.btn("Try again now", "white small", "retry", () => { if (link) link.retry(); poller.now(); }),
             over.lost && over.lost.length ? P.btn("Open " + over.lost[0][1], "white small", "other", () => show(over.lost[0][0])) : null) : null];
       });
       view.over.className = "lv-over" + (over && over.big ? " big" : over ? " small" : "");
@@ -905,6 +909,7 @@
       if (operate && !l.finishing) more.push({ label: "Next tester", hint: "Close this recording and start clean", run: () => nextTester(lap(l.laptop), view.more.host.querySelector("button")) });
       if (operate && on && link.caps.includes("calibrate") && !R.noCamera(l, st)) more.push({ label: "Calibrate eyes", hint: "Experimental", run: () => link.send({ type: "calibrate" }) });
       if (operate && l.rec.state !== "off") more.push({ label: "Tester’s name", hint: l.tester, run: () => testerDialog(lap(l.laptop)) });
+      if (on) more.push({ label: "Connection details", hint: "Sound delay", run: () => detailsDialog(l.laptop, view.more.host.querySelector("button")) });
       view.more.host.hidden = !more.length;
       view.ends.hidden = !recorder && !section;
 
@@ -964,6 +969,19 @@
       }) : el("li", { class: "none lb-sub" }, tab === "note" ? "No notes yet." : "No messages yet.")));
       if (changed && atEnd) view.feed.scrollTop = view.feed.scrollHeight;
       view.say.setAttribute("aria-label", tab === "note" ? "Add a note" : "Message the crew");
+    }
+
+    // The sound's delay in numbers (CR50), as the browser counts it, kept current while the dialog is open.
+    function detailsDialog(which, opener) {
+      U.dialog("Connection details", (body, close) => {
+        const words = (v) => (v === undefined ? "Not measured yet" : v + " ms");
+        const buffer = el("dd", null, ""), trip = el("dd", null, "");
+        const draw = () => { const d = (linkOf(which) || {}).delay || {}; buffer.textContent = words(d.buffer); trip.textContent = words(d.trip); };
+        const note = el("p", { class: "lb-sub" }, "The buffer is measured while you listen. Bluetooth headphones add 100 to 300 ms of their own.");
+        body.append(el("dl", { class: "lb-facts plain" }, el("dt", null, "Sound buffer"), buffer, el("dt", null, "Round trip"), trip), note, el("div", { class: "lb-foot end" }, U.btn("Done", "primary", close)));
+        draw();
+        const every = setInterval(() => { if (buffer.isConnected) draw(); else clearInterval(every); }, 1000);
+      }, opener);
     }
 
     // ---- sound: only the open laptop is heard

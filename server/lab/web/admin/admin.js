@@ -7,6 +7,7 @@
   const tab = TABS.some((t) => t[0] === q.get("tab")) ? q.get("tab") : "requests";
   const href = (t, p) => "/admin/?place=" + U.enc(p || place) + (t === "requests" ? "" : "&tab=" + t);
   const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ICONS = { requests: "inbox", calendar: "calendar", laptops: "laptop", people: "people", history: "clock" };
 
   async function start() {
     const admins = (labs) => labs.filter((l) => l.role === "owner" || l.role === "admin");
@@ -23,10 +24,12 @@
 
     const count = el("span", { class: "lb-count", hidden: true });
     const setCount = (n) => { count.hidden = !(n > 0); count.textContent = String(n); };
-    const sub = el("nav", { class: "lb-seg small", "aria-label": "Admin" }, ...TABS.map(([id, label]) => el("a", { href: href(id), "aria-current": id === tab ? "page" : null }, label, id === "requests" ? count : null)));
+    const sub = el("nav", { class: "lb-seg small", "aria-label": "Admin" }, ...TABS.map(([id, label]) => el("a", { href: href(id), "aria-current": id === tab ? "page" : null }, U.icon(ICONS[id]), label, id === "requests" ? count : null)));
     const switcher = admins(ctx.labs).length > 1 ? Sh.choiceMenu({ label: "Lab: " + lab.name, items: admins(ctx.labs).map((l) => ({ value: l.place, label: l.name })), current: place, onPick: (it) => { location.href = href(tab, it.value); } }) : null;
     const out = el("div", { class: "lb-tabbody" });
-    c.append(el("div", { class: "lb-subnav" }, switcher ? switcher.host : null, sub), out);
+    const settings = el("button", { type: "button", class: "lb-settings" }, U.icon("pencil"), "Lab settings");
+    settings.addEventListener("click", () => labSettings(settings));
+    c.append(el("div", { class: "lb-frame" }, el("div", { class: "lb-subnav" }, switcher ? switcher.host : null, sub, settings), out));
     if (tab !== "requests") call("/requests").then((r) => { if (r.status === 200) setCount((r.body.requests || []).length); });
 
     let loaded = false;
@@ -42,6 +45,56 @@
       };
       run();
       return run;
+    }
+
+    // ---- Lab settings (LA14): the same three things as the Mac app's.
+    function labSettings(opener) {
+      U.dialog("Lab settings", (body, close) => {
+        const msg = el("p", { class: "msg", role: "status" });
+        const name = el("input", { class: "field", type: "text", maxlength: "80", value: lab.name, "aria-label": "Lab name", autocomplete: "off", spellcheck: "false" });
+        const rename = U.btn("Rename", "soft", async () => {
+          const t = name.value.trim();
+          if (!t) { msg.textContent = "Give the lab a name."; msg.className = "msg err"; return; }
+          if (t === lab.name) return;
+          rename.disabled = true;
+          const r = await call("", "PATCH", { name: t });
+          rename.disabled = false;
+          if (r.status !== 200) { msg.textContent = U.why(r, "Couldn’t rename."); msg.className = "msg err"; return; }
+          lab.name = r.body.name; ctx.bar.setLab(lab.name); msg.textContent = "Renamed."; msg.className = "msg";
+        });
+        name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); rename.click(); } });
+        const row = (title, words, button) => el("div", { class: "lb-setrow" }, el("div", null, el("b", null, title), el("span", { class: "lb-sub" }, words)), button);
+        const leave = owner ? null : U.btn("Leave", "white small", (b) => U.confirm({
+          title: "Leave " + lab.name + "?", words: "Your bookings there are cancelled. To come back you have to ask again.", yes: "Leave", opener: b,
+          run: async () => {
+            const r = await call("/leave", "POST", {});
+            if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t leave.");
+            location.href = "/"; return "";
+          },
+        }));
+        const del = owner ? U.btn("Delete lab", "white small danger", (b) => deleteLab(b)) : null;
+        body.append(el("div", null, el("span", { class: "label" }, "Name"), owner ? el("div", { class: "lb-setname" }, name, rename) : el("p", null, lab.name)), msg,
+          row("Leave this lab", owner ? "The owner hands over ownership first." : "You stop being one of its admins.", leave),
+          ...(owner ? [row("Delete this lab", "Removes its laptops and cancels every booking.", del)] : []),
+          el("div", { class: "lb-foot end" }, U.btn("Done", "primary", close)));
+      }, opener);
+    }
+    async function deleteLab(b) {
+      b.disabled = true;
+      const u = await call("/unsent");
+      b.disabled = false;
+      const waiting = u.status === 200 ? L.unsentWords(u.body.unsent) : "";
+      U.ask({
+        title: "Delete " + lab.name + "?", label: "Type the lab’s name to delete it", yes: "Delete lab", cls: "stop", opener: b,
+        hint: [waiting, "Its laptops are unlinked and its bookings cancelled. " + (waiting ? "Uploaded recordings" : "Recordings") + " stay with their hosts. Type " + lab.name + " to delete it."].filter(Boolean),
+        run: async (t) => {
+          if (t !== lab.name) return "That is not the lab’s name.";
+          const r = await call("", "DELETE", { name: t });
+          if (r.status === 409) return "The lab’s name changed. Reload and type the new name.";
+          if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t delete the lab.");
+          location.href = "/"; return "";
+        },
+      });
     }
 
     // ---- requests (screen 4)
@@ -395,40 +448,11 @@
         const next = laps.length ? U.btn("Schedule for somebody", "primary", (b) => booking.schedule(b)) : U.link("Add a laptop", href("laptops") + "&add=1", "soft");
         return [head, U.empty("clock", "No hosts", laps.length ? "A booking makes somebody a host. Schedule a time for them, or they ask for one." : "A booking makes somebody a host. Add a laptop first, then schedule a time.", next)];
       }
-      function labSettings() {
-        const rename = U.btn("Rename lab", "soft small", (b) => U.ask({
-          title: "Rename lab", label: "Lab name", value: lab.name, yes: "Rename", opener: b,
-          run: async (t) => {
-            if (!t) return "Give the lab a name.";
-            const r = await call("", "PATCH", { name: t });
-            if (r.status !== 200) return U.why(r, "Couldn’t rename.");
-            lab.name = r.body.name; ctx.bar.setLab(lab.name); Sh.toast("Renamed."); return "";
-          },
-        }));
-        const del = U.btn("Delete lab", "soft small danger", async (b) => {
-          b.disabled = true;
-          const u = await call("/unsent");
-          b.disabled = false;
-          const waiting = u.status === 200 ? L.unsentWords(u.body.unsent) : "";
-          U.ask({
-          title: "Delete " + lab.name + "?", label: "Type the lab’s name to delete it", yes: "Delete lab", cls: "stop", opener: b,
-          hint: [waiting, "Its laptops are unlinked and its bookings cancelled. " + (waiting ? "Uploaded recordings" : "Recordings") + " stay with their hosts. Type " + lab.name + " to delete it."].filter(Boolean),
-          run: async (t) => {
-            if (t !== lab.name) return "That is not the lab’s name.";
-            const r = await call("", "DELETE", { name: t });
-            if (r.status === 409) return "The lab’s name changed. Reload and type the new name.";
-            if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t delete the lab.");
-            location.href = "/"; return "";
-          },
-          });
-        });
-        return el("section", { class: "lb-owner", "aria-label": "This lab" }, el("h3", null, "This lab"), el("div", { class: "lb-actions" }, rename, del));
-      }
       function draw() {
         const add = owner ? U.btn("", "primary", addAdmin) : null;
         if (add) add.append(U.icon("people"), "Add admin");
         out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "People"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), add),
-          el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts(), owner ? labSettings() : null));
+          el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts()));
       }
       U.onReturn(run);
     }

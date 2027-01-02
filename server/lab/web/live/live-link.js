@@ -14,6 +14,11 @@
   L.STALL = 3000;              // nothing from the laptop for this long: let go of everything
   L.STATS_EVERY = 2000;
   L.BUFFER_MAX = 200;
+  // The sound's buffer, ms (CR50): small, a little more while its packets are lost. The sound is not held to the picture: the laptop
+  // gives each line a stream of its own, and the page plays the sound in an element of its own.
+  L.SOUND_BUFFER = 60;
+  L.SOUND_MAX = 120;
+  L.MIC_KEEP = 10000;          // the microphone stays ready this long after a talk
   L.UNREACHABLE = "This browser and the laptop can't reach each other on this network";
 
   L.backoff = (failures) => [1000, 2000, 4000, 8000, 15000][Math.min(4, Math.max(0, failures - 1))];
@@ -24,6 +29,40 @@
     const quiet = was.quiet + 1;
     if (quiet >= 10 && was.target > 0) return { target: was.target - 50, quiet: 0 };
     return { target: was.target, quiet };
+  };
+
+  L.nextSound = (was, sample) => {
+    if (sample.lost > 0) return { target: L.SOUND_MAX, quiet: 0 };
+    const quiet = was.quiet + 1;
+    return was.target > L.SOUND_BUFFER && quiet >= 10 ? { target: L.SOUND_BUFFER, quiet: 0 } : { target: was.target, quiet };
+  };
+  // How late the sound is, out of getStats: {buffer, trip} in whole ms, each only when the browser says it. `was`: the sound's last counts.
+  L.delayOf = (sound, pair, was) => {
+    const out = {};
+    if (sound && sound.jitterBufferEmittedCount > (was.count || 0)) out.buffer = Math.round((1000 * (sound.jitterBufferDelay - (was.delay || 0))) / (sound.jitterBufferEmittedCount - (was.count || 0)));
+    if (pair && typeof pair.currentRoundTripTime === "number") out.trip = Math.round(1000 * pair.currentRoundTripTime);
+    return out;
+  };
+
+  // The microphone, asked for once and kept ready for L.MIC_KEEP after each talk, so the next press is quick and its light does not
+  // stay on all session. get() -> Promise of a track.
+  L.mic = (get, { later = (fn, ms) => setTimeout(fn, ms), cancel = (t) => clearTimeout(t) } = {}) => {
+    let track = null, pending = null, timer = null, turn = 0;
+    const still = () => { if (timer) cancel(timer); timer = null; };
+    const drop = () => { still(); turn++; pending = null; if (track) track.stop(); track = null; };
+    return {
+      drop,
+      rest() { still(); timer = later(drop, L.MIC_KEEP); },
+      take() {
+        still();
+        if (track && track.readyState !== "ended") return Promise.resolve(track);
+        if (!pending) {
+          const mine = turn;
+          pending = get().then((t) => { if (mine !== turn) { t.stop(); return null; } pending = null; track = t; return t; }, (e) => { if (mine === turn) pending = null; throw e; });
+        }
+        return pending;
+      },
+    };
   };
 
   L.newId = (crypto) => [...(crypto || root.crypto).getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -79,8 +118,9 @@
     const cancel = o.cancel || ((t) => clearTimeout(t));
 
     // state: connecting | on | waiting (to try again) | closed. trouble: why it is not on, kept until it is.
-    const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false };
+    const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false, delay: {} };
     let pc = null, channels = {}, stamp = {}, senders = {}, receivers = {}, timers = {}, failures = 0, fingerprint = "", everOn = false, open = !!o.open, listen = !!o.listen;
+    let sound = { target: L.SOUND_BUFFER, quiet: 0 }, heardSound = { lost: 0, count: 0, delay: 0 };
     let buffer = { target: 0, quiet: 0 }, last = { lost: 0, freezes: 0, frames: 0 }, heard = 0, answered = false, track = null;
 
     const changed = () => { if (link.state !== "closed") o.onChange(link); };
@@ -90,7 +130,7 @@
       clear();
       const old = pc;
       pc = null; channels = {}; senders = {}; receivers = {};
-      link.screen = link.camera = link.sound = null; link.caps = []; link.laptopState = null; link.stalled = false; link.verified = false;
+      link.screen = link.camera = link.sound = null; link.delay = {}; link.caps = []; link.laptopState = null; link.stalled = false; link.verified = false;
       if (old) { try { old.close(); } catch (_) { /* gone already */ } }
     }
     function fail(trouble, words) {
@@ -136,11 +176,22 @@
     async function stats() {
       const mine = pc;
       if (!mine) return;
-      let sample = null;
+      let sample = null, audio = null, pair = null;
       try {
-        (await mine.getStats()).forEach((s) => { if (s.type === "inbound-rtp" && s.kind === "video" && (!sample || s.framesDecoded > sample.framesDecoded)) sample = s; });
-      } catch (_) { sample = null; }
+        (await mine.getStats()).forEach((s) => {
+          if (s.type === "inbound-rtp" && s.kind === "video" && (!sample || s.framesDecoded > sample.framesDecoded)) sample = s;
+          if (s.type === "inbound-rtp" && s.kind === "audio") audio = s;
+          if (s.type === "candidate-pair" && s.nominated) pair = s;
+        });
+      } catch (_) { sample = audio = pair = null; }
       if (pc !== mine) return;
+      link.delay = L.delayOf(audio, pair, heardSound);
+      if (audio) {
+        const lost = audio.packetsLost || 0, before = sound.target;
+        sound = L.nextSound(sound, { lost: lost - heardSound.lost });
+        if (sound.target !== before) setBuffer();
+        heardSound = { lost, count: audio.jitterBufferEmittedCount || 0, delay: audio.jitterBufferDelay || 0 };
+      }
       if (sample) {
         const lost = sample.packetsLost || 0, freezes = sample.freezeCount || 0, frames = sample.framesDecoded || 0;
         const before = buffer.target;
@@ -153,7 +204,9 @@
       if (stalled !== link.stalled) { link.stalled = stalled; changed(); }
       timer("stats", stats, L.STATS_EVERY);
     }
-    function setBuffer() { for (const r of [receivers.screen, receivers.camera]) if (r) try { r.jitterBufferTarget = buffer.target; } catch (_) { /* not in this browser */ } }
+    function setBuffer() {
+      for (const [r, ms] of [[receivers.screen, buffer.target], [receivers.camera, buffer.target], [receivers.sound, sound.target]]) if (r) try { r.jitterBufferTarget = ms; } catch (_) { /* not in this browser */ }
+    }
 
     function received(raw) {
       heard = now();
@@ -183,6 +236,7 @@
       if (link.state === "closed") return;
       drop();
       link.state = "connecting"; link.conn = L.newId(o.crypto); answered = false; buffer = { target: 0, quiet: 0 }; last = { lost: 0, freezes: 0, frames: 0 };
+      sound = { target: L.SOUND_BUFFER, quiet: 0 }; heardSound = { lost: 0, count: 0, delay: 0 };
       changed();
       try {
         // One bundle: Chrome otherwise repeats every address on all five lines, and with Wi-Fi and a VPN the offer passes OFFER_MAX.
@@ -195,12 +249,12 @@
           return t;
         };
         const screen = add("video", "recvonly", L.videoCodecs), camera = add("video", "recvonly", L.videoCodecs);
-        const sound = add("audio", "recvonly", L.audioCodecs), talk = add("audio", "sendonly", L.audioCodecs);
+        const voice = add("audio", "recvonly", L.audioCodecs), talk = add("audio", "sendonly", L.audioCodecs);
         senders.talk = talk.sender;
-        receivers = { screen: screen.receiver, camera: camera.receiver, sound: sound.receiver };
+        receivers = { screen: screen.receiver, camera: camera.receiver, sound: voice.receiver };
         mine.ontrack = (e) => {
           if (pc !== mine) return;
-          const name = e.transceiver === screen ? "screen" : e.transceiver === camera ? "camera" : e.transceiver === sound ? "sound" : "";
+          const name = e.transceiver === screen ? "screen" : e.transceiver === camera ? "camera" : e.transceiver === voice ? "sound" : "";
           if (!name) return;
           link[name] = new Stream([e.track]);
           // A line the laptop sends nothing on stays muted: the camera picture is shown only once there is one.

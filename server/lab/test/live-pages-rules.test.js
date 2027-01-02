@@ -277,12 +277,12 @@ function pretend(o = {}) {
   const made = [], timers = [], signals = [], changes = [];
   class PC {
     constructor(config) { made.push(this); this.config = config; this.channels = {}; this.connectionState = 'new'; this.iceGatheringState = 'complete'; }
-    addTransceiver(kind, more) { return { kind, ...more, sender: { replaceTrack: async (t) => { this.track = t; } }, receiver: {} }; }
+    addTransceiver(kind, more) { const t = { kind, ...more, sender: { replaceTrack: async (t) => { this.track = t; } }, receiver: {} }; (this.lines ||= []).push(t); return t; }
     createDataChannel(label, options) { return (this.channels[label] = { label, options, readyState: 'connecting', bufferedAmount: 0, sent: [], send(x) { this.sent.push(JSON.parse(x)); } }); }
     async createOffer() { return { type: 'offer', sdp: SDP }; }
     async setLocalDescription(d) { this.localDescription = d; }
     async setRemoteDescription(d) { this.remote = d; }
-    async getStats() { return new Map(); }
+    async getStats() { return new Map(Object.entries(this.stats || {})); }
     close() { this.closed = true; }
     up() { this.connectionState = 'connected'; for (const c of Object.values(this.channels)) { c.readyState = 'open'; c.onopen(); } this.onconnectionstatechange(); }
     say(m) { this.channels.keys.onmessage({ data: JSON.stringify(m) }); }
@@ -393,4 +393,43 @@ test('a recording on its way to WorkDrive: what is said, and who gets the link o
   assert.deepStrictEqual(R.upload(take({ state: 'done' }), 'other@example.com'), { words: 'Uploaded to Meera’s WorkDrive' });
   assert.strictEqual(R.upload(take({ state: 'problem', why: 'permission' }), 'host@example.com').allow, true);
   assert.match(R.upload(take({ state: 'problem', why: 'workdrive' }), 'other@example.com').words, /Meera must connect WorkDrive again/);
+});
+
+test('the sound keeps a small buffer of its own, more while packets are lost (CR50)', async () => {
+  const p = pretend();
+  await p.settle();
+  const pc = p.made[0];
+  await answer(p.link, { sdp: 'v=0' });
+  pc.up();
+  const [screen, camera, voice] = pc.lines.map((t) => t.receiver);
+  assert.deepStrictEqual([screen.jitterBufferTarget, camera.jitterBufferTarget, voice.jitterBufferTarget], [0, 0, 60]);
+  const heard = (lost, count, delay) => { pc.stats = { a: { type: 'inbound-rtp', kind: 'audio', packetsLost: lost, jitterBufferEmittedCount: count, jitterBufferDelay: delay }, p: { type: 'candidate-pair', nominated: true, currentRoundTripTime: 0.012 } }; };
+  heard(0, 1000, 60);
+  await p.fire(K.STATS_EVERY);
+  assert.deepStrictEqual(p.link.delay, { buffer: 60, trip: 12 });
+  heard(3, 2000, 160);
+  await p.fire(K.STATS_EVERY);
+  assert.deepStrictEqual([p.link.delay.buffer, voice.jitterBufferTarget], [100, 120], 'since the last look, not since the start');
+  for (let i = 0; i < 10; i++) await p.fire(K.STATS_EVERY);
+  assert.strictEqual(voice.jitterBufferTarget, 60);
+});
+
+test('the microphone is asked for once, kept a short while after a talk, then let go (CR50)', async () => {
+  const timers = [], made = [];
+  const mic = K.mic(async () => { const t = { readyState: 'live', stopped: false, stop() { this.stopped = true; this.readyState = 'ended'; } }; made.push(t); return t; },
+    { later: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, cancel: (t) => { timers.splice(timers.indexOf(t), 1); } });
+  const first = await mic.take();
+  mic.rest();
+  assert.strictEqual(timers[0].ms, K.MIC_KEEP);
+  assert.strictEqual(await mic.take(), first, 'the next press is quick');
+  assert.strictEqual(timers.length, 0);
+  mic.rest();
+  timers.shift().fn();
+  assert.strictEqual(first.stopped, true, 'its light does not stay on');
+  assert.notStrictEqual(await mic.take(), first);
+  mic.drop();
+  const late = mic.take();
+  mic.drop();
+  assert.strictEqual(await late, null);
+  assert.strictEqual(made.at(-1).stopped, true, 'one that arrives after it was dropped is stopped');
 });

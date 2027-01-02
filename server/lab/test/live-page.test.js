@@ -62,11 +62,11 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   const menu = async () => { await ada.click('More'); const list = await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'); await ada.click('More'); return list; };
   const choose = async (label) => { await ada.click('More'); await ada.eval(`[...document.querySelectorAll('.lv-more [role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)}).click()`); };
   await ada.until('!!document.querySelector(".lv-rec [data-k=\\"rec\\"].stop")', 30000);
-  assert.deepEqual(await menu(), ['Next tester', 'Calibrate eyes', 'Tester’s name'], 'no volume or brightness for a laptop that says none');
+  assert.deepEqual(await menu(), ['Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'no volume or brightness for a laptop that says none');
   await ada.eval('document.querySelectorAll(".lv-tile")[1].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
   await sleep(500);
-  assert.deepEqual(await menu(), ['Volume', 'Next tester', 'Calibrate eyes', 'Tester’s name'], 'only what this laptop has a control for');
+  assert.deepEqual(await menu(), ['Volume', 'Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'only what this laptop has a control for');
   await ada.eval('document.querySelectorAll(".lv-tile")[0].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
   await ada.click('Control');
@@ -238,12 +238,14 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.equal(await sam.has('Control'), false);
   assert.equal(await sam.has('End session'), false);
   await sam.until('document.body.innerText.includes("Hold to talk")', 30000);
-  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-row button")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())'), ['Hold to talk to Lab-01', 'Listen'], 'a moderator talks and listens');
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-row button")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())'), ['Hold to talk to Lab-01', 'Listen', 'More'], 'a moderator talks and listens');
   // A moderator draws nothing and sets nothing, whatever the laptop says.
   await fakes.tab.eval(`(() => { for (const x of window.fake.peers.values()) x.channels.keys.readyState === 'open' && x.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, brightness: 0.8 })); })()`);
   await sleep(300);
   assert.equal(await sam.has('Draw'), false);
-  assert.equal(await sam.has('More'), false);
+  await sam.click('More');
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'), ['Connection details'], 'a moderator only reads the numbers');
+  await sam.click('More');
   await sam.click('Leave this session');
   await sam.click('Leave', 'dialog');
   await sam.until('document.body.innerText.includes("You left the session")');

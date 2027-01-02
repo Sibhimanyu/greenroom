@@ -21,14 +21,15 @@ test('heat, command.result, device.info and test.progress from the examples', { 
   fakes = await laptops(b, s);
   const ada = await b.page({ who: 'ada' });
   await ada.goto(s.w.base + '/live/?id=' + s.id);
-  await ada.until('!!document.querySelector(\'.lv-segs [data-k="seglaptop"]\') && window.fake === undefined', 30000);
+  await ada.until('!!document.querySelector(\'.lv-segs [data-k="seglaptop"]\')', 30000);
   const q = (sel) => `document.querySelector('${sel}')`;
   const press = async (k) => { await ada.until('!!' + q(`[data-k="${k}"]`), 30000); await ada.eval(q(`[data-k="${k}"]`) + '.click()'); };
-  const say = async (text) => { await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys.readyState === 'open' && p.channels.keys.send(${JSON.stringify(text)}); })()`); await sleep(150); };
+  const say = async (text) => { await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys && p.channels.keys.readyState === 'open' && p.channels.keys.send(${JSON.stringify(text)}); })()`); await sleep(150); };
   const give = (m) => say(JSON.stringify(m));
   const side = () => ada.eval(q('.lv-side') + '.innerText');
   const commands = async () => (await fakes.got()).filter((x) => x.msg.type === 'command').map((x) => x.msg);
-  await sleep(1500);
+  await fakes.tab.until('[...window.fake.peers.values()].some((p) => p.channels.keys && p.channels.keys.readyState === "open")', 30000);
+  await sleep(1000);
 
   for (const m of back.bad) await say(m.text);
   await press('seglaptop');

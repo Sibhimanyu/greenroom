@@ -21,13 +21,14 @@ test('session page: play through, open, prepare, put back, the tester’s camera
   const ada = await b.page({ who: 'ada' });
   await ada.goto(s.w.base + '/live/?id=' + s.id);
   await ada.until('!!' + q('.lv-row [data-k="draw"]'), 30000);
+  await fakes.tab.until('[...window.fake.peers.values()].some((p) => p.channels.keys && p.channels.keys.readyState === "open")', 30000);
   await sleep(1000);
   const sent = async (name) => (await fakes.got()).filter((x) => x.msg.type === 'command' && x.msg.name === name).map((x) => x.msg);
   const answer = async (name, more) => {
     const m = (await sent(name)).at(-1);
     assert.ok(m, 'not sent: ' + name);
     const text = JSON.stringify({ type: 'command.result', request_id: m.request_id, name, ok: true, ...more });
-    await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys.readyState === 'open' && p.channels.keys.send(${JSON.stringify(text)}); })()`);
+    await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys && p.channels.keys.readyState === 'open' && p.channels.keys.send(${JSON.stringify(text)}); })()`);
     await sleep(200);
     return m;
   };

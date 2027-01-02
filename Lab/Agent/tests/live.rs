@@ -291,7 +291,13 @@ async fn the_real_page_server_agent_and_helper_run_a_session() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     page.say("UPLOADED");
-    let has = page.hear().await;
+    let has = loop {
+        let line = page.hear().await;
+        match line.strip_prefix("STEP ") {
+            Some(step) => eprintln!("step: {step}"),
+            None => break line,
+        }
+    };
     let has: Value = serde_json::from_str(has.strip_prefix("ZOHOHAS ").expect("what Zoho has")).unwrap();
     let names = has["names"].to_string();
     for name in ["Take 1 - ", "Take 1.lab.json", "lab-web.json", "greenroom-share.json"] {

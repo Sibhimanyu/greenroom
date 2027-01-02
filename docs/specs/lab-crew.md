@@ -118,6 +118,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Missing on the web: the other drawing tools, volume and brightness and the other laptop switches, live eye tracking. Drawing tools and volume and brightness first.
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
+- **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
 - **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
   - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.

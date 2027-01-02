@@ -157,6 +157,26 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await ada.until(`(() => { const v = document.querySelector('.lv-stage .lv-screen'); return !!v && v.currentTime > ${before} + 1; })()`, 30000);
     say('STEP recovered');
 
+    // A moderator joins: sees the laptop, writes in the chat and a note. The host names a section.
+    const act = async (who, what, body) => must(await w.call(who, 'POST', `/api/labs/live/${id}/${what}`, body));
+    await act('ada', 'crew', { email: emailOf('grace'), role: 'moderator' });
+    const grace = await b.page({ who: 'grace' });
+    await grace.goto(base + '/live/?id=' + id);
+    await grace.until(playing('.lv-stage .lv-screen'), 30000);
+    const lap = (await laptop()).laptop;
+    await act('grace', 'say', { laptop: lap, kind: 'chat', text: 'Chat words here' });
+    await act('grace', 'say', { laptop: lap, kind: 'note', text: 'Note words here' });
+    await act('ada', 'section', { do: 'add', laptop: lap, name: 'Find a blue shirt' });
+    const refused = await w.call('grace', 'POST', `/api/labs/live/${id}/control`, { laptop: lap, do: 'take' });
+    if (refused.status !== 403) throw new Error('a moderator took control: ' + refused.status);
+    for (const tab of [grace, ada]) {
+      await tab.until('document.body.textContent.includes("Note words here")');
+      await tab.eval('[...document.querySelectorAll("button")].find((x) => x.textContent.trim().startsWith("Chat")).click()');
+      await tab.until('document.body.textContent.includes("Chat words here")');
+    }
+    say('STEP crew, chat, note and section');
+    await sleep(3000);
+
     // Stop, next tester, end
     await ada.click('Stop recording');
     await ada.until('document.querySelector("dialog[open]") !== null');
@@ -186,6 +206,34 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
   await expect('UPLOADED');
   const names = [...z.files.values()].filter((f) => f.data && f.status === '1').map((f) => f.name);
   const packages = (w.fake.data.LabPackage || []).filter((r) => String(r.pkg_key || '').startsWith('w-'));
+  // What the crew wrote is in the recording's folder, and no longer in the log.
+  const textOf = (name) => { const f = [...z.files.values()].find((x) => x.name === name && x.data && x.status === '1'); return f ? f.data.toString() : ''; };
+  const notes = textOf('notes.jsonl'), chat = textOf('chat.jsonl'), web = textOf('lab-web.json');
+  if (!notes.includes('Note words here') || notes.includes('Chat words here')) throw new Error('notes.jsonl: ' + notes);
+  if (!chat.includes('Chat words here')) throw new Error('chat.jsonl: ' + chat);
+  if (!web.includes('Find a blue shirt') || web.includes('chat.jsonl')) throw new Error('lab-web.json: ' + web);
+  for (const end = Date.now() + 10000; JSON.stringify(w.fake.data.LabLiveEvent).includes('words here');) { if (Date.now() > end) throw new Error('the words are still in the log'); await sleep(200); }
+  say('STEP the words went with the recording and left the log');
+
+  // The host opens the recording from the list and it plays, with its note and section.
+  const list = must(await w.call('ada', 'GET', '/api/lab/sessions')).sessions;
+  if (list.length !== 1) throw new Error('recordings: ' + JSON.stringify(list));
+  const b2 = await browser();
+  try {
+    const player = await b2.page({ who: 'ada' });
+    await player.goto(base + '/recordings/');
+    await player.until('!!document.querySelector("a[href*=session]")', 20000);
+    const href = await player.eval('document.querySelector("a[href*=session]").href');
+    await player.goto(href);
+    try {
+      await player.until('!!document.querySelector("video") && [...document.querySelectorAll("video")].some((v) => v.readyState >= 2 && v.videoWidth > 0)', 30000);
+      await player.until('document.body.textContent.includes("Note words here") && document.body.textContent.includes("Find a blue shirt")');
+    } catch (e) { throw new Error(e.message + ' | page: ' + (await player.text()).replace(/\s+/g, ' ').slice(0, 500) + ' | ' + player.errors.join(' ; ').slice(0, 500)); }
+    if (await player.eval('document.body.textContent.includes("Chat words here")')) throw new Error('the chat is on the recording page');
+    await player.eval('(() => { for (const v of document.querySelectorAll("video")) { v.muted = true; v.play().catch(() => {}); } })()');
+    await player.until('[...document.querySelectorAll("video")].some((v) => v.currentTime > 1)', 20000);
+    say('STEP the recording plays');
+  } finally { await b2.close(); }
   say('ZOHOHAS ' + JSON.stringify({ names, packages: packages.map((r) => r.status || r.state) }));
   await w.close();
   await z.close();

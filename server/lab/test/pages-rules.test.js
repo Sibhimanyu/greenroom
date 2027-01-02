@@ -262,3 +262,10 @@ test('Today: a booking later the same day is today, around midnight and in anoth
 });
 
 test('a state the pages do not know is not ready', () => assert.strictEqual(L.state('something new').word, 'Not ready'));
+
+test('the line under a recording on Today: laptop, weekday date, sections', () => {
+  const now = new Date(2027, 0, 2, 9).getTime(), at = new Date(2026, 11, 31, 11).getTime();
+  assert.equal(L.recLine({ device: 'Lab-01', started: at, sections: 3 }, now), 'Lab-01 \u00b7 Thu 31 Dec \u00b7 3 sections');
+  assert.equal(L.recLine({ started: at, sections: 1 }, now), 'Thu 31 Dec \u00b7 1 section');
+  assert.equal(L.recLine({ device: 'Lab-01', started: at, sections: 0 }, now), 'Lab-01 \u00b7 Thu 31 Dec');
+});

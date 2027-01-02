@@ -512,7 +512,9 @@
         setTimeout(() => { box.focus(); box.select(); }, 0);
       }, opener);
     }
-    const endSession = (opener) => U.confirm({ title: "End the session?", words: R.endWords(snap), yes: "End session", opener, run: () => send("/end", {}) });
+    // With what has been recorded so far and where each is on its way (lab-same.md).
+    const soFar = () => (snap.recordings || []).length ? el("ul", { class: "lv-endtakes" }, ...snap.recordings.map((t) => el("li", null, el("b", null, t.tester + " on " + t.laptopName), el("span", { class: "lb-sub" }, R.upload(t, me.email).words)))) : null;
+    const endSession = (opener) => U.confirm({ title: "End the session?", words: R.endWords(snap), more: soFar(), yes: "End session", opener, run: () => send("/end", {}) });
 
     // ---- crew: invite, change, remove (9f)
     const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -595,8 +597,10 @@
       for (const row of [view.row, view.full]) {
         if (!row || !row.isConnected) continue;
         row.classList.remove("short", "tight");
+        // Sections shrink, and what is in them then lies over the buttons beside them: that counts as not fitting.
+        const over = () => row.scrollWidth > row.clientWidth + 1 || [...row.querySelectorAll(".lv-sec")].some((s) => s.scrollWidth > s.clientWidth + 1);
         // The full screen's bar first leaves out the words that are no button's.
-        for (const step of row === view.full ? ["short", "tight"] : ["tight"]) if (row.scrollWidth > row.clientWidth + 1) row.classList.add(step);
+        for (const step of row === view.full ? ["short", "tight"] : ["tight"]) if (over()) row.classList.add(step);
       }
     }
 
@@ -677,7 +681,7 @@
           waker && w.wake ? P.btn("Wake screen", "white small", "wakescreen", (b) => press(b, "/screen-on", { laptop: l.laptop })) : null)),
         el("span", { class: "sp" }),
         recTag(l),
-        canFull() && on ? P.btn(P.icon("full"), "white small lv-goful", "full", () => enterFull(mine(openLap()) ? "control" : "view"), { "aria-label": "Full screen", title: "Full screen (F)" }) : null,
+        canFull() && on ? P.btn([P.icon("full"), el("span", null, "Full screen")], "white small lv-goful", "full", () => enterFull(mine(openLap()) ? "control" : "view"), { "aria-label": "Full screen", title: "Full screen (F)" }) : null,
       ]);
 
       P.attach(view.screen, on ? link.screen : null);
@@ -808,7 +812,7 @@
       P.patch(view.recbox, JSON.stringify([recorder, rec, blind, narrow(), withMenu, hasMic]), () => {
         if (!recorder) return null;
         if (blind) return P.btn("Record without camera", "lv-ctl", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled });
-        const main = P.btn(rec.stop ? (narrow() ? "Stop" : "Stop recording") : rec.words === "Record" ? [el("span", { class: "lv-recdot", "aria-hidden": "true" }), "Record"] : rec.words,
+        const main = P.btn(rec.stop ? [el("span", { class: "lv-stopmark", "aria-hidden": "true" }), el("span", { class: "lv-stopword" }, narrow() ? "Stop" : "Stop recording")] : rec.words === "Record" ? [el("span", { class: "lv-recdot", "aria-hidden": "true" }), "Record"] : rec.words,
           "lv-ctl" + (rec.stop ? " stop" : ""), "rec", (b) => {
             const without = withMenu ? { ...(camera ? {} : { camera: false }), ...(hasMic && !recSound ? { microphone: false } : {}) } : {};
             return Object.keys(without).length ? press(b, "/record", { laptops: [l.laptop], on: true, ...without }) : record(lap(l.laptop), b);
@@ -856,7 +860,7 @@
     const chatFromOthers = () => messages.filter((m) => m.kind === "chat" && m.email !== snap.you.email);
     function drawSide() {
       const operate = may("operate"), l = openLap();
-      const segs = [["crew", "person", "Crew"], ["test", "flask", "Test"], ["heat", "eye", "Heatmap"], ["laptop", "laptop", "Laptop"]]
+      const segs = [["crew", "user", "Crew"], ["test", "flask", "Test"], ["heat", "eye", "Heatmap"], ["laptop", "laptop", "Laptop"]]
         .filter(([v]) => (v === "crew") || (!!l && (v === "heat" || operate)));
       // In full screen the Laptop button puts that part over the picture.
       const over = isFull() && overPicture;

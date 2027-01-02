@@ -457,6 +457,9 @@
     return (h ? h + ":" + two(m) : m) + ":" + two(sec % 60);
   };
 
+  // Under a recording on Today: "Lab-01 \u00b7 Thu 31 Dec \u00b7 3 sections", as on the Mac.
+  L.recLine = (s, now) => [s.device, L.day(s.started, now), s.sections ? s.sections + (s.sections === 1 ? " section" : " sections") : ""].filter(Boolean).join(" \u00b7 ");
+
   if (typeof module !== "undefined" && module.exports) module.exports = L;
   else root.LabRules = L;
 })(typeof window !== "undefined" ? window : globalThis);

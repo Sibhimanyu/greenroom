@@ -380,3 +380,13 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-row .lv-rec:has(.lv-recmenu) { gap: 0; }
 .lv-rec:has(.lv-recmenu) .btn.lv-ctl { border-radius: 99px 0 0 99px; }
 .lv-rec:has(.lv-recmenu) .lv-arrow { border-radius: 0 99px 99px 0; box-shadow: inset 1px 0 0 var(--control); }
+
+/* Full screen on the picture has its words where there is room (CR47). */
+@media (max-width: 1099px) { .lv-goful span { display: none; } }
+/* In a narrow row Add section and Stop recording are pictures too: nothing may lie over Draw and Point. */
+.lv-stopmark { display: none; width: 14px; height: 14px; border-radius: 3px; background: currentColor; }
+.lv-row.tight .btn[data-k="secadd"], .lv-row.tight .btn[data-k="rec"].stop { width: 52px; padding: 0; justify-content: center; flex: none; }
+.lv-row.tight .btn[data-k="secadd"] span, .lv-row.tight .btn[data-k="rec"].stop .lv-stopword { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lv-row.tight .btn[data-k="rec"].stop .lv-stopmark { display: block; }
+.lv-endtakes { list-style: none; margin: 0 0 12px; padding: 0; max-height: 220px; overflow: auto; }
+.lv-endtakes li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 4px 0; }

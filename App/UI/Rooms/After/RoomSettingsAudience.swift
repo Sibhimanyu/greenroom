@@ -88,10 +88,7 @@ struct RoomAudienceLayoutChoices: View {
         }
     }
 
-    private var copyOfChosen: RoomLayoutAsk {
-        if case .own(let id) = chosen { return .make(.own(id)) }
-        return .audience(RoomSetupRules.wanted(setup))
-    }
+    private var copyOfChosen: RoomLayoutAsk { .copyOfNow(chosen, shown: RoomSetupRules.wanted(setup)) }
 
     /// With no room open there is no telling what will be there: a screen and one other stand in.
     private func ask(_ ask: RoomLayoutAsk) {

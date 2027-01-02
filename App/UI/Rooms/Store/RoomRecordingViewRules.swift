@@ -179,34 +179,26 @@ enum RoomRecordingViewRules {
         var ground: String? = nil
     }
 
-    private static func tile(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ tint: RoomTint = .wheat,
-                             screen: Bool = false) -> Tile {
-        Tile(rect: CGRect(x: x, y: y, width: w, height: h), tint: tint, isScreen: screen)
+    /// A ready-made layout\u{2019}s button, drawn from its places (`RoomReadyLayouts`).
+    private static func ready(_ mode: RoomRecordingMode) -> Card {
+        let tints = RoomTint.allCases
+        var people = 0
+        let tiles = RoomReadyLayouts.drawing(mode).map { place -> Tile in
+            if place.role == .screen { return Tile(rect: place.rect, isScreen: true) }
+            var tint = tints[(people + 1) % tints.count]
+            if mode == .everyone { tint = tints[people % tints.count] }
+            if mode == .justMe { tint = .honey }
+            people += 1
+            return Tile(rect: place.rect, tint: tint)
+        }
+        return Card(mode: mode, title: RoomReadyLayouts.title(mode) ?? "", tiles: tiles)
     }
 
     /// Screen + speaker only while there is a screen. No drawing has a fixed place for you.
     static func cards(screen: Bool) -> [Card] {
-        let tints = RoomTint.allCases
-        func tint(_ i: Int) -> RoomTint { tints[i % tints.count] }
-        var cards = [
-            Card(mode: .auto, title: "Auto", tiles: autoDrawing),
-            Card(mode: .activeSpeaker, title: "Active speaker",
-                 tiles: [tile(0.03, 0.08, 0.70, 0.84, tint(1))] + (0..<3).map {
-                     tile(0.76, 0.08 + CGFloat($0) * 0.29, 0.21, 0.26, tint($0 + 2))
-                 }),
-        ]
-        if screen {
-            cards.append(Card(mode: .screenAndSpeaker, title: "Screen + speaker",
-                              tiles: [tile(0.03, 0.08, 0.65, 0.84, screen: true), tile(0.71, 0.31, 0.26, 0.38, tint(1))]))
-        }
-        cards.append(Card(mode: .sideBySide, title: "Side by side",
-                          tiles: [tile(0.03, 0.08, 0.46, 0.58, tint(1)), tile(0.51, 0.08, 0.46, 0.58, tint(2))] + (0..<3).map {
-                              tile(0.27 + CGFloat($0) * 0.16, 0.70, 0.14, 0.22, tint($0 + 3))
-                          }))
-        cards.append(Card(mode: .everyone, title: "Gallery", tiles: (0..<9).map {
-            tile(0.03 + CGFloat($0 % 3) * 0.318, 0.06 + CGFloat($0 / 3) * 0.30, 0.304, 0.28, tint($0))
-        }))
-        return cards
+        var modes: [RoomRecordingMode] = [.activeSpeaker, .sideBySide, .everyone]
+        if screen { modes.insert(.screenAndSpeaker, at: 1) }
+        return [Card(mode: .auto, title: "Auto", tiles: autoDrawing)] + modes.map(ready)
     }
 
     /// Auto changes with what is there, so no arrangement is drawn for it: its own mark (`RoomsLayoutDrawing`).
@@ -219,18 +211,15 @@ enum RoomRecordingViewRules {
     }
 
     /// "Screen only" and "Just me", after the ready-made ones.
-    static func soloCards() -> [Card] {
-        [Card(mode: .screenOnly, title: "Screen only", tiles: [tile(0.04, 0.06, 0.92, 0.88, screen: true)]),
-         Card(mode: .justMe, title: "Just me", tiles: [tile(0.04, 0.06, 0.92, 0.88, .honey)])]
-    }
+    static func soloCards() -> [Card] { [ready(.screenOnly), ready(.justMe)] }
 
-    static let personDrawing = [tile(0.25, 0.12, 0.5, 0.76, .terracotta)]
+    static let personDrawing = RoomReadyLayouts.drawing(.person(0)).map { Tile(rect: $0.rect, tint: .terracotta) }
 
     /// A layout of the room\u{2019}s own, drawn from its parts.
     /// `mine`: it is for a screen of yours, where the screen\u{2019}s place is the Recording panel.
     static func card(_ layout: RoomOwnLayout, mine: Bool = false) -> Card {
-        let tiles = layout.parts.compactMap { part -> Tile? in
-            guard let role = part.known else { return nil }
+        let tiles = layout.parts.flatMap { part -> [Tile] in
+            guard let role = part.known else { return [] }
             let tint: RoomTint
             switch role {
             case .me, .screen: tint = .wheat
@@ -243,12 +232,21 @@ enum RoomRecordingViewRules {
             case .question: tint = .honey
             case .code: tint = .oat
             }
-            var made = tile(part.rect.x, part.rect.y, part.rect.w, part.rect.h, tint, screen: role == .screen && !mine)
+            var made = Tile(rect: CGRect(x: part.rect.x, y: part.rect.y, width: part.rect.w, height: part.rect.h),
+                            tint: tint, isScreen: role == .screen && !mine)
             made.isPanel = role == .screen && mine
             made.shape = part.drawnShape
             if role == .picture { (made.picture, made.whole) = (part.picture ?? "", part.whole) }
             made.ground = layout.ground
-            return made
+            guard let most = part.most, most > 1 else { return [made] }
+            // A copy\u{2019}s small places, tile by tile, as the ready-made button has them.
+            let size = DirectorRules.programSize
+            return RoomReadyLayouts.drawnTiles(most, in: RoomStageLook.pixels(part.rect)).map {
+                var one = made
+                one.rect = CGRect(x: $0.minX / size.width, y: $0.minY / size.height, width: $0.width / size.width,
+                                  height: $0.height / size.height)
+                return one
+            }
         }
         return Card(mode: layout.mode, title: layout.name, tiles: tiles)
     }
@@ -326,12 +324,8 @@ enum RoomRecordingViewRules {
         case .own(let id): return own.first { $0.id == id }?.name ?? RoomOwnRules.newName
         case .auto: return "Auto"
         case .audience: return RoomAudienceLayouts.sameAsAudience
-        case .activeSpeaker: return "Active speaker"
-        case .screenAndSpeaker: return "Screen + speaker"
-        case .sideBySide: return "Side by side"
-        case .everyone: return "Gallery"
-        case .screenOnly: return "Screen only"
-        case .justMe: return "Just me"
+        case .activeSpeaker, .screenAndSpeaker, .sideBySide, .everyone, .screenOnly, .justMe:
+            return RoomReadyLayouts.title(mode) ?? ""
         case .person(let id): return people.first { $0.id == id }?.name ?? onePerson
         }
     }

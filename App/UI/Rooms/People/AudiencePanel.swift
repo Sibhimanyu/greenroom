@@ -126,12 +126,7 @@ struct AudiencePanel: View {
     }
 
     /// "Make your own" starts from what is on.
-    private var copyOfNow: RoomLayoutAsk {
-        if case .own(let id) = layout { return .make(.own(id)) }
-        // A set keeps all its parts, the ones with nothing to show yet too: their places are kept on the screen.
-        if case .parts(let parts) = layout, !parts.isEmpty { return .audience(parts) }
-        return .audience(audience.lit)
-    }
+    private var copyOfNow: RoomLayoutAsk { .copyOfNow(layout, shown: audience.lit) }
 
     /// Always in reach: the foot every screen has, then Blank and Turn it off.
     private func foot(_ cards: [RoomAudienceLayouts.Card]) -> some View {

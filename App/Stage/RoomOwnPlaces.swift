@@ -59,12 +59,14 @@ extension RoomStageLook {
     /// `size` is the picture they are shares of. The code to ask is drawn for the audience screen (`audience`) and in
     /// the editor; a recording leaves it out.
     static func ownBoxes(_ layout: RoomOwnLayout, _ picture: RoomShowing, _ sources: DirectorSources,
-                         on size: CGSize = DirectorRules.programSize, audience: Bool = false) -> [ResolvedBox] {
+                         on size: CGSize = DirectorRules.programSize, audience: Bool = false,
+                         closesUp: Bool = true) -> [ResolvedBox] {
+        let moved = closesUp && !picture.editing ? RoomReadyLayouts.closedUp(layout, placed: picture.placed) : [:]
         var out: [ResolvedBox] = []
         for part in layout.parts {
             guard let role = part.known else { continue }
             if role == .code && !audience && !picture.editing { continue }
-            let rect = pixels(part.rect, on: size)
+            let rect = pixels(moved[part.id] ?? part.rect, on: size)
             let shape = part.drawnShape
             let corners = shape == .rectangle ? 0 : radius(of: rect)
             let chosen: LayerShape? = shape == .circle || shape == .cutout ? shape : nil
@@ -114,7 +116,8 @@ extension RoomStageLook {
                 if audience { screen.standIn = RoomPlaceholder.screen.key }
                 out.append(screen)
             case .me:
-                out.append(box(id, .mainCamera, .camera1, rect, name: true))
+                // A copy of "Just me" has no name over the whole picture, as "Just me" has none.
+                out.append(box(id, .mainCamera, .camera1, rect, name: part.most == nil || rect.size != size))
             case .second:
                 out.append(box(id, .secondCamera, .camera2, rect, name: true))
             case .talking, .next:
@@ -144,34 +147,6 @@ extension RoomStageLook {
     static func startingParts(of mode: RoomRecordingMode, screen: Bool, others: Int,
                               own: [RoomOwnLayout] = []) -> [RoomLayoutPart] {
         if case .own(let id) = mode, let layout = own.first(where: { $0.id == id }) { return layout.parts }
-        let inside = CGRect(x: margin, y: margin, width: DirectorRules.programSize.width - 2 * margin,
-                            height: DirectorRules.programSize.height - 2 * margin)
-        let whole = CGRect(origin: .zero, size: DirectorRules.programSize)
-        func part(_ role: RoomLayoutRole, _ rect: CGRect, _ shape: LayerShape = .rounded) -> RoomLayoutPart {
-            RoomLayoutPart(role: role, rect: unit(rect), shape: shape)
-        }
-        func withScreen(_ people: [RoomLayoutRole]) -> [RoomLayoutPart] {
-            [part(.screen, screenArea)] + zip(people, column(people.count)).map { part($0, $1) }
-        }
-        func pair(_ a: RoomLayoutRole, _ b: RoomLayoutRole) -> [RoomLayoutPart] {
-            let two = grid(2)
-            return [part(a, two[0]), part(b, two[1])]
-        }
-        func large(_ main: RoomLayoutRole, _ side: RoomLayoutRole) -> [RoomLayoutPart] {
-            let w = inside.width - gap - columnWidth, h = w * 9 / 16
-            return [part(main, CGRect(x: inside.minX, y: inside.midY - h / 2, width: w, height: h)), part(side, column(1)[0])]
-        }
-        switch mode {
-        case .auto, .own, .audience:
-            if screen { return withScreen(others > 0 ? [.talking, .me] : [.me]) }
-            return others > 0 ? pair(.talking, .me) : [part(.me, whole, .rectangle)]
-        case .activeSpeaker: return others > 0 ? large(.talking, .next) : [part(.me, whole, .rectangle)]
-        case .screenAndSpeaker: return withScreen([.talking])
-        case .sideBySide: return pair(.talking, .next)
-        case .everyone: return [part(.everyone, inside, .rounded)]
-        case .screenOnly: return [part(.screen, inside)]
-        case .justMe: return [part(.me, whole, .rectangle)]
-        case .person: return [part(.talking, grid(1)[0])]
-        }
+        return RoomReadyLayouts.parts(of: mode, screen: screen, others: others)
     }
 }

@@ -114,6 +114,7 @@ extension CoordinatorController: RoomAttachHost {
     }
 
     func createCallMeeting() async throws {
+        callBegins()
         let began = Date()
         // After a drop the SDK may still be letting go of the last connection: a start before it has is refused.
         await zoomChatClient.awaitMeetingClosed(timeout: 5)
@@ -168,7 +169,7 @@ extension CoordinatorController: RoomAttachHost {
     func leaveCallMeeting() {
         leaveAndEndMeeting()   // ends it only if this Mac got into it
         letGoOfTheCall()
-        clearSessionMeetingFacts()
+        callEnded()   // after `leaveAndEndMeeting`, which needs to know whose meeting it was
         letGoOfRoomMeeting(ended: false)
     }
 
@@ -179,12 +180,15 @@ extension CoordinatorController: RoomAttachHost {
         guard roomIsOpen, roomIsCall, phase.isMeetingFullyLive, !isStopping else { return }
         log("The call ended without the room being closed. The room carries on without participants.")
         haltMeetingAudio()
-        meetingAudioWaiting = false
-        reconnectingMeeting = false
+        // Read while still in the call. Only ever set here: you let it go by starting your video or camera.
+        if callFacts.holdsVideoOff(videoStopped: videoStopped,
+                                   ruleWantsVideo: ShareDeliveryRules.zoomVideoShouldBeOn(shareDeliveryState)) {
+            roomVideoHeldOff = true
+        }
+        callEnded()
         // Only left, never ended: it may be running on the host's other device, with guests waiting in it.
         zoomChatClient.leaveWithoutEnding()
         letGoOfTheCall()
-        clearSessionMeetingFacts()
         letGoOfRoomMeeting(ended: false)   // still ours to rejoin
         turnRoom(intoCall: false)
         program?.clearPeople()

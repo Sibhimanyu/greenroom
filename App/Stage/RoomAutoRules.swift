@@ -12,48 +12,6 @@
 
 import Foundation
 
-/// A room's picture, before it has places.
-struct RoomShowing: Equatable {
-    enum Kind: Equatable {
-        /// One person fills it.
-        case full
-        /// An equal place each.
-        case grid
-        /// One large, the rest at the side.
-        case large
-        /// Two large side by side, the rest small underneath.
-        case pair
-        /// The screen, with its people at the side.
-        case screen
-        /// A layout of the host\u{2019}s own: each part where it was put.
-        case own
-    }
-    var kind: Kind
-    /// The large or equal places, in their order.
-    var main: [UInt32] = []
-    /// The small places, in their order.
-    var side: [UInt32] = []
-    /// How many more there are than have a place (Everyone).
-    var more = 0
-    /// An own layout, and who is in each of its parts by the part\u{2019}s id; a part with no entry is not there.
-    var layout: RoomOwnLayout? = nil
-    var placed: [String: [UInt32]] = [:]
-    /// The editor\u{2019}s draft: a part that is not there shows its name.
-    var editing = false
-
-    var shown: [UInt32] { main + side }
-}
-
-extension RoomRecordingMode {
-    /// A layout with a screen in it. With none coming in it waits: the pick stays, and the picture is Auto until then.
-    var needsScreen: Bool { self == .screenOnly || self == .screenAndSpeaker }
-    /// The same, for a layout of the host\u{2019}s own too.
-    func needsScreen(in own: RoomOwnLayout?) -> Bool {
-        if case .own = self { return own?.hasScreen == true }
-        return needsScreen
-    }
-}
-
 struct RoomAuto {
     static let waitsForScreen = "Starts when a screen is shared. Until then, people are recorded."
 
@@ -147,10 +105,22 @@ struct RoomAuto {
         if waits { mode = .auto }
         var asked = inputs
         asked.mode = mode
+        // A copy of a ready-made layout is chosen and held as that one is, then drawn in its own parts.
+        var copied: RoomOwnLayout?
+        if case .own = mode, !inputs.editing, let layout = inputs.own, let like = RoomReadyLayouts.follows(layout) {
+            copied = layout
+            asked.mode = like
+            asked.alwaysIncludeMe = false
+            asked.showsWhoIsHere = false
+        }
         var wanted = desired(asked, all: all, now: now)
         if asked.showsWhoIsHere { wanted = withWhoIsHere(wanted, all, asked.cameraOff) }
         if asked.alwaysIncludeMe, mode != .justMe, wanted.kind != .own, !wanted.shown.contains(Self.me) { wanted = adding(Self.me, to: wanted) }
-        let picture = steady(wanted, asked, now: now)
+        var picture = steady(wanted, asked, now: now)
+        if let copied {
+            picture = RoomReadyLayouts.fill(copied, with: picture, screen: inputs.screen)
+            asked.mode = mode
+        }
         var sentence = why(picture, asked, now: now)
         if waits { sentence = Self.waitsForScreen }
         else if let gone, now - gone.at < Self.fallbackSaidFor, mode == .auto { sentence = gone.sentence }
@@ -294,8 +264,14 @@ struct RoomAuto {
         if let after = part(.next), let who = nextToTalk(free(), now) { put(after, [who]) }
         if let everyone = part(.everyone) {
             let left = all.filter { !used.contains($0) }
-            if !left.isEmpty {
-                let grid = gallery(left, inputs.cameraOff, first: lastToTalk(left, Self.everyoneSlots))
+            // One with a limit beside a talking part is the small places: the last to talk, as the ready-made ones are.
+            if let most = everyone.most, part(.talking) != nil {
+                let small = inOrder(lastToTalk(left, most))
+                if !small.isEmpty { put(everyone, small) }
+            } else if !left.isEmpty {
+                let slots = min(everyone.most ?? Self.everyoneSlots, Self.everyoneSlots)
+                let first = (everyone.most == nil ? [] : [Self.me]) + lastToTalk(left, Self.everyoneSlots)
+                let grid = gallery(left, inputs.cameraOff, first: first, slots: slots)
                 put(everyone, grid.main)
                 out.more = grid.more
             }
@@ -321,11 +297,12 @@ struct RoomAuto {
     }
 
     /// A grid of `all`, cameras before names, each in the room's order; `first` are sure of a place.
-    private func gallery(_ all: [UInt32], _ cameraOff: Set<UInt32>, first: [UInt32]) -> RoomShowing {
+    private func gallery(_ all: [UInt32], _ cameraOff: Set<UInt32>, first: [UInt32],
+                         slots: Int = RoomAuto.everyoneSlots) -> RoomShowing {
         let ordered = all.filter { !cameraOff.contains($0) } + all.filter(cameraOff.contains)
         var chosen: Set<UInt32> = []
-        for id in first + ordered where chosen.count < Self.everyoneSlots && all.contains(id) { chosen.insert(id) }
-        return RoomShowing(kind: .grid, main: ordered.filter(chosen.contains), more: max(0, all.count - Self.everyoneSlots))
+        for id in first + ordered where chosen.count < slots && all.contains(id) { chosen.insert(id) }
+        return RoomShowing(kind: .grid, main: ordered.filter(chosen.contains), more: max(0, all.count - slots))
     }
 
     private mutating func withoutScreen(_ all: [UInt32], _ cameraOff: Set<UInt32>, now: TimeInterval) -> RoomShowing {

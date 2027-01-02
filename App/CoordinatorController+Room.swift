@@ -330,6 +330,7 @@ extension CoordinatorController {
         roomMicOff = .settled
         roomCameraOff = .settled
         roomMicReturn = .settled
+        roomVideoHeldOff = false
         zoomChatClient.muteMicOnJoin(nil)
         zoomChatClient.holdMyMicrophone(false)
         zoomChatClient.roomSoundClosed()

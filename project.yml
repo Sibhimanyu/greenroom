@@ -688,6 +688,7 @@ targets:
       - path: App/Stage/CameraPictureDrawing.swift
       - path: App/Stage/OwnShareStopLedger.swift
       - path: App/MeetingOutput.swift
+      - path: App/CallFacts.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift
       - path: App/Stage/OverlayDemoRules.swift
@@ -746,6 +747,8 @@ targets:
       - path: App/Stage/RoomLaptopPictureDraw.swift
       - path: App/Stage/RoomLaptopSend.swift
       - path: App/Stage/RoomOwnPlaces.swift
+      - path: App/Stage/RoomReadyLayouts.swift
+      - path: App/Stage/RoomShowing.swift
       - path: App/Stage/RoomNameList.swift
       - path: App/Stage/RoomPanelArt.swift
       - path: App/Stage/RoomPanelBubbles.swift

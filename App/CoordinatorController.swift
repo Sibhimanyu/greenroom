@@ -1068,12 +1068,44 @@ final class CoordinatorController: ObservableObject {
     @Published var videoStopped = false {
         didSet { if videoStopped != oldValue { noteLayerVideoStopped() } }
     }
-    /// R49.13: the owner pressed Stop video in this meeting / Greenroom already asked Zoom to start the
-    /// video once at join. Both clear at Start and at the end (`noteSetupMoment`).
+
+    // MARK: One call
+
+    /// Every fact about the one call (App/CallFacts.swift). Only `callBegins` and `callEnded` replace it.
+    private(set) var callFacts = CallFacts()
+
+    /// A call starts: nothing is known about it yet. `startMode`: the old Start\u{2019}s, taken before this is reached.
+    func callBegins(startMode: MeetingMode? = nil) {
+        #if DEBUG
+        shadowBegin(.meetingStarted); defer { shadowEnd() }
+        #endif
+        callFacts = CallFacts(sessionStartMode: startMode)
+        videoStopped = StopVideoRules.videoStopped(after: .start, was: videoStopped)
+    }
+
+    /// The call is over, however it went: the next one starts from no facts about this one.
+    func callEnded() {
+        #if DEBUG
+        shadowBegin(.meetingEnded); defer { shadowEnd() }
+        #endif
+        callFacts = CallFacts()
+        videoStopped = StopVideoRules.videoStopped(after: .end, was: videoStopped)
+    }
+
+    var ownerStoppedVideoThisMeeting: Bool {
+        get { callFacts.ownerStoppedVideoThisMeeting }
+        set { callFacts.ownerStoppedVideoThisMeeting = newValue }
+    }
+    var autoStartedVideoThisMeeting: Bool {
+        get { callFacts.autoStartedVideoThisMeeting }
+        set { callFacts.autoStartedVideoThisMeeting = newValue }
+    }
+    var videoStoppedByHost: Bool {
+        get { callFacts.videoStoppedByHost }
+        set { callFacts.videoStoppedByHost = newValue }
+    }
     /// R30.1: the camera state is moving because Zoom's video did, so it must not ask Zoom again.
     var syncingCameraFromVideo = false
-    var ownerStoppedVideoThisMeeting = false
-    var autoStartedVideoThisMeeting = false
     #if DEBUG
     /// Meeting output R8: the silent comparison (CoordinatorController+MeetingOutputShadow.swift).
     var shadowMeetingOutput = MeetingOutputShadow()
@@ -1112,19 +1144,10 @@ final class CoordinatorController: ObservableObject {
     /// What goes with the setup at these moments: Stop video is not part of the camera state, so only
     /// Start and the end clear it (R49); the bubble's hidden flag follows the camera state in use (R6.3).
     private func noteSetupMoment(_ moment: CameraStateSession.Moment) {
-        #if DEBUG
-        let shadowing = moment == .start || moment == .end
-        if shadowing { shadowBegin(moment == .start ? .meetingStarted : .meetingEnded) }
-        defer { if shadowing { shadowEnd() } }
-        #endif
-        let stopped = StopVideoRules.videoStopped(after: moment, was: videoStopped)
-        if stopped != videoStopped { videoStopped = stopped }
+        if moment == .start { callBegins(startMode: sessionStartMode) }
+        if moment == .end { callEnded() }
         if moment == .start { meetingShareDelivery = ShareDeliveryRules.forNewMeeting(sharesNothing: shareTarget.sharesNothing) }   // R147
         if moment == .end { meetingShareDelivery = nil }
-        if moment == .start || moment == .end {
-            ownerStoppedVideoThisMeeting = false
-            autoStartedVideoThisMeeting = false
-        }
     }
 
     /// Home's one quiet line under a control: where that setting's value lives (R3.2, R4.3).
@@ -1164,6 +1187,8 @@ final class CoordinatorController: ObservableObject {
             refreshSoundRoutes()   // the share's kind decides whether its sound has a route
         }
         if effect.inUse.contains(.cameraState) {
+            // You turned your camera on: a stop held from the call before is let go.
+            if !syncingCameraFromVideo, !cameraIsOff { roomVideoHeldOff = false }
             applyCameraStateLive()
             syncVideoToCameraState()   // R30.1: Off asks Zoom for a real video stop, On starts it again
         }
@@ -1661,7 +1686,10 @@ final class CoordinatorController: ObservableObject {
     /// What was shared before Share \u{2192} Whiteboard was chosen, for "Back to screen".
     private var targetBeforeWhiteboard: ShareTarget?
     /// The low-quality picture warning went out in this meeting (meeting-video-size R8).
-    private var warnedMeetingVideoLow = false
+    private var warnedMeetingVideoLow: Bool {
+        get { callFacts.warnedMeetingVideoLow }
+        set { callFacts.warnedMeetingVideoLow = newValue }
+    }
 
     /// What is shared, in use: the for-this-meeting one if there is one, else the active layout's
     /// (meeting-setup R2.2). The setter is the Home / bar / present-menu door (`changeSetup`).
@@ -2272,12 +2300,18 @@ final class CoordinatorController: ObservableObject {
     /// R69.4: what the video sender is attached to: the plain camera, or the program with "In my video".
     var meetingVideoSwitch: MeetingVideoSwitch?
     /// Between Zoom's Reconnecting and InMeeting (studio-recording R144).
-    var reconnectingMeeting = false
+    var reconnectingMeeting: Bool {
+        get { callFacts.reconnectingMeeting }
+        set { callFacts.reconnectingMeeting = newValue }
+    }
     /// The delivery state `applyMeetingFeed` last saw (the pipeline reapplies only when it changes), and whether the
     /// size line was logged for this In my video stretch (R69.4).
     var lastShareDeliveryState: ShareDeliveryRules.State?
     /// R114.2: whether Zoom's video was last wanted on (`ShareDeliveryRules.zoomVideoShouldBeOn`); a request goes to Zoom only when it flips.
-    var lastZoomVideoWanted: Bool?
+    var lastZoomVideoWanted: Bool? {
+        get { callFacts.lastZoomVideoWanted }
+        set { callFacts.lastZoomVideoWanted = newValue }
+    }
     var loggedInMyVideoSize = false
     /// R57.3: Home's live preview's camera picture, while the preview is on screen. It draws two cameras exactly as
     /// Zoom's picture does, so the second camera opens for it. Set only by `previewWantsSecondCamera` and
@@ -2302,7 +2336,10 @@ final class CoordinatorController: ObservableObject {
     /// The island's "Waiting for the host" prompt, while one shows.
     var recordPermissionPrompt: UUID?
     /// The take wants Zoom's meeting audio and is waiting for permission (or lost it mid-take).
-    var meetingAudioWaiting = false
+    var meetingAudioWaiting: Bool {
+        get { callFacts.meetingAudioWaiting }
+        set { callFacts.meetingAudioWaiting = newValue }
+    }
     /// The one router of every sound (CoordinatorController+Sound.swift), built with the scene.
     var soundRouter: SoundRouter?
     var soundTake = SoundTakeSettings()
@@ -2669,16 +2706,16 @@ final class CoordinatorController: ObservableObject {
     /// The meeting this session created, if it created one. Only a meeting
     /// Greenroom made is Greenroom's to end for everyone; one the teacher
     /// joined belongs to whoever scheduled it, and End only leaves it.
-    private var meetingCreatedHere: String?
+    private var meetingCreatedHere: String? {
+        get { callFacts.meetingCreatedHere }
+        set { callFacts.meetingCreatedHere = newValue }
+    }
 
     /// The mode this session's Start began with, taken once when the Start begins (the Home Mode switch can move
     /// afterwards). Nil between sessions.
-    private var sessionStartMode: MeetingMode?
-
-    /// A session is over: the next one starts from no facts about this one.
-    func clearSessionMeetingFacts() {
-        sessionStartMode = nil
-        meetingCreatedHere = nil
+    private var sessionStartMode: MeetingMode? {
+        get { callFacts.sessionStartMode }
+        set { callFacts.sessionStartMode = newValue }
     }
 
     /// Whether Greenroom started this meeting: what End uses (`meetingCreatedHere`), and so what the End/Leave and
@@ -3619,6 +3656,9 @@ final class CoordinatorController: ObservableObject {
     @Published var roomCameraOff = RoomOffState.settled
     /// Unmuted, and the call has not taken your own microphone back.
     @Published var roomMicReturn = RoomOffState.settled
+    /// Your video was stopped when the call dropped and your camera alone would not keep it off: the next call keeps
+    /// it off until you start it (`CallFacts.holdsVideoOff`).
+    var roomVideoHeldOff = false
     var roomMic = RoomMicKeeper()
     var roomCameraWatch = RoomOffWatch()
     /// What the call said about your mute when last looked at.
@@ -5451,7 +5491,7 @@ final class CoordinatorController: ObservableObject {
     /// and writes to the same status log.
     /// One warning per meeting when Zoom takes the picture under HD (meeting-video-size R8).
     private func noteMeetingVideoOffer(joined: Bool, tallest: Int?) {
-        if !joined { warnedMeetingVideoLow = false; return }
+        guard joined else { return }
         guard MeetingVideoQualityRules.shouldWarn(tallestOffered: tallest, inMeeting: joined,
                                                   alreadyWarned: warnedMeetingVideoLow),
               let tallest else { return }

@@ -41,7 +41,7 @@ struct RoomAudienceView {
         }
         let result = auto.step(inputs, now: now)
         guard result.picture.kind == .own else { return nil }
-        var boxes = RoomStageLook.ownBoxes(layout, result.picture, sources, on: size, audience: true)
+        var boxes = RoomStageLook.ownBoxes(layout, result.picture, sources, on: size, audience: true, closesUp: !keepsPlaces)
         if keepsPlaces {
             // A card with nothing to say is left to its placeholder.
             let silent = Set(layout.parts.filter { $0.known?.isPanel == true && !RoomPlaceholder.has($0, placed: [:], filled: filled) }

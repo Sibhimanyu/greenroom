@@ -256,7 +256,7 @@ struct RoomRecordingPanel<Live: View>: View {
 
     /// "Make your own" starts from what is on; following the screen, from what that screen shows.
     private var copyOfNow: RoomLayoutAsk {
-        view.mode == .audience ? .audience(model.audience?.lit ?? []) : .make(view.mode)
+        .copyOfNow(view.mode, audience: model.audience?.show.layout ?? .room, shown: model.audience?.lit ?? [])
     }
 
     private func ask(_ ask: RoomLayoutAsk) {

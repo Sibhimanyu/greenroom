@@ -81,6 +81,32 @@ enum RoomStageLook {
         return side > 0 ? Double(2 * min(corner, side * 0.12) / side) : 0
     }
 
+    /// The picture inside its margins, and what is left of it beside the column.
+    static var inside: CGRect { CGRect(x: margin, y: margin, width: canvas.width - 2 * margin, height: canvas.height - 2 * margin) }
+    static var beside: CGRect { CGRect(x: margin, y: margin, width: inside.width - gap - columnWidth, height: inside.height) }
+    static var columnArea: CGRect { CGRect(x: canvas.width - margin - columnWidth, y: margin, width: columnWidth, height: inside.height) }
+
+    /// One large tile, 16 by 9, as large as fits: beside the column, or the whole picture\u{2019}s.
+    static func large(beside column: Bool) -> CGRect {
+        let area = column ? beside : inside
+        let w = min(area.width, area.height * 16 / 9), h = w * 9 / 16
+        return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+    }
+
+    /// Two large side by side; `under`: with the small ones below them, so they stand higher.
+    static func pairPlaces(under: Bool) -> [CGRect] {
+        let w = (inside.width - gap) / 2, h = w * 9 / 16
+        let top = inside.midY - (h + (under ? gap + underSize.height : 0)) / 2
+        return (0..<2).map { CGRect(x: inside.minX + CGFloat($0) * (w + gap), y: top, width: w, height: h) }
+    }
+
+    /// The row the small tiles under the two are centred in.
+    static var underArea: CGRect {
+        let slots = CGFloat(RoomAuto.underSlots)
+        let width = slots * underSize.width + (slots - 1) * gap
+        return CGRect(x: inside.midX - width / 2, y: pairPlaces(under: true)[0].maxY + gap, width: width, height: underSize.height)
+    }
+
     // MARK: A shot, in these places
 
     /// The pictures a resolved shot shows, put where the look puts them. Who is shown is the shot\u{2019}s; where is ours.
@@ -156,19 +182,13 @@ enum RoomStageLook {
     /// Who `RoomAuto` picked, put in their places. The overlay boxes are the shot\u{2019}s.
     static func place(_ picture: RoomShowing, _ sources: DirectorSources, over shot: ResolvedShot) -> ResolvedShot {
         let whole = CGRect(origin: .zero, size: canvas)
-        let inside = CGRect(x: margin, y: margin, width: canvas.width - 2 * margin, height: canvas.height - 2 * margin)
         func source(_ id: UInt32) -> ProgramSource { DirectorRules.personSource(id) }
         func box(_ id: UInt32, _ rect: CGRect, name: Bool = true, more: Int = 0) -> ResolvedBox {
             let full = rect.size == canvas
             return ResolvedBox(id: "room-\(id)", role: .everyoneGrid, sources: [source(id)], rect: rect,
                                radius: full ? 0 : radius(of: rect), border: false, fit: .fill, nameChip: name && !full, more: more)
         }
-        /// 16 by 9, as large as fits `area`, in its middle.
-        func fitted(_ area: CGRect) -> CGRect {
-            let w = min(area.width, area.height * 16 / 9), h = w * 9 / 16
-            return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
-        }
-        let left = CGRect(x: inside.minX, y: inside.minY, width: inside.width - gap - columnWidth, height: inside.height)
+        let left = beside
         // Those with no place are counted on the last small tile.
         func unseen(_ id: UInt32) -> Int { id == picture.side.last ? picture.more : 0 }
         var boxes: [ResolvedBox] = []
@@ -202,18 +222,14 @@ enum RoomStageLook {
             for (id, rect) in zip(picture.side, column(picture.side.count)) { boxes.append(box(id, rect)) }
         case .large:
             guard let main = picture.main.first else { break }
-            boxes.append(box(main, picture.side.isEmpty ? fitted(inside) : fitted(left)))
+            boxes.append(box(main, large(beside: !picture.side.isEmpty)))
             for (id, rect) in zip(picture.side, column(picture.side.count)) { boxes.append(box(id, rect, more: unseen(id))) }
         case .pair:
-            let w = (inside.width - gap) / 2, h = w * 9 / 16
-            let under = picture.side.isEmpty ? 0 : gap + underSize.height
-            let top = inside.midY - (h + under) / 2
-            for (index, id) in picture.main.prefix(2).enumerated() {
-                boxes.append(box(id, CGRect(x: inside.minX + CGFloat(index) * (w + gap), y: top, width: w, height: h)))
-            }
+            let two = pairPlaces(under: !picture.side.isEmpty)
+            for (id, rect) in zip(picture.main, two) { boxes.append(box(id, rect)) }
             let across = CGFloat(picture.side.count) * (underSize.width + gap) - gap
             for (index, id) in picture.side.enumerated() {
-                boxes.append(box(id, CGRect(x: inside.midX - across / 2 + CGFloat(index) * (underSize.width + gap), y: top + h + gap,
+                boxes.append(box(id, CGRect(x: inside.midX - across / 2 + CGFloat(index) * (underSize.width + gap), y: two[0].maxY + gap,
                                             width: underSize.width, height: underSize.height), more: unseen(id)))
             }
         }

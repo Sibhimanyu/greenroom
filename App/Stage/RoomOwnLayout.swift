@@ -100,6 +100,8 @@ struct RoomLayoutPart: Codable, Equatable, Identifiable {
     var whole: Bool
     /// A room picture\u{2019}s key (`RoomPictureRules.key`), for the picture part.
     var picture: String?
+    /// How many people it holds, in a copy of a ready-made layout (`RoomReadyLayouts`). Nil: as its role does.
+    var most: Int?
 
     init(id: String = UUID().uuidString, role: RoomLayoutRole, rect: UnitRect, shape: LayerShape = .rounded,
          whole: Bool? = nil, picture: String? = nil) {
@@ -120,7 +122,7 @@ struct RoomLayoutPart: Codable, Equatable, Identifiable {
         return made == .cutout && known?.isOwnCamera != true ? .rounded : made
     }
 
-    private enum Key: String, CodingKey { case id, role, rect, shape, whole, picture }
+    private enum Key: String, CodingKey { case id, role, rect, shape, whole, picture, most }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -130,6 +132,7 @@ struct RoomLayoutPart: Codable, Equatable, Identifiable {
         shape = (try? c.decode(String.self, forKey: .shape)) ?? LayerShape.rounded.rawValue
         whole = (try? c.decode(Bool.self, forKey: .whole)) ?? false
         picture = try? c.decode(String.self, forKey: .picture)
+        most = (try? c.decode(Int.self, forKey: .most)).flatMap { $0 > 0 ? $0 : nil }
     }
 }
 

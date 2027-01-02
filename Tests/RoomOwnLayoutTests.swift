@@ -119,7 +119,8 @@ final class RoomOwnLayoutTests: XCTestCase {
         }
         XCTAssertEqual(roles(.auto, screen: true, others: 2), ["screen", "talking", "me"])
         XCTAssertEqual(roles(.auto, screen: false, others: 0), ["me"])
-        XCTAssertEqual(roles(.sideBySide, screen: false, others: 2), ["talking", "next"])
+        XCTAssertEqual(roles(.sideBySide, screen: false, others: 2), ["talking", "next", "everyone"])
+        XCTAssertEqual(roles(.activeSpeaker, screen: false, others: 2), ["talking", "everyone"])
         XCTAssertEqual(roles(.screenOnly, screen: false, others: 2), ["screen"])
         for mode: RoomRecordingMode in [.auto, .activeSpeaker, .screenAndSpeaker, .sideBySide, .everyone, .screenOnly, .justMe, .person(1)] {
             for screen in [false, true] {

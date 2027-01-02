@@ -21,7 +21,15 @@ test('the greeting follows the hour', () => {
 
 test('the few words under a room', () => {
   const blurb = (fields) => C.blurb({ fields });
-  assert.equal(blurb({ separateRecording: true, recordingLayout: 'screenAndSpeaker', questions: true }), 'Screen and you, with questions');
+  assert.equal(blurb({ separateRecording: true, recordingLayout: 'screenAndSpeaker', questions: true }), 'Screen + speaker, with questions');
+  // The Mac's own words for each layout, and the same ones without its catalogue.
+  const cat = require('../../short-link/site/rooms/catalogue.json');
+  const layouts = cat.sections.flatMap((s) => s.rows).find((r) => r.field === 'recordingLayout').choices;
+  for (const c of layouts) {
+    const card = { fields: { separateRecording: true, recordingLayout: c.value } };
+    assert.equal(C.blurb(card, cat), c.title);
+    assert.equal(C.blurb(card), c.title);
+  }
   assert.equal(blurb({ shareOnOpen: true }), 'Shares your screen');
   assert.equal(blurb({ guests: true }), 'People can join');
   assert.equal(blurb({ recordingLayout: 'sideBySide' }), C.NOTHING);

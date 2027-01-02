@@ -38,9 +38,7 @@ extension CoordinatorController {
         #endif
         // The join read only shows Zoom's truth; it never moves the camera (a camera that is Off asks for the stop below).
         noteOwnVideoStatus(status, followsWithCamera: false)
-        switch StopVideoRules.joinAction(status: status, videoWanted: zoomVideoWanted,
-                                         ownerStoppedThisMeeting: ownerStoppedVideoThisMeeting,
-                                         alreadyTried: autoStartedVideoThisMeeting) {
+        switch callFacts.joinAction(status: status, videoWanted: zoomVideoWanted) {
         case .none:
             break
         case .start:
@@ -50,7 +48,8 @@ extension CoordinatorController {
         case .stop:
             // R30.1: the camera is Off, so the meeting is joined with video off.
             autoStartedVideoThisMeeting = true
-            log("Nothing of yours is in the meeting's video, so your video is stopped for the meeting.")
+            log(roomVideoHeldOff ? "Your video was stopped before the call dropped, so it stays stopped."
+                                 : "Nothing of yours is in the meeting's video, so your video is stopped for the meeting.")
             if sendMyVideoRequest(on: false) { ownerStoppedVideoThisMeeting = true }
             else { log(StopVideoRules.refusalLine(.stop, accepted: false) ?? "") }
         }
@@ -65,6 +64,7 @@ extension CoordinatorController {
         defer { if followsWithCamera { shadowEnd() } }
         #endif
         let next = StopVideoRules.videoStopped(after: status, was: videoStopped)
+        if status != .unknown { videoStoppedByHost = status == .stoppedByHost }
         guard next != videoStopped else { return }
         videoStopped = next
         log(next ? (status == .stoppedByHost ? "Video stopped by the host."
@@ -88,8 +88,11 @@ extension CoordinatorController {
         setLiveCameraState(state)
     }
 
-    /// R114.2: whether Zoom's video should be on, from the one rule (camera, delivery and what is shared).
-    var zoomVideoWanted: Bool { ShareDeliveryRules.zoomVideoShouldBeOn(shareDeliveryState) }
+    /// R114.2: whether Zoom's video should be on, from the one rule (camera, delivery and what is shared), unless a
+    /// stop from the call before is still held.
+    var zoomVideoWanted: Bool {
+        CallFacts.videoWanted(rule: ShareDeliveryRules.zoomVideoShouldBeOn(shareDeliveryState), heldOff: roomVideoHeldOff)
+    }
 
     /// R114.2: the one "video is stopped" every label reads (the bar, the toolbar, the menus, the menu bar, Home's chip):
     /// Zoom's own flag, or, in a meeting, the rule saying the video should be off.
@@ -145,6 +148,7 @@ extension CoordinatorController {
         let turnsCameraOn = StopVideoRules.startTurnsCameraOn(state: shareDeliveryState)
         let accepted = sendMyVideoRequest(on: request == .start)
         if request == .stop, accepted { ownerStoppedVideoThisMeeting = true }
+        if request == .start, accepted { roomVideoHeldOff = false }
         if let line = StopVideoRules.refusalLine(request, accepted: accepted) { log(line) }
         if accepted {
             if request == .stop { setCameraStateWithoutVideoRequest(.off) }

@@ -320,7 +320,7 @@ extension CoordinatorController: MeetingStartHost {
 
     func resetForNextStart(keepingJoin: Bool) {
         if roomIsOpen { scheduleRoomRestore() }
-        clearSessionMeetingFacts()
+        callEnded()
         letGoOfRoomMeeting(ended: false)
         // A failed start keeps its join for Try again; start() clears it for anything new.
         if !keepingJoin { forgetGuestJoin() }

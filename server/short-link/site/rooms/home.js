@@ -149,13 +149,13 @@
         const at = { href: v.open[i].href, saved: r.saved, title: v.open[i].title, id: String(r.saved || r.id || r.here) };
         if (r.saved && byId().has(r.saved)) open.set(r.saved, at); else extra.push(at);
       });
-      const all = C.rooms(cards, extra, cat).map((c) => ({ id: c.id, title: c.title, line: C.blurb(byId().get(c.id)), href: c.href, open: false, photo: photoFor(c.id) }));
+      const all = C.rooms(cards, extra, cat).map((c) => ({ id: c.id, title: c.title, line: C.blurb(byId().get(c.id), cat), href: c.href, open: false, photo: photoFor(c.id) }));
       const listed = new Set(all.map((c) => c.id));
       const top = [];
       for (const r of open.values()) {
         const card = byId().get(r.saved);
         if (listed.has(r.saved)) all.splice(all.findIndex((c) => c.id === r.saved), 1);
-        top.push({ id: r.saved, title: r.title, line: C.blurb(card), href: r.href, open: true, photo: photoFor(r.saved) });
+        top.push({ id: r.saved, title: r.title, line: C.blurb(card, cat), href: r.href, open: true, photo: photoFor(r.saved) });
       }
       // Open rooms this page has no card for: still shown.
       const list = top.concat(extra.map((r) => ({ id: r.id, title: r.title, line: "On your Mac", href: r.href, open: true, photo: photoFor(r.saved, r.id) })), all);

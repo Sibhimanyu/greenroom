@@ -70,6 +70,7 @@ extension CoordinatorController {
     /// Facts the old code reads from Zoom directly (joined, own share) reach the reducer as events when they differ.
     private func shadowSyncFacts() {
         let joined = zoomChatClient.myUserID != nil
+        if roomVideoHeldOff != shadowMeetingOutput.output.heldOff { shadowFeed(.videoHeldOff(roomVideoHeldOff)) }
         if joined != shadowMeetingOutput.output.joined { shadowFeed(joined ? .zoomJoined : .zoomLeft) }
         let sharing = zoomChatClient.shareViewer.selfSharing
         if sharing != shadowMeetingOutput.output.zoomReportsOwnShare { shadowFeed(.zoomReportsOwnShare(sharing)) }

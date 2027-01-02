@@ -129,9 +129,15 @@
     return out.slice(0, 4).join(" \u00B7 ") || C.NOTHING;
   };
   // The few words under a room's photo: what it records, and who takes part.
-  const RECORDS = { screenAndSpeaker: "Screen and you", sideBySide: "Side by side", screenOnly: "Screen only", everyone: "Gallery", activeSpeaker: "Whoever is speaking", justMe: "Just you", auto: "Picks the shot itself", audience: "What the audience sees" };
-  C.blurb = (card) => {
-    const f = card.fields, first = (f.separateRecording === true && RECORDS[f.recordingLayout]) || (f.shareOnOpen === true ? "Shares your screen" : "");
+  // A layout is called what the Mac calls it (catalogue.json); without the catalogue, the same words.
+  const LAYOUTS = { auto: "Auto", audience: "Same as audience screen", activeSpeaker: "Active speaker", screenAndSpeaker: "Screen + speaker", sideBySide: "Side by side", everyone: "Gallery", screenOnly: "Screen only", justMe: "Just me" };
+  const records = (value, cat) => {
+    const row = rows(cat).find((r) => r.field === "recordingLayout");
+    const c = row && (row.choices || []).find((x) => x.value === value);
+    return c ? c.title : LAYOUTS[value];
+  };
+  C.blurb = (card, cat) => {
+    const f = card.fields, first = (f.separateRecording === true && records(f.recordingLayout, cat)) || (f.shareOnOpen === true ? "Shares your screen" : "");
     const also = f.questions === true ? "with questions" : f.guests === true ? "people can join" : f.recordOnOpen === true ? "records on opening" : "";
     if (first) return also ? first + ", " + also : first;
     return also ? also.charAt(0).toUpperCase() + also.slice(1) : C.personal(card) ? C.OWN : C.NOTHING;

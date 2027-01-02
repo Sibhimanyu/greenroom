@@ -132,7 +132,7 @@ extension RoomAudienceLayouts {
     /// Kept in the room\u{2019}s list under a name of its own; one with the same places already there is used again.
     private static func keep(_ layout: RoomOwnLayout, named name: String, in setup: inout RoomSetup) -> String {
         func places(_ l: RoomOwnLayout) -> [String] {
-            l.parts.map { "\($0.role) \($0.rect) \($0.shape)" } + [RoomGround(word: l.ground).rawValue]
+            l.parts.map { "\($0.role) \($0.rect) \($0.shape) \($0.most ?? 0)" } + [RoomGround(word: l.ground).rawValue]
         }
         if let same = setup.ownLayouts.first(where: { places($0) == places(layout) }) { return same.id }
         var made = layout
@@ -172,5 +172,21 @@ extension RoomAudienceLayouts {
         if setup.audience.layout == .own(layout.id) { return nil }
         if setup.audience.layout == .recording, setup.separateRecording, setup.recordingLayout == .own(layout.id) { return nil }
         return Offer(words: saved(layout.name), button: alsoAudience)
+    }
+}
+
+extension RoomLayoutAsk {
+    /// "Make your own" on the audience screen starts from what is on: an own layout copies itself; a set copies all its
+    /// parts, also those with nothing to show yet (their places are kept on the screen); a layout that follows something
+    /// copies what that shows now (`shown`).
+    static func copyOfNow(_ layout: RoomAudienceLayout, shown: Set<RoomAudiencePart>) -> RoomLayoutAsk {
+        if case .own(let id) = layout { return .make(.own(id)) }
+        if case .parts(let parts) = layout, !parts.isEmpty { return .audience(parts) }
+        return .audience(shown)
+    }
+
+    /// The same for the recording: following the screen copies what the screen shows.
+    static func copyOfNow(_ mode: RoomRecordingMode, audience: RoomAudienceLayout, shown: Set<RoomAudiencePart>) -> RoomLayoutAsk {
+        mode == .audience ? copyOfNow(audience, shown: shown) : .make(mode)
     }
 }

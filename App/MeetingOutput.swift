@@ -42,6 +42,8 @@ struct MeetingOutput: Equatable {
         /// The host asked the owner to start their video. P1: recorded, no UI.
         case hostAskedToStartVideo
         case hostRequestDismissed
+        /// The video was stopped by someone before the call dropped, and this call keeps it off (or no longer does).
+        case videoHeldOff(Bool)
         /// The owner pressed Stop sharing in any Greenroom control.
         case ownerStoppedOwnShare
         /// "Share again" after Zoom ended the share.
@@ -101,6 +103,7 @@ struct MeetingOutput: Equatable {
     private(set) var autoStartedVideoThisMeeting = false
     private(set) var lastVideoWanted: Bool?
     private(set) var hostAsksToStartVideo = false
+    private(set) var heldOff = false
     private(set) var shareChannel = ChannelRules.ShareChannelState.idle
     private(set) var shareChannelActive = false
     private(set) var zoomReportsOwnShare = false
@@ -128,7 +131,7 @@ struct MeetingOutput: Equatable {
             shareDelivery: delivery, hostAsksToStartVideo: hostAsksToStartVideo)
     }
 
-    var videoWanted: Bool { ShareDeliveryRules.zoomVideoShouldBeOn(delivery) }
+    var videoWanted: Bool { CallFacts.videoWanted(rule: ShareDeliveryRules.zoomVideoShouldBeOn(delivery), heldOff: heldOff) }
 
     // MARK: Reducer
 
@@ -138,7 +141,7 @@ struct MeetingOutput: Equatable {
         var out: [Command] = []
         switch event {
         case .meetingStarted:
-            clearMeeting(); zoomStopped = false
+            clearMeeting(); zoomStopped = false; lastVideoWanted = nil
         case .meetingEnded:
             if shareChannelActive { out += stopChannel(now: now) }
             clearMeeting(); zoomStopped = false
@@ -198,6 +201,8 @@ struct MeetingOutput: Equatable {
             hostAsksToStartVideo = true
         case .hostRequestDismissed:
             hostAsksToStartVideo = false
+        case let .videoHeldOff(on):
+            heldOff = on
         case .ownerStoppedOwnShare:
             switch status.ownShare.stopAction {
             case .turnTargetOff:

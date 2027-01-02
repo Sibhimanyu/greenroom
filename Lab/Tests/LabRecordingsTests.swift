@@ -125,7 +125,7 @@ final class LabRecordingsRulesTests: XCTestCase {
 
     func testWords() {
         var r = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [cloud("a", now.timeIntervalSince1970) { $0.device = "Lab-02"; $0.sections = 2; $0.length = 760 }]))[0]
-        XCTAssertEqual(LabRecordingsRules.subtitle(r, now: now, calendar: calendar()), "Lab-02 \u{00B7} 10:40 \u{00B7} 2 sections")
+        XCTAssertEqual(LabRecordingsRules.subtitle(r, now: now, calendar: calendar()), "Lab-02 \u{00B7} 10:40\u{00A0}AM \u{00B7} 2 sections")
         XCTAssertTrue(LabRecordingsRules.playerLine(r, now: now, calendar: calendar()).hasSuffix("12:40"))
         XCTAssertNil(LabRecordingsRules.stateLine(r.place), "in WorkDrive has no badge")
         r.place = .uploading(percent: nil)

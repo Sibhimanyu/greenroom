@@ -90,7 +90,9 @@ enum SessionFolders {
         let formatter = DateFormatter()
         // Hyphens, not colons: a colon is a path separator to Finder and shows
         // up as a slash in the sidebar.
-        formatter.dateFormat = "yyyy-MM-dd HH-mm"
+        // 12-hour, as every time a person reads, with a dot where a colon cannot be.
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd h.mm a"
         return formatter
     }()
     // MARK: Recording disk space

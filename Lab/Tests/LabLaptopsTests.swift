@@ -52,7 +52,7 @@ final class LabLaptopsPlaceTests: XCTestCase {
             let later = held(midnight - hour, midnight)
             let cards = LabLaptopsRules.todayCards(later, laptops: org(.host).laptops, rows: [], now: midnight - hour - 600_000, calendar: c)
             XCTAssertEqual(cards.map(\.action), [.cancel], zone)
-            XCTAssertEqual(cards.map(\.line), ["23:00 to 0:00 on \(LabLaptopsRules.day(midnight, c)). You can start at 23:00."], zone)
+            XCTAssertEqual(cards.map(\.line), ["11:00\u{00A0}PM to midnight. You can start at 11:00\u{00A0}PM."], zone)
             XCTAssertTrue(LabLaptopsRules.todayCards(held(midnight, midnight + hour), laptops: [], rows: [], now: midnight - 1, calendar: c).isEmpty, "tomorrow: \(zone)")
             XCTAssertEqual(LabLaptopsRules.todayCards(held(midnight, midnight + hour), laptops: [], rows: [], now: midnight, calendar: c).count, 1, zone)
         }
@@ -64,7 +64,7 @@ final class LabLaptopsPlaceTests: XCTestCase {
         let span = held(now + 8 * hour, now + 9 * hour)
         XCTAssertTrue(LabLaptopsRules.today(span, now: now, calendar: kolkata).isEmpty)
         XCTAssertEqual(LabLaptopsRules.today(span, now: now, calendar: utc).count, 1)
-        XCTAssertEqual(LabLaptopsRules.nothingLine(span, now: now, calendar: kolkata), "Next: L0, Fri 8 Jan, 0:30 to 1:30.")
+        XCTAssertEqual(LabLaptopsRules.nothingLine(span, now: now, calendar: kolkata), "Next: L0, Fri 8 Jan, 12:30\u{00A0}AM to 1:30\u{00A0}AM.")
         XCTAssertEqual(LabLaptopsRules.nothingLine([], now: now), "Ask for a laptop to run a test.")
     }
 
@@ -105,7 +105,7 @@ final class LabLaptopsPlaceTests: XCTestCase {
                             name: who.capitalized, email: "\(who)@example.com")
         }
         let day = [booking("a", "lin", now + 2 * hour), booking("b", "sam", now + 30 * hour)]
-        XCTAssertEqual(LabLaptopsRules.takenLater("l0", bookings: day, me: "ada@example.com", now: now, calendar: utc), "Lin has it from 13:00")
+        XCTAssertEqual(LabLaptopsRules.takenLater("l0", bookings: day, me: "ada@example.com", now: now, calendar: utc), "Lin has it from 1:00\u{00A0}PM")
         XCTAssertNil(LabLaptopsRules.takenLater("l0", bookings: day, me: "lin@example.com", now: now, calendar: utc))
         XCTAssertEqual(LabLaptopsRules.bookedToday(day, now: now, calendar: utc).map(\.booking), ["a"])
     }
@@ -115,7 +115,7 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Nobody has it right now.")
         laptop.state = .inUse
         laptop.freeAt = now + hour
-        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00.")
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00\u{00A0}PM.")
     }
 
     func testTimeLeftAndTheFiveMinutes() {

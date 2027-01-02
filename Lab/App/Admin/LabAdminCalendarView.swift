@@ -111,7 +111,7 @@ private struct LabAdminBookingBlock: View {
     var body: some View {
         let asked = booking.state == "asked"
         let shape = RoundedRectangle(cornerRadius: LabRadius.tag)
-        let hours = "\(LabAdminRules.time(booking.starts)) – \(LabAdminRules.time(booking.ends))"
+        let hours = "\(LabAdminRules.time(booking.starts)) – \(LabAdminRules.end(booking.ends))"
         Button { open.toggle() } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Text(booking.who).font(.lab(.caption, .semibold)).lineLimit(1)
@@ -124,7 +124,7 @@ private struct LabAdminBookingBlock: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(booking.who), \(LabAdminRules.time(booking.starts)) to \(LabAdminRules.time(booking.ends)), \(laptop), \(LabAdminRules.longDay(booking.starts))" + (asked ? ", asked, not yet approved" : ""))
+        .accessibilityLabel("\(booking.who), \(LabAdminRules.time(booking.starts)) to \(LabAdminRules.end(booking.ends)), \(laptop), \(LabAdminRules.longDay(booking.starts))" + (asked ? ", asked, not yet approved" : ""))
         .labCardPopover(isPresented: $open, name: booking.who) {
             LabAdminBookingCard(model: model, booking: booking, laptop: laptop) { open = false }
         }
@@ -146,7 +146,7 @@ struct LabAdminBookingCard: View {
                 LabAdminAvatar(name: booking.name, email: booking.email, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(booking.who).font(.lab(.small, .semibold))
-                    Text("\(laptop) · \(LabAdminRules.day(booking.starts)), \(LabAdminRules.time(booking.starts)) to \(LabAdminRules.time(booking.ends))")
+                    Text("\(laptop) · \(LabAdminRules.day(booking.starts)), \(LabAdminRules.time(booking.starts)) to \(LabAdminRules.end(booking.ends))")
                         .font(.lab(.caption)).foregroundStyle(LabColor.muted)
                 }
             }

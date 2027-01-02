@@ -56,7 +56,7 @@ struct LabAdminHistoryView: View {
         let name = who.isEmpty ? "" : model.name(of: who)
         let said = (name.isEmpty ? "" : " ") + LabAdminRules.history(item)
         return HStack(spacing: 12) {
-            Text(LabAdminRules.time(item.at)).font(.lab(.small)).foregroundStyle(LabColor.muted).frame(width: 64, alignment: .leading)
+            Text(LabAdminRules.time(item.at)).font(.lab(.small)).foregroundStyle(LabColor.muted).frame(width: 72, alignment: .leading)
             if who.isEmpty { Color.clear.frame(width: 28, height: 28) } else { LabAdminAvatar(name: name, email: who, size: 28) }
             (Text(name).font(.lab(.body, .semibold)) + Text(said + (said.hasSuffix(".") ? "" : ".")))
                 .fixedSize(horizontal: false, vertical: true)

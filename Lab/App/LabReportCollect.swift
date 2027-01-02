@@ -21,15 +21,16 @@ enum LabReportCollect {
                         locale: Locale = .current, timeZone: TimeZone = .current) async -> LabReport {
         let file = LabSessionStore(root: folder.deletingLastPathComponent()).file(in: folder.lastPathComponent)
         let dates = DateFormatter()
-        dates.locale = locale; dates.timeZone = timeZone; dates.dateStyle = .long; dates.timeStyle = .short
-        var report = LabReport(title: title, date: file.map { dates.string(from: $0.createdAt) } ?? "")
+        dates.locale = locale; dates.timeZone = timeZone; dates.dateStyle = .long; dates.timeStyle = .none
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        var report = LabReport(title: title, date: file.map { dates.string(from: $0.createdAt) + ", " + LabTime.words($0.createdAt, calendar: calendar) } ?? "")
         guard let file else { return report }
-        dates.dateStyle = .none
         let allNotes = ScreenroomNotesFile.load(in: folder)
         let marks = LabNotesFile.marks(in: folder)
         for take in takes {
             report.takes.append(await collect(take: take.name, title: take.title, folder: folder, file: file,
-                                              notes: LabNoteRules.notes(allNotes, take: take.name), marks: marks, times: dates))
+                                              notes: LabNoteRules.notes(allNotes, take: take.name), marks: marks, calendar: calendar))
         }
         return report
     }
@@ -44,7 +45,7 @@ enum LabReportCollect {
     }
 
     private static func collect(take name: String, title: String, folder: URL, file: LabSessionFile,
-                                notes: [ScreenroomNote], marks: [UUID: LabNoteMark], times: DateFormatter) async -> LabReportTake {
+                                notes: [ScreenroomNote], marks: [UUID: LabNoteMark], calendar: Calendar) async -> LabReportTake {
         let take = LabTakeFiles.takeURL(name: name, in: folder)
         let events = LabEventStore.load(for: take)
         let folderNames = LabTakeFiles.folderNames(for: file.devices.map(\.name))
@@ -75,7 +76,7 @@ enum LabReportCollect {
 
         var out = LabReportTake(title: title, durationMs: lengthMs)
         if let start = events.first(where: { $0.kind == .recordingStart })?.payload.wall {
-            out.time = times.string(from: Date(timeIntervalSince1970: Double(start) / 1000))
+            out.time = LabTime.words(Date(timeIntervalSince1970: Double(start) / 1000), calendar: calendar)
         }
         out.counts = LabReportCounts.of(events)
         out.counts.notes = notes.filter { !$0.text.isEmpty }.count

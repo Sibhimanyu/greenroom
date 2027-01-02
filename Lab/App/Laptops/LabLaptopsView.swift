@@ -66,7 +66,7 @@ struct LabLaptopsView: View {
         v.bookedToday = labs.weekBookings.map { week in
             LabLaptopsRules.bookedToday(week, now: now).map { booking in
                 LabTodayRow(id: booking.booking, name: booking.who,
-                            line: "\(names[booking.laptop] ?? "Laptop"), \(LabLaptopsRules.clock(booking.starts)) to \(LabLaptopsRules.clock(booking.ends))")
+                            line: "\(names[booking.laptop] ?? "Laptop"), \(LabLaptopsRules.clock(booking.starts)) to \(LabLaptopsRules.until(booking.ends))")
             }
         }
         v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(4)

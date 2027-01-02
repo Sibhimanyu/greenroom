@@ -133,9 +133,9 @@ enum LabLaptopsRules {
         return spans.filter { $0.state == .held && $0.ends > now && $0.starts < end }
     }
 
-    /// "16:00", or with its day when that is not today.
+    /// An end: "4:00 PM", or with its day when that is not today. Midnight belongs to the day it ends.
     static func moment(_ ms: Double, now: Double, _ calendar: Calendar = .current) -> String {
-        isToday(ms, now: now, calendar) ? clock(ms, calendar) : "\(clock(ms, calendar)) on \(day(ms, calendar))"
+        isToday(ms - 1, now: now, calendar) ? until(ms, calendar) : "\(until(ms, calendar)) on \(day(ms - 1, calendar))"
     }
 
     /// One card for each laptop of each booking of today.
@@ -195,7 +195,7 @@ enum LabLaptopsRules {
     static func nothingLine(_ spans: [LabSpan], now: Double, calendar: Calendar = .current) -> String {
         let end = tomorrow(now, calendar)
         guard let next = spans.first(where: { $0.state == .held && $0.starts >= end }) else { return "Ask for a laptop to run a test." }
-        return "Next: \(names(next.names)), \(day(next.starts, calendar)), \(clock(next.starts, calendar)) to \(clock(next.ends, calendar))."
+        return "Next: \(names(next.names)), \(day(next.starts, calendar)), \(clock(next.starts, calendar)) to \(until(next.ends, calendar))."
     }
 
     /// Every request of mine that is not over, as the website lists them.
@@ -235,7 +235,7 @@ enum LabLaptopsRules {
         }
         var hours: [String] = []
         for row in rows {
-            let h = "\(clock(row.starts, calendar)) to \(clock(row.ends, calendar))"
+            let h = "\(clock(row.starts, calendar)) to \(until(row.ends, calendar))"
             if !hours.contains(h) { hours.append(h) }
         }
         return dates + ", " + (hours.count > 1 ? "different each day" : hours.first ?? "")
@@ -313,11 +313,13 @@ enum LabLaptopsRules {
         return f.string(from: date(ms))
     }
 
-    static func clock(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "H:mm", calendar) }
+    static func clock(_ ms: Double, _ calendar: Calendar = .current) -> String { LabTime.words(date(ms), calendar: calendar) }
+    /// A time something ends: a day's end is "midnight".
+    static func until(_ ms: Double, _ calendar: Calendar = .current) -> String { LabTime.words(date(ms), calendar: calendar, end: true) }
     static func day(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "EEE d MMM", calendar) }
     static func weekday(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "EEE", calendar) }
     static func dayNumber(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "d", calendar) }
-    static func hours(_ span: LabSpan, _ calendar: Calendar = .current) -> String { "\(clock(span.starts, calendar)) to \(clock(span.ends, calendar))" }
+    static func hours(_ span: LabSpan, _ calendar: Calendar = .current) -> String { "\(clock(span.starts, calendar)) to \(until(span.ends, calendar))" }
     static func isToday(_ ms: Double, now: Double, _ calendar: Calendar = .current) -> Bool { calendar.isDate(date(ms), inSameDayAs: date(now)) }
 
     /// "1 h 20 min", rounded up so the last minute is not "0 min".
@@ -372,11 +374,11 @@ enum LabLaptopsRules {
         return out.isEmpty ? .problem("That time is already over.") : .ok(out)
     }
 
-    static func clockWords(minutes: Int) -> String { String(format: "%d:%02d", minutes / 60 % 24, minutes % 60) }
+    static func clockWords(minutes: Int) -> String { LabTime.words(minutes: minutes) }
 
     /// Which laptops are in the way, and when, under the server's sentence.
     static func takenLines(_ taken: [LabTakenSlot], name: (String) -> String, calendar: Calendar = .current) -> [String] {
-        taken.prefix(4).map { "\(name($0.laptop ?? "")) \(day($0.starts, calendar)), \(clock($0.starts, calendar)) to \(clock($0.ends, calendar))" }
+        taken.prefix(4).map { "\(name($0.laptop ?? "")) \(day($0.starts, calendar)), \(clock($0.starts, calendar)) to \(until($0.ends, calendar))" }
     }
 
     static func mailNote(_ mail: String?) -> String? { mail == "not_sent" ? "Done, but the email could not be sent. Tell the admins yourself." : nil }

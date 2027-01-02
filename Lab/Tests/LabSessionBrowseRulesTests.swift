@@ -12,8 +12,8 @@ final class LabSessionBrowseRulesTests: XCTestCase {
     func testSubtitle() {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let d = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 9, minute: 5))!
-        XCTAssertEqual(LabSessionBrowseRules.subtitle(date: d, seconds: 2460, calendar: cal), "22 Dec 2026, 09:05 \u{00B7} 41 min")
-        XCTAssertEqual(LabSessionBrowseRules.subtitle(date: d, seconds: nil, calendar: cal), "22 Dec 2026, 09:05")
+        XCTAssertEqual(LabSessionBrowseRules.subtitle(date: d, seconds: 2460, calendar: cal), "22 Dec 2026, 9:05\u{00A0}AM \u{00B7} 41 min")
+        XCTAssertEqual(LabSessionBrowseRules.subtitle(date: d, seconds: nil, calendar: cal), "22 Dec 2026, 9:05\u{00A0}AM")
     }
 
     func testSearchMatchesNameTesterOrNote() {

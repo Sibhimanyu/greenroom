@@ -45,12 +45,11 @@ enum LabAdminRules {
     }
     static func weekDays(_ from: LabMs) -> [LabMs] { (0..<7).map { addDays(from, $0) } }
 
-    static func time(_ t: LabMs) -> String {
-        let p = parts(t)
-        return "\(p.hour):" + String(format: "%02d", p.minute)
-    }
+    static func time(_ t: LabMs) -> String { LabTime.words(date(t), calendar: calendar) }
+    /// A time something ends: a day's end is "midnight".
+    static func end(_ t: LabMs) -> String { LabTime.words(date(t), calendar: calendar, end: true) }
     static func minutes(_ t: LabMs) -> Int { parts(t).hour * 60 + parts(t).minute }
-    static func clock(_ minutes: Int) -> String { "\(minutes / 60):" + String(format: "%02d", minutes % 60) }
+    static func clock(_ minutes: Int) -> String { LabTime.words(minutes: minutes) }
     static func weekdayShort(_ t: LabMs) -> String { weekdaysShort[parts(t).weekday] }
     static func dayNumber(_ t: LabMs) -> Int { parts(t).day }
     static func monthShort(_ t: LabMs) -> String { monthsShort[parts(t).month] }
@@ -133,11 +132,11 @@ enum LabAdminRules {
         }.joined(separator: ", ")
     }
     static func hoursLabel(_ rows: [LabAdminRow]) -> String {
-        let all = unique(rows.map { time($0.starts) + " to " + time($0.ends) })
+        let all = unique(rows.map { time($0.starts) + " to " + end($0.ends) })
         return all.count > 1 ? "different each day" : all.first ?? ""
     }
     static func hoursLabel(_ slots: [LabSlot]) -> String {
-        let all = unique(slots.map { time($0.starts) + " to " + time($0.ends) })
+        let all = unique(slots.map { time($0.starts) + " to " + end($0.ends) })
         return all.count > 1 ? "different each day" : all.first ?? ""
     }
     static func list(_ names: [String]) -> String {
@@ -147,7 +146,7 @@ enum LabAdminRules {
     // MARK: Laptops
 
     private static func until(_ t: LabMs, _ now: LabMs) -> String {
-        dayStart(t) == dayStart(now) ? time(t) + " today" : time(t) + " on " + day(t)
+        dayStart(t - 1) == dayStart(now) ? end(t) + " today" : end(t) + " on " + day(t - 1)
     }
     static func ago(_ t: LabMs, now: LabMs) -> String {
         let m = Int(((now - t) / 60000).rounded(.down))
@@ -532,8 +531,8 @@ enum LabAdminRules {
     }
     /// "Booked now, until 13:00", else "Next: Mon 4 Jan, 10:00 to 13:00".
     static func hostWhen(_ next: LabHostNext, now: LabMs) -> String {
-        if next.running { return "Booked now, until " + (dayStart(next.ends) == dayStart(now) ? "" : day(next.ends, now: now) + ", ") + time(next.ends) }
-        return "Next: \(day(next.starts, now: now)), \(time(next.starts)) to \(time(next.ends))"
+        if next.running { return "Booked now, until " + (dayStart(next.ends - 1) == dayStart(now) ? "" : day(next.ends - 1, now: now) + ", ") + end(next.ends) }
+        return "Next: \(day(next.starts, now: now)), \(time(next.starts)) to \(end(next.ends))"
     }
     /// A host's booking as the calendar's dialogs take it.
     static func booking(of p: LabPerson) -> LabAdminBooking? {
@@ -584,7 +583,7 @@ enum LabAdminRules {
     static func canCancel(_ b: LabAdminBooking, now: LabMs) -> Bool { b.state == "held" && b.starts > now }
     static func isRunning(_ b: LabAdminBooking, now: LabMs) -> Bool { b.state == "held" && b.starts <= now && b.ends > now }
     static func cancelWords(_ b: LabAdminBooking, laptop: String, me: String) -> String {
-        let when = "\(laptop), \(day(b.starts)), \(time(b.starts)) to \(time(b.ends))."
+        let when = "\(laptop), \(day(b.starts)), \(time(b.starts)) to \(end(b.ends))."
         return !me.isEmpty && b.email.lowercased() == me.lowercased()
             ? "Your booking: \(when) Only this one time is cancelled. Your other times stay."
             : "\(b.who): \(when) They get an email, and somebody else can then book the time."
@@ -613,7 +612,7 @@ enum LabAdminRules {
         guard let t = taken.first else { return "Nothing was \(done): some of that time is taken. Change the laptops, days or hours." }
         let lap = nameOf(t.laptop ?? "")
         let starts = t.held?.starts ?? t.starts, ends = t.held?.ends ?? t.ends
-        let when: String = "\(day(starts)), \(time(starts)) to \(time(ends))"
+        let when: String = "\(day(starts)), \(time(starts)) to \(end(ends))"
         let first: String = t.held.map { "\($0.who) has \(lap) on \(when)." } ?? "\(lap) is taken on \(when)."
         var more = ""
         if taken.count > 1 { more = taken.count == 2 ? " 1 more time is taken too." : " \(taken.count - 1) more times are taken too." }

@@ -207,7 +207,7 @@ enum LabRecordingsRules {
 
     /// The card's second line: "Lab-02 · 12:10 · 2 sections", "From Ravi · Lab-04 · Mon 28 Dec".
     static func subtitle(_ r: LabRecording, now: Date, calendar: Calendar = .current) -> String {
-        let when = calendar.isDate(r.started, inSameDayAs: now) ? format(r.started, "H:mm", calendar) : day(r.started, now: now, calendar: calendar)
+        let when = calendar.isDate(r.started, inSameDayAs: now) ? LabTime.words(r.started, calendar: calendar) : day(r.started, now: now, calendar: calendar)
         let parts = r.sections.flatMap { $0 > 0 && r.mine ? sectionWords($0) : nil }
         return [r.from.map { "From \($0)" }, r.device, when, parts].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
@@ -216,7 +216,7 @@ enum LabRecordingsRules {
 
     /// The player's second line: "Lab-01 · Thu 31 Dec, 10:12 · 12:40".
     static func playerLine(_ r: LabRecording, now: Date, calendar: Calendar = .current) -> String {
-        [r.from.map { "From \($0)" }, r.device, day(r.started, now: now, calendar: calendar) + ", " + format(r.started, "H:mm", calendar),
+        [r.from.map { "From \($0)" }, r.device, day(r.started, now: now, calendar: calendar) + ", " + LabTime.words(r.started, calendar: calendar),
          r.length.flatMap { $0 > 0 ? clock(seconds: $0) : nil }].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 

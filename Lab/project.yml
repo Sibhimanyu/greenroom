@@ -280,6 +280,7 @@ targets:
       - path: App/LabEventRules.swift
       - path: App/LabResumeRules.swift
       - path: App/LabNoticeRules.swift
+      - path: App/LabTime.swift
       - path: App/Session/LabSessionRailRules.swift
       - path: App/LabNetworkRules.swift
       - path: App/LabEventStore.swift

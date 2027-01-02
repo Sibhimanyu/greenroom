@@ -54,7 +54,7 @@ struct LabBookingSheet: View {
         return (0..<90).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
             .map { ($0, LabLaptopsRules.day(LabLaptopsRules.milliseconds($0), calendar)) }
     }
-    private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, $0 == 24 * 60 ? "Midnight" : LabLaptopsRules.clockWords(minutes: $0)) } }
+    private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, LabLaptopsRules.clockWords(minutes: $0)) } }
 
     private var why: String? {
         if chosen.isEmpty { return "Choose a laptop." }

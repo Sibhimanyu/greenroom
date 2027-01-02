@@ -15,16 +15,11 @@
   L.addDays = (ms, n) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes()).getTime(); };
   L.weekStart = (ms) => { const d = new Date(L.dayStart(ms)); return L.addDays(d.getTime(), -((d.getDay() + 6) % 7)); };   // Monday
   L.monthName = (ms) => MONTH[new Date(ms).getMonth()] + " " + new Date(ms).getFullYear();
-  // "Times of day" (docs/specs/lab-same.md): 12-hour with AM or PM, never broken over two lines; 23:59 is the "midnight" the hours list offers.
-  L.clock = (mins) => {
-    const m = mins % 1440;
-    if (mins >= 1439) return "midnight";
-    const h = Math.floor(m / 60);
-    return (h % 12 || 12) + ":" + two(m % 60) + "\u00a0" + (h < 12 ? "AM" : "PM");
-  };
-  L.time = (ms) => { const d = new Date(ms); return L.clock(d.getHours() * 60 + d.getMinutes()); };
-  // The end of something: a day's end is "midnight".
-  L.end = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() === 0 ? "midnight" : L.time(ms); };
+  // "Times of day" (docs/specs/lab-same.md): 12-hour with AM or PM, never broken over two lines. The one function for a time of day.
+  L.time = (ms) => { const d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ":" + two(d.getMinutes()) + "\u00a0" + (h < 12 ? "AM" : "PM"); };
+  // "midnight" is said only of a day's end: of the end of a booking, and in the hours list, whose last choice is 23:59.
+  L.clock = (mins) => (mins >= 1439 ? "midnight" : L.time(new Date(2000, 0, 2, Math.floor(mins / 60), mins % 60)));
+  L.end = (ms) => { const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes(); return m === 0 || m === 1439 ? "midnight" : L.time(ms); };
   L.minutes = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
   // "Mon 4 Jan"; the year is added when it is not this one and `now` is given.
   L.day = (ms, now) => { const d = new Date(ms); return WD[d.getDay()] + " " + d.getDate() + " " + MO[d.getMonth()] + (now && Math.abs(ms - now) > 300 * 864e5 ? " " + d.getFullYear() : ""); };

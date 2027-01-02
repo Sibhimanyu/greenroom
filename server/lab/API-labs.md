@@ -15,6 +15,7 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 | 401 | `signed_out` | not signed in |
 | 403 | `labs_domain` | the account's email is not of the company's domain. Also `domains: ["example.com"]`, the allowed ones (`[]` when none is set). `/api/lab/` answers the same |
 | 403 | `forbidden` | a write without `x-greenroom: 1` |
+| 403 | `link` | creating a lab without a good create link (LA11) |
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
 | 405 | `method` | wrong method |
@@ -84,9 +85,29 @@ this order: `screen`, `camera`, `mic`, `accessibility`, `input`. Words: "Needs A
 Screen Recording, Camera, Microphone, Accessibility, Input Monitoring). "Switched off or offline" only when there is no `missing`. Booking
 another day stays possible. Nothing starts on it: 409 `permissions` (web: `laptops`; Mac: `missing`).
 
+## Create links (LA11)
+
+A lab is created only with a **create link**: `<LAB_ORIGIN>/new/#<link>`. It is made for one email address, works once and ends after
+7 days. `<link>` is two base64url parts joined by a dot, signed by the server; treat it as opaque. It is in the address's fragment so that it
+reaches no server log and no `Referer`: the page sends it only in a body. Never log it or the address.
+
+## `POST /api/labs/link` (anyone allowed): is this link good for me?
+
+`{"link": "<link>"}` → `{"good": true}` or `{"good": false}`. No reason is given. Changes nothing (a `POST`, so that the link is in no address;
+it needs `x-greenroom: 1` like any write).
+
 ## `POST /api/labs` (anyone allowed): create
 
-`{"name": "Design lab"}` (1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`. 429 `too_many` when I already own 3 open labs (`error` says so in words).
+`{"name": "Design lab", "link": "<link>"}` (name 1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`.
+403 `{"code": "link", "error": "This link does not work. Ask for a new one."}` without a good link: none, made for another address, already
+used (also when that lab was deleted since), ended or changed. The link is looked at before the name.
+429 `too_many` when I already own 3 open labs (`error` says so in words).
+
+## `POST /api/internal/lab-create-link` (whoever runs the server): make a link
+
+Header `x-create-secret: <CREATE_LINK_SECRET>`, body `{"email": "ada@example.com"}` → `{"link": "<LAB_ORIGIN>/new/#…", "ends": 1799305200000}`.
+404 for a wrong or unset secret and for any other method. 400 for an address that is not of `LAB_EMAIL_DOMAINS`. 503 when `LAB_ORIGIN` or
+`LAB_PERMIT_KEY` is not set. `server/lab/create-link.sh <email>` calls it.
 
 ## `PATCH /api/labs/:place` (owner): rename
 

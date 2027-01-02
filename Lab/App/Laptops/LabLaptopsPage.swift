@@ -162,8 +162,8 @@ struct LabLaptopsPage: View {
             also(compact: compact)
         case .noBooking:
             heading(compact: compact, book: false)
-            lead(title: "No booking today", sub: values.hero?.next ?? (values.isAdmin ? "Start on a free laptop now, or book one for later."
-                                                          : "Ask for a time. It shows here once an admin says yes."), button: bookTitle)
+            lead(title: "No booking today", sub: values.hero?.next ?? LabLaptopsRules.noBookingLine(isAdmin: values.isAdmin, cards: values.cards),
+                 button: bookTitle)
             if values.hasBookings { Button("My bookings", action: actions.myBookings).buttonStyle(.plain).labLink().padding(.top, 14) }
             list(book: true)
             also(compact: compact)

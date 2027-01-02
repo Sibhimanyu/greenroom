@@ -810,6 +810,9 @@ struct LabMachineScreen: View {
     @ViewBuilder private var overlays: some View {
         if isThisMac && !tile.isConnected, let host = fleet.thisMacState {
             thisMacCover(host)
+        } else if let lost = fleet.lostWords(tile), tile.silentSeconds != nil || noticed.reconnecting {
+            cover("wifi.exclamationmark", lost, "\(LabLivenessRules.lostCheck) The picture is the last one received."
+                  + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
         } else if let s = tile.silentSeconds {
             cover("wifi.exclamationmark", LabLivenessRules.label(seconds: s, linked: tile.isConnected),
                   "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }

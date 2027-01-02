@@ -548,12 +548,17 @@ enum LabAdminRules {
     /// what it would refuse.
     enum PersonAction: Equatable { case handOver, takeBackOffer, removeAdmin, remove }
     static func personActions(_ p: LabPerson, iAmOwner: Bool, me: String) -> [PersonAction] {
+        let isMe = p.email.lowercased() == me.lowercased()
+        if p.role == .host {
+            // After the booking's actions, as on the web: any admin may remove a host, but only the owner one who is offered admin.
+            var out: [PersonAction] = iAmOwner && p.offered != .none ? [.takeBackOffer] : []
+            if !isMe, iAmOwner || p.offered == .none { out.append(.remove) }
+            return out
+        }
         guard iAmOwner else { return [] }
         if p.role == .owner { return [.handOver] }
-        let isMe = p.email.lowercased() == me.lowercased()
         var out: [PersonAction] = p.offered != .none ? [.takeBackOffer] : []
-        // A host's row has its booking's actions.
-        if p.role == .host || isMe { return out }
+        if isMe { return out }
         if p.role == .admin { out.append(.removeAdmin) }
         out.append(.remove)
         return out

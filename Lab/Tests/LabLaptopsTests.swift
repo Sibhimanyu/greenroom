@@ -61,7 +61,11 @@ final class LabLaptopsPlaceTests: XCTestCase {
         let row = LabLaptopRow(id: "hub", name: "Lab-01", paired: false,
                                lab: LabServerLaptop(place: "p", lab: "Lab", laptop: "l0", name: "Lab-01", kind: "MacBook Air", online: true,
                                                     ready: true, why: "", until: 0, bonjour: ""))
-        XCTAssertEqual(LabLaptopsRules.card(lab.laptops[0], row: row, mine: nil, canBook: true, now: now).action, .start)
+        let free = LabLaptopsRules.card(lab.laptops[0], row: row, mine: nil, canBook: true, now: now)
+        XCTAssertEqual(free.action, .start)
+        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: true, cards: [free]), "Start on a free laptop now, or book one for later.")
+        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: true, cards: []), "Book a laptop for later.", "nothing to start")
+        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: false, cards: [free]), "Ask for a time. It shows here once an admin says yes.")
         XCTAssertEqual(LabLaptopsRules.startable(lab, spans: [], now: now), ["l0"])
         lab.laptops[0].allowed = false
         XCTAssertEqual(LabLaptopsRules.card(lab.laptops[0], row: row, mine: nil, canBook: true, now: now).action, .book)

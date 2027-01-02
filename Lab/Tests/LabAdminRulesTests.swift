@@ -145,8 +145,11 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertEqual(R.personActions(person(.admin), iAmOwner: false, me: ""), [])
         XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: "LIN@example.com"), [])
         XCTAssertEqual(R.personActions(person(.none, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer, .remove])
-        XCTAssertEqual(R.personActions(person(.host), iAmOwner: true, me: ""), [], "a host has the booking's actions only")
-        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer])
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: true, me: ""), [.remove])
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: false, me: ""), [.remove], "an admin may remove a host, as on the web")
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: false, me: "LIN@example.com"), [])
+        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer, .remove])
+        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: false, me: ""), [], "the offer is the owner's")
     }
 
     private func next(starts: Double, ends: Double, running: Bool = false, whole: Bool = true) -> LabHostNext {

@@ -94,8 +94,8 @@ struct LabAdminPeopleView: View {
                 if p.offered == .admin { Text("Asked to be admin").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.amber) }
             }
         } buttons: {
-            ForEach(Array(membership.enumerated()), id: \.offset) { button($0.element, p) }
             if let booking { ForEach(Array(actions.enumerated()), id: \.offset) { bookingButton($0.element, booking, p) } }
+            ForEach(Array(membership.enumerated()), id: \.offset) { button($0.element, p) }
         }
     }
 
@@ -147,7 +147,7 @@ struct LabAdminPeopleView: View {
         case .give: title = "Give"
         case .cancel: title = "Cancel booking"
         }
-        return pill(title, p, destructive: action == .cancel) {
+        return pill(title, p, destructive: false) {
             switch action {
             case .freeUp: model.askFree(b.laptop, name: model.laptopName(b.laptop), who: b.who)
             case .change: model.sheet = .change(b)

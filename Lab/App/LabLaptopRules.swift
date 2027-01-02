@@ -6,7 +6,7 @@
 //
 import Foundation
 
-/// A laptop of `GET /api/labs/live/mac/laptops`.
+/// A laptop of `GET /api/labs/live/laptops?place=`, with its lab.
 struct LabServerLaptop: Equatable, Decodable {
     var place: String
     var lab: String
@@ -62,55 +62,6 @@ enum LabLaptopRules {
     /// The id a lab laptop's row and machine have.
     static func rowID(_ laptop: LabServerLaptop) -> String { laptop.bonjour.isEmpty ? laptop.laptop : laptop.bonjour }
 
-    static func decodeList(_ data: Data) -> [LabServerLaptop]? {
-        struct List: Decodable { var laptops: [LabServerLaptop] }
-        return (try? JSONDecoder().decode(List.self, from: data))?.laptops
-    }
-
-    struct Started: Equatable {
-        var session: String
-        var permit: String
-        var bonjour: String
-        var fingerprint: String
-        var name: String
-    }
-
-    static func decodeStart(_ data: Data) -> Started? {
-        let o = json(data)
-        let laptop = o["laptop"] as? [String: Any]
-        guard let session = o["session"] as? String, isID(session), let permit = o["permit"] as? String,
-              let bonjour = laptop?["bonjour"] as? String, !bonjour.isEmpty,
-              let fp = laptop?["fingerprint"] as? String, fp.count == 64 else { return nil }
-        return Started(session: session, permit: permit, bonjour: bonjour, fingerprint: fp, name: laptop?["name"] as? String ?? "Laptop")
-    }
-
-    static func json(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }
-
-    /// A session id goes into a route.
-    static func isID(_ s: String) -> Bool { !s.isEmpty && s.count <= 40 && s.allSatisfy { $0.isASCII && ($0.isNumber || $0.isLetter) } }
-
-    /// A refused start.
-    static func problem(status: Int, data: Data) -> LabLaptopProblem {
-        switch json(data)["code"] as? String {
-        case "busy": return .busy
-        case "offline": return .offline
-        case "old_agent": return .oldAgent
-        case "permissions": return .permissions(json(data)["missing"] as? [String] ?? [])
-        case "no_access": return .bookingOver
-        case "not_found", "labs_domain", "forbidden": return .accessTaken
-        default: return status >= 500 || status == 429 ? .serverUnreachable : .failed
-        }
-    }
-
-    /// A session the server says is over (`reason`). nil: it was ended, and nothing is wrong.
-    static func problem(ended reason: String) -> LabLaptopProblem? {
-        switch reason {
-        case "time": return .bookingOver
-        case "freed", "removed", "lab": return .accessTaken
-        default: return nil
-        }
-    }
-
     /// What stands in the way of a lab laptop that has no session.
     static func idleProblem(_ laptop: LabServerLaptop, nearby: Bool, looking: Bool = false, refused: Bool = false) -> LabLaptopProblem? {
         switch laptop.why {
@@ -148,11 +99,11 @@ enum LabLaptopRules {
     }
 }
 
-/// What a laptop reached by a permit refuses (the agent's `agent_mac.rs` `forbidden`): left out of the menus.
+/// What a member of a lab's session may never ask of a laptop (PROTOCOL-live.md 3, "Commands"): left out of the menus.
 enum LabPermitRules {
     static func refuses(_ command: LabCommand) -> Bool {
         switch command {
-        case .sleep, .restart, .shutDown, .logOut: return true
+        case .shutDown, .logOut: return true
         default: return false
         }
     }

@@ -19,12 +19,15 @@ private final class StandInLab: ServiceTransport, @unchecked Sendable {
     private let key = Curve25519.Signing.PrivateKey()
     private let lock = NSLock()
     private var tls = "", bonjour = "", macFingerprint = ""
-    private var on = false, heard = false
+    private var on = false, role = "host", control = ""
+    private(set) var permits = 0
     private var listener: NWListener?
 
     private func locked<T>(_ work: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return work() }
     var laptopFingerprint: String { locked { tls } }
     var laptopID: String { locked { bonjour } }
+    var permitCount: Int { locked { permits } }
+    func make(role new: String) { locked { role = new } }
 
     var publicKey: String { (Data([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]) + key.publicKey.rawRepresentation).base64EncodedString() }
 
@@ -32,9 +35,10 @@ private final class StandInLab: ServiceTransport, @unchecked Sendable {
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    private func sign(kind: String, fp: String) -> String {
+    private func sign(_ fields: [String: Any]) -> String {
         let now = Int(Date().timeIntervalSince1970 * 1000)
-        let body: [String: Any] = ["kind": kind, "laptop": "lp_1", "session": sessionID, "person": "1", "role": "host", "fp": fp, "iat": now, "exp": now + 120_000]
+        var body: [String: Any] = ["laptop": "lp_1", "session": sessionID, "iat": now, "exp": now + 120_000]
+        body.merge(fields) { _, new in new }
         let payload = url64(try! JSONSerialization.data(withJSONObject: body))
         return payload + "." + url64(try! key.signature(for: Data("greenroom-lab-permit-v1\n\(payload)".utf8)))
     }
@@ -74,14 +78,16 @@ private final class StandInLab: ServiceTransport, @unchecked Sendable {
 
     private func reply(_ c: NWConnection, body: Data) {
         let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-        let session: String? = locked {
+        let session: [String: Any]? = locked {
             if let t = o["tls"] as? String { tls = t }
             if let b = o["bonjour"] as? String { bonjour = b }
-            if o["mac_ready"] as? String == sessionID { heard = true }
-            return on ? macFingerprint : nil
+            guard on else { return nil }
+            let order = sign(["kind": "order", "person": "1", "role": "host", "record": false, "take": 0, "round": 1, "site": ""])
+            return ["id": sessionID, "order": order, "record": false, "take": 0, "tester": "", "crew": [["person": "1", "role": role]],
+                    "control": control, "talk": "", "signals": []]
         }
-        var answer: [String: Any] = ["state": "linked", "time": Int(Date().timeIntervalSince1970 * 1000), "every": 500, "session": NSNull()]
-        if let session { answer["mac"] = ["id": sessionID, "order": sign(kind: "macorder", fp: session)] }
+        let answer: [String: Any] = ["state": "linked", "time": Int(Date().timeIntervalSince1970 * 1000), "every": 500,
+                                     "session": session ?? NSNull()]
         let data = try! JSONSerialization.data(withJSONObject: answer)
         let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
         c.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in c.cancel() })
@@ -89,24 +95,41 @@ private final class StandInLab: ServiceTransport, @unchecked Sendable {
 
     // MARK: To the app
 
+    private func snapshot() -> [String: Any] {
+        var laptop: [String: Any] = ["laptop": "lp_1", "name": "Bench 1", "connected": true, "rec": ["state": "off"], "finishing": ""]
+        if control == "1" { laptop["control"] = ["email": "me@example.com", "name": "Asha"] }
+        return ["session": sessionID, "place": "lb_1", "lab": "Lab", "name": "Checkout", "started": 0,
+                "you": ["email": "me@example.com", "role": role], "host": ["email": "me@example.com", "name": "Asha"],
+                "crew": [], "laptops": [laptop]]
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
         let body = request.httpBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:]
+        let post = request.httpMethod == "POST"
         let answer: [String: Any] = locked {
             switch url.path {
             case "/api/account/me": return ["signedIn": true, "userId": "u1", "email": "me@example.com", "name": "Asha Rao"]
-            case "/api/labs/live/mac/laptops":
-                return ["laptops": [["place": "lb_1", "lab": "Lab", "laptop": "lp_1", "name": "Bench 1", "kind": "mac",
-                                     "online": true, "ready": true, "why": "", "until": 0, "bonjour": bonjour]]]
-            case "/api/labs/live/mac":
+            case "/api/labs":
+                return ["me": ["email": "me@example.com", "name": "Asha"], "offers": [],
+                        "labs": [["place": "lb_1", "name": "Lab", "role": "admin", "offered": "", "until": 0, "laptops": []]]]
+            case "/api/labs/live/laptops":
+                return ["laptops": [["laptop": "lp_1", "name": "Bench 1", "kind": "mac", "online": true, "ready": true, "why": "",
+                                     "until": 0, "bonjour": bonjour, "mac": true]]]
+            case "/api/labs/live":
+                if !post { return ["sessions": []] }
+                on = true
+                return ["session": sessionID]
+            case "/api/labs/live/\(sessionID)", "/api/labs/live/\(sessionID)/changes":
+                return ["n": 1, "h": UUID().uuidString, "every": 200, "state": snapshot(), "items": []]
+            case "/api/labs/live/\(sessionID)/mac-permit":
                 macFingerprint = body["fingerprint"] as? String ?? ""
-                on = true; heard = false
-                return ["session": sessionID, "permit": sign(kind: "mac", fp: macFingerprint),
-                        "laptop": ["bonjour": bonjour, "fingerprint": tls, "name": "Bench 1"]]
-            case "/api/labs/live/mac/\(sessionID)": return ["state": "on", "ready": heard, "connected": false]
-            case "/api/labs/live/mac/\(sessionID)/renew": return ["permit": sign(kind: "mac", fp: macFingerprint), "expires": 0]
-            case "/api/labs/live/mac/\(sessionID)/end": on = false; return [:]
-            default: return [:]
+                permits += 1
+                return ["permit": sign(["kind": "mac", "person": "1", "role": role, "fp": macFingerprint]), "expires": 0, "person": "1",
+                        "role": role, "laptop": ["laptop": "lp_1", "name": "Bench 1", "fingerprint": tls, "bonjour": bonjour]]
+            case "/api/labs/live/\(sessionID)/control": control = body["do"] as? String == "release" ? "" : "1"; return ["ok": true]
+            case "/api/labs/live/\(sessionID)/end": on = false; return ["ok": true]
+            default: return ["ok": true]
             }
         }
         return (try JSONSerialization.data(withJSONObject: answer), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -200,7 +223,7 @@ final class LabLaptopLoopbackTests: XCTestCase {
         let trust = LabTrustStore(keychain: LabMemoryKeychain())
         let hub = LabDeviceHub(store: LabDeviceStore(directory: dir.appendingPathComponent("support")), trust: trust, network: false,
                                identity: { identity })
-        let sessions = LabLaptopSessions(account: account, hub: hub, available: true, pollEvery: 0.2, renewEvery: 0.6)
+        let sessions = LabLaptopSessions(account: account, hub: hub, available: true, renewEvery: 0.6)
         let fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")),
                                         freeBytes: { 100_000_000_000 })
         fleet.open()
@@ -215,14 +238,30 @@ final class LabLaptopLoopbackTests: XCTestCase {
         let tile = try XCTUnwrap(fleet.tiles.first { $0.id == id })
         await waitUntil("the link") { tile.isConnected }
         XCTAssertEqual(sessions.rows.first?.phase, .connected)
+        await waitUntil("what the laptop offers") { !hub.capabilities(for: id).isEmpty }
+        XCTAssertTrue(hub.capabilities(for: id).has(.pointer))
         fleet.setGridVisible(true)
         await waitUntil("a preview picture, on a second connection with the permit") { tile.hasScreen }
         // Past a few renewals the link is still there.
         try await Task.sleep(nanoseconds: 2_000_000_000)
         XCTAssertTrue(tile.isConnected)
+        XCTAssertGreaterThan(lab.permitCount, 1)
         XCTAssertNil(trust.fingerprint(for: id), "a lab session pins nothing on this Mac")
 
-        await sessions.end(id)
+        // Control is the server's word.
+        fleet.windowOpened(id)
+        await waitUntil("the whole session on it") { tile.stream == .full }
+        fleet.setControl(true, on: tile)
+        await waitUntil("control") { tile.inControl }
+        fleet.setControl(false, on: tile)
+        await waitUntil("control to go") { !tile.inControl }
+
+        // A changed role closes the link, and it is made again with the new permit.
+        lab.make(role: "moderator")
+        await waitUntil("the new role") { sessions.snapshot?.you.role == .moderator }
+        await waitUntil("the link again") { fleet.tiles.first { $0.id == id }?.isConnected == true }
+
+        await sessions.endSession()
         XCTAssertTrue(hub.lab.isEmpty)
         await waitUntil("the tile to go") { !fleet.tiles.contains { $0.id == id } }
         // The laptop has it in no trust store either.

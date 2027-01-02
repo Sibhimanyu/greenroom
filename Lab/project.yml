@@ -357,6 +357,8 @@ targets:
       - path: App/LabTake.swift
       - path: App/Session/LabLiveSession.swift
       - path: App/Session/LabPanelRules.swift
+      - path: App/Session/LabLiveModels.swift
+      - path: App/Net/LabMemberWire.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift
       - path: App/LabSound.swift

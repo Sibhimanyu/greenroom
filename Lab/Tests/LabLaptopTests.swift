@@ -37,31 +37,6 @@ final class LabLaptopRulesTests: XCTestCase {
         XCTAssertTrue(ended.canStart, "a laptop freed can be started again")
     }
 
-    func testWhatARefusalMeans() {
-        func problem(_ status: Int, _ code: String) -> LabLaptopProblem { LabLaptopRules.problem(status: status, data: Data("{\"code\":\"\(code)\"}".utf8)) }
-        XCTAssertEqual(problem(409, "busy"), .busy)
-        XCTAssertEqual(problem(409, "offline"), .offline)
-        XCTAssertEqual(problem(409, "old_agent"), .oldAgent)
-        XCTAssertEqual(problem(409, "no_access"), .bookingOver)
-        XCTAssertEqual(problem(404, "not_found"), .accessTaken)
-        XCTAssertEqual(problem(503, "not_ready"), .serverUnreachable)
-        XCTAssertEqual(problem(400, "bad_request"), .failed)
-        XCTAssertEqual(LabLaptopRules.problem(ended: "time"), .bookingOver)
-        for reason in ["freed", "removed", "lab"] { XCTAssertEqual(LabLaptopRules.problem(ended: reason), .accessTaken) }
-        XCTAssertNil(LabLaptopRules.problem(ended: "host"))
-    }
-
-    func testAStartWithoutAPinIsNoStart() {
-        let fp = String(repeating: "a", count: 64)
-        func answer(_ session: String, _ bonjour: String, _ fingerprint: String) -> Data {
-            Data("{\"session\":\"\(session)\",\"permit\":\"p.s\",\"laptop\":{\"bonjour\":\"\(bonjour)\",\"fingerprint\":\"\(fingerprint)\",\"name\":\"B\"}}".utf8)
-        }
-        XCTAssertNotNil(LabLaptopRules.decodeStart(answer("s1", "aa", fp)))
-        XCTAssertNil(LabLaptopRules.decodeStart(answer("s1", "", fp)))
-        XCTAssertNil(LabLaptopRules.decodeStart(answer("s1", "aa", "")))
-        XCTAssertNil(LabLaptopRules.decodeStart(answer("../x", "aa", fp)), "a session id goes into a route")
-    }
-
     func testTheOpenMessageCarriesAPermitOnlyWhenThereIsOne() {
         XCTAssertFalse(LabWire.open(stream: "control", hostID: "h", hostName: "n").contains("permit"))
         XCTAssertTrue(LabWire.open(stream: "video", hostID: "h", hostName: "n", sessionID: "s", permit: "a.b").contains("\"permit\":\"a.b\""))
@@ -77,9 +52,11 @@ final class LabLaptopSessionsTests: XCTestCase {
     private var hub: LabDeviceHub!
     private var account: LabAccountStore!
     private var sessions: LabLaptopSessions!
+    private var now: TimeInterval = 1000
     private var suite = ""
     private let id = "aabbccdd00112233"
-    private let route = "/api/labs/live/mac"
+    private let route = "/api/labs/live"
+    private var seq = 0
 
     override func setUp() async throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-laptops-" + UUID().uuidString)
@@ -93,17 +70,20 @@ final class LabLaptopSessionsTests: XCTestCase {
         let identity = try LabHostIdentity.load(directory: dir.appendingPathComponent("id"), secrets: .memory(), defaults: defaults)
         hub = LabDeviceHub(store: LabDeviceStore(directory: dir.appendingPathComponent("devices")),
                            trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false, identity: { identity })
-        sessions = LabLaptopSessions(account: account, hub: hub, available: true, pollEvery: 1, renewEvery: 2,
+        sessions = LabLaptopSessions(account: account, hub: hub, available: true, renewEvery: 50, clock: { [unowned self] in self.now },
                                      sleep: { _ in try? await Task.sleep(nanoseconds: 3_000_000) })
-        list(why: "")
-        answer(route, ["session": "s1", "permit": "one.sig", "laptop": ["bonjour": id, "fingerprint": String(repeating: "f", count: 64), "name": "Bench 1"]])
-        answer(route + "/s1", ["state": "on", "ready": true, "connected": false])
-        answer(route + "/s1/renew", ["permit": "two.sig", "expires": 1])
-        answer(route + "/s1/end", [:])
+        answer("/api/labs", ["me": ["email": "me@example.com", "name": "Asha"], "offers": [],
+                             "labs": [["place": "lb_1", "name": "Lab", "role": "admin", "offered": "", "until": 0, "laptops": []]]])
+        list()
+        answer(route, ["session": "s1", "sessions": []])
+        answer(route + "/s1/mac-permit", permit("host"))
+        say(state())
+        answer(route + "/s1/end", ["ok": true])
+        answer(route + "/s1/leave", ["ok": true])
     }
 
     override func tearDown() async throws {
-        await sessions.end(id)
+        await sessions.endSession()
         UserDefaults().removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: dir)
     }
@@ -112,9 +92,32 @@ final class LabLaptopSessionsTests: XCTestCase {
         service.refuse[path] = (status, String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self))
     }
 
-    private func list(why: String, empty: Bool = false) {
-        let laptop: [String: Any] = ["place": "lb_1", "lab": "Lab", "laptop": "lp_1", "name": "Bench 1", "kind": "mac",
-                                     "online": why != "offline", "ready": why.isEmpty, "why": why, "until": 0, "bonjour": id]
+    private func permit(_ role: String, _ text: String = "one.sig") -> [String: Any] {
+        ["permit": text, "expires": 0, "person": "1", "role": role,
+         "laptop": ["laptop": "lp_1", "name": "Bench 1", "fingerprint": String(repeating: "f", count: 64), "bonjour": id]]
+    }
+
+    private func state(role: String = "host", control: String? = nil, laptops: Bool = true, left: String? = nil) -> [String: Any] {
+        var laptop: [String: Any] = ["laptop": "lp_1", "name": "Bench 1", "connected": true, "rec": ["state": "off"], "finishing": ""]
+        if let control { laptop["control"] = ["email": control, "name": "Priya"] }
+        var s: [String: Any] = ["session": "s1", "place": "lb_1", "lab": "Lab", "name": "Checkout", "started": 0,
+                                "you": ["email": "me@example.com", "role": role], "host": ["email": "me@example.com", "name": "Asha"],
+                                "crew": [], "laptops": laptops ? [laptop] : []]
+        if let left { s["left"] = [["laptop": "lp_1", "name": "Bench 1", "reason": left]] }
+        return s
+    }
+
+    /// What the next look at the session hears, on both its routes.
+    private func say(_ snapshot: [String: Any], items: [[String: Any]] = []) {
+        seq += 1
+        let body: [String: Any] = ["n": seq, "h": "h\(seq)", "every": 200, "state": snapshot, "items": items]
+        answer(route + "/s1", body)
+        answer(route + "/s1/changes", body)
+    }
+
+    private func list(why: String = "", mac: Bool = true, empty: Bool = false) {
+        let laptop: [String: Any] = ["laptop": "lp_1", "name": "Bench 1", "kind": "mac", "online": why != "offline",
+                                     "ready": why.isEmpty, "why": why, "until": 0, "bonjour": id, "mac": mac]
         answer(route + "/laptops", ["laptops": empty ? [] : [laptop]])
     }
 
@@ -137,26 +140,6 @@ final class LabLaptopSessionsTests: XCTestCase {
         XCTAssertEqual(hub.lab.map(\.id), [id])
     }
 
-    /// M8: a recording of the laptop is ended while it is still a machine here.
-    func testWhoeverTakesTheLaptopAwaySaysSoFirst() async throws {
-        var said: [String] = []
-        sessions.onLeaving = { [hub] id, why in said.append("\(why) \(hub!.lab.map(\.id) == [id])") }
-        try await started()
-        account.signOut()
-        try await until("signed out") { self.hub.lab.isEmpty }
-        XCTAssertEqual(said, ["signedOut true"])
-    }
-
-    func testAnOverBookingSaysWhy() async throws {
-        var said: [LabDeparture] = []
-        sessions.onLeaving = { _, why in said.append(why) }
-        answer(route + "/s1/renew", ["code": "ended", "reason": "time"], status: 409)
-        try await started()
-        answer(route + "/s1", ["state": "ended", "reason": "time"])
-        try await until("over") { self.hub.lab.isEmpty }
-        XCTAssertEqual(said, [.bookingOver])
-    }
-
     func testALabLaptopIsListedAndNotOfferedForPairing() async {
         see()
         XCTAssertEqual(hub.pairable.map(\.id), [id])
@@ -164,77 +147,103 @@ final class LabLaptopSessionsTests: XCTestCase {
         XCTAssertEqual(sessions.list, .loaded)
         XCTAssertEqual(row?.canStart, true)
         XCTAssertTrue(hub.pairable.isEmpty)
-        XCTAssertTrue(service.calls(route + "/laptops").allSatisfy { $0.host == "lab.example.test" })
     }
 
-    func testNotOnThisNetworkAsksNothingOfTheServer() async {
+    func testAnAgentTooOldForAMacIsSaid() async {
+        list(mac: false)
+        see()
         await sessions.refresh()
-        await sessions.start(id)
-        XCTAssertEqual(row?.problem, .notOnThisNetwork)
-        XCTAssertTrue(service.calls(route).isEmpty)
-        XCTAssertTrue(hub.lab.isEmpty)
+        XCTAssertEqual(row?.problem, .oldAgent)
+        XCTAssertEqual(row?.canStart, false)
     }
 
-    func testASessionAddsTheLaptopAndEndingTakesItOut() async throws {
+    func testStartingIsAWebSessionWithThisMacInIt() async throws {
         try await started()
-        XCTAssertEqual(service.calls(route).first?.body["laptop"] as? String, "lp_1")
-        XCTAssertEqual((service.calls(route).first?.body["fingerprint"] as? String)?.count, 64)
+        let start = service.calls(route).first { !$0.body.isEmpty }
+        XCTAssertEqual(start?.body["laptops"] as? [String], ["lp_1"])
+        XCTAssertEqual(start?.body["place"] as? String, "lb_1")
+        let asked = service.calls(route + "/s1/mac-permit").first
+        XCTAssertEqual(asked?.body["laptop"] as? String, "lp_1")
+        XCTAssertEqual((asked?.body["fingerprint"] as? String)?.count, 64)
         XCTAssertEqual(row?.phase, .connecting)
-        XCTAssertTrue(hub.machines.contains { $0.id == id })
         XCTAssertTrue(hub.paired.isEmpty, "a lab session pairs nothing")
-        try await until("for a renewal") { !self.service.calls(self.route + "/s1/renew").isEmpty }
-        await sessions.end(id)
+        XCTAssertEqual(sessions.snapshot?.name, "Checkout")
+    }
+
+    func testThePermitIsRenewedAboutEveryMinute() async throws {
+        try await started()
+        let before = service.calls(route + "/s1/mac-permit").count
+        now += 60
+        try await until("for a renewal") { self.service.calls(self.route + "/s1/mac-permit").count > before }
+    }
+
+    func testAChangedRoleConnectsAgain() async throws {
+        var said: [LabDeparture] = []
+        sessions.onLeaving = { _, why in said.append(why) }
+        try await started()
+        answer(route + "/s1/mac-permit", permit("moderator"))
+        say(state(role: "moderator"))
+        try await until("for a second permit") { self.service.calls(self.route + "/s1/mac-permit").count == 2 }
+        XCTAssertEqual(said.count, 1)
+        XCTAssertEqual(hub.lab.map(\.id), [id])
+    }
+
+    func testALaptopTakenAwaySaysWhyFirst() async throws {
+        var said: [String] = []
+        sessions.onLeaving = { [hub] id, why in said.append("\(why) \(hub!.lab.map(\.id) == [id])") }
+        try await started()
+        say(state(laptops: false, left: "freed"))
+        try await until("for it to go") { self.hub.lab.isEmpty }
+        XCTAssertEqual(said, ["accessTaken true"])
+        XCTAssertEqual(row?.problem, .accessTaken)
+    }
+
+    func testRemovedFromTheCrewLetsEverythingGo() async throws {
+        try await started()
+        answer(route + "/s1/changes", ["code": "not_found"], status: 404)
+        try await until("for it to go") { self.hub.lab.isEmpty }
+        XCTAssertNil(sessions.snapshot)
+        XCTAssertNil(sessions.sessionID)
+    }
+
+    func testTheHostEndsAndAnotherLeaves() async throws {
+        try await started()
+        await sessions.endSession()
         XCTAssertFalse(service.calls(route + "/s1/end").isEmpty)
         XCTAssertTrue(hub.lab.isEmpty)
-        XCTAssertEqual(row?.phase, .idle)
-        XCTAssertNil(row?.problem)
-    }
-
-    func testRemoveOnALabLaptopEndsItsSession() async throws {
-        try await started()
-        hub.remove(id: id)
-        try await until("for the end") { self.hub.lab.isEmpty && !self.service.calls(self.route + "/s1/end").isEmpty }
-    }
-
-    func testABookingOverIsSaidEvenWhenTheLaptopLeavesTheList() async throws {
-        try await started()
-        list(why: "", empty: true)
-        answer(route + "/s1/renew", ["code": "ended", "reason": "time"], status: 409)
-        answer(route + "/s1", ["state": "ended", "reason": "time"])
-        try await until("for the end") { self.hub.lab.isEmpty }
-        await sessions.refresh()
-        XCTAssertEqual(row?.problem, .bookingOver)
-        XCTAssertEqual(row?.canStart, false)
-        sessions.dismiss(id)
-        try await until("for the row to go") { self.row == nil }
-    }
-
-    func testAccessTakenAway() async throws {
-        try await started()
-        answer(route + "/s1", ["state": "ended", "reason": "freed"])
-        answer(route + "/s1/renew", ["code": "ended", "reason": "freed"], status: 409)
-        try await until("for the end") { self.hub.lab.isEmpty }
-        XCTAssertEqual(row?.problem, .accessTaken)
+        answer(route + "/s1/mac-permit", permit("operator"))
+        say(state(role: "operator"))
+        await sessions.join("s1")
+        await sessions.endSession()
+        XCTAssertFalse(service.calls(route + "/s1/leave").isEmpty)
     }
 
     func testAServerOutOfReachKeepsTheSessionAndSaysSo() async throws {
         try await started()
         service.offline = true
-        try await until("for the problem") { self.row?.problem == .serverUnreachable }
+        try await until("for the problem") { self.sessions.serverLost }
         XCTAssertFalse(hub.lab.isEmpty)
         service.offline = false
-        try await until("for it to clear") { self.row?.problem == nil }
+        try await until("for it to clear") { !self.sessions.serverLost }
     }
 
-    func testBusyAndAnOldAgentRefuseTheStart() async {
+    func testARefusedStartSaysTheServersWords() async {
         see()
         await sessions.refresh()
-        for (code, problem) in [("busy", LabLaptopProblem.busy), ("old_agent", .oldAgent), ("offline", .offline)] {
-            answer(route, ["code": code], status: 409)
-            await sessions.start(id)
-            XCTAssertEqual(row?.problem, problem)
-            XCTAssertTrue(hub.lab.isEmpty)
-        }
+        answer(route, ["code": "busy", "error": "Bench 1 is in another session."], status: 409)
+        await sessions.start(id)
+        XCTAssertEqual(sessions.refused, "Bench 1 is in another session.")
+        XCTAssertTrue(hub.lab.isEmpty)
+    }
+
+    func testNotesAndChatComeOnce() async throws {
+        try await started()
+        let note: [String: Any] = ["n": 3, "kind": "note", "text": "x", "email": "a@example.com", "name": "A", "at": 0]
+        say(state(), items: [note])
+        try await until("for it") { !self.sessions.messages.isEmpty }
+        say(state(), items: [note])
+        await sessions.look()
+        XCTAssertEqual(sessions.messages.map(\.n), [3])
     }
 
     func testAPairedLaptopIsNotStarted() async {
@@ -245,7 +254,7 @@ final class LabLaptopSessionsTests: XCTestCase {
         await model.refresh()
         await model.start(id)
         XCTAssertEqual(model.rows.map(\.paired), [true])
-        XCTAssertTrue(service.calls(route).isEmpty)
+        XCTAssertNil(model.sessionID)
     }
 
     func testSigningOutEndsEverything() async throws {

@@ -38,7 +38,7 @@ final class LabCommandMappingTests: XCTestCase {
         .openURL("https://user:secret@example.com/private?token=abc"), .quitApp(bundleID: "a"), .forceQuitApp(bundleID: "a"),
         .hideOtherApps(), .nightShift(true), .appearance(.dark), .selectDisplay(id: 2), .listAudioOutputs, .setAudioOutput(id: "x"),
         .setInputVolume(0.5), .doNotDisturb(true), .typeText("hunter2"), .setClipboard("hunter2"), .getClipboard,
-        .prepare(LabPreset()), .finish(LabAfterTest()), .askPermission(.screen),
+        .prepare(LabPreset()), .finish(LabAfterTest()), .askPermission(.screen), .powerMode("low"), .displayWake,
     ]
 
     func testEveryCommandHasAnEvent() {

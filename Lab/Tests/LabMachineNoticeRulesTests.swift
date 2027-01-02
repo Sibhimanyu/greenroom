@@ -85,7 +85,6 @@ final class LabMachineNoticeRulesTests: XCTestCase {
         XCTAssertEqual(LabPlatformCopy.needs(missing: ["accessibility", "input"]), "Needs Accessibility and Input Monitoring on that laptop")
         XCTAssertEqual(LabPlatformCopy.needs(missing: ["screen", "camera", "mic"]), "Needs Screen Recording, Camera, and Microphone on that laptop")
         XCTAssertEqual(LabPlatformCopy.needs(missing: nil), "")
-        XCTAssertEqual(LabLaptopRules.problem(status: 409, data: Data(#"{"code":"permissions","missing":["mic"]}"#.utf8)), .permissions(["mic"]))
     }
 
     func testGetClipboardIsThereOnlyWhenTheLaptopOffersIt() {

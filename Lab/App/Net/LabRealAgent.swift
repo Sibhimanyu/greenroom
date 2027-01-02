@@ -24,8 +24,9 @@ struct LabAgentEnvironment {
     var trust: LabTrustStore
     var hostName: () -> String = { LabHostIdentity.hostName }
     var connectTimeout: TimeInterval = LabTLSChannel.connectTimeout
-    /// A lab laptop this Mac never paired with (CR39): what lets it in, sent with every `open`.
-    var permit: (@Sendable () -> String)? = nil
+    /// A lab laptop this Mac never paired with (CR39): this Mac is a member of the lab's session, and speaks the
+    /// browser's messages on the control stream (PROTOCOL.md 18).
+    var member: LabMemberLink? = nil
 }
 
 final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable {
@@ -129,6 +130,17 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private var controlActive = false
     private var controlCounter = 0
     private var sessionCounter = 0
+    // MARK: A member's link (PROTOCOL.md 18)
+
+    private var memberCount = 0
+    private var memberGranted = false
+    private var held = LabHeld()
+    private var holdTimer: DispatchSourceTimer?
+    private var heatInput = true
+    /// A new laptop learns the crew with its poll: `not_paired` is tried again every second for a while.
+    private var memberWaits = 0
+    static let memberWaitLimit = 20
+
     /// What the device last said about its volume, brightness and Bluetooth on this link.
     private var levels: LabDeviceLevels?
 
@@ -175,8 +187,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     /// The lab's permit was renewed: the laptop is sent it, or, if it had already closed the link, is called again.
     func renewPermit() {
         queue.async { [self] in
-            guard let permit = env.permit?() else { return }
-            if linkedNow { control?.send(text: LabWire.permit(permit)) }
+            guard let permit = env.member?.permit() else { return }
+            if linkedNow { say(LabWire.permit(permit)) }
             else if wantsControl, control == nil { reconnect?.cancel(); reconnect = nil; attempt = 0; openControl() }
         }
     }
@@ -211,7 +223,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             wantsLink = false
             wantsSession = false
             peeking = false
-            if let control, linkedNow, let sid = sessionID, sessionRunning || startPending { control.send(text: LabWire.sessionStop(id: sid)) }
+            if env.member == nil, let control, linkedNow, let sid = sessionID, sessionRunning || startPending { control.send(text: LabWire.sessionStop(id: sid)) }
             if !updating {
                 reconnect?.cancel(); reconnect = nil
                 teardownLink()
@@ -306,8 +318,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     /// Identify (R-UX4): the device shows its name and `testerLabel` on its screen for 3 s. Goes out only on a live control link.
     func identify(testerLabel: String) {
         queue.async { [self] in
-            guard linkedNow, let control else { return }
-            control.send(text: LabWire.identify(testerLabel: testerLabel))
+            guard linkedNow else { return }
+            say(LabWire.identify(testerLabel: testerLabel))
         }
     }
 
@@ -341,7 +353,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 let name = deviceName
-                guard linkedNow, let control else {
+                guard linkedNow else {
                     continuation.resume(returning: .failure(command.name, code: "not_connected", reason: "\(name) is not connected."))
                     return
                 }
@@ -349,7 +361,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                     continuation.resume(returning: .failure(command.name, code: "unsupported", reason: "\(name) cannot do this. Its agent may need an update."))
                     return
                 }
-                commands.run(command, send: { control.send(text: $0) }, progress: progress) { continuation.resume(returning: $0) }
+                commands.run(command, send: { self.say($0) }, progress: progress) { continuation.resume(returning: $0) }
             }
         }
     }
@@ -396,6 +408,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             control?.send(text: LabWire.webClose(testID: testID))
         case .talk(let on):
             talking = on
+            env.member?.talk(on)
             if !on {
                 if !talkPending.isEmpty { log("talk ended before the talk stream was ready, \(talkPending.count) packets dropped") }
                 talkPending = []
@@ -408,6 +421,12 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if quiet { talkTally.add("droppedSilent"); return }
             sendTalk(packet)
         case .control(let on):
+            if let member = env.member {
+                // The server's word: asked for there, and granted by `setGranted`.
+                if !on { releaseHeld() }
+                member.control(on)
+                return
+            }
             if on {
                 guard sessionRunning, !sentPreview else { sink?.labSignal(.controlDenied("\(deviceName) has no session running yet."), device: deviceID); return }
                 controlCounter += 1
@@ -422,6 +441,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case .controlInput(let input):
             guard controlActive, inputGate.admit(input, quiet: quiet) else { return }
             sendHost(input.message)
+            if env.member != nil { noteHeld(input) }
         case let .setVolume(level, muted):
             guard linkedNow, levels?.volume != nil else { return }
             sendHost(.deviceSetVolume(level: LabLevelRules.clamp(level), muted: muted))
@@ -437,7 +457,15 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         }
     }
 
-    private func sendHost(_ message: HostMessage) { control?.send(text: LabWire.host(message)) }
+    private func sendHost(_ message: HostMessage) { say(LabWire.host(message)) }
+
+    /// A member numbers and times everything it says.
+    private func say(_ text: String) {
+        guard let control else { return }
+        guard env.member != nil else { control.send(text: text); return }
+        memberCount += 1
+        control.send(text: LabMemberRules.stamp(text, n: memberCount, atMs: Int(LabTakeClock.hostNow() * 1000)))
+    }
 
     /// Says once, per time the tool is on, that it went out or why it did not (`pointer.hide` ends that time).
     private func sendPointer(_ message: HostMessage) {
@@ -451,6 +479,88 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if !hide, !pointerSentLogged { log("pointer sending to the device"); pointerSentLogged = true }
         }
         if hide { pointerDropLogged = false; pointerSentLogged = false }
+    }
+
+    // MARK: Control in a lab's session
+
+    /// The server gave this Mac control, or took it away.
+    func setGranted(_ on: Bool, because: String? = nil) {
+        queue.async { [self] in
+            guard env.member != nil, on != memberGranted else { return }
+            memberGranted = on
+            if on {
+                inputGate.reset()
+                controlActive = true
+                sink?.labSignal(.controlStarted, device: deviceID)
+            } else {
+                releaseHeld()
+                controlActive = false
+                if let because { sink?.labSignal(.controlDenied(because), device: deviceID) }
+            }
+        }
+    }
+
+    private func noteHeld(_ input: LabControlInput) {
+        switch input {
+        case let .button(_, _, button, action): held.button(button.rawValue, down: action == .down)
+        case let .key(name, down, _): held.key(name, down: down)
+        case .move, .scroll: return
+        }
+        if held.isEmpty { holdTimer?.cancel(); holdTimer = nil; return }
+        guard holdTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + LabHeld.every, repeating: LabHeld.every)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.held.isEmpty else { return }
+            self.say(self.held.message)
+        }
+        holdTimer = timer
+        timer.resume()
+    }
+
+    private func releaseHeld() {
+        holdTimer?.cancel(); holdTimer = nil
+        if !held.isEmpty { say(LabHeld.releaseAll) }
+        held.clear()
+    }
+
+    // MARK: What only a member is told
+
+    private func handle(_ says: LabMemberSays) {
+        switch says {
+        case let .ready(caps, commands):
+            guard var h = hello else { return }
+            h.capabilities = LabCapabilities(LabMemberRules.capabilities(caps: caps, commands: commands))
+            hello = h
+            updateSnapshot { $0.capabilities = h.capabilities }
+            if caps.contains("heat") { say(#"{"type":"heat","on":true}"#) }
+            sink?.labSignal(.connected, device: deviceID)
+            reconcileSession()
+        case let .state(camera, mic, screen):
+            for (source, value) in [("camera", camera), ("mic", mic), ("screen", screen)] where value != nil && value != "ok" {
+                sink?.labSignal(.source(name: source, connected: false, detail: LabAgentWords.sourceLost(device: source, reason: value ?? "", name: deviceName, family: osFamily)), device: deviceID)
+            }
+        case .bye(let reason):
+            log("bye \(reason)")
+            lastFatal = ("access_ended", reason)
+        case let .denied(of, reason): log("denied \(of) \(reason)")
+        case .heatState(let blocked):
+            if blocked, heatInput { sink?.labSignal(.source(name: "input", connected: false, detail: nil), device: deviceID) }
+            heatInput = !blocked
+        case let .heatPoint(_, x, y): sink?.labInput(LabInputEvent(kind: .move(x: x, y: y), hostTime: LabTakeClock.hostNow()), device: deviceID)
+        case let .heatClick(_, x, y): sink?.labInput(LabInputEvent(kind: .click(x: x, y: y), hostTime: LabTakeClock.hostNow()), device: deviceID)
+        case let .heatSum(t, columns, rows, pointer):
+            let start = LabTakeClock.hostNow() - t / 1000
+            for p in LabMemberRules.pointer(pointer, columns: columns, rows: rows) {
+                sink?.labInput(LabInputEvent(kind: .move(x: p.x, y: p.y), hostTime: start), device: deviceID)
+            }
+        case let .heatClicks(t, clicks):
+            let now = LabTakeClock.hostNow()
+            for c in clicks where c.count == 3 {
+                sink?.labInput(LabInputEvent(kind: .click(x: c[0], y: c[1]), hostTime: now - max(0, t - c[2]) / 1000), device: deviceID)
+            }
+        case .heatReset, .alive: break
+        }
     }
 
     // MARK: The control connection
@@ -493,7 +603,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         control = ch
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.control === ch else { return }
-            ch.send(text: LabWire.open(stream: "control", hostID: identity.hostID, hostName: self.env.hostName(), permit: self.env.permit?()))
+            ch.send(text: LabWire.open(stream: "control", hostID: identity.hostID, hostName: self.env.hostName(), permit: self.env.member?.permit()))
             let t = DispatchWorkItem { [weak self, weak ch] in
                 guard let self, let ch, self.control === ch, self.hello == nil else { return }
                 self.controlClosed(ch, .network("no hello"))
@@ -504,7 +614,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         ch.onFrame = { [weak self, weak ch] frame in
             guard let self, let ch, self.control === ch else { return }
             self.heard()
-            guard case .text(let text) = frame, let message = LabAgentMessage.parse(text) else { return }
+            guard case .text(let text) = frame else { return }
+            if self.env.member != nil, let says = LabMemberSays.parse(text) { self.handle(says); return }
+            guard let message = LabAgentMessage.parse(text) else { return }
             self.handle(message)
         }
         ch.onClose = { [weak self, weak ch] why in
@@ -539,7 +651,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         sessionRunning = false; startPending = false; controlActive = false; controlID = nil; pendingWeb = nil
         updateSnapshot { $0.linked = false }
         let reason: String
-        if env.permit != nil, let fatal = lastFatal, ["not_paired", "access_ended"].contains(fatal.code) { reason = LabAgentWords.labClosed(name: deviceName) }
+        if env.member != nil, let fatal = lastFatal, ["not_paired", "access_ended"].contains(fatal.code) { reason = LabAgentWords.labClosed(name: deviceName) }
         else if let fatal = lastFatal { reason = LabAgentWords.error(code: fatal.code, message: fatal.message, name: deviceName) }
         else if why == .pinMismatch { reason = "\(deviceName) showed a different key than the one it paired with. Remove it here and pair it again." }
         else if wentQuiet { reason = "\(deviceName) stopped responding." }
@@ -551,6 +663,12 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             else if !stillSilent { sink?.labSignal(.problem(reason), device: deviceID) }
         }
         guard wantsLink else { return }
+        if env.member != nil, lastFatal?.code == "not_paired", memberWaits < Self.memberWaitLimit {
+            memberWaits += 1
+            attempt = 0
+            scheduleReconnect()
+            return
+        }
         if let fatal = lastFatal, !LabReconnectRules.shouldRetry(afterErrorCode: fatal.code) { return }
         if why == .pinMismatch { return }
         scheduleReconnect()
@@ -576,6 +694,10 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         talkPending = []
         pingsSent = 0
         levels = nil
+        holdTimer?.cancel(); holdTimer = nil
+        held.clear()
+        memberGranted = false
+        memberCount = 0
         commands.failAll("The link to \(deviceName) was lost.")
         updateSnapshot { $0.capabilities = []; $0.info = nil; $0.network = nil }
         for (_, ch) in media { ch.close() }
@@ -690,7 +812,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             if !h.name.isEmpty { $0.name = h.name }
         }
         sink?.labSignal(.connected, device: deviceID)
-        if let running = h.sessionID {
+        if env.member != nil { memberWaits = 0 }
+        if env.member == nil, let running = h.sessionID {
             if running == sessionID, wantsSession, askedMode == sessionMode {
                 // The agent kept our session through the gap: take it up again.
                 sessionStarted(streams: activeStreams.isEmpty ? ["screen", "camera", "mic", "talk"] : activeStreams, fresh: false)
@@ -714,6 +837,17 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     private func reconcileSession() {
         // No session while the device is replacing its agent.
         guard !updating, let control, let h = hello else { return }
+        if let member = env.member {
+            // The session is the lab's: only its pictures and sound are opened and closed here.
+            if wantsSession, !sessionRunning {
+                sessionID = member.session
+                sentPreview = previewSession
+                sessionStarted(streams: previewSession ? ["screen"] : ["screen", "camera", "mic", "sound", "talk"])
+            } else if !wantsSession, sessionRunning {
+                stopRunningSession()
+            }
+            return
+        }
         if wantsSession, !sessionRunning, !startPending {
             if let stale = h.sessionID, stale != sessionID { return }       // its own stop is on the way
             sessionCounter += 1
@@ -734,7 +868,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
     }
 
     private func stopRunningSession() {
-        if let sid = sessionID { log("session.stop \(sid)"); control?.send(text: LabWire.sessionStop(id: sid)) }
+        if env.member == nil, let sid = sessionID { log("session.stop \(sid)"); control?.send(text: LabWire.sessionStop(id: sid)) }
         sessionRunning = false; startPending = false
         for (_, ch) in media { ch.close() }
         media = [:]; mediaReady = []; mediaRetries = [:]
@@ -748,6 +882,8 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         feed?.reset()
         for name in streams where ["screen", "camera", "mic", "sound", "talk"].contains(name) { openMedia(name) }
         if !sentPreview { for m in markWire.resync() { sendHost(m) } }
+        // A member's screen-only link is the same session: drawing and control still go on it.
+        if env.member != nil { sentPreview = false }
         if talking { log("talk.on sent with the new session"); sendHost(.talkOn) }
         sink?.labSignal(.sessionStreams(streams), device: deviceID)
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
@@ -876,7 +1012,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         log("stream \(stream) opening")
         ch.onReady = { [weak self, weak ch] in
             guard let self, let ch, self.media[stream] === ch else { return }
-            ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid, permit: self.env.permit?()))
+            ch.send(text: LabWire.open(stream: stream, hostID: identity.hostID, hostName: self.env.hostName(), sessionID: sid, permit: self.env.member?.permit()))
             self.mediaReady.insert(stream)
             self.mediaRetries[stream] = 0
             self.log("stream \(stream) ready")

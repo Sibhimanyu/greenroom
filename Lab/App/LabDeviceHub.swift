@@ -155,22 +155,27 @@ final class LabDeviceHub: ObservableObject {
         return try? await Task.detached(priority: .userInitiated) { try identity().fingerprint }.value
     }
 
-    /// Adds the machine of a lab session. Its certificate is pinned in memory only, and every connection to it carries
-    /// `permit`. False for one that is already a machine here.
-    func addLab(id: String, name: String, fingerprint: String, permit: @escaping @Sendable () -> String) -> Bool {
+    /// Adds the machine of a lab session. Its certificate is pinned in memory only, and this Mac is a member of the
+    /// session on it (`member`). False for one that is already a machine here.
+    func addLab(id: String, name: String, fingerprint: String, member: LabMemberLink) -> Bool {
         guard !agents.contains(where: { $0.deviceID == id }) else { return false }
         let own = LabTrustStore(keychain: LabMemoryKeychain())
         guard own.save(LabTrustedAgent(deviceID: id, name: name, fingerprint: fingerprint, pairedAt: Date().timeIntervalSince1970)) else { return false }
         let device = LabPairedDevice(id: id, name: name, pairedAt: Date().timeIntervalSince1970)
-        agents.append(makeAgent(device, trust: own, permit: permit))
+        agents.append(makeAgent(device, trust: own, member: member))
         lab.append(device)
-        agents.last?.refreshVersion()
         refreshStatuses()
         return true
     }
 
     /// The permit was renewed: the laptop is sent the new one.
     func renewLab(_ id: String) { if lab.contains(where: { $0.id == id }) { agents.first { $0.deviceID == id }?.renewPermit() } }
+
+    /// The lab's session gave this Mac control of a laptop, or took it away.
+    func grantLab(_ id: String, _ on: Bool, because: String? = nil) {
+        guard lab.contains(where: { $0.id == id }) else { return }
+        agents.first { $0.deviceID == id }?.setGranted(on, because: because)
+    }
 
     func removeLab(_ id: String) {
         guard lab.contains(where: { $0.id == id }) else { return }
@@ -498,9 +503,9 @@ final class LabDeviceHub: ObservableObject {
         refreshStatuses()
     }
 
-    private func makeAgent(_ device: LabPairedDevice, trust own: LabTrustStore? = nil, permit: (@Sendable () -> String)? = nil) -> LabRealAgent {
+    private func makeAgent(_ device: LabPairedDevice, trust own: LabTrustStore? = nil, member: LabMemberLink? = nil) -> LabRealAgent {
         var env = LabAgentEnvironment(identity: hostIdentity, trust: own ?? trust)
-        env.permit = permit
+        env.member = member
         let agent = LabRealAgent(deviceID: device.id, name: device.name, env: env)
         agent.onChange = { [weak self] in Task { @MainActor in self?.refreshStatuses() } }
         let id = device.id

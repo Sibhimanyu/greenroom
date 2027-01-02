@@ -6,6 +6,11 @@ final class LabLiveSessionTests: XCTestCase {
     final class Fake: LabSessionConnections {
         var rows: [LabLaptopRow] = []
         var said: [String] = []
+        func start(_ ids: [String], name: String, website: String, crew: [(email: String, role: LabLiveRole)]) async -> Bool {
+            said.append("start \(ids.joined(separator: " ")) \(website)")
+            return true
+        }
+        func endSession() async { said.append("end") }
         func start(_ id: String) async { said.append("start \(id)") }
         func end(_ id: String) async { said.append("end \(id)") }
         func dismiss(_ id: String) { said.append("dismiss \(id)") }
@@ -13,13 +18,7 @@ final class LabLiveSessionTests: XCTestCase {
     }
 
     private func row(_ id: String, lab: Bool = true, paired: Bool = false, phase: LabLaptopPhase = .idle) -> LabLaptopRow {
-        var laptop: LabServerLaptop?
-        if lab {
-            laptop = LabLaptopRules.decodeList(Data("""
-            {"laptops":[{"place":"p","lab":"l","laptop":"\(id)","name":"\(id)","kind":"mac","bonjour":"\(id)","online":true,"ready":true,"why":"","until":0,"permissions":[]}]}
-            """.utf8))?.first
-            XCTAssertNotNil(laptop)
-        }
+        let laptop = lab ? LabServerLaptop(place: "p", lab: "l", laptop: id, name: id, kind: "mac", online: true, ready: true, why: "", until: 0, bonjour: id) : nil
         return LabLaptopRow(id: id, name: id, paired: paired, lab: laptop, phase: phase, nearby: true)
     }
 
@@ -31,7 +30,7 @@ final class LabLiveSessionTests: XCTestCase {
         let session = LabLiveSession(connections: fake)
         session.start(name: "  Checkout test ", website: " ", ids: ["a", "b", "c"])
         await settle()
-        XCTAssertEqual(fake.said, ["start a"])
+        XCTAssertEqual(fake.said, ["start a "])
         XCTAssertEqual(session.title(recorded: nil, lab: "Design lab"), "Checkout test \u{00B7} Design lab")
         XCTAssertFalse(session.wantsWebsite(on: "a"))
     }
@@ -75,7 +74,7 @@ final class LabLiveSessionTests: XCTestCase {
         session.shown = "c"
         session.end()
         await settle()
-        XCTAssertEqual(fake.said, ["end a", "end b"])
+        XCTAssertEqual(fake.said, ["end"])
         XCTAssertNil(session.claimName())
         XCTAssertFalse(session.wantsWebsite(on: "c"))
     }

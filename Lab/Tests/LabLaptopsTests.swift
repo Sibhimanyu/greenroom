@@ -142,8 +142,8 @@ final class LabLaptopsPlaceTests: XCTestCase {
     }
 
     func testAPermitCannotDoWhatTheAgentRefuses() {
-        for command in [LabCommand.sleep, .restart, .shutDown, .logOut] { XCTAssertTrue(LabPermitRules.refuses(command)) }
-        XCTAssertFalse(LabPermitRules.refuses(.lock))
+        for command in [LabCommand.shutDown, .logOut] { XCTAssertTrue(LabPermitRules.refuses(command)) }
+        for command in [LabCommand.lock, .sleep, .restart] { XCTAssertFalse(LabPermitRules.refuses(command)) }
     }
 
     func testTheClientSaysTheServersWords() {

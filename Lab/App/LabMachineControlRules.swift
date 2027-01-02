@@ -52,10 +52,10 @@ enum LabConfirmRules {
             message = "Unsaved work on it may be lost."
         case .shutDown:
             (title, button, verb) = ("Shut down \(machine)?", "Shut down \(machine)", "shut down")
-            message = "Unsaved work on it may be lost, and it cannot be started again from here."
+            message = "Unsaved work on it may be lost. It then cannot be reached from here until somebody turns it on."
         case .logOut:
             (title, button, verb) = ("Log out of \(machine)?", "Log out \(machine)", "log out")
-            message = "Apps with unsaved work may hold it up. The tester signs in again."
+            message = "Apps with unsaved work may hold it up. It then cannot be reached from here until somebody logs in."
         case .forceQuitApp(let bundleID):
             let app = appName ?? bundleID
             return LabConfirm(command: command, title: "Force quit \(app) on \(machine)?", message: "Unsaved work in it is lost.",
@@ -83,7 +83,8 @@ enum LabConfirmRules {
         let who = "\(machines.count) machines"
         guard var result = confirm(command, machine: who, appName: appName) else { return nil }
         result.message = "\(list(machines)). " + result.message.replacingOccurrences(of: "on it", with: "on them")
-            .replacingOccurrences(of: "it cannot be started", with: "they cannot be started")
+            .replacingOccurrences(of: "It then cannot", with: "They then cannot")
+            .replacingOccurrences(of: "turns it on", with: "turns them on")
         if !recorded.isEmpty, let clock, let one = confirm(command, machine: who, recording: clock) {
             result.recordingWarning = "\(list(recorded)) \(recorded.count == 1 ? "is" : "are") being recorded (\(clock)). "
                 + "This stops and saves the recording for all \(recordedCount) \(recordedCount == 1 ? "machine" : "machines") in it."

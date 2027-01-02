@@ -73,3 +73,10 @@ Open, for the owner: may somebody use a laptop only during their booked hours (t
 **For the owner:** where the chat file goes (CR42); whether a laptop that is in a lab and also paired by code must always go through the lab.
 
 **Installer files.** `docs/lab/install.sh` and `install.ps1` on this branch say that the set-up window joins a lab. They go to main together with the first agent release that has that window (0.1.15), never before it: the address people use serves main's copy.
+
+**Architecture check of the Mac app, 2027-01-02.** Nothing in `Lab/` reaches Greenroom's data. Eleven faults are fixed before the test setup is updated: control that lapses or hangs, End session without internet, quitting, joining with no laptop, a failed start and its Try again, Cancel while starting, a lost server, and leftovers of an earlier session. After main:
+- 36 files of `Lab/Shared` (8,104 lines) are held only by two functions of `Recording/CrashRecovery.swift` (`processStart`, `readableSeconds`): move those out, then the editor, renderer and export chain can go. Six more files have no user: `SoundCheckRules`, `WebSocketFraming`, `WifiCamIdentity`, `InputEventTracker`, `FirstFrameRules`, `SessionFolderRules`.
+- In `Lab/App`, thirteen views and seven rule files have no user but tests, and so has pairing by code (keep `LabDigitBoxRules`).
+- One "session laptop" interface with two adapters, so that `LabMachineWindow` stops asking which kind it has; `LabControlRoomModel` loses its forwards to `LabTake`.
+
+**Before the Lab app is released:** `LabService.swift` has a placeholder server address for Release builds, and `SUPublicEDKey` is empty.

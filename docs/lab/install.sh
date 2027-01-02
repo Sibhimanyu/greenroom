@@ -12,7 +12,7 @@
 # in place, then runs `grlab install`, which writes and loads the two launch jobs (the agent listens on the normal
 # network and announces itself with Bonjour; no interface setup). Running it again upgrades:
 # the jobs are stopped, the files replaced, the jobs started. A setup window then opens on this Mac for the
-# permissions and pairing; macOS does not let any installer grant those. Remove everything with `sudo grlab uninstall`.
+# permissions and joining a lab; macOS does not let any installer grant permissions. Remove everything with `sudo grlab uninstall`.
 #
 # Environment (all optional):
 #   GRLAB_VERSION=0.1.1      install this version instead of the newest lab-agent-v* release
@@ -181,18 +181,17 @@ fi
 SET_UP=""
 case "$STATUS" in
   *"NOT allowed (required)"*) ;;
-  *"Permissions:"*) case "$STATUS" in *"Paired hosts: none"*) ;; *) SET_UP=1 ;; esac ;;
+  *"Permissions:"*) case "$STATUS" in *"Lab          none"*) ;; *"Lab          "*) SET_UP=1 ;; esac ;;
 esac
 
 say ""
 say "Greenroom Lab is installed."
 if [ -n "$SET_UP" ]; then
-  say "This Mac is already set up and paired. There is nothing else to do."
+  say "This Mac is already set up and in a lab. There is nothing else to do."
 elif [ "$CONSOLE_UID" = "0" ]; then
-  say "Log in on this Mac: a setup window opens. Click Allow all."
-  say "Then press Pair in Greenroom Lab on the control-room Mac."
+  say "Log in on this Mac: a setup window opens. It asks for the permissions, then joins your lab."
 else
-  say "A setup window is open on this Mac: click Allow all."
-  say "Then press Pair in Greenroom Lab on the control-room Mac.  (No window? Run:  grlab setup)"
+  say "A setup window is open on this Mac: it asks for the permissions, then joins your lab."
+  say "No window? Run:  grlab setup   Or join from here:  sudo grlab join"
 fi
 say "Instructions: sibhimanyu.github.io/greenroom/lab   Remove any time: sudo grlab uninstall"

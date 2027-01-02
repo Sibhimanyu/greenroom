@@ -408,7 +408,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const denied = wanted.value.filter((id) => !may(id).may);
     if (denied.length) return err(409, 'You may not use every one of those laptops now.', 'no_access', { laptops: denied });
     await v.freshen(chosen.filter((l) => !L.online(l, now)));          // never refused as offline from what was held
-    const NOT_READY = { asleep: 'A laptop went to sleep.', offline: 'A laptop is not connected.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
+    const NOT_READY = { asleep: 'A laptop is asleep. Open its lid or press a key.', offline: 'A laptop is not connected.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
     for (const why of Object.keys(NOT_READY)) {
       const list = chosen.filter((l) => unready(l, now) === why).map((l) => l.laptop);
       if (list.length) return err(409, NOT_READY[why], why, { laptops: list });

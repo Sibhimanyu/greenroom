@@ -772,12 +772,14 @@
       const rec = l.rec.state === "on", silent = R.unanswered(l, serverNow());
       // Only what is wrong is said, with Ask where the laptop takes it.
       const wrong = l.connected ? R.wrong(l, on ? link.laptopState || {} : {}, snap.website) : [];
+      const waker = snap.you.role === "host";
       const askable = on && link.caps.includes("ask") && may("operate");
-      P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable, canFull() && on, l.ask && l.ask.email === you]), () => [
+      P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable, waker, canFull() && on, l.ask && l.ask.email === you]), () => [
         el("span", { class: "lb-tag lv-lapname" }, l.name),
         !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
         ...wrong.map((w) => el("span", { class: "lv-wrong" }, el("span", { class: "lb-tag amber" }, P.icon("warn"), w.text),
-          askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null)),
+          askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null,
+          waker && w.wake ? P.btn("Wake screen", "white small", "wakescreen", (b) => press(b, "/screen-on", { laptop: l.laptop })) : null)),
         el("span", { class: "sp" }),
         l.rec.state === "off" ? null : el("span", { class: "lb-tag bad" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), rec ? "Recording " : silent ? R.notRecording(l) : l.rec.state === "starting" ? "Starting…" : "Saving…", rec ? el("span", { "data-since": String(l.rec.since || "") }) : null),
         canFull() && on ? P.btn(P.icon("full"), "white small lv-goful", "full", () => enterFull(mine(openLap()) ? "control" : "view"), { "aria-label": "Full screen", title: "Full screen (F)" }) : null,

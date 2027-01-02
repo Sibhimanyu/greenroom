@@ -76,10 +76,10 @@
     }
     function laptopCard(lab, card, several) {
       const r = card.row, p = lab.laptops.find((x) => x.laptop === r.laptop) || { laptop: r.laptop, name: r.laptopName, state: "not_ready" };
-      const needs = p.asleep ? L.asleep(p.name) : L.needs(p.missing), where = several ? lab.name + ". " : "";
+      const needs = p.asleep ? L.asleep(p.name) : L.needs(p.missing), battery = p.onBattery ? " " + L.ON_BATTERY : "", where = several ? lab.name + ". " : "";
       if (!card.running) {
         const q = (mine[lab.place] || []).find((x) => x.request === r.request);
-        return lead(p.name, where + L.time(r.starts) + " to " + L.end(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : ""),
+        return lead(p.name, where + L.time(r.starts) + " to " + L.end(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : "") + battery,
           U.tag("Booked", "g"), q ? [cancelRequest(lab, q, "white")] : [], true);
       }
       // Already in my own session: that is opened from "Live now".
@@ -87,7 +87,7 @@
       const wrong = needs || (p.state === "not_ready" ? "Not connected" : "");
       const tag = busy ? U.tag("In a session", "r") : wrong ? U.tag(p.asleep ? "Asleep" : wrong, "off", "amber") : U.tag("Ready", "g");
       const start = !busy && !wrong && p.allowed ? [U.link("Start session", "/live/?place=" + U.enc(lab.place) + "&laptop=" + U.enc(p.laptop), "primary")] : [];
-      return lead(p.name, where + "Yours until " + L.end(r.ends) + (p.asleep ? ". " + L.asleep(p.name) + "." : ""), tag, start, true);
+      return lead(p.name, where + "Yours until " + L.end(r.ends) + (p.asleep ? ". " + L.asleep(p.name) + "." : battery ? "." + battery : ""), tag, start, true);
     }
     function nothing(labs, next) {
       const ask = labs.filter((l) => l.laptops.length);

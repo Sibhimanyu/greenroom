@@ -59,7 +59,7 @@
       const now = Date.now();
       const choices = lab.laptops.map((p, i) => {
         const wanted = q.get("laptop") ? q.get("laptop") === p.laptop : lab.laptops.length === 1 && i === 0;
-        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing)].filter(Boolean).join(". ")));
+        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing), p.onBattery ? L.ON_BATTERY : ""].filter(Boolean).join(". ")));
         return { p, ...x };
       });
       let tomorrow = L.addDays(L.dayStart(now), 1);

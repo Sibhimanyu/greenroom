@@ -75,7 +75,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     if (!may(laptop.laptop).may) return err(409, 'You may not use that laptop now.', 'no_access');
     if (!L.online(laptop, now)) await v.freshen([laptop]);             // never refused as offline from what was held
     const why = unready(laptop, now);
-    if (why) return err(409, { asleep: 'The laptop went to sleep.', offline: 'The laptop is not connected.', old_agent: 'The laptop needs a newer agent.', permissions: 'The laptop is missing a permission.' }[why], why, L.missingField(laptop, now));
+    if (why) return err(409, { asleep: 'The laptop is asleep. Open its lid or press a key.', offline: 'The laptop is not connected.', old_agent: 'The laptop needs a newer agent.', permissions: 'The laptop is missing a permission.' }[why], why, L.missingField(laptop, now));
 
     // A Mac app that was quit or crashed starts again: its own earlier session on this laptop gives way.
     const before = await ownOn(v, place.place, laptop.laptop, me);

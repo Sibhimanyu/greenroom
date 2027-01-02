@@ -93,8 +93,15 @@
   L.permission = (k) => PERMISSION[k] || "";
   L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
   const until = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.end(ms) + " today" : L.end(ms) + " on " + L.day(ms));
-  // PROTOCOL.md 14, the same words everywhere.
-  L.asleep = (name) => name + " went to sleep";
+  // LA15, the same words everywhere (docs/specs/lab-words.md). No full stop: the sentence around them ends.
+  L.asleep = (name) => name + " is asleep. Open its lid or press a key";
+  L.locked = (name) => name + " is locked. Someone there has to unlock it.";
+  L.screenOff = (name) => name + "’s screen is off.";
+  L.ON_BATTERY = "On battery. Plug it in to keep it online.";
+  L.waking = (name, state) => (state === "trying" ? "Trying to wake " + name + "…" : state === "failed" ? "Nothing happened. The wake signal often does not get through on Wi-Fi. Open its lid or press a key." : "");
+  L.WINDOWS_REACH = "A Windows laptop stays on when plugged in. Its screen cannot be turned on from here, and it sets no wake-up before a booking.";
+  // What an online laptop says of itself that somebody should know.
+  L.reachLines = (lap) => [lap.locked ? L.locked(lap.name) : "", lap.screenOff ? L.screenOff(lap.name) : "", lap.onBattery ? L.ON_BATTERY : ""].filter(Boolean);
   // The line under "Free now / In use / Not ready" for somebody asking: never a name.
   L.freeLine = (lap, now) => {
     if (lap.asleep) return L.asleep(lap.name) + ". You can still ask for a later day.";
@@ -128,6 +135,7 @@
     if (needs) parts.push(needs + ".");
     if (lap.using) parts.push("In use by " + (lap.using.name || lap.using.email) + ".");
     else if (lap.session) parts.push("In a session now.");
+    parts.push(...L.reachLines(lap));
     if (lap.asleep) parts.push(L.asleep(lap.name) + ".");
     else if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
     const next = lap.next;
@@ -164,6 +172,8 @@
     sleep: { a: "sleep", the: "sleep", cap: "Sleep", doing: "Going to sleep", did: "put it to sleep" },
     reset: { a: "a reset", the: "the reset", cap: "Reset", doing: "Resetting", did: "reset it" },
   };
+  // LA15: only that they were asked for is in History.
+  const REACHED = { screen_on: "turned on the screen of ", wake: "tried to wake " };
   const VERB = (v) => VERBS[v] || { a: "a request", the: "the request", cap: "Request", doing: "Working", did: "did it" };
   L.verb = VERB;
 
@@ -282,7 +292,15 @@
         text: (waits ? "It installs when " + waits + "." : "It installs the next time the laptop checks in.") + " It is given up on " + L.day(waitingUpdate.expires, now) + " at " + L.time(waitingUpdate.expires) + "." });
     }
 
+    const windows = /^windows/i.test(lap.os || "");
     return {
+      states: L.reachLines(lap),
+      wakeScreen: !!lap.screenOff && !windows,
+      // The server says when another laptop can send the signal (canWake).
+      tryWake: !!lap.canWake && lap.waking !== "trying",
+      waking: L.waking(lap.name, lap.waking),
+      windows: windows ? L.WINDOWS_REACH : "",
+      stayOnline: typeof lap.stayOnline === "boolean" ? lap.stayOnline : null,
       tag, sub, using, progress, queued, update, words, blocked, needs: L.needs(lap.missing),
       blockedTitle: started ? "Actions wait" : "Actions",
       restartAgent: agent && !blocked,
@@ -396,6 +414,7 @@
       case "laptop_renamed": return "renamed " + (a.from ? "laptop " + a.from : "a laptop") + " to " + lap;
       case "laptop_freed": return "freed up " + lap;
       case "care": {
+        if (REACHED[a.verb]) return REACHED[a.verb] + lap;
         const v = VERB(a.verb);
         if (a.result === "asked") return "asked for " + v.a + " of " + lap;
         if (a.result === "done") return v.did.replace(/\bit\b/, lap) + (a.verb === "restart_agent" ? " on " + lap : "") + ". Done.";

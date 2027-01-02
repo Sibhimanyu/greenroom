@@ -137,6 +137,7 @@ fn serve() -> Result<()> {
         updater: Some(Arc::new(UpdateEnv::system(0))),
         power: Some(PowerRunner::new(SystemRunner)),
         energy: None,
+        wake: Some(crate::reach::Sender(std::sync::Arc::new(crate::reach::broadcast))),
         network: Some(NetworkKeeper::system()),
         this_mac: None,
         lab: Some(Arc::new(crate::lab::LabClient::system())),

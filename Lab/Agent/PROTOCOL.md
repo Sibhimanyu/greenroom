@@ -515,6 +515,7 @@ One message asks for one thing; one `command.result` answers it. `name` is also 
 | `power.shutdown` | `confirm` | | service (`shutdown -h now`) |
 | `power.log_out` | `confirm` | | helper (asks loginwindow; polite, apps may hold it up; macOS may ask the tester once to allow it) |
 | `power.mode` | `mode`: `low`, `auto` or `high` | | service (`pmset`; Mac only; 6.28) |
+| `power.display_wake` | | turns a sleeping display on (LA15) | service (Mac only) |
 | `power.keep_awake` | `on` | | helper (power assertion; let go when a real session ends, or the host leaves with no session) |
 | `apps.list` | | `apps` | helper |
 | `apps.open` | `bundle_id` | | helper |
@@ -1330,6 +1331,45 @@ For the server: keep the signed time (`x-lab-time`) of the last `asleep` on the 
 no `here` signed later than that has arrived (a `here` signed earlier can arrive after it, and changes nothing;
 `live` polls change nothing). The crew then reads "<name> went to sleep" instead of only that it is silent. The call
 changes nothing else: no health, no `seen`, no `do`. An older server answers 404, which changes nothing.
+
+### A lab laptop stays reachable (LA15)
+
+What `here` says more, in `health` (a server that does not know a key ignores it):
+
+| key | what |
+|---|---|
+| `screen` | `"on"` or `"off"`: the display sleeps. macOS only |
+| `locked` | `true` while the screen is locked or nobody is logged in |
+| `on_battery` | `true` on battery |
+| `wake_mac` | `"aa:bb:cc:dd:ee:ff"`: the hardware address of the interface that reaches the server now, for the wake signal (6.17). Never shown on a page or logged |
+
+What the `linked` answer of `here` may say more:
+
+| key | what the laptop does | absent |
+|---|---|---|
+| `stay_online` | `false`: it is not kept awake for being plugged in | on |
+| `wake_before` | the start times (ms) of this laptop's coming bookings. It sets its own wake-up 10 minutes before each of the next five in the coming week, and removes the ones no longer listed | none |
+
+**Plugged in and in a lab, it does not sleep** (`stay_online`): macOS holds `caffeinate -s`, which macOS itself applies on
+the charger only; Windows asks to stay on while on AC. The display is not held, so it turns off and locks as set. It ends
+with the agent, on leaving and on `removed`. No energy setting is changed. A closed lid or Sleep still sleeps.
+
+**Wake-ups** are `pmset schedule wake` with the owner `com.sibhimanyu.greenroom.lab.agent`. The agent keeps a list of those it
+made and cancels only those, one by one; others' are never touched. Windows: none.
+
+**Two more requests** (`do`, answered by `did` like the others; carried out during a session or a recording too):
+
+| `name` | `do` also has | What happens | Fails with |
+|---|---|---|---|
+| `screen_on` | | the display is turned on for a few seconds, then its own settings go on. It does not unlock | `not_installed`; Windows: `other` |
+| `wake` | `mac` | a wake signal (6.17) to this laptop's own network only, port 9 | `not_installed`; `other` for an address that is not six bytes of one device, or when nothing could be sent |
+
+**For the server.** Store per laptop the last `wake_mac` and show it to nobody. `wake` is handed to another laptop of the
+**same lab** that is online, plugged in, and whose `here` came from the same public address, and `mac` is only ever the
+`wake_mac` that the sleeping laptop itself reported. `done` means the signal was sent, not that anything woke: watch for the
+sleeping laptop's `here` for 30 seconds. Send `stay_online` from the laptop's setting, and `wake_before` on every `here`
+(the laptop removes what is no longer listed). The host turns a screen on from the session with the command
+`power.display_wake` (PROTOCOL-live.md); an admin with `screen_on`.
 
 ### What a lab may ask of a laptop (LA7)
 

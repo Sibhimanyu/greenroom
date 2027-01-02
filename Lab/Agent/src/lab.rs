@@ -133,6 +133,12 @@ pub struct Membership {
     /// The key the server signs permits and orders with (base64 SPKI DER, Ed25519). Taken once, never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permit_key: Option<String>,
+    /// The lab says this laptop may sleep although plugged in (LA15). Absent: it stays on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stay_online: Option<bool>,
+    /// The starts of this laptop's coming bookings, as `here` last listed them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bookings: Vec<u64>,
 }
 
 impl Membership {
@@ -663,7 +669,7 @@ impl LabService {
         let fields = ok_json(&answer).ok_or_else(|| trouble(&answer))?;
         let laptop = fields["laptop"].as_str().filter(|s| is_laptop_id(s)).ok_or(Trouble::Strange)?;
         let permit_key = usable_key(&fields);
-        let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server), permit_key };
+        let membership = Membership { v: 1, laptop: laptop.into(), lab: lab.clone(), server: (server != self.client.server).then_some(server), permit_key, stay_online: None, bookings: Vec::new() };
         let saved = {
             let _guard = self.changing.lock().unwrap();
             self.care.lock().unwrap().clear();
@@ -768,6 +774,7 @@ impl LabService {
             Some("linked") => {
                 if let Some(v) = &state {
                     self.pin(&m.laptop, v);
+                    self.keep_reach(&m.laptop, v);
                 }
                 state.as_ref().and_then(care::ask_of).map_or(Here::Linked, Here::Asked)
             }
@@ -777,6 +784,31 @@ impl LabService {
             }
             _ => Here::Failed,
         }
+    }
+
+    /// `stay_online` and `wake_before` of a `linked` answer (LA15), written down when they change.
+    fn keep_reach(&self, laptop: &str, answer: &Value) {
+        let stay = (answer["stay_online"] == false).then_some(false);
+        let bookings: Vec<u64> = answer["wake_before"].as_array().into_iter().flatten().filter_map(Value::as_u64).take(20).collect();
+        let _guard = self.changing.lock().unwrap();
+        let Some(mut m) = self.membership().filter(|m| m.laptop == laptop) else { return };
+        if (m.stay_online, &m.bookings) != (stay, &bookings) {
+            m.stay_online = stay;
+            m.bookings = bookings;
+            if m.save(&self.file).is_ok() {
+                self.changed();
+            }
+        }
+    }
+
+    /// In a lab, and not told that it may sleep while plugged in.
+    pub fn stays_online(&self) -> bool {
+        self.membership().is_some_and(|m| m.stay_online != Some(false))
+    }
+
+    /// None in no lab.
+    pub fn bookings(&self) -> Vec<u64> {
+        self.membership().map(|m| m.bookings).unwrap_or_default()
     }
 
     /// Keeps the first key the server names; a different one later changes nothing.
@@ -973,7 +1005,7 @@ mod tests {
     }
 
     fn member(dir: &Path) -> Membership {
-        let m = Membership { v: 1, laptop: "lp_1".into(), lab: "Acme lab".into(), server: None, permit_key: None };
+        let m = Membership { v: 1, laptop: "lp_1".into(), lab: "Acme lab".into(), server: None, permit_key: None, stay_online: None, bookings: Vec::new() };
         m.save(&dir.join("lab.json")).unwrap();
         m
     }
@@ -1102,7 +1134,7 @@ mod tests {
             lab.confirm(yes).unwrap();
             assert_eq!(lab.membership().is_some(), yes);
         }
-        assert_eq!(lab.membership().unwrap(), Membership { v: 1, laptop: "lp_9".into(), lab: "Acme".into(), server: None, permit_key: None });
+        assert_eq!(lab.membership().unwrap(), Membership { v: 1, laptop: "lp_9".into(), lab: "Acme".into(), server: None, permit_key: None, stay_online: None, bookings: Vec::new() });
         let before = stand_in.count();
         assert_eq!(lab.join("Mac", None).unwrap()["already"], "Acme");
         assert_eq!(stand_in.count(), before, "already in a lab: nothing is sent");
@@ -1172,6 +1204,26 @@ mod tests {
         stand_in.answer(200, r#"{"state":"removed","command":"restart"}"#);
         assert_eq!(lab.say_here(json!({})), Here::Removed);
         assert!(lab.membership().is_none());
+    }
+
+    /// LA15: absent is "stay on" and no bookings; an answer that says otherwise is kept across a restart.
+    #[test]
+    fn the_labs_word_about_staying_reachable_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        assert!(!lab.stays_online(), "in no lab");
+        member(dir.path());
+        assert!(lab.stays_online());
+        stand_in.answer(200, r#"{"state":"linked","stay_online":false,"wake_before":[5000,"x",-1,7000]}"#);
+        assert_eq!(lab.say_here(json!({})), Here::Linked);
+        assert!(!lab.stays_online());
+        assert_eq!(service(dir.path(), SERVER_UNDER_TEST).0.bookings(), [5000, 7000]);
+        stand_in.answer(503, "");
+        stand_in.answer(200, r#"{"state":"linked"}"#);
+        lab.say_here(json!({}));
+        assert!(!lab.stays_online(), "a failure changes nothing");
+        lab.say_here(json!({}));
+        assert!(lab.stays_online() && lab.bookings().is_empty());
     }
 
     #[test]

@@ -775,6 +775,7 @@ struct SystemDetails: Codable, Equatable {
     var displays: [DisplayDetails]? = nil
     var capturedDisplay: UInt32? = nil
     var screenLocked: Bool? = nil
+    var displayAsleep: Bool? = nil
     var onConsole: Bool? = nil
     var secureInput: Bool? = nil
     var appearance: String? = nil
@@ -784,7 +785,7 @@ struct SystemDetails: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case modelName = "model_name", modelID = "model_id", chip, memoryBytes = "memory_bytes", osVersion = "os_version"
         case diskFreeBytes = "disk_free_bytes", diskTotalBytes = "disk_total_bytes", batteryPercent = "battery_percent", charging, onAC = "on_ac"
-        case wifi, displays, capturedDisplay = "captured_display", screenLocked = "screen_locked", onConsole = "on_console"
+        case wifi, displays, capturedDisplay = "captured_display", screenLocked = "screen_locked", displayAsleep = "display_asleep", onConsole = "on_console"
         case secureInput = "secure_input", appearance, nightShift = "night_shift", keepAwake = "keep_awake", inputVolume = "input_volume"
     }
 }

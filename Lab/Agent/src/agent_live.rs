@@ -58,7 +58,7 @@ struct Conn {
 }
 
 /// What a page may ask for by `command` (PROTOCOL-live.md), when this laptop can.
-const WEB_COMMANDS: &[&str] = &["power.lock", "power.sleep", "power.restart", "power.mode", "display.appearance", "display.night_shift", "focus.dnd", "audio.list_outputs", "audio.set_output", "audio.set_input_volume", "apps.list", "apps.open", "apps.open_url", "test.prepare", "test.finish"];
+const WEB_COMMANDS: &[&str] = &["power.lock", "power.sleep", "power.restart", "power.mode", "power.display_wake", "display.appearance", "display.night_shift", "focus.dnd", "audio.list_outputs", "audio.set_output", "audio.set_input_volume", "apps.list", "apps.open", "apps.open_url", "test.prepare", "test.finish"];
 /// Commands whose answer is still awaited.
 const ASKED: usize = 64;
 

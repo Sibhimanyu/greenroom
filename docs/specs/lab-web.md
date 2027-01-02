@@ -140,3 +140,13 @@ Drawings: `.context/player-look/1-notes.png` to `6-recordings.png`. It changes L
 - **Recordings** shows the same rows with the same words from the moment a recording stops, before its first byte is sent, and renews itself while one is on its way and the page is looked at. A row turns into a playable one by itself.
 - Offline is the laptop's own last check-in (CR42, 30 s in a session; outside one it checks in every minute, so offline is said after 3 minutes, or at once when it said it was going to sleep, LA12). Who has no right to see the laptop's state sees only "Waiting to upload".
 - **Later the same day:** the finished recording's Heatmap tab follows CR47: switches for Clicks, Pointer and Gaze in any mix, the same colours and key as in a live session, instead of one at a time. Built together with the side panel, for both.
+
+## LW13. The Mac app updates itself (owner, 2027-01-02)
+
+- Sparkle in the Lab app, as in Greenroom, but all its own: feed `docs/lab/appcast.xml`, releases tagged `lab-app-v<version>`, and its own EdDSA key in the Keychain under its own account name. Never Greenroom's key, feed, tags or `scripts/release.sh`. Neither app can offer or install the other's update.
+- It looks once a day and from "Check for Updates…" in the app menu. A new version shows as a small card in Lab's window (Lab's own look, no macOS dialog): what is new, Update and restart, Later.
+- Never during a session, a recording or an upload: the card waits, and Update and restart is not offered until they are over.
+- A version the server no longer works with says "Update Greenroom Lab to go on" instead of failing oddly. The website and the app are released together (lab-same.md).
+- Development builds and the copy run from the build folder never look for updates.
+- `Lab/scripts/release-app.sh`: build, check the signature, zip, sign, feed, release, each only after the owner's go. The key is made with the owner present, with a copy kept offline, together with LA16's.
+- Built after CR46 and CR47 in the Mac app, before anybody but the owner gets the app.

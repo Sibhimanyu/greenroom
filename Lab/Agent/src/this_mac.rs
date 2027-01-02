@@ -1,64 +1,24 @@
 //! `grlab run --this-mac`: the control-room Mac itself as a machine (spec R54). One trusted host, no pairing, and an
-//! allow list of what may be asked of it: anything not named here is refused with code `this_mac` and not
-//! advertised, so a command added later is refused until someone adds it. Everything here is pure.
+//! allow list of what may be asked of it (`who.rs`): anything else is refused with code `this_mac` and not
+//! advertised. Everything here is pure.
 
 use anyhow::{bail, Result};
 
-use crate::protocol::{Message, StreamKind};
+use crate::control;
 use crate::trust::TrustedPeer;
+use crate::who::Mac;
 
 /// The capability that says so in `hello` and `status`, and the error code of every refusal.
 pub const CAPABILITY: &str = "this_mac";
 pub const CODE: &str = "this_mac";
 pub const REASON: &str = "This Mac does not do that: you are sitting at it.";
 
-/// The commands (6.14) that may run.
-pub const COMMANDS: &[&str] = &["apps.list", "apps.open", "apps.open_url", "permissions.ask"];
-/// The capabilities that are not commands, and may be advertised.
-pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.autoresume", "web", "activity"];
-
 pub fn command_allowed(name: &str) -> bool {
-    COMMANDS.contains(&name)
+    control::command(name).is_some_and(|(who, _)| who.may(Mac::ThisMac))
 }
 
 pub fn capability_allowed(name: &str) -> bool {
-    command_allowed(name) || FEATURES.contains(&name)
-}
-
-/// Control-stream messages a host may send. A `command` passes here and is then checked by name.
-pub fn message_allowed(m: &Message) -> bool {
-    matches!(
-        m,
-        Message::ClockPing { .. }
-            | Message::ClockPong { .. }
-            | Message::SessionStart { .. }
-            | Message::SessionStop { .. }
-            | Message::SetupShow {}
-            | Message::MarkBegin { .. }
-            | Message::MarkPoints { .. }
-            | Message::MarkEnd { .. }
-            | Message::MarkErase { .. }
-            | Message::MarkClear {}
-            | Message::PointerMove { .. }
-            | Message::PointerClick { .. }
-            | Message::PointerHide {}
-            | Message::GazeCalibrate { .. }
-            | Message::WebOpen { .. }
-            | Message::WebClose { .. }
-            // Only Newbie, the AI tester, uses these (Lab offers no Control of This Mac).
-            | Message::ControlStart { .. }
-            | Message::ControlEnd { .. }
-            | Message::ControlClick { .. }
-            | Message::ControlMove { .. }
-            | Message::ControlScroll { .. }
-            | Message::ControlKey { .. }
-            | Message::Command(_)
-    )
-}
-
-/// The connections a host may open. No talk-back (it would be an echo), no pairing.
-pub fn stream_allowed(kind: StreamKind) -> bool {
-    matches!(kind, StreamKind::Control | StreamKind::Screen | StreamKind::Camera | StreamKind::Mic | StreamKind::Sound)
+    control::capability(name).is_some_and(|who| who.may(Mac::ThisMac))
 }
 
 /// The `--trust-host` file: `{"fingerprint","id","name"}`, public values only.
@@ -87,46 +47,6 @@ pub fn ready_line(port: u16, device_id: &str, fingerprint: &str, helper_socket: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::control;
-    use crate::protocol::CommandRequest;
-
-    #[test]
-    fn the_allow_list_over_every_command_the_agent_knows() {
-        let allowed: Vec<&str> = control::COMMANDS.iter().copied().filter(|c| command_allowed(c)).collect();
-        assert_eq!(allowed, ["apps.list", "apps.open", "apps.open_url", "permissions.ask"]);
-        let features: Vec<&str> = control::FEATURES
-            .iter()
-            .chain([&control::NETWORK_KEEPALIVE, &control::NETWORK_LOCK, &control::NETWORK_CONTROL])
-            .copied()
-            .filter(|c| !capability_allowed(c))
-            .collect();
-        assert_eq!(features, ["bluetooth", "network.keepalive", "network.lock", "network.control"]);
-        assert!(!command_allowed("something.new"));
-    }
-
-    #[test]
-    fn talk_levels_network_update_and_pairing_are_not_allowed() {
-        for m in [
-            Message::TalkOn {},
-            Message::TalkOff {},
-            Message::DeviceSetVolume { level: 0.5, muted: false },
-            Message::DeviceSetBrightness { level: 0.5 },
-            Message::DeviceSetBluetooth { on: true },
-            Message::NetworkAllowChanges { minutes: Some(1), off: false },
-            Message::NetworkSwitch { ssid: "a".into() },
-            Message::AgentUpdate { version: "9.9.9".into(), url: "u".into(), sha256: "s".into() },
-            Message::Identify { tester_label: String::new() },
-            Message::PairRequest { host_name: "h".into(), host_fingerprint: "f".into() },
-            Message::PairCancel {},
-            Message::PairDone {},
-            Message::PairSpake { spake: "s".into(), fingerprint: "f".into(), device_id: None, name: None },
-            Message::PairConfirm { mac: "m".into() },
-        ] {
-            assert!(!message_allowed(&m), "{m:?}");
-        }
-        assert!(message_allowed(&Message::Command(Box::default())));
-        assert!(!stream_allowed(StreamKind::Talk) && !stream_allowed(StreamKind::Pair));
-    }
 
     #[test]
     fn the_trust_file_holds_public_values_only_and_is_checked() {

@@ -39,5 +39,6 @@ pub mod trust;
 pub mod update;
 pub mod upload;
 pub mod web;
+pub mod who;
 #[cfg(windows)]
 pub mod win;

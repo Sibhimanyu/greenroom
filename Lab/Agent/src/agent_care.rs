@@ -33,9 +33,8 @@ impl Drop for Claim {
 pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
     {
         let session = shared.session.lock().unwrap();
-        let in_test = session.as_ref().is_some_and(|s| !s.preview);
         let installing = shared.updating.load(Ordering::SeqCst) || shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if in_test || installing || shared.caring.load(Ordering::SeqCst) || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) || shared.mac_on() {
+        if installing || shared.caring.load(Ordering::SeqCst) || shared.in_use(session.as_ref()) {
             return None;
         }
         shared.caring.store(true, Ordering::SeqCst);

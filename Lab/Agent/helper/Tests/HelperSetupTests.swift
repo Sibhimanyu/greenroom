@@ -22,7 +22,7 @@ final class HelperSetupRulesTests: XCTestCase {
     }
 
     func testNames() {
-        XCTAssertEqual(SetupRules.cleanName("  Shree's Mac\n", current: "x"), "Shree's Mac")
+        XCTAssertEqual(SetupRules.cleanName("  Grace's Mac\n", current: "x"), "Grace's Mac")
         XCTAssertNil(SetupRules.cleanName("   ", current: "x"))
         XCTAssertNil(SetupRules.cleanName("x", current: "x"))
         XCTAssertEqual(SetupRules.cleanName(String(repeating: "a", count: 90), current: "")?.count, 60)

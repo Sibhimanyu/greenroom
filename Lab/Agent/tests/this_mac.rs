@@ -120,7 +120,7 @@ async fn every_command_and_message_is_refused_unless_allowed() {
 
     let mut helper = FakeHelper::connect(&helper_sock).await;
     helper.say(FromHelper::HelperHello { v: 1, helper_version: "t".into(), uid: helper_ipc::current_uid(), capabilities: Capabilities::default(), display_width: 100, display_height: 100 }).await;
-    let mut everything: Vec<String> = control::COMMANDS.iter().chain(control::FEATURES).map(|s| s.to_string()).collect();
+    let mut everything: Vec<String> = control::COMMANDS.iter().chain(&control::FEATURES).map(|s| s.to_string()).collect();
     everything.push("something.new".into());
     helper.say(FromHelper::Controls { controls: everything }).await;
 
@@ -170,6 +170,7 @@ async fn every_command_and_message_is_refused_unless_allowed() {
         Message::NetworkSwitch { ssid: "Other".into() },
         Message::AgentUpdate { version: "9.9.9".into(), url: "https://example.com/x".into(), sha256: "0".repeat(64) },
         Message::Identify { tester_label: "x".into() },
+        Message::RecordingState { on: true, screen: true, camera: false, mic: false, sound: false },
         Message::PairRequest { host_name: "x".into(), host_fingerprint: "y".into() },
     ] {
         c.send(&m).await.unwrap();

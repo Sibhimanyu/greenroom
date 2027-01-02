@@ -24,6 +24,101 @@ pub enum Channel {
     Keys,
 }
 
+/// The crew roles the server gives (`PROTOCOL-live.md` 3). Any other word is nobody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Host,
+    Operator,
+    Moderator,
+}
+
+impl Role {
+    fn parse(word: &str) -> Option<Role> {
+        Some(match word {
+            "host" => Role::Host,
+            "operator" => Role::Operator,
+            "moderator" => Role::Moderator,
+            _ => return None,
+        })
+    }
+}
+
+/// Every message the page may send. One that is not here is ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said {
+    MarkBegin,
+    MarkPoints,
+    MarkEnd,
+    MarkErase,
+    MarkClear,
+    ControlReleaseAll,
+    ControlHold,
+    ControlMove,
+    ControlClick,
+    ControlKey,
+    ControlScroll,
+    TalkOn,
+    TalkOff,
+    Permit,
+    Streams,
+    Keyframe,
+    Calibrate,
+    PermissionAsk,
+    SetVolume,
+    SetBrightness,
+}
+
+impl Said {
+    fn parse(kind: &str) -> Option<Said> {
+        Some(match kind {
+            "mark.begin" => Said::MarkBegin,
+            "mark.points" => Said::MarkPoints,
+            "mark.end" => Said::MarkEnd,
+            "mark.erase" => Said::MarkErase,
+            "mark.clear" => Said::MarkClear,
+            "control.release_all" => Said::ControlReleaseAll,
+            "control.hold" => Said::ControlHold,
+            "control.move" => Said::ControlMove,
+            "control.click" => Said::ControlClick,
+            "control.key" => Said::ControlKey,
+            "control.scroll" => Said::ControlScroll,
+            "talk.on" => Said::TalkOn,
+            "talk.off" => Said::TalkOff,
+            "permit" => Said::Permit,
+            "streams" => Said::Streams,
+            "keyframe" => Said::Keyframe,
+            "calibrate" => Said::Calibrate,
+            "permission.ask" => Said::PermissionAsk,
+            "device.set_volume" => Said::SetVolume,
+            "device.set_brightness" => Said::SetBrightness,
+            _ => return None,
+        })
+    }
+
+    /// Who may send it. The release of a key or a button is taken before this is asked.
+    fn may(self, role: Option<Role>) -> bool {
+        use Role::{Host, Moderator, Operator};
+        match self {
+            // These only undo what this connection did.
+            Said::ControlReleaseAll | Said::ControlHold | Said::TalkOff => true,
+            Said::MarkBegin
+            | Said::MarkPoints
+            | Said::MarkEnd
+            | Said::MarkErase
+            | Said::MarkClear
+            | Said::ControlMove
+            | Said::ControlClick
+            | Said::ControlKey
+            | Said::ControlScroll
+            | Said::Calibrate
+            | Said::PermissionAsk
+            | Said::SetVolume
+            | Said::SetBrightness => matches!(role, Some(Host | Operator)),
+            Said::TalkOn | Said::Permit | Said::Streams | Said::Keyframe => matches!(role, Some(Host | Operator | Moderator)),
+        }
+    }
+}
+
 /// What the laptop knows about the connection's person right now.
 #[derive(Debug, Clone, Copy)]
 pub struct Standing<'a> {
@@ -163,43 +258,43 @@ impl Link {
         if channel == Channel::Pointer && kind != "control.move" {
             return Vec::new();
         }
+        let Some(said) = Said::parse(kind) else { return Vec::new() };
         let late = m["at"].as_i64().map_or(0, |at| self.lateness.of(now_ms, at)) > LATE_MS;
-        let crew = matches!(standing.role, "host" | "operator");
-        if kind.starts_with("control.") {
-            return self.control(kind, &m, now_ms, standing, late);
-        }
-        match kind {
-            "mark.begin" | "mark.points" | "mark.end" | "mark.erase" | "mark.clear" | "calibrate" | "permission.ask" | "device.set_volume" | "device.set_brightness" if !crew => self.denied(now_ms, kind, "role"),
-            "mark.begin" | "mark.points" | "mark.end" | "mark.erase" | "mark.clear" => match serde_json::from_value::<Message>(m.clone()) {
+        let allowed = said.may(Role::parse(standing.role));
+        match said {
+            // A release is taken there first, whoever sends it.
+            Said::ControlReleaseAll | Said::ControlHold | Said::ControlMove | Said::ControlClick | Said::ControlKey | Said::ControlScroll => self.control(said, kind, &m, now_ms, standing, late),
+            _ if !allowed => self.denied(now_ms, kind, "role"),
+            Said::MarkBegin | Said::MarkPoints | Said::MarkEnd | Said::MarkErase | Said::MarkClear => match serde_json::from_value::<Message>(m.clone()) {
                 Ok(mark) if mark.validate().is_ok() && !matches!(mark, Message::MarkBegin { tool: Tool::Pointer, .. }) => vec![Act::Mark(mark)],
                 _ => Vec::new(),
             },
-            "device.set_volume" | "device.set_brightness" => match serde_json::from_value::<Message>(m.clone()) {
+            Said::SetVolume | Said::SetBrightness => match serde_json::from_value::<Message>(m.clone()) {
                 Ok(set) if set.validate().is_ok() => vec![Act::Device(set)],
                 _ => Vec::new(),
             },
-            "calibrate" => vec![Act::Calibrate],
-            "permission.ask" => match m["permission"].as_str() {
+            Said::Calibrate => vec![Act::Calibrate],
+            Said::PermissionAsk => match m["permission"].as_str() {
                 Some("screen") => vec![Act::Ask("screen")],
                 Some("camera") => vec![Act::Ask("camera")],
                 Some("mic") => vec![Act::Ask("mic")],
                 _ => Vec::new(),
             },
-            "talk.on" => {
+            Said::TalkOn => {
                 self.talk_wanted = true;
                 if standing.talker { Vec::new() } else { vec![Act::PollNow] }
             }
-            "talk.off" => {
+            Said::TalkOff => {
                 self.talk_wanted = false;
                 Vec::new()
             }
-            "permit" => m["permit"].as_str().map_or_else(Vec::new, |p| vec![Act::Permit(p.to_string())]),
-            "streams" => vec![Act::Streams {
+            Said::Permit => m["permit"].as_str().map_or_else(Vec::new, |p| vec![Act::Permit(p.to_string())]),
+            Said::Streams => vec![Act::Streams {
                 screen: m["screen"].as_bool().unwrap_or(true),
                 camera: m["camera"].as_bool().unwrap_or(true),
                 sound: m["sound"].as_bool().unwrap_or(true),
             }],
-            "keyframe" => {
+            Said::Keyframe => {
                 let screen = match m["stream"].as_str() {
                     Some("screen") => true,
                     Some("camera") => false,
@@ -212,15 +307,14 @@ impl Link {
                 *last = Some(now_ms);
                 vec![Act::Keyframe(screen)]
             }
-            _ => Vec::new(),
         }
     }
 
-    fn control(&mut self, kind: &str, m: &Value, now_ms: u64, standing: Standing, late: bool) -> Vec<Act> {
+    fn control(&mut self, said: Said, kind: &str, m: &Value, now_ms: u64, standing: Standing, late: bool) -> Vec<Act> {
         // A release is obeyed whoever has control now and however late: it only undoes what this connection did.
-        match kind {
-            "control.release_all" => return self.release_all(),
-            "control.click" if m["action"] == "up" => {
+        match said {
+            Said::ControlReleaseAll => return self.release_all(),
+            Said::ControlClick if m["action"] == "up" => {
                 let Some(b) = button_number(&m["button"]) else { return Vec::new() };
                 if !self.buttons.remove(&b) {
                     return Vec::new();
@@ -228,14 +322,14 @@ impl Link {
                 self.at = point(m).unwrap_or(self.at);
                 return vec![Act::Input(click(self.at.0, self.at.1, button(b), ButtonAction::Up, modifiers(m)))];
             }
-            "control.key" if m["down"] == false => {
+            Said::ControlKey if m["down"] == false => {
                 let Some(key) = key_name(&m["key"]) else { return Vec::new() };
                 if !self.keys.remove(key) {
                     return Vec::new();
                 }
                 return vec![Act::Input(Message::ControlKey { key: key.to_string(), down: false, modifiers: modifiers(m) })];
             }
-            "control.hold" => {
+            Said::ControlHold => {
                 self.held_since_hold_ms = now_ms;
                 let listed = |name: &str| m[name].as_array().cloned().unwrap_or_default();
                 let keys: BTreeSet<String> = listed("keys").iter().filter_map(|k| k.as_str().map(str::to_string)).collect();
@@ -250,7 +344,7 @@ impl Link {
             }
             _ => {}
         }
-        if !matches!(standing.role, "host" | "operator") {
+        if !said.may(Role::parse(standing.role)) {
             return self.denied(now_ms, kind, "role");
         }
         if !standing.controller {
@@ -262,8 +356,8 @@ impl Link {
             return self.denied(now_ms, kind, "late");
         }
         let nothing_held = !self.holds_anything();
-        match kind {
-            "control.move" => {
+        match said {
+            Said::ControlMove => {
                 let (Some(p), n) = (point(m), m["n"].as_u64().unwrap_or(0)) else { return Vec::new() };
                 if n < self.newest_move {
                     return Vec::new();
@@ -272,7 +366,7 @@ impl Link {
                 self.at = p;
                 vec![Act::Input(Message::ControlMove { x: p.0, y: p.1 })]
             }
-            "control.click" if m["action"] == "down" => {
+            Said::ControlClick if m["action"] == "down" => {
                 let (Some(p), Some(b)) = (point(m), button_number(&m["button"])) else { return Vec::new() };
                 if nothing_held {
                     self.held_since_hold_ms = now_ms;
@@ -281,7 +375,7 @@ impl Link {
                 self.at = p;
                 vec![Act::Input(click(p.0, p.1, button(b), ButtonAction::Down, modifiers(m)))]
             }
-            "control.key" if m["down"] == true => {
+            Said::ControlKey if m["down"] == true => {
                 let Some(key) = key_name(&m["key"]) else { return Vec::new() };
                 if !self.keys.contains(key) && self.keys.len() >= MAX_HELD {
                     return Vec::new();
@@ -292,11 +386,29 @@ impl Link {
                 self.keys.insert(key.to_string());
                 vec![Act::Input(Message::ControlKey { key: key.to_string(), down: true, modifiers: modifiers(m) })]
             }
-            "control.scroll" => {
+            Said::ControlScroll => {
                 let (Some(p), Some(dx), Some(dy)) = (point(m), m["dx"].as_f64(), m["dy"].as_f64()) else { return Vec::new() };
                 vec![Act::Input(Message::ControlScroll { x: p.0, y: p.1, dx: dx.clamp(-20.0, 20.0), dy: dy.clamp(-20.0, 20.0) })]
             }
-            _ => Vec::new(),
+            // A click or a key that says neither down nor up; nothing else comes here.
+            Said::ControlReleaseAll
+            | Said::ControlHold
+            | Said::ControlClick
+            | Said::ControlKey
+            | Said::MarkBegin
+            | Said::MarkPoints
+            | Said::MarkEnd
+            | Said::MarkErase
+            | Said::MarkClear
+            | Said::TalkOn
+            | Said::TalkOff
+            | Said::Permit
+            | Said::Streams
+            | Said::Keyframe
+            | Said::Calibrate
+            | Said::PermissionAsk
+            | Said::SetVolume
+            | Said::SetBrightness => Vec::new(),
         }
     }
 }
@@ -473,5 +585,42 @@ mod tests {
         assert!(send(&mut l, 5_900, HOST, m.clone()).is_empty());
         assert_eq!(send(&mut l, 5_900, HOST, json!({"type": "keyframe", "stream": "camera"})), [Act::Keyframe(false)]);
         assert_eq!(send(&mut l, 6_000, HOST, m).len(), 1);
+    }
+
+    /// Every message the page can send, from every role, and from one the server does not name.
+    #[test]
+    fn every_message_for_every_role() {
+        let begin = json!({"type": "mark.begin", "id": "a", "tool": "pen", "color": "#B42318", "points": [{"x": 0.1, "y": 0.2}]});
+        let crew = [
+            begin,
+            json!({"type": "mark.points", "id": "a", "points": [{"x": 0.1, "y": 0.2}]}),
+            json!({"type": "mark.end", "id": "a"}),
+            json!({"type": "mark.erase", "id": "a"}),
+            json!({"type": "mark.clear"}),
+            json!({"type": "control.move", "x": 0.5, "y": 0.5, "n": 1}),
+            json!({"type": "control.click", "x": 0.5, "y": 0.5, "button": "left", "action": "down"}),
+            key("a", true),
+            json!({"type": "control.scroll", "x": 0.5, "y": 0.5, "dx": 0, "dy": 1}),
+            json!({"type": "calibrate"}),
+            json!({"type": "permission.ask", "permission": "mic"}),
+            json!({"type": "device.set_volume", "level": 0.4, "muted": false}),
+            json!({"type": "device.set_brightness", "level": 0.7}),
+        ];
+        let all_three = [json!({"type": "talk.on"}), json!({"type": "permit", "permit": "p"}), json!({"type": "streams"}), json!({"type": "keyframe", "stream": "screen"})];
+        // These only undo what the connection did, so whoever sends them is obeyed.
+        let releases = [json!({"type": "talk.off"}), json!({"type": "control.release_all"}), json!({"type": "control.hold", "keys": [], "buttons": []}), key("a", false)];
+        for role in ["host", "operator", "moderator", "viewer", ""] {
+            let standing = Standing { role, controller: true, talker: true };
+            let refused = |m: &Value| matches!(send(&mut Link::default(), 0, standing, m.clone())[..], [Act::Denied { reason: "role", .. }]);
+            for m in &crew {
+                assert_eq!(refused(m), !matches!(role, "host" | "operator"), "{role} {m}");
+            }
+            for m in &all_three {
+                assert_eq!(refused(m), !matches!(role, "host" | "operator" | "moderator"), "{role} {m}");
+            }
+            for m in &releases {
+                assert!(!refused(m), "{role} {m}");
+            }
+        }
     }
 }

@@ -40,7 +40,7 @@ enum CardRender {
     /// A fixed moment, so the countdown reads the same every time: 4:52 left of 5:00.
     static let now = Date(timeIntervalSince1970: 1_766_400_000)
     static func pairing(_ edit: (inout PairingCard) -> Void = { _ in }) -> TesterCard {
-        var card = PairingCard(code: "482913", hostName: "Sibhi's Mac", expiresAt: now.addingTimeInterval(292))
+        var card = PairingCard(code: "482913", hostName: "Ada's Mac", expiresAt: now.addingTimeInterval(292))
         edit(&card)
         return .pairing(card)
     }

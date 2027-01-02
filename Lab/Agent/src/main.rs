@@ -349,7 +349,7 @@ async fn real_main() -> Result<()> {
                     .block_on(agent::admin_request(&admin, "status", None))
                     .ok()
                     .and_then(|r| r.data)
-                    .is_some_and(|d| !d["session"].is_null() || d["live"]["on"] == true || ["updating", "care", "recording"].iter().any(|k| d[*k].as_bool().unwrap_or(false)));
+                    .is_some_and(|d| in_use(&d));
                 if busy { Err("A session, a recording or another update is running on this device. Try again when it ends.".into()) } else { Ok(()) }
             };
             tokio::task::spawn_blocking(move || {
@@ -821,9 +821,25 @@ fn print_status(s: &serde_json::Value) {
     }
 }
 
+/// What `status` says of the computer, for `grlab update`'s check before it replaces the service.
+fn in_use(status: &serde_json::Value) -> bool {
+    !status["session"].is_null() || status["live"]["on"] == true || ["updating", "care", "recording", "in_use"].iter().any(|k| status[*k] == true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_by_hand_waits_for_whoever_uses_the_computer() {
+        use serde_json::json;
+        assert!(!in_use(&json!({"session": null, "live": {"on": false}, "updating": false, "care": false, "recording": false, "in_use": false})));
+        for busy in [json!({"in_use": true}), json!({"session": "s1"}), json!({"live": {"on": true}}), json!({"recording": true}), json!({"care": true}), json!({"updating": true})] {
+            assert!(in_use(&busy), "{busy}");
+        }
+        // A service of before says no `in_use`.
+        assert!(!in_use(&json!({"session": null})));
+    }
 
     #[test]
     fn piped_output_is_the_plain_words() {

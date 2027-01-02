@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::live::permit::{self, About, Refusal, ServerKey, ALLOWANCE_MS};
+use crate::who::Mac;
 
 /// Connections that have not said who they are yet; more are dropped at once.
 pub(super) const MAX_STRANGERS: usize = 32;
@@ -49,12 +50,6 @@ fn not_paired() -> Message {
     Message::error("not_paired", "this host is not paired with this device", true)
 }
 
-/// What a Mac let in by a permit may not ask for: what a web session is refused too, and what would install software or
-/// move the laptop to another network. A paired Mac keeps all of it.
-fn forbidden(name: &str) -> bool {
-    control::DESTRUCTIVE.contains(&name) || control::ENDS_RECORDING.contains(&name) || name.starts_with("network.") || name.starts_with("agent.")
-}
-
 impl Shared {
     /// A Mac session is on.
     pub(super) fn mac_on(&self) -> bool {
@@ -63,6 +58,19 @@ impl Shared {
 
     pub(super) fn mac_session(&self) -> Option<String> {
         self.mac.0.lock().unwrap().as_ref().map(|g| g.session.clone())
+    }
+
+    /// A test's grant to `fp`, as a poll would give it.
+    #[cfg(test)]
+    pub(super) fn mac_hold(&self, fp: &str) {
+        let der = [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], &[7; 32]].concat();
+        let key = ServerKey::parse(&base64::engine::general_purpose::STANDARD.encode(der)).expect("a key");
+        *self.mac.0.lock().unwrap() = Some(Grant { session: "s".into(), laptop: "lp".into(), key, fp: fp.into(), server_ms: 0, heard: Instant::now(), order_until: 60_000, permit_until: None });
+    }
+
+    #[cfg(test)]
+    pub(super) fn mac_release(&self) {
+        *self.mac.0.lock().unwrap() = None;
     }
 
     /// A Mac session is on and `fp` is not its Mac.
@@ -89,35 +97,23 @@ impl Shared {
         Ok(())
     }
 
-    /// A control message, before the usual handling: `Some` when it is answered here. A paired Mac's go on as ever.
+    /// A renewed permit is answered here; every other message goes on to the usual handling.
     pub(super) fn mac_text(&self, fp: &str, text: &str) -> Option<Vec<Message>> {
-        let msg = Message::from_json(text).ok();
-        let paired = self.trust.lock().unwrap().contains(fp);
-        if let Some(Message::Permit { permit }) = &msg {
-            let mut gate = self.mac.0.lock().unwrap();
-            return Some(match gate.as_mut().filter(|g| g.fp == fp).map(|g| g.take(fp, permit)) {
-                Some(Err(why)) => {
-                    log(format!("mac permit refused: {why:?}"));
-                    vec![Message::error("permit", "that permit is not good", false)]
-                }
-                _ => Vec::new(),
-            });
-        }
-        if paired {
-            return None;
-        }
-        match msg? {
-            Message::Command(req) if forbidden(&req.name) => Some(vec![crate::protocol::CommandOutcome::failed(&req, "not_allowed", "A lab session cannot do that.")]),
-            Message::AgentUpdate { .. } | Message::NetworkAllowChanges { .. } | Message::NetworkSwitch { .. } => Some(vec![Message::error("not_allowed", "a lab session cannot do that", false)]),
-            _ => None,
-        }
+        let Ok(Message::Permit { permit }) = Message::from_json(text) else { return None };
+        let mut gate = self.mac.0.lock().unwrap();
+        Some(match gate.as_mut().filter(|g| g.fp == fp).map(|g| g.take(fp, &permit)) {
+            Some(Err(why)) => {
+                log(format!("mac permit refused: {why:?}"));
+                vec![Message::error("permit", "that permit is not good", false)]
+            }
+            _ => Vec::new(),
+        })
     }
 
     /// `hello`'s capabilities: a Mac that was let in is not offered what it would be refused.
     pub(super) fn mac_capabilities(&self, fp: &str, mut all: Vec<String>) -> Vec<String> {
-        if !self.trust.lock().unwrap().contains(fp) {
-            all.retain(|c| !forbidden(c));
-        }
+        let mac = self.mac_kind(fp);
+        all.retain(|c| mac == Mac::ThisMac || control::capability(c).is_some_and(|who| who.may(mac)));
         all
     }
 

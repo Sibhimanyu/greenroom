@@ -267,7 +267,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dir = StateDir::new(d.path());
         let mut a = DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap();
-        a.name = "Shree\u{2019}s MacBook".into();
+        a.name = "Grace\u{2019}s MacBook".into();
         a.save(&dir).unwrap();
         assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 1")).unwrap().name, a.name);
         assert_eq!(DeviceInfo::load_or_create(&dir, Some("Lab Mac 9")).unwrap().name, "Lab Mac 9", "a new flag wins");

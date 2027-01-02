@@ -295,7 +295,7 @@ mod tests {
     fn names_are_the_macs() {
         assert_eq!(folder_name("  Lab/Mac:  1. "), "Lab-Mac- 1");
         assert_eq!(folder_name("..."), "Device");
-        assert_eq!(web_name("Shree\u{2019}s Mac #2 / \u{1F600}"), "Shrees Mac -2");
+        assert_eq!(web_name("Grace\u{2019}s Mac #2 / \u{1F600}"), "Graces Mac -2");
         assert_eq!(voice_file("This Mac", "mic"), "This Mac mic.m4a");
         let long = "A very long device name that goes on (2)";
         assert!(voice_file(long, "sound").ends_with(" (2) sound.m4a"), "{}", voice_file(long, "sound"));

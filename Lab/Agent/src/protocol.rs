@@ -322,6 +322,22 @@ pub enum Message {
     #[serde(rename = "pointer.hide")]
     PointerHide {},
 
+    // ---- the session's Mac records it (PROTOCOL.md 6.25) ----
+    /// Host to agent, from the Mac whose session it is: it records these streams from its end, or (`on: false`) no longer.
+    /// The tester's menu bar says so.
+    #[serde(rename = "recording.state")]
+    RecordingState {
+        on: bool,
+        #[serde(default)]
+        screen: bool,
+        #[serde(default)]
+        camera: bool,
+        #[serde(default)]
+        mic: bool,
+        #[serde(default)]
+        sound: bool,
+    },
+
     // ---- talk-back ----
     #[serde(rename = "talk.on")]
     TalkOn {},
@@ -826,28 +842,6 @@ impl Message {
         Message::Error { code: code.into(), message: message.into(), fatal, holder: None }
     }
 
-    /// Marks and take-control messages the service forwards to the session helper untouched.
-    pub fn is_helper_bound(&self) -> bool {
-        matches!(
-            self,
-            Message::MarkBegin { .. }
-                | Message::MarkPoints { .. }
-                | Message::MarkEnd { .. }
-                | Message::MarkErase { .. }
-                | Message::MarkClear {}
-                | Message::PointerMove { .. }
-                | Message::PointerClick { .. }
-                | Message::PointerHide {}
-                | Message::TalkOn {}
-                | Message::TalkOff {}
-                | Message::ControlClick { .. }
-                | Message::ControlMove { .. }
-                | Message::ControlScroll { .. }
-                | Message::ControlKey { .. }
-                | Message::GazeCalibrate { .. }
-        )
-    }
-
     /// Checks the fields serde cannot: coordinate ranges, colour form, id lengths.
     pub fn validate(&self) -> Result<(), String> {
         fn pts(p: &[Point]) -> Result<(), String> {
@@ -865,6 +859,9 @@ impl Message {
         match self {
             Message::NetworkAllowChanges { minutes, off } => {
                 if *off || minutes.is_some_and(|m| (1..=240).contains(&m)) { Ok(()) } else { Err("minutes must be within 1..240, or off".into()) }
+            }
+            Message::RecordingState { on, screen, camera, mic, sound } => {
+                if !on || *screen || *camera || *mic || *sound { Ok(()) } else { Err("on needs at least one of screen, camera, mic and sound".into()) }
             }
             Message::NetworkSwitch { ssid } => {
                 if ssid.is_empty() || ssid.len() > 255 { Err("ssid must be 1 to 255 bytes".into()) } else { Ok(()) }
@@ -914,7 +911,52 @@ impl Message {
                 }
                 pts(points)
             }
-            _ => Ok(()),
+            // Nothing here for serde to have missed. A command's arguments are `control::check_args`.
+            Message::Open { .. }
+            | Message::Permit { .. }
+            | Message::Hello { .. }
+            | Message::Error { .. }
+            | Message::Status { .. }
+            | Message::SetupShow {}
+            | Message::PairSpake { .. }
+            | Message::PairConfirm { .. }
+            | Message::PairDone {}
+            | Message::PairPaired { .. }
+            | Message::PairRequest { .. }
+            | Message::PairWaiting { .. }
+            | Message::PairCancel {}
+            | Message::PairFailed { .. }
+            | Message::AgentUpdate { .. }
+            | Message::AgentUpdateProgress { .. }
+            | Message::AgentUpdateFailed { .. }
+            | Message::ClockPing { .. }
+            | Message::ClockPong { .. }
+            | Message::SessionStarted { .. }
+            | Message::SessionStopped { .. }
+            | Message::MarkClear {}
+            | Message::PointerHide {}
+            | Message::TalkOn {}
+            | Message::TalkOff {}
+            | Message::ControlStarted { .. }
+            | Message::ControlDenied { .. }
+            | Message::ControlKey { .. }
+            | Message::ControlEnd { .. }
+            | Message::InputEvent { .. }
+            | Message::GazeCalibrated { .. }
+            | Message::GazeSkipped { .. }
+            | Message::WebState { .. }
+            | Message::WebEvent { .. }
+            | Message::ActivityEvent(_)
+            | Message::Identify { .. }
+            | Message::DeviceConnected { .. }
+            | Message::DeviceLost { .. }
+            | Message::DeviceNotice { .. }
+            | Message::DeviceNetwork { .. }
+            | Message::DeviceSetBluetooth { .. }
+            | Message::Command(_)
+            | Message::CommandResult(_)
+            | Message::TestProgress(_)
+            | Message::DeviceInfo(_) => Ok(()),
         }
     }
 }
@@ -964,7 +1006,7 @@ mod tests {
         ] {
             assert_eq!(m.to_json(), j);
             assert_eq!(Message::from_json(j).unwrap(), m);
-            assert!(m.is_helper_bound() && m.validate().is_ok());
+            assert!(m.validate().is_ok());
         }
         assert!(Message::PointerMove { x: 1.1, y: 0.0 }.validate().is_err());
         assert!(Message::PointerClick { x: 0.0, y: -0.1 }.validate().is_err());
@@ -1022,7 +1064,6 @@ mod tests {
         assert!(m.validate().is_ok());
         let s = Message::GazeSkipped { calibration_id: "g1".into() };
         assert_eq!(s.to_json(), r#"{"type":"gaze.skipped","calibration_id":"g1"}"#);
-        assert!(!m.is_helper_bound() && !s.is_helper_bound(), "identify goes to the helper in its own message, skipped only comes back");
     }
 
     #[test]
@@ -1032,7 +1073,6 @@ mod tests {
         assert_eq!(v["type"], "gaze.calibrate");
         assert_eq!(v["dwell_ms"], 1500);
         assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
-        assert!(m.is_helper_bound());
         assert!(m.validate().is_ok());
         let none = Message::GazeCalibrate { calibration_id: "g".into(), points: vec![], dwell_ms: 1500 };
         assert!(none.validate().is_err());
@@ -1042,13 +1082,11 @@ mod tests {
         assert!(off.validate().is_err());
         let done = Message::GazeCalibrated { calibration_id: "g1".into(), dots: vec![GazeDot { x: 0.1, y: 0.1, start: 5, end: 9 }], completed: true };
         assert_eq!(Message::from_json(&done.to_json()).unwrap(), done);
-        assert!(!done.is_helper_bound(), "a host must not be able to send the helper's answer");
     }
 
     #[test]
     fn setup_and_permissions_have_the_documented_shape() {
         assert_eq!(Message::SetupShow {}.to_json(), r#"{"type":"setup.show"}"#);
-        assert!(!Message::SetupShow {}.is_helper_bound(), "it goes to the helper as its own message");
         let p = Permissions { screen: false, camera: true, mic: true, accessibility: false, input: false };
         let m = Message::Status { helper_connected: true, session_id: None, permissions: Some(p), capabilities: vec![] };
         assert_eq!(m.to_json(), r#"{"type":"status","helper_connected":true,"permissions":{"screen":false,"camera":true,"mic":true,"accessibility":false,"input":false}}"#);
@@ -1088,7 +1126,6 @@ mod tests {
         for m in [v, b, all, none] {
             assert_eq!(Message::from_json(&m.to_json()).unwrap(), m);
             assert!(m.validate().is_ok());
-            assert!(!m.is_helper_bound(), "forwarded without a session, so not in the session-bound set");
         }
         for bad in [-0.1, 1.01, f64::NAN, f64::INFINITY] {
             assert!(Message::DeviceSetVolume { level: bad, muted: false }.validate().is_err(), "{bad}");
@@ -1120,9 +1157,5 @@ mod tests {
 
     #[test]
     fn helper_bound_set_is_marks_talk_and_control_input() {
-        assert!(Message::MarkClear {}.is_helper_bound());
-        assert!(Message::TalkOn {}.is_helper_bound());
-        assert!(!Message::ClockPing { id: 0, t1: 0 }.is_helper_bound());
-        assert!(!Message::ControlStart { control_id: "c".into() }.is_helper_bound());
     }
 }

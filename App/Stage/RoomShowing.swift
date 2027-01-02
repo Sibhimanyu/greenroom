@@ -44,7 +44,12 @@ struct RoomShowing: Equatable {
 
 extension RoomRecordingMode {
     /// A layout with a screen in it. With none coming in it waits: the pick stays, and the picture is Auto until then.
-    var needsScreen: Bool { self == .screenOnly || self == .screenAndSpeaker }
+    var needsScreen: Bool {
+        switch self {
+        case .screenOnly, .screenAndSpeaker, .screenAndMe, .meCorner: return true
+        default: return false
+        }
+    }
     /// The same, for a layout of the host\u{2019}s own too.
     func needsScreen(in own: RoomOwnLayout?) -> Bool {
         if case .own = self { return own?.hasScreen == true }

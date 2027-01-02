@@ -258,8 +258,6 @@ final class SourceScanTests: XCTestCase {
                       "not seen: only its place is kept while the sheet over the window draws the same buttons"),
             Allowance("App/UI/Rooms/Edit/RoomEditPage.swift", ".disabled(!state.canChange)",
                       "a switch, not a button: for the moment until the take has been read"),
-            Allowance("App/UI/Rooms/Recording/RoomLayoutChooser.swift", ".disabled(!shown)",
-                      "not seen: under a screen\u{2019}s layouts, only its place is kept, so nothing moves"),
             Allowance("App/UI/Rooms/Chat/ChatView.swift", ".disabled(left)",
                       "a text field, not a button: its placeholder says the person has left (RoomChatRules.leftBoxWords)"),
             Allowance("App/UI/SessionNotesBar.swift", ".disabled(blockReason != nil)",

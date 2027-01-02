@@ -118,7 +118,7 @@ extension ScreenAnswer {
         people = mine.first?.id
         note()
     }
-    func showNumbers(_ numbers: [String: Int], asked: String?) { self.numbers = numbers }
+    func showNumbers(_ numbers: [String: Int], names: [String: String], asked: String?) { self.numbers = numbers }
     func keepRoomInSight() {
         guard audience().contains(window), let free = present.first(where: { !audience().contains($0) }) else { return }
         window = free

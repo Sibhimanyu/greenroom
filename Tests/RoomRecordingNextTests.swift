@@ -75,8 +75,8 @@ final class RoomRecordingNextTests: XCTestCase {
 
     func testWhatCanNoLongerBeShownClearsNextAndSaysWhy() {
         for (mode, title, line) in [(RoomRecordingMode.person(7), "Maya", "Maya left, so nothing is next"),
-                                    (.screenOnly, "Screen only", "The screen share ended, so nothing is next"),
-                                    (.everyone, "Gallery", "Too few people for Gallery now, so nothing is next")] {
+                                    (.own("a"), "Mine", "That layout was deleted, so nothing is next"),
+                                    (.audience, "Same as audience screen", "There is no audience screen now, so nothing is next")] {
             var next = recording()
             _ = press(&next, mode, title: title)
             next.update(recording: true, on: .layout(.auto), now: 10) { $0 != mode }
@@ -140,24 +140,16 @@ final class RoomRecordingNextTests: XCTestCase {
         XCTAssertNil(next.ready, "it is on already")
     }
 
-    func testWhatCanBeShownFollowsThePanelsOffer() {
-        func can(_ mode: RoomRecordingMode, others: Int, screen: Bool = false) -> Bool {
-            RoomRecordingNext.can(mode, facts: .init(others: others, screen: screen), own: [], people: [7], audience: false)
+    /// A missing screen or person is no reason to drop a ready-made one: it waits.
+    func testAReadyMadeOneCanAlwaysBeShown() {
+        func can(_ mode: RoomRecordingMode) -> Bool {
+            RoomRecordingNext.can(mode, own: [], people: [7], audience: false)
         }
-        XCTAssertTrue(can(.person(7), others: 1))
-        XCTAssertFalse(can(.person(8), others: 1))
-        XCTAssertTrue(can(.screenOnly, others: 0, screen: true))
-        XCTAssertFalse(can(.screenOnly, others: 2))
-        XCTAssertFalse(can(.everyone, others: 1))
-        XCTAssertFalse(can(.own("gone"), others: 3))
-        XCTAssertFalse(can(.audience, others: 3))
-    }
-
-    func testHowManyMoreAreCounted() {
-        XCTAssertEqual(RoomRecordingNext.more(.init(), chosen: nil, own: []), 3)
-        XCTAssertEqual(RoomRecordingNext.more(.init(others: 2), chosen: nil, own: []), 0)
-        XCTAssertNil(RoomRecordingNext.moreLine(0))
-        XCTAssertEqual(RoomRecordingNext.moreLine(3), "3 more when someone else joins")
+        for card in RoomRecordingViewRules.readyCards() { XCTAssertTrue(can(card.mode), card.title) }
+        XCTAssertTrue(can(.person(7)))
+        XCTAssertFalse(can(.person(8)))
+        XCTAssertFalse(can(.own("gone")))
+        XCTAssertFalse(can(.audience))
     }
 
     func testPeopleByNameAndSearchedOnlyWhenMany() {

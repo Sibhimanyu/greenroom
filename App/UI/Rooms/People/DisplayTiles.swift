@@ -93,6 +93,11 @@ struct RoomDisplayRow: View {
 
     var body: some View {
         HStack(spacing: RoomsSpace.x2) {
+            if let number = card.number {
+                RoomsDisplayMark(number: number, side: 28)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(RoomDisplaysRules.mark(number))
+            }
             words
             changeButton
             if forget != nil { more }

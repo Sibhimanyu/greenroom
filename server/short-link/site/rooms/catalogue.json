@@ -329,6 +329,24 @@
               ],
               "title" : "Picture",
               "value" : "parts:picture"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.7167,
+                  "w" : 0.7167,
+                  "x" : 0.0208,
+                  "y" : 0.1417
+                },
+                {
+                  "h" : 0.9259,
+                  "w" : 0.225,
+                  "x" : 0.7542,
+                  "y" : 0.037
+                }
+              ],
+              "title" : "Picture + chat",
+              "value" : "parts:chat,picture"
             }
           ],
           "default" : "room",
@@ -422,19 +440,6 @@
         {
           "choices" : [
             {
-              "parts" : [
-                {
-                  "h" : 1,
-                  "kind" : "auto",
-                  "w" : 1,
-                  "x" : 0,
-                  "y" : 0
-                }
-              ],
-              "title" : "Auto",
-              "value" : "auto"
-            },
-            {
               "only" : {
                 "field" : "audienceScreen",
                 "is" : true
@@ -449,6 +454,31 @@
               ],
               "title" : "Same as audience screen",
               "value" : "audience"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "kind" : "auto",
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Auto",
+              "value" : "auto"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 1,
+                  "w" : 1,
+                  "x" : 0,
+                  "y" : 0
+                }
+              ],
+              "title" : "Just me",
+              "value" : "justMe"
             },
             {
               "parts" : [
@@ -485,25 +515,6 @@
               ],
               "title" : "Active speaker",
               "value" : "activeSpeaker"
-            },
-            {
-              "parts" : [
-                {
-                  "h" : 0.9259,
-                  "kind" : "screen",
-                  "w" : 0.7583,
-                  "x" : 0.0208,
-                  "y" : 0.037
-                },
-                {
-                  "h" : 0.1875,
-                  "w" : 0.1875,
-                  "x" : 0.7917,
-                  "y" : 0.4063
-                }
-              ],
-              "title" : "Screen + speaker",
-              "value" : "screenAndSpeaker"
             },
             {
               "parts" : [
@@ -617,14 +628,59 @@
             {
               "parts" : [
                 {
-                  "h" : 1,
-                  "w" : 1,
-                  "x" : 0,
-                  "y" : 0
+                  "h" : 0.9259,
+                  "kind" : "screen",
+                  "w" : 0.7583,
+                  "x" : 0.0208,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.1875,
+                  "w" : 0.1875,
+                  "x" : 0.7917,
+                  "y" : 0.4063
                 }
               ],
-              "title" : "Just me",
-              "value" : "justMe"
+              "title" : "Screen + speaker",
+              "value" : "screenAndSpeaker"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.9259,
+                  "kind" : "screen",
+                  "w" : 0.7583,
+                  "x" : 0.0208,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.1875,
+                  "w" : 0.1875,
+                  "x" : 0.7917,
+                  "y" : 0.4063
+                }
+              ],
+              "title" : "Screen + me",
+              "value" : "screenAndMe"
+            },
+            {
+              "parts" : [
+                {
+                  "h" : 0.9259,
+                  "kind" : "screen",
+                  "w" : 0.9583,
+                  "x" : 0.0208,
+                  "y" : 0.037
+                },
+                {
+                  "h" : 0.2,
+                  "w" : 0.2,
+                  "x" : 0.7667,
+                  "y" : 0.7407
+                }
+              ],
+              "title" : "Me in the corner",
+              "value" : "meCorner"
             }
           ],
           "default" : "auto",

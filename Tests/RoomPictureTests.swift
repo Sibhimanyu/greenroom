@@ -277,14 +277,10 @@ final class RoomPictureRuleTests: XCTestCase {
     // MARK: A picture part is one certain picture (2 Jan)
 
     func testNoPictureTileOrSetWhileTheRoomHasNone() {
-        var facts = RoomAudienceFacts()
-        facts.chat = true
         for chosen in [RoomAudienceLayout.room, .parts([.picture]), .parts([.picture, .chat])] {
-            for there in [facts, nil] {
-                let cards = RoomAudienceLayouts.cards(there, chosen: chosen, own: [])
-                XCTAssertFalse(cards.contains { if case .parts(let p) = $0.layout { return p.contains(.picture) } else { return false } },
-                               "\(chosen)")
-            }
+            let cards = RoomAudienceLayouts.cards(chosen: chosen, own: [])
+            XCTAssertFalse(cards.contains { if case .parts(let p) = $0.layout { return p.contains(.picture) } else { return false } },
+                           "\(chosen)")
         }
     }
 
@@ -331,7 +327,7 @@ final class RoomPictureRuleTests: XCTestCase {
         let key = RoomPictureRules.key("a1")
         let sets = RoomAudienceLayouts.tiles(for: .parts([.picture, .chat]), own: [], picture: "a1")
         XCTAssertEqual(sets.map(\.picture), [key, nil])
-        let cards = RoomAudienceLayouts.cards(nil, chosen: .room, own: [], picture: "a1")
+        let cards = RoomAudienceLayouts.cards(chosen: .room, own: [], picture: "a1")
         let tile = try XCTUnwrap(cards.first { $0.layout == .parts([.picture]) }?.tiles)
         XCTAssertEqual(tile.map(\.picture), [key])
         let copy = RoomLayoutEditRequest.make(.audience([.picture, .chat], "Set"), room: UUID(), own: [], screen: false, others: 0,

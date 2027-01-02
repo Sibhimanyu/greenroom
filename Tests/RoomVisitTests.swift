@@ -73,7 +73,8 @@ import XCTest
         var screens = RoomScreens()
         screens.handle(setup.opening)
         screens.handle(.world(world([tv, desk]), at: 0))
-        screens.handle(.show(try XCTUnwrap(screens.question), .audience(layout: "room")))
+        XCTAssertEqual(screens.question, "desk", "left to right")
+        screens.handle(.show("tv", .audience(layout: "room")))
         screens.handle(.show("desk", .mine([.everyone, .recording], own: nil)))
         visit.library.keep(a) { $0.took(screens) }
         var audience = setup.audience

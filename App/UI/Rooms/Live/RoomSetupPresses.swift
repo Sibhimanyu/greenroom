@@ -380,6 +380,7 @@ extension RoomSetupEngine {
         // Day 28: kept with the room, nothing asked. The panels\u{2019} switches are the open room\u{2019}s.
         a.setup.audienceReactions = { [weak self] in self?.make(.audienceReactions($0)) }
         a.setup.recordingReactions = { [weak self] in self?.make(.recordingReactions($0)) }
+        a.setup.shownReactions = { [weak self] in self?.make(.shownReactions($0)) }
         // Day 29: "Participants see". The menu\u{2019}s is the open room\u{2019}s.
         a.setup.onePicture = { [weak self] in self?.make(.onePicture($0)) }
         a.setup.pictureLayout = { [weak self] in self?.make(.pictureLayout($0)) }

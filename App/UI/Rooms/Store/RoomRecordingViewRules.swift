@@ -131,7 +131,10 @@ enum RoomRecordingViewRules {
     static let notOnScreen = "not on screen"
     static let includeMe = "Always include me"
     static let sameSentence = "What you see is recorded."
-    static let noLayouts = "Layouts differ once a screen or another person is there."
+    /// The heading over the layouts, wherever they are chosen.
+    static let layoutsHeading = "Layouts"
+    static let untilJoined = "Shows you until someone joins."
+    static let untilShared = "Shows you until something is shared."
     static let differentNow = "Recording a different layout"
     static let differentNext = "Will record a different layout"
     /// As wide as the docked panel: narrower, two layouts\u{2019} names do not stand in a row.
@@ -143,10 +146,19 @@ enum RoomRecordingViewRules {
 
     /// Not the one the editor has up: its Save would bring a deleted one back, or put the old name back.
     static func canRenameOrDelete(_ id: String, editing: String?) -> Bool { id != editing }
-    /// The line under the picture. With your own layout the picture does differ, alone or not.
-    static func saysNoLayouts(alone: Bool, waits: Bool, chosen: RoomRecordingMode?) -> Bool {
-        if case .own = chosen { return false }
-        return alone && !waits
+    /// The line under the picture while a layout has nothing of its own to show yet; nil: it has. `followed`: what
+    /// "Same as audience screen" stands for.
+    static func waiting(_ mode: RoomRecordingMode, facts: Facts, own: [RoomOwnLayout] = [],
+                        followed: RoomOwnLayout? = nil) -> String? {
+        let needsScreen = mode == .audience ? followed?.hasScreen == true
+            : mode.needsScreen(in: own.first { $0.mode == mode })
+        // With others here and no screen, people are recorded, not you.
+        if needsScreen && !facts.screen { return facts.others == 0 ? untilShared : RoomAuto.waitsForScreen }
+        guard facts.others == 0 else { return nil }
+        switch mode {
+        case .activeSpeaker, .sideBySide, .everyone: return untilJoined
+        default: return nil
+        }
     }
 
     /// One drawn choice. "Pick a person" is a button of its own.
@@ -187,31 +199,27 @@ enum RoomRecordingViewRules {
             if place.role == .screen { return Tile(rect: place.rect, isScreen: true) }
             var tint = tints[(people + 1) % tints.count]
             if mode == .everyone { tint = tints[people % tints.count] }
-            if mode == .justMe { tint = .honey }
+            if mode == .justMe || place.role == .me && (mode == .screenAndMe || mode == .meCorner) { tint = .honey }
             people += 1
             return Tile(rect: place.rect, tint: tint)
         }
         return Card(mode: mode, title: RoomReadyLayouts.title(mode) ?? "", tiles: tiles)
     }
 
-    /// Screen + speaker only while there is a screen. No drawing has a fixed place for you.
-    static func cards(screen: Bool) -> [Card] {
-        var modes: [RoomRecordingMode] = [.activeSpeaker, .sideBySide, .everyone]
-        if screen { modes.insert(.screenAndSpeaker, at: 1) }
+    /// Every ready-made layout, in the order they are listed, whoever is here: before a recording this is planning.
+    static func readyCards() -> [Card] {
+        let modes: [RoomRecordingMode] = [.justMe, .activeSpeaker, .sideBySide, .everyone, .screenOnly, .screenAndSpeaker,
+                                          .screenAndMe, .meCorner]
         return [Card(mode: .auto, title: "Auto", tiles: autoDrawing)] + modes.map(ready)
     }
 
     /// Auto changes with what is there, so no arrangement is drawn for it: its own mark (`RoomsLayoutDrawing`).
     static let autoDrawing = [Tile(rect: CGRect(x: 0, y: 0, width: 1, height: 1), tint: .honey, isAuto: true)]
 
-    /// Every layout in the order it is shown: Auto, the room\u{2019}s own, then the other ready-made ones.
+    /// Every layout in the order it is shown: "Same as audience screen", the ready-made ones, the room\u{2019}s own.
     static func inOrder(_ ready: [Card], own: [Card]) -> [Card] {
-        let first = ready.filter { $0.mode == .auto } + ready.filter { $0.mode == .audience }
-        return first + ready.filter { $0.mode != .auto && $0.mode != .audience } + own
+        ready.filter { $0.mode == .audience } + ready.filter { $0.mode != .audience } + own
     }
-
-    /// "Screen only" and "Just me", after the ready-made ones.
-    static func soloCards() -> [Card] { [ready(.screenOnly), ready(.justMe)] }
 
     static let personDrawing = RoomReadyLayouts.drawing(.person(0)).map { Tile(rect: $0.rect, tint: .terracotta) }
 
@@ -262,7 +270,7 @@ enum RoomRecordingViewRules {
         /// Everyone but you.
         var others = 0
         var screen = false
-        /// Only you, and nothing shared: every layout is the same picture.
+        /// Only you, and nothing shared.
         var alone: Bool { others == 0 && !screen }
 
         static func of(_ m: RoomModel) -> Facts {
@@ -284,34 +292,13 @@ enum RoomRecordingViewRules {
         var cells: Int { cards.count + (person ? 1 : 0) + own.count }
     }
 
-    /// Only the layouts that would give a different picture with who is here and what is shared (`RoomAuto`).
-    /// Alone with nothing shared, none but the room\u{2019}s own. `chosen` is a separate layout that is on: it stays, so
-    /// it can be turned off. "Same as my view / Separate" is always there: the room keeps it, alone or not.
-    static func offer(_ facts: Facts, chosen: RoomRecordingMode?, own: [RoomOwnLayout] = [], people: Int = 0,
-                      audience: [Tile]? = nil) -> Offer {
-        let any = !facts.alone
-        let all = cards(screen: facts.screen || chosen == .screenAndSpeaker) + soloCards()
-        var cards = all.filter { card in
-            if card.mode == chosen { return true }
-            switch card.mode {
-            case .auto: return any
-            case .activeSpeaker: return facts.others >= 1
-            // Alone, the screen with its speaker is Auto\u{2019}s own picture.
-            case .screenAndSpeaker: return facts.screen && facts.others >= 1
-            // Two, with no screen, stand side by side in Auto already.
-            case .sideBySide: return facts.others >= 2 || (facts.others == 1 && facts.screen)
-            // Two: the same picture as side by side, or as Auto.
-            case .everyone: return facts.others >= 2
-            case .screenOnly: return facts.screen
-            // Alone, "Just me" differs only from a picture with a screen in it.
-            case .justMe: return any
-            default: return false
-            }
-        }
+    /// What is listed: every ready-made one, then the room\u{2019}s own. `chosen`: a separate layout that is on. `people`:
+    /// who "Pick a person" would open.
+    static func offer(chosen: RoomRecordingMode?, own: [RoomOwnLayout] = [], people: Int = 0, audience: [Tile]? = nil) -> Offer {
+        var cards = readyCards()
         // "Same as audience screen": `audience` is that screen\u{2019}s drawing, given while the room has one.
         if audience != nil || chosen == .audience {
-            cards.insert(Card(mode: .audience, title: RoomAudienceLayouts.sameAsAudience, tiles: audience ?? []),
-                         at: min(1, cards.count))
+            cards.insert(Card(mode: .audience, title: RoomAudienceLayouts.sameAsAudience, tiles: audience ?? []), at: 0)
         }
         var onPerson = false
         if case .person = chosen { onPerson = true }
@@ -324,7 +311,7 @@ enum RoomRecordingViewRules {
         case .own(let id): return own.first { $0.id == id }?.name ?? RoomOwnRules.newName
         case .auto: return "Auto"
         case .audience: return RoomAudienceLayouts.sameAsAudience
-        case .activeSpeaker, .screenAndSpeaker, .sideBySide, .everyone, .screenOnly, .justMe:
+        case .activeSpeaker, .screenAndSpeaker, .sideBySide, .everyone, .screenOnly, .justMe, .screenAndMe, .meCorner:
             return RoomReadyLayouts.title(mode) ?? ""
         case .person(let id): return people.first { $0.id == id }?.name ?? onePerson
         }

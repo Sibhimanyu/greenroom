@@ -48,31 +48,38 @@ final class RoomAudienceLayoutsTests: XCTestCase {
 
     // MARK: Tiles
 
-    func testOnlyWhatCanShowSomethingIsOffered() {
-        let alone = RoomAudienceLayouts.cards(facts(), chosen: .room, own: [])
-        XCTAssertEqual(alone.map(\.title), ["Same as the room"])
-        let withPicture = RoomAudienceLayouts.cards({ var f = facts(); f.picture = true; return f }(), chosen: .room,
-                                                    own: [], picture: "a1")
-        XCTAssertEqual(withPicture.map(\.title), ["Same as the room", "Picture"])
-        var seen = facts(sharing: true, chat: true)
-        seen.picture = true
-        let shared = RoomAudienceLayouts.cards(seen, chosen: .room, own: [layout("Mine", [.screen])], picture: "a1")
-        XCTAssertEqual(shared.map(\.title), ["Same as the room", "Auto", "Screen", "Screen + chat", "Chat", "Picture", "Mine"])
-        let chosen = RoomAudienceLayouts.cards(facts(), chosen: .parts([.questions]), own: [])
-        XCTAssertEqual(chosen.map(\.title), ["Same as the room", "Questions"], "the chosen one stays")
+    /// The same list with a room open or not: what has nothing to show yet is listed too.
+    func testEverythingIsListedAndAChosenOneTheRoomCannotHaveStays() {
+        let never = RoomAudienceLayouts.never(separate: false, questions: false)
+        let chosen = RoomAudienceLayouts.cards(chosen: .parts([.questions]), own: [layout("Mine", [.screen])], never: never)
+        XCTAssertEqual(chosen.map(\.title), ["Same as the room", "Auto", "Screen", "Screen + chat", "Screen + people",
+                                              "People", "Chat", "Questions", "Mine"])
+    }
+
+    /// Displays and Recording read the room\u{2019}s page with Room settings closed: its pictures are on it then too.
+    func testTheOpenRoomsPageHasItsPicturesWithRoomSettingsClosed() {
+        var model = RoomModel(room: SavedRoom(name: "A"))
+        XCTAssertTrue(model.settingsPage.pictures.isEmpty)
+        var audience = RoomAudience()
+        audience.pictures = [RoomPictureItem(id: "a1", url: URL(fileURLWithPath: "/a1.png"))]
+        model.audience = audience
+        XCTAssertEqual(model.settingsPage.pictures.map(\.id), ["a1"])
+        let listed = RoomAudienceLayouts.cards(chosen: .room, own: [],
+                                               picture: RoomPictureRules.forScreen(RoomSetup(), model.settingsPage.pictures))
+        XCTAssertTrue(listed.map(\.title).contains("Picture + chat"))
     }
 
     func testWithNothingOpenAllButWhatTheRoomCanNeverHave() {
-        let all = RoomAudienceLayouts.cards(nil, chosen: .room, own: [], picture: "a1")
+        let all = RoomAudienceLayouts.cards(chosen: .room, own: [], picture: "a1")
         XCTAssertEqual(all.map(\.title), ["Same as the room", "Auto", "Same as recording", "Screen", "Screen + chat", "Screen + people",
-                                          "People", "Chat", "Questions", "Picture"])
+                                          "People", "Chat", "Questions", "Picture", "Picture + chat"])
         let never = RoomAudienceLayouts.never(separate: false, questions: false)
-        XCTAssertFalse(RoomAudienceLayouts.cards(nil, chosen: .room, own: [], never: never).map(\.title)
+        XCTAssertFalse(RoomAudienceLayouts.cards(chosen: .room, own: [], never: never).map(\.title)
             .contains { ["Same as recording", "Questions"].contains($0) })
     }
 
     func testAKeptSetThatIsNoPresetHasATileOfItsOwn() {
-        let cards = RoomAudienceLayouts.cards(facts(), chosen: .parts([.chat, .people]), own: [])
+        let cards = RoomAudienceLayouts.cards(chosen: .parts([.chat, .people]), own: [])
         XCTAssertEqual(cards.last?.title, "People + chat")
         XCTAssertEqual(cards.last?.layout, .parts([.chat, .people]))
         XCTAssertFalse(cards.last?.tiles.isEmpty ?? true)
@@ -188,7 +195,7 @@ final class RoomAudienceLayoutsTests: XCTestCase {
         setup.ownLayouts = [layout("a", [.screen, .code])]
         let result = RoomChangeRules.apply([.recordingLayout(.own("a"))], to: room(setup), RoomChangeFacts())
         XCTAssertEqual(result.done, [])
-        XCTAssertFalse(RoomRecordingViewRules.offer(.init(others: 1), chosen: nil, own: setup.ownLayouts).own
+        XCTAssertFalse(RoomRecordingViewRules.offer(chosen: nil, own: setup.ownLayouts).own
             .contains { $0.mode == .own("a") })
     }
 
@@ -206,10 +213,10 @@ final class RoomAudienceLayoutsTests: XCTestCase {
         XCTAssertNil(RoomAudienceLayouts.offer(layout("b", [.code]), fromAudience: true, setup))
     }
 
-    func testTheRecordingOffersTheScreenSecond() {
-        let offer = RoomRecordingViewRules.offer(.init(others: 2), chosen: nil, audience: [])
-        XCTAssertEqual(RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).prefix(2).map(\.mode), [.auto, .audience])
-        XCTAssertFalse(RoomRecordingViewRules.offer(.init(others: 2), chosen: nil).cards.contains { $0.mode == .audience })
+    func testTheRecordingOffersTheScreenFirst() {
+        let offer = RoomRecordingViewRules.offer(chosen: nil, audience: [])
+        XCTAssertEqual(RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).prefix(2).map(\.mode), [.audience, .auto])
+        XCTAssertFalse(RoomRecordingViewRules.offer(chosen: nil).cards.contains { $0.mode == .audience })
     }
 }
 
@@ -220,10 +227,10 @@ final class RoomLayoutPlacesTests: XCTestCase {
                                      parts: [RoomLayoutPart(role: .chat, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
 
     func testReadyMadeFirstThenYourOwnEverywhere() {
-        let audience = RoomAudienceLayouts.cards(nil, chosen: .room, own: [mine])
+        let audience = RoomAudienceLayouts.cards(chosen: .room, own: [mine])
         XCTAssertEqual(audience.first?.layout, .room)
         XCTAssertEqual(audience.last?.layout, .own("o"))
-        let recording = RoomRecordingViewRules.inOrder(RoomRecordingViewRules.cards(screen: true),
+        let recording = RoomRecordingViewRules.inOrder(RoomRecordingViewRules.readyCards(),
                                                        own: [RoomRecordingViewRules.card(mine)])
         XCTAssertEqual(recording.first?.mode, .auto)
         XCTAssertEqual(recording.last?.mode, .own("o"))
@@ -236,22 +243,10 @@ final class RoomLayoutPlacesTests: XCTestCase {
         XCTAssertEqual(own.filter(\.chosen).map(\.own), ["o"])
     }
 
-    func testTheSameFootInTheSameOrder() throws {
-        XCTAssertEqual(RoomLayoutFootPress.offered(edit: true, reset: true).map(\.title),
-                       ["Make your own", "Edit layout", "Reset layouts"])
-        XCTAssertEqual(RoomLayoutFootPress.offered(edit: false, reset: false), [.make])
-        XCTAssertTrue(RoomLayoutFootPress.edits("Edit"))
-        XCTAssertTrue(RoomLayoutFootPress.edits("Edit a copy"))
-        XCTAssertFalse(RoomLayoutFootPress.edits("Duplicate"))
-        // Every place draws that one foot, and no other way to make one.
-        let rooms = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("App/UI/Rooms")
-        for file in ["Recording/RoomRecordingPanel", "People/AudiencePanel", "People/DisplaysPanel",
-                     "After/RoomSettingsAudience", "After/RoomSettingsView", "After/RoomSettingsPeopleSee"] {
-            let text = try String(contentsOf: rooms.appendingPathComponent("\(file).swift"), encoding: .utf8)
-            XCTAssertTrue(text.contains("RoomLayoutFoot(tiles:"), file)
-            XCTAssertFalse(text.contains("RoomMakeYourOwn"), file)
-        }
+    func testThePencilsRows() {
+        XCTAssertTrue(RoomLayoutEditRow.edits("Edit"))
+        XCTAssertTrue(RoomLayoutEditRow.edits("Edit a copy"))
+        XCTAssertFalse(RoomLayoutEditRow.edits("Duplicate"))
     }
 
     /// New or changed, Save puts it on the screen the editor was opened for.

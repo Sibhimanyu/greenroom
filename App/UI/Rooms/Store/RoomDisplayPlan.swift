@@ -56,6 +56,8 @@ struct DisplayAsk: Equatable, Identifiable {
     var role: String? = nil
     /// Every display of this asking, in order, with what those before it were given. Empty for one.
     var round: [DisplayTurn] = []
+    /// The number on the display itself.
+    var number: Int? = nil
 }
 
 /// One display of several asked about in a row.

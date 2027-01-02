@@ -3,7 +3,7 @@
 //  Greenroom Rooms
 //
 //  The Recording panel\u{2019}s heading over the picture, the picture and Next, a section\u{2019}s heading
-//  (day 28). Red is what is recorded, yellow what is next, deep green what is on; each is also said.
+//  (day 28). Red is what is recorded, yellow what is next, deep green what is on, also round the audience screen\u{2019}s picture; each is also said.
 //  The audience screen has the same heading, picture and Next (`RoomAudienceTop`), in its own words.
 //
 
@@ -16,12 +16,14 @@ struct RoomNextWords {
     let paused: String
     let idlePicture: String
     let livePicture: String
+    /// Round the live picture and its dot: red is for what is recorded, and nothing else.
+    var edge = Brand.red
 
     static let recording = RoomNextWords(idle: RoomRecordingNext.startsOn, live: "Being recorded now", paused: "Recording paused",
                                          idlePicture: "The recorded picture", livePicture: "Being recorded")
     static let audience = RoomNextWords(idle: RoomAudienceNextWords.live, live: RoomAudienceNextWords.live,
                                         paused: RoomAudienceNextWords.live, idlePicture: RoomAudienceNextWords.picture,
-                                        livePicture: RoomAudienceNextWords.picture)
+                                        livePicture: RoomAudienceNextWords.picture, edge: Brand.act)
 }
 
 /// "Recording starts on", or "Being recorded now" with how long.
@@ -36,7 +38,7 @@ struct RoomNowHeading: View {
     var body: some View {
         HStack(spacing: RoomsSpace.x2) {
             if recording {
-                Circle().fill(paused ? Brand.muted : Brand.red).frame(width: 9, height: 9).accessibilityHidden(true)
+                Circle().fill(paused ? Brand.muted : words.edge).frame(width: 9, height: 9).accessibilityHidden(true)
             }
             Text(short ? (paused ? "Paused" : "Now")
                  : !recording ? words.idle : paused ? words.paused : words.live)
@@ -130,7 +132,7 @@ struct RoomNextTop<Live: View>: View {
         return ZStack(alignment: .topLeading) {
             live()
                 .frame(width: width, height: width * 9 / 16)
-                .roomsLayoutPicture(red: next.live)
+                .roomsLayoutPicture(edge: next.live ? words.edge : nil)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(next.live ? words.livePicture : words.idlePicture)
                 // With Reduce Motion the one fades into the other and nothing travels.
@@ -214,6 +216,8 @@ struct RoomPanelSection: View {
     let title: String
     var detail: String? = nil
     var goBack: (() -> Void)? = nil
+    /// "Reset layouts", at the end of the "Layouts" line; nil: there is nothing to reset.
+    var reset: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -235,6 +239,11 @@ struct RoomPanelSection: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(Brand.liveText)
                         .accessibilityLabel(RoomRecordingNext.goBack)
+                    }
+                }
+                if let reset {
+                    Color.clear.frame(width: 88, height: 1).overlay(alignment: .trailing) {
+                        RoomsLinkButton(RoomLayoutReset.title, action: reset)
                     }
                 }
             }

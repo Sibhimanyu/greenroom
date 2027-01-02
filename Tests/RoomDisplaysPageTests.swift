@@ -39,12 +39,6 @@ final class RoomDisplaysPageTests: XCTestCase {
         XCTAssertNil(RoomDisplaysRules.who(.nothing))
     }
 
-    func testTheCountIsSaidOnlyWhileSeveralWait() {
-        XCTAssertNil(RoomDisplaysRules.count(DisplayAsk(id: "a", name: "A")))
-        XCTAssertNil(RoomDisplaysRules.count(DisplayAsk(id: "a", name: "A", at: 1, of: 1)))
-        XCTAssertEqual(RoomDisplaysRules.count(DisplayAsk(id: "a", name: "A", at: 2, of: 3)), "Display 2 of 3")
-    }
-
     func testKnownAgainHasShowItSomethingElseAndNotNow() {
         let prompt = RoomAskFirst.displayAgain("LG TV", "Show Gallery again?")
         XCTAssertEqual(prompt.buttons, ["Show it", "Something else", "Not now"])

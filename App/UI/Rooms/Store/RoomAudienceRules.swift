@@ -160,6 +160,8 @@ struct RoomAudienceDisplay: Equatable, Identifiable {
     var name: String
     /// "LG TV 1" where several share a name; nil otherwise.
     var short: String? = nil
+    /// The number on the display (`RoomScreens.numbers`).
+    var number: Int? = nil
 }
 
 /// The audience screen's card, and whether it is on.

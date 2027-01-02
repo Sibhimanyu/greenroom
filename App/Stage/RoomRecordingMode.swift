@@ -10,6 +10,8 @@ import Foundation
 
 enum RoomRecordingMode: Hashable {
     case auto, activeSpeaker, screenAndSpeaker, sideBySide, everyone, screenOnly, justMe
+    /// The screen with you beside it, and you small in its corner.
+    case screenAndMe, meCorner
     /// One person, by the picture's own id: the meeting's or the direct guest's number, `SpeakerDwell.owner` for you.
     case person(UInt32)
     /// A layout of the host\u{2019}s own, by its id (`RoomOwnLayout`).

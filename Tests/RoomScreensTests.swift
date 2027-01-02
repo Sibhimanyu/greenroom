@@ -37,7 +37,7 @@ final class RoomScreensTests: XCTestCase {
 
     func testANewDisplayIsAskedAboutAndNothingIsPutOnIt() {
         let s = opened([screen("a")], uses: RoomScreenUses(audience: true, second: true))
-        XCTAssertEqual(s.ask, DisplayAsk(id: "a", name: "a", last: nil))
+        XCTAssertEqual(s.ask, DisplayAsk(id: "a", name: "a", last: nil, number: 1))
         XCTAssertNil(s.on)
         XCTAssertNil(s.peopleOn)
     }

@@ -70,27 +70,10 @@ extension RoomLayoutEditRequest {
     var unsavedPlace: RoomUnsaved { keep == nil ? .layout : .builderLayout }
 }
 
-/// What stands under every screen\u{2019}s layouts, the same in every place and in this order (day 31).
-enum RoomLayoutFootPress: CaseIterable {
-    case make, edit, reset
-
-    var title: String {
-        switch self {
-        case .make: return RoomOwnRules.make
-        case .edit: return RoomDisplaysRules.editLayout
-        case .reset: return RoomLayoutReset.title
-        }
-    }
-
-    /// `edit`: the chosen layout has something to edit. `reset`: there is something to reset (`RoomLayoutReset`).
-    static func offered(edit: Bool, reset: Bool) -> [RoomLayoutFootPress] {
-        allCases.filter { $0 == .make || ($0 == .edit && edit) || ($0 == .reset && reset) }
-    }
-
-    /// The right click\u{2019}s rows that "Edit layout" does the same as: an own layout is edited, a ready-made one opens
-    /// as a copy.
-    static let ownEdit = "Edit"
-    static func edits(_ row: String) -> Bool { row == ownEdit || row == RoomRecordingViewRules.editCopy }
+/// The right click\u{2019}s rows the pencil does the same as: an own layout is edited, a ready-made one opens as a copy.
+enum RoomLayoutEditRow {
+    static let own = "Edit"
+    static func edits(_ row: String) -> Bool { row == own || row == RoomRecordingViewRules.editCopy }
 }
 
 extension RoomLayoutEditRequest {

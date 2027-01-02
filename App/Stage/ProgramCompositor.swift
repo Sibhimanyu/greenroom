@@ -1424,7 +1424,8 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         let result = auto.step(inputs, now: snap.now)
         nextAuto = (mode, auto)
         // What it shows dropped for a moment (the panel waits 2 s): the last picture stands.
-        if result.backToAuto || ((mode == .screenOnly || mode == .screenAndSpeaker) && !inputs.screen) { return }
+        // A layout still waiting for a screen is drawn as what would be recorded.
+        if result.backToAuto { return }
         let picture = result.picture
         let sources = snap.inputs.sources
         let shot = RoomStageLook.place(picture, sources, over: ShotDesignRules.resolve(snap.shot, sources))

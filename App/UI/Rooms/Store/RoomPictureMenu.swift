@@ -39,7 +39,7 @@ enum RoomPictureDrawings {
         if case .own(let id) = see.recording, let layout = see.own.first(where: { $0.id == id }) {
             return RoomRecordingViewRules.card(layout).tiles
         }
-        let ready = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
+        let ready = RoomRecordingViewRules.readyCards()
         return ready.first { $0.mode == see.recording }?.tiles
             // Your view, with a screen: it and you beside it.
             ?? RoomRecordingViewRules.card(RoomPictureLayout.Preset.beside.layout).tiles

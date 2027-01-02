@@ -147,13 +147,6 @@ extension RoomModel {
     var hasSomebodyElse: Bool { somebodyHere || lingering.contains(.somebody) }
     var hasCameraConnected: Bool { !cameraChoices.isEmpty || lingering.contains(.camera) }
 
-    /// A recording layout would differ from another: a second person or a screen. One already chosen keeps its door,
-    /// so it can be turned off.
-    var hasLayoutChoice: Bool {
-        onStage.count > 1 || lingering.contains(.somebody) || sharer != nil || iAmSharing
-            || separate != nil || layoutPanel != nil
-    }
-
     var showsQuestionsPill: Bool {
         RoomShownRules.questionsPill(on: room.questionsOn, hasCode: !code.isEmpty, waiting: !questions.isEmpty,
                                      problem: questionsProblem != nil, signedOut: questionsSignIn != nil)

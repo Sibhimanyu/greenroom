@@ -22,8 +22,15 @@ enum RoomDisplaysRules {
 
     // The question.
     static let question = "What is this display?"
-    /// Several in a row: the number is on the display itself too, so the second never reads as the first again.
-    static func question(_ ask: DisplayAsk) -> String { ask.at.map { "What is display \($0)?" } ?? question }
+    /// Several in a row: the display's own number, so the second never reads as the first again.
+    static func question(_ ask: DisplayAsk) -> String {
+        guard ask.at != nil, let number = ask.number else { return question }
+        return "What is display \(number)?"
+    }
+    /// What VoiceOver says of a display's number, with its name where that is not said beside it.
+    static func mark(_ number: Int, name: String? = nil) -> String {
+        ["Display \(number)", name].compactMap { $0 }.joined(separator: ", ")
+    }
     static let showIt = "Show it"
     static let somethingElse = "Something else"
     static let choose = "Choose"
@@ -49,12 +56,6 @@ enum RoomDisplaysRules {
     static let own = "Your own"
 
     static func sameAs(_ name: String) -> String { "Same as \(name)" }
-
-    /// The display\u{2019}s own numbers go with its name where two cannot be told apart; this is "Display 1 of 2".
-    static func count(_ ask: DisplayAsk) -> String? {
-        guard let at = ask.at, let of = ask.of, of > 1 else { return nil }
-        return "Display \(at) of \(of)"
-    }
 
     /// Under each display of the row on the card.
     static func turn(_ turn: DisplayTurn, asked: String, in screens: [RoomMyScreen]) -> String {
@@ -129,9 +130,10 @@ enum RoomDisplaysRules {
     /// with the X). The one being asked about has no card: a question is asked in one place.
     static func here(_ known: [DisplayKnown], plugged: [RoomAudienceDisplay], asking: String?) -> [RoomDisplayCard] {
         var out = known.filter { $0.isHere && $0.id != asking }
-            .map { RoomDisplayCard(place: .display($0.id), name: $0.name, show: $0.show, isHere: true, role: $0.given) }
+            .map { card in RoomDisplayCard(place: .display(card.id), name: card.name, show: card.show, isHere: true,
+                                          role: card.given, number: plugged.first { $0.id == card.id }?.number) }
         out += plugged.filter { display in display.id != asking && !known.contains { $0.id == display.id } }
-            .map { RoomDisplayCard(place: .display($0.id), name: $0.short ?? $0.name, isHere: true) }
+            .map { RoomDisplayCard(place: .display($0.id), name: $0.short ?? $0.name, isHere: true, number: $0.number) }
         return out
     }
 
@@ -233,6 +235,8 @@ struct RoomDisplayCard: Equatable, Identifiable {
     var takeBack = false
     /// The chat beside their slides, where there is some.
     var chat: Bool? = nil
+    /// A display that is here has one.
+    var number: Int? = nil
     var id: Place { place }
 
     var isLaptop: Bool {

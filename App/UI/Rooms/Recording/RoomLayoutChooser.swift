@@ -2,8 +2,8 @@
 //  RoomLayoutChooser.swift
 //  Greenroom Rooms
 //
-//  The one shape of "which layout": the picture and why it is as it is, the layouts as small buttons, and along the bottom
-//  what makes, edits and resets one. Every screen\u{2019}s layouts are chosen this way.
+//  The one shape of "which layout": the picture and why it is as it is, the layouts as small buttons, "Make your own"
+//  the last of them, and what goes on under them. Every screen\u{2019}s layouts are chosen this way.
 //
 
 import SwiftUI
@@ -75,12 +75,12 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
             if fit.form == .side {
                 HStack(alignment: longer ? .top : .center, spacing: RecordingFit.sideGap) {
                     shown(fit.picture.width).environment(\.roomsNextBelow, true)
-                    VStack(spacing: RoomsSpace.x2) { under() }.frame(width: fit.block)
+                    VStack(spacing: RecordingFit.spacing) { under() }.frame(width: fit.block)
                 }
             } else {
                 VStack(spacing: RecordingFit.spacing) {
                     shown(fit.picture.width)
-                    VStack(spacing: RoomsSpace.x2) { under() }.frame(width: needs.isEmpty ? min(width, 320) : fit.block)
+                    VStack(spacing: RecordingFit.spacing) { under() }.frame(width: needs.isEmpty ? min(width, 320) : fit.block)
                 }
             }
         } else {
@@ -89,7 +89,7 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
                 let left = height - reserve - RecordingFit.above - RecordingFit.spacing
                     - RoomLayoutButtonRules.height(needs, width: width)
                 shown(min(width, max(220, left * 16 / 9)))
-                VStack(spacing: RoomsSpace.x2) { under() }
+                VStack(spacing: RecordingFit.spacing) { under() }
             }
         }
     }
@@ -132,13 +132,13 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// The panel\u{2019}s picture: its corners, and a line or the recording\u{2019}s red edge round it. The picture is as light as
+    /// The panel\u{2019}s picture: its corners, and a line round it, or a thick `edge` while it is live. The picture is as light as
     /// the panel: without a line there is no telling where it ends.
-    func roomsLayoutPicture(red: Bool = false) -> some View {
+    func roomsLayoutPicture(edge: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: RoomsCorner.tile, style: .continuous)
         return background(Brand.surface)
             .clipShape(shape)
-            .overlay { shape.strokeBorder(red ? Brand.red : Brand.line, lineWidth: red ? 3 : 1) }
+            .overlay { shape.strokeBorder(edge ?? Brand.line, lineWidth: edge == nil ? 1 : 3) }
     }
 }
 
@@ -159,72 +159,25 @@ struct RoomLayoutWhy: View {
     }
 }
 
-/// One screen\u{2019}s layouts, wherever they are chosen: small buttons, ready-made then the room\u{2019}s own, and the name
-/// field of Rename under them.
+/// One screen\u{2019}s layouts, wherever they are chosen: small buttons, ready-made then the room\u{2019}s own, "Make your
+/// own" last, and the name field of Rename under them.
 struct RoomLayoutChoices: View {
     let tiles: [RoomsTile]
     let own: [RoomOwnLayout]
     @Binding var renaming: String?
     let save: (String, String) -> Void
+    var make: (() -> Void)? = nil
+
+    /// With "Make your own": what the chooser measures.
+    static func all(_ tiles: [RoomsTile], make: (() -> Void)?) -> [RoomsTile] {
+        tiles + (make.map { [RoomLayoutTiles.make($0)] } ?? [])
+    }
 
     var body: some View {
-        RoomsLayoutButtons(tiles: tiles)
+        RoomsLayoutButtons(tiles: Self.all(tiles, make: make))
         if let layout = own.first(where: { $0.id == renaming }) {
             RoomLayoutNameField(layout: layout, save: { save(layout.id, $0) }, done: { renaming = nil })
                 .id(layout.id)
         }
-    }
-}
-
-/// Under them, the same everywhere: "Make your own", "Edit layout" for the chosen one, and "Reset layouts"
-/// (`RoomLayoutFootPress`), in one row where they fit. One that is not offered keeps its place, so a press moves nothing.
-struct RoomLayoutFoot: View {
-    /// The screen\u{2019}s layouts: "Edit layout" is the chosen one\u{2019}s right click.
-    let tiles: [RoomsTile]
-    let make: () -> Void
-    /// Nil: there is nothing to reset.
-    var reset: (() -> Void)? = nil
-    /// False where the page says "Reset layouts" once, somewhere else.
-    var resets = true
-
-    private var edit: (() -> Void)? {
-        tiles.first(where: \.chosen)?.context?().first { RoomLayoutFootPress.edits($0.title) }?.action
-    }
-
-    var body: some View {
-        let edit = edit
-        let offered = RoomLayoutFootPress.offered(edit: edit != nil, reset: reset != nil)
-        // In the narrowest window one under the other: side by side they pushed the whole page off both edges.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: RoomsSpace.x2) { buttons(edit, offered); resetLink(offered) }
-            VStack(spacing: RoomsSpace.x2) {
-                HStack(spacing: RoomsSpace.x2) { buttons(edit, offered) }
-                resetLink(offered)
-            }
-            VStack(spacing: RoomsSpace.x2) { buttons(edit, offered); resetLink(offered) }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder private func resetLink(_ offered: [RoomLayoutFootPress]) -> some View {
-        if resets {
-            RoomsLinkButton(RoomLayoutFootPress.reset.title) { reset?() }
-                .modifier(RoomLayoutFootPlace(shown: offered.contains(.reset)))
-        }
-    }
-
-    @ViewBuilder private func buttons(_ edit: (() -> Void)?, _ offered: [RoomLayoutFootPress]) -> some View {
-        RoomMakeYourOwn(press: make)
-        QuietButton(RoomLayoutFootPress.edit.title, icon: "pencil", size: .small) { edit?() }
-            .modifier(RoomLayoutFootPlace(shown: offered.contains(.edit)))
-    }
-}
-
-/// Not there, and not pressed or read out; only its place is kept.
-struct RoomLayoutFootPlace: ViewModifier {
-    let shown: Bool
-
-    func body(content: Content) -> some View {
-        content.opacity(shown ? 1 : 0).disabled(!shown).allowsHitTesting(shown).accessibilityHidden(!shown)
     }
 }

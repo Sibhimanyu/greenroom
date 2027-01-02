@@ -543,6 +543,7 @@ struct StageRoomFacts: Equatable {
     /// `screenDrawn`: the recording's own layout (when it has one) draws a shared screen at all.
     static func make(recording: Bool, keeps: Bool = false, shown: Bool, separate: Bool, mode: RoomRecordingMode) -> StageRoomFacts {
         let screenDrawn = !separate || mode == .auto || mode == .screenOnly || mode == .screenAndSpeaker
+            || mode == .screenAndMe || mode == .meCorner
         return StageRoomFacts(recording: recording, shown: shown, taken: recording && shown && screenDrawn, keeps: keeps)
     }
 }

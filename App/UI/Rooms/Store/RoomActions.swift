@@ -83,6 +83,7 @@ struct RoomSetupActions {
     var includeMe: () -> Void = {}
     var audienceReactions: (Bool) -> Void = { _ in }
     var recordingReactions: (Bool) -> Void = { _ in }
+    var shownReactions: (RoomShownReactions) -> Void = { _ in }
     var own = RoomOwnActions()
     var camera: (String?) -> Void = { _ in }
     var secondCamera: (String?) -> Void = { _ in }

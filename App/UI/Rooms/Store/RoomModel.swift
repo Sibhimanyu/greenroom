@@ -15,6 +15,12 @@ struct RoomModel: Equatable {
     /// Room settings of the open room, with what only the open room knows: its guest link.
     var settingsPage: RoomSetupPage {
         var page = setupPage ?? RoomSetupPage(room: room)
+        // The full page is made for Room settings alone. Displays and Recording read this one too: without the room\u{2019}s
+        // pictures they listed no Picture, and a copy of one lost it.
+        if setupPage == nil {
+            page.pictures = audience?.pictures ?? []
+            page.secondCamera = secondCamera
+        }
         page.guestsCanWork = guestsCanWork
         // "Works every time" is said only while it would.
         let lasting = room.linkGiven != nil && guestsCanWork

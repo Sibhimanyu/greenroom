@@ -99,7 +99,7 @@ enum RoomAudienceLayouts {
     static let presets: [(title: String, parts: Set<RoomAudiencePart>)] = [
         ("Screen", [.sharedScreen]), ("Screen + chat", [.sharedScreen, .chat]),
         ("Screen + people", [.sharedScreen, .people]), ("People", [.people]), ("Chat", [.chat]),
-        ("Questions", [.questions]), ("Picture", [.picture]),
+        ("Questions", [.questions]), ("Picture", [.picture]), ("Picture + chat", [.picture, .chat]),
     ]
 
     /// What a room can never have, for the lists shown with nothing open.
@@ -110,29 +110,24 @@ enum RoomAudienceLayouts {
         return out
     }
 
-    /// The tiles. `facts` nil: nothing is open, so all but what the room can `never` have. Open, a tile is there only
-    /// when it can show something now or is the chosen one. `picture`: the id of the picture that is up; with nil the
+    /// The tiles: all but what the room can `never` have, in every place, open or not. `picture`: the id of the picture that is up; with nil the
     /// room has none and no set with a picture is listed. `recording`: the drawing of what is recorded now.
-    static func cards(_ facts: RoomAudienceFacts?, chosen: RoomAudienceLayout, own: [RoomOwnLayout],
+    static func cards(chosen: RoomAudienceLayout, own: [RoomOwnLayout],
                       never: Set<RoomAudiencePart> = [],
                       recording: [RoomRecordingViewRules.Tile]? = nil, picture: String? = nil) -> [Card] {
-        let there = facts.map(RoomAudienceRules.there)
-        func offered(_ layout: RoomAudienceLayout, _ can: @autoclosure () -> Bool, _ parts: Set<RoomAudiencePart>) -> Bool {
-            if layout == chosen { return true }
-            return there == nil ? parts.isDisjoint(with: never) : can()
+        func offered(_ layout: RoomAudienceLayout, _ parts: Set<RoomAudiencePart>) -> Bool {
+            layout == chosen || parts.isDisjoint(with: never)
         }
         // Always first: it is what a new room has, and the way back to it.
         var out = [Card(layout: .room, title: title(.room, own: own), tiles: tiles(parts: [.room]))]
-        if offered(.auto, facts.map { $0.sharing || $0.remote || $0.questionUp } ?? false, []) {
-            out.append(Card(layout: .auto, title: "Auto", tiles: autoDrawing))
-        }
-        if offered(.recording, facts?.separateRecording == true, [.recording]) {
+        out.append(Card(layout: .auto, title: "Auto", tiles: autoDrawing))
+        if offered(.recording, [.recording]) {
             out.append(Card(layout: .recording, title: sameAsRecording, tiles: recording ?? tiles(parts: [.recording])))
         }
         for preset in presets {
             let layout = RoomAudienceLayout.parts(preset.parts)
             if preset.parts.contains(.picture) && picture == nil { continue }
-            guard offered(layout, preset.parts.isSubset(of: there ?? []), preset.parts) else { continue }
+            guard offered(layout, preset.parts) else { continue }
             out.append(Card(layout: layout, title: preset.title, tiles: tiles(parts: preset.parts, picture: picture)))
         }
         // A set kept from before, that is none of these: one tile of its own until another is chosen.
@@ -142,6 +137,24 @@ enum RoomAudienceLayouts {
         }
         // The room\u{2019}s own after the ready-made ones, as everywhere.
         return out + own.map { Card(layout: .own($0.id), title: $0.name, tiles: RoomRecordingViewRules.card($0).tiles) }
+    }
+
+    /// The line under the picture while the chosen layout has nothing of its own to show yet. The screen keeps its
+    /// places, so it waits; it does not show you. Nil: it has something, or nothing is open.
+    static func waiting(_ layout: RoomAudienceLayout, facts: RoomAudienceFacts?, own: [RoomOwnLayout]) -> String? {
+        guard let facts else { return nil }
+        var parts: Set<RoomAudiencePart> = []
+        switch layout {
+        case .parts(let chosen): parts = chosen
+        case .own(let id):
+            if own.first(where: { $0.id == id })?.hasScreen == true { parts = [.sharedScreen] }
+        case .room, .auto, .recording: return nil
+        }
+        if parts.contains(.sharedScreen) && !facts.sharing { return "Waits until something is shared." }
+        if parts.contains(.people) && !facts.people || parts.contains(.chat) && !facts.chat {
+            return "Waits until someone joins."
+        }
+        return nil
     }
 
     private static let autoDrawing = [RoomRecordingViewRules.Tile(rect: CGRect(x: 0, y: 0, width: 1, height: 1),

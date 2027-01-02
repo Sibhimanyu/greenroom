@@ -31,10 +31,11 @@ struct RoomAudienceTop<Live: View>: View {
 struct RoomAudienceSection: View {
     let next: RoomAudienceNextShown
     let goBack: () -> Void
+    var reset: (() -> Void)? = nil
 
     var body: some View {
-        RoomPanelSection(title: "Layouts", detail: next.gone ?? RoomAudienceNextWords.hint,
-                         goBack: next.canGoBack ? goBack : nil)
+        RoomPanelSection(title: RoomRecordingViewRules.layoutsHeading, detail: next.gone ?? RoomAudienceNextWords.hint,
+                         goBack: next.canGoBack ? goBack : nil, reset: reset)
     }
 }
 

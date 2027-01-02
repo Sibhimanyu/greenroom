@@ -80,7 +80,7 @@ import XCTest
         XCTAssertEqual(desk.attention, 1)
         var audience = RoomAudience()
         screens.write(into: &audience)
-        XCTAssertEqual(audience.ask, DisplayAsk(id: "a", name: "a", last: nil))
+        XCTAssertEqual(audience.ask, DisplayAsk(id: "a", name: "a", last: nil, number: 1))
         XCTAssertEqual(audience.known, [DisplayKnown(id: "a", name: "a", show: .nothing, isHere: true)])
         press("a", room)
         XCTAssertEqual(desk.projector.screen, "a")

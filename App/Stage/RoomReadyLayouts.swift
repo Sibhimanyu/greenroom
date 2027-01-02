@@ -33,6 +33,8 @@ enum RoomReadyLayouts {
         case .everyone: return "Gallery"
         case .screenOnly: return "Screen only"
         case .justMe: return "Just me"
+        case .screenAndMe: return "Screen + me"
+        case .meCorner: return "Me in the corner"
         case .auto, .audience, .person, .own: return nil
         }
     }
@@ -69,8 +71,25 @@ enum RoomReadyLayouts {
         case .everyone: return [place(.everyone, L.inside, RoomAuto.everyoneSlots)]
         case .screenOnly: return [place(.screen, L.inside)]
         case .justMe: return [me]
+        case .screenAndMe: return [place(.screen, L.screenArea), place(.me, L.column(1)[0])]
+        case .meCorner: return [place(.screen, L.inside), place(.me, cornerPlace)]
         case .person: return [place(.talking, L.grid(1)[0])]
         }
+    }
+
+    /// You, small, in the screen\u{2019}s bottom right corner.
+    private static var cornerPlace: CGRect {
+        let inside = RoomStageLook.inside, width: CGFloat = 384, height: CGFloat = 216
+        return CGRect(x: inside.maxX - RoomStageLook.gap - width, y: inside.maxY - RoomStageLook.gap - height,
+                      width: width, height: height)
+    }
+
+    /// A ready-made layout drawn as parts of its own, as a copy of it is. The same ids every time: new ones each tick
+    /// would move the boxes again and again.
+    static func layout(_ mode: RoomRecordingMode) -> RoomOwnLayout {
+        var parts = self.parts(of: mode, screen: true, others: 1)
+        for index in parts.indices { parts[index].id = parts[index].role }
+        return RoomOwnLayout(id: "ready", name: title(mode) ?? "", parts: parts)
     }
 
     /// What "Make a copy" starts from.

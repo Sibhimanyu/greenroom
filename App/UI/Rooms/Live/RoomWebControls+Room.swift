@@ -53,7 +53,7 @@ extension RoomWebControls {
     private static func tiles(_ card: RoomRecordingViewRules.Card, own: [RoomOwnLayout]) -> [WebTile] {
         if case .own(let id) = card.mode, let layout = own.first(where: { $0.id == id }) { return tiles(layout) }
         return card.tiles.map {
-            tile($0.rect, $0.isAuto ? "auto" : $0.isScreen ? "screen" : card.mode == .justMe ? "you" : "person",
+            tile($0.rect, $0.isAuto ? "auto" : $0.isScreen ? "screen" : [.justMe, .screenAndMe, .meCorner].contains(card.mode) ? "you" : "person",
                  round: $0.shape == .circle)
         }
     }
@@ -136,7 +136,7 @@ extension RoomWebControls {
             drawing = RoomAudienceLayouts.tiles(for: layout, own: own)
             audience = tiles(layout, own: own, recorded: nil)
         }
-        let offer = RoomRecordingViewRules.offer(.of(m), chosen: m.separate?.mode, own: own, people: view?.people.count ?? 0,
+        let offer = RoomRecordingViewRules.offer(chosen: m.separate?.mode, own: own, people: view?.people.count ?? 0,
                                                  audience: drawing)
         var out: [CoHostRules.WebRoom.Layout] = [.init(id: same, title: RoomRecordingViewRules.same, group: "main", tiles: [])]
         func add(_ id: String, _ title: String, _ group: String, _ drawn: [WebTile]) {
@@ -196,7 +196,7 @@ extension RoomWebControls {
         guard let audience = m.audience else { return out }
         let setup = m.room.setup ?? RoomSetup()
         let own = setup.ownLayouts
-        let ready = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
+        let ready = RoomRecordingViewRules.readyCards()
             + own.map { RoomRecordingViewRules.card($0) }
         let recorded = m.separate.flatMap { now in ready.first { $0.mode == now.mode } }.map { tiles($0, own: own) }
         var here = RoomDisplaysRules.lists(audience.known, plugged: audience.displays, asking: nil).here

@@ -76,6 +76,11 @@ enum RoomWordRules {
                                          options: .regularExpression)
         // So is "screen and camera".
         text = text.replacingOccurrences(of: "(?i)screen and camera", with: "screen with camera", options: .regularExpression)
+        // The two ready-made ones by name: "screen and me" at the end of what is said, and you in the screen's corner.
+        text = text.replacingOccurrences(of: "(?i)screen (and|plus|n) (me|myself)(?=\\s*($|\\|))", with: "screen with me",
+                                         options: .regularExpression)
+        text = text.replacingOccurrences(of: "(?i)(me|myself) (small )?in (the|a) corner of (the|my) screen", with: "mecorner",
+                                         options: .regularExpression)
         for raw in text.components(separatedBy: "|") {
             for word in words(raw) {
                 if ["and", "but", "also", "then", "plus", "n", "while"].contains(word) { out.append([]) }
@@ -331,7 +336,11 @@ enum RoomWordRules {
             out.add(.includeMe, no ? "off" : "on"); return
         }
         guard recording else { return }
-        if match(c, " (same as|exactly what|just what|whatever) (i|my) (see|view|screen shows)") || has(c, ["same as my view", "what i see"]) {
+        if has(c, ["mecorner", "me in the corner", "me in a corner", "myself in the corner", "me small in the corner"]) {
+            out.add(.recordingShows, "meCorner")
+        } else if has(c, ["screen and me", "screen with me", "screen plus me", "screen and myself"]) {
+            out.add(.recordingShows, "screenAndMe")
+        } else if match(c, " (same as|exactly what|just what|whatever) (i|my) (see|view|screen shows)") || has(c, ["same as my view", "what i see"]) {
             out.add(.recordingShows, "sameAsMyView")
         } else if has(c, ["screen and speaker", "screen plus speaker", "screen with the speaker", "screen with speaker", "screen and the speaker", "screen with whoever", "screen and whoever"]) {
             out.add(.recordingShows, "screenAndSpeaker")

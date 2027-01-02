@@ -217,9 +217,12 @@ struct RoomMineLayoutChoices: View {
     private var own: RoomOwnActions { openRoom ? actions.own : actions.setup.own }
 
     var body: some View {
-        RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
-        RoomLayoutFoot(tiles: tiles, make: { ask(nil) }, reset: actions.layoutReset(setup, kept: !openRoom),
-                       resets: resets)
+        VStack(alignment: .leading, spacing: RoomsSpace.x2) {
+            RoomPanelSection(title: RoomRecordingViewRules.layoutsHeading,
+                             reset: resets ? actions.layoutReset(setup, kept: !openRoom) : nil)
+            RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename,
+                              make: { ask(nil) })
+        }
     }
 
     private var tiles: [RoomsTile] {

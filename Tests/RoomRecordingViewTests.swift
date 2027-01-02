@@ -26,20 +26,18 @@ final class RoomRecordingViewTests: XCTestCase {
         }
     }
 
-    func testScreenAndSpeakerIsOfferedOnlyWithAScreen() {
-        let without = RoomRecordingViewRules.cards(screen: false).map(\.mode)
-        XCTAssertEqual(without, [.auto, .activeSpeaker, .sideBySide, .everyone])
-        let with = RoomRecordingViewRules.cards(screen: true).map(\.mode)
-        XCTAssertEqual(with, [.auto, .activeSpeaker, .screenAndSpeaker, .sideBySide, .everyone])
+    func testEveryReadyMadeLayoutIsListedScreenOrNot() {
+        XCTAssertEqual(RoomRecordingViewRules.readyCards().map(\.mode),
+                       [.auto, .justMe, .activeSpeaker, .sideBySide, .everyone, .screenOnly, .screenAndSpeaker, .screenAndMe, .meCorner])
     }
 
     func testEveryDrawingKeepsItsTilesInsideAndApart() {
-        for screen in [false, true] {
-            for card in RoomRecordingViewRules.cards(screen: screen) {
-                for (i, tile) in card.tiles.enumerated() {
-                    XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(tile.rect), card.title)
-                    for other in card.tiles.dropFirst(i + 1) { XCTAssertFalse(tile.rect.intersects(other.rect), card.title) }
-                }
+        for card in RoomRecordingViewRules.readyCards() {
+            for (i, tile) in card.tiles.enumerated() {
+                XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(tile.rect), card.title)
+                // You in the corner are on the screen, on purpose.
+                if card.mode == .meCorner { continue }
+                for other in card.tiles.dropFirst(i + 1) { XCTAssertFalse(tile.rect.intersects(other.rect), card.title) }
             }
         }
     }
@@ -52,12 +50,10 @@ final class RoomRecordingViewTests: XCTestCase {
 
     /// Auto changes, so no arrangement stands for it: one mark, the same whatever is shared, and only Auto has it.
     func testAutoIsDrawnAsItsOwnMark() {
-        for screen in [true, false] {
-            for card in RoomRecordingViewRules.cards(screen: screen) + RoomRecordingViewRules.soloCards() {
-                XCTAssertEqual(card.tiles.contains(where: \.isAuto), card.mode == .auto, card.title)
-            }
-            XCTAssertEqual(RoomRecordingViewRules.cards(screen: screen)[0].tiles.count, 1)
+        for card in RoomRecordingViewRules.readyCards() {
+            XCTAssertEqual(card.tiles.contains(where: \.isAuto), card.mode == .auto, card.title)
         }
+        XCTAssertEqual(RoomRecordingViewRules.readyCards()[0].tiles.count, 1)
     }
 
     func testTypedWordsUnderstandTheStandardParts() {

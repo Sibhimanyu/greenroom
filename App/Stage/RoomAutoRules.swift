@@ -228,6 +228,8 @@ struct RoomAuto {
             return RoomShowing(kind: .screen)
         case .justMe:
             return RoomShowing(kind: .full, main: [Self.me])
+        case .screenAndMe, .meCorner:
+            return own(RoomReadyLayouts.layout(inputs.mode), inputs, all: all, now: now) ?? RoomShowing(kind: .full, main: [Self.me])
         case .person(let id):
             return RoomShowing(kind: .full, main: [id])
         case .own:
@@ -468,6 +470,8 @@ struct RoomAuto {
         case .everyone: return "Gallery"
         case .screenOnly: return "Only the screen"
         case .justMe: return "Only you"
+        case .screenAndMe: return "The screen, and you beside it"
+        case .meCorner: return "The screen, and you in the corner"
         case .person(let id): return id == Self.me ? "Only you" : "Only \(name(id))"
         case .own:
             if picture.kind == .own { return "Your layout \u{201C}\(inputs.own?.name ?? "")\u{201D}" }

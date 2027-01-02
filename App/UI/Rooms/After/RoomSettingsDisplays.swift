@@ -171,10 +171,12 @@ struct RoomSettingsDisplayList: View {
         case .audience:
             let next = audience?.next ?? RoomAudienceNextShown()
             RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: screensOnly,
-                                      resets: screensOnly, next: next, pageShape: audience?.pageShape ?? 16.0 / 9)
+                                      resets: screensOnly, next: next, facts: audience?.facts,
+                                      pageShape: audience?.pageShape ?? 16.0 / 9)
             RoomPictureShelf(pictures: page.pictures, chosen: RoomPictureRules.forScreen(setup, page.pictures),
                              place: next.live ? .audienceNext : .audience, ready: next.ready?.picture, note: $pictureNote,
                              actions: next.live ? actions.stagingPictures : actions)
+            reactions
         case .mine(let id):
             if let screen = setup.myScreens.first(where: { $0.id == id }) {
                 let here = known.first { $0.given == role && $0.isHere }
@@ -185,6 +187,14 @@ struct RoomSettingsDisplayList: View {
         case .nothing:
             EmptyView()
         }
+    }
+
+    /// Reactions on the audience screen: the open room\u{2019}s now, else kept for the room.
+    private var reactions: some View {
+        let on = setup.audienceReactions
+        return RoomReactionsRow(isOn: on, shown: setup.shownReactions, detail: RoomSetupRules.reactionsOnScreen,
+                                toggle: { (screensOnly ? actions.setAudienceReactions : actions.setup.audienceReactions)(!on) },
+                                open: screensOnly ? actions.openReactions : nil, choose: actions.setup.shownReactions)
     }
 
     private func more(_ id: String, _ title: String) -> some View {

@@ -130,7 +130,7 @@
   };
   // The few words under a room's photo: what it records, and who takes part.
   // A layout is called what the Mac calls it (catalogue.json); without the catalogue, the same words.
-  const LAYOUTS = { auto: "Auto", audience: "Same as audience screen", activeSpeaker: "Active speaker", screenAndSpeaker: "Screen + speaker", sideBySide: "Side by side", everyone: "Gallery", screenOnly: "Screen only", justMe: "Just me" };
+  const LAYOUTS = { auto: "Auto", audience: "Same as audience screen", activeSpeaker: "Active speaker", screenAndSpeaker: "Screen + speaker", sideBySide: "Side by side", everyone: "Gallery", screenOnly: "Screen only", justMe: "Just me", screenAndMe: "Screen + me", meCorner: "Me in the corner" };
   const records = (value, cat) => {
     const row = rows(cat).find((r) => r.field === "recordingLayout");
     const c = row && (row.choices || []).find((x) => x.value === value);

@@ -32,7 +32,7 @@ final class RoomLayoutButtonTests: XCTestCase {
     }
 
     func testNoReadyMadeNameIsCutAtTheDockedWidth() {
-        let recording = (RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()).map(\.title)
+        let recording = RoomRecordingViewRules.readyCards().map(\.title) + [RoomOwnRules.make]
         let audience = RoomAudienceLayouts.presets.map(\.title) + ["Auto"]
         let mine = RoomMinePreset.allCases.map(\.title)
         let followers = [RoomAudienceLayouts.sameAsAudience, RoomAudienceLayouts.sameAsRecording]

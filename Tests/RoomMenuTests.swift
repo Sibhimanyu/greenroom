@@ -92,6 +92,21 @@ final class RoomMenuTests: XCTestCase {
         XCTAssertFalse(entries(.record, m).contains { $0.segments != nil })
     }
 
+    /// Alone, sharing and while recording: the way to the Recording page, with the layout it is on.
+    func testRecordsArrowAlwaysLeadsToTheRecordingLayout() {
+        var m = model()
+        var did: [String] = []
+        var actions = RoomActions()
+        actions.openRecordingLayout = { did.append("open") }
+        for take in [nil, RoomTake(seconds: 4, paused: false)] {
+            m.recording = take
+            let row = RoomBarMenus.entries(.record, model: m, actions: actions).first { $0.title == "Recording layout" }
+            XCTAssertEqual(row?.answer, m.layoutLine)
+            row?.action()
+        }
+        XCTAssertEqual(did, ["open", "open"])
+    }
+
     func testNoBarMenuIsOverEightRows() {
         var m = model(mics: 4, extras: 3, cameras: 4, second: "c1", call: true)
         m.hides = []

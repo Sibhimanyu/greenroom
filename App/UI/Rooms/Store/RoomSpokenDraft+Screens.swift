@@ -283,6 +283,7 @@ extension RoomSpokenDraft {
         switch setup.recordingLayout {
         case .screenOnly: roles = [.screen]
         case .justMe: roles = [.me]
+        case .screenAndMe, .meCorner: roles = [.screen, .me]
         case .screenAndSpeaker, .auto: roles = [.screen, .talking]
         case .activeSpeaker: roles = [.talking]
         case .everyone: roles = [.everyone]

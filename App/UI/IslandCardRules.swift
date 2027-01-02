@@ -63,6 +63,8 @@ struct IslandCard: Equatable {
     var title: String
     var detail: String? = nil
     var symbol: String
+    /// A display's number: its mark stands where the symbol would.
+    var number: Int? = nil
     var tone = IslandTone.plain
     /// The first is the main one.
     var buttons: [Button] = []

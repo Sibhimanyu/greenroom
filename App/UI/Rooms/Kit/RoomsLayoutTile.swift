@@ -192,6 +192,8 @@ struct RoomsTile: Identifiable {
     // What only a layout\u{2019}s button reads (`RoomsLayoutButtons`).
     /// The room\u{2019}s own: its name may be cut, and a pencil edits it.
     var own = false
+    /// "Make your own": a dashed edge, and a plus where the drawing is.
+    var make = false
     /// It is the other side\u{2019}s layout: a link says so.
     var follows = false
     /// It opens a page of its own; this is the name its room is measured by, whatever it is called now.

@@ -259,7 +259,7 @@ extension LiveRoomStore {
         let ids = self.people.map(\.id)
         let waited = next.waiting
         next.update(recording: recording, on: on, now: ProcessInfo.processInfo.systemUptime) {
-            RoomRecordingNext.can($0, facts: facts, own: own, people: ids, audience: audience)
+            RoomRecordingNext.can($0, own: own, people: ids, audience: audience)
         }
         // Nothing else may draw the room again when the wait is over.
         if next.waiting, !waited {
@@ -277,7 +277,6 @@ extension LiveRoomStore {
         view.next = RoomRecordingNextShown(
             recording: recording, ready: next.ready, readyTitle: next.ready == nil ? "" : next.readyTitle,
             blocked: next.blocked, canGoBack: next.canGoBack, gone: next.gone,
-            more: RoomRecordingNext.more(facts, chosen: panel.on ? coordinator.roomRecordingMode : nil, own: own),
             people: self.people)
         if panel.on { model.separate = view } else { model.layoutPanel = view }
     }

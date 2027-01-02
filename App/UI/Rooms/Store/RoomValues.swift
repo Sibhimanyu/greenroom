@@ -376,7 +376,7 @@ extension RoomRecordingMode {
     private static let named: [(String, RoomRecordingMode)] = [
         ("auto", .auto), ("activeSpeaker", .activeSpeaker), ("screenAndSpeaker", .screenAndSpeaker),
         ("sideBySide", .sideBySide), ("everyone", .everyone), ("screenOnly", .screenOnly), ("justMe", .justMe),
-        ("audience", .audience),
+        ("screenAndMe", .screenAndMe), ("meCorner", .meCorner), ("audience", .audience),
     ]
     /// The name a room keeps. One person is for the visit they were picked in: their number means nobody later.
     var kept: String {

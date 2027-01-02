@@ -3,7 +3,7 @@
 //  Greenroom Rooms
 //
 //  The audience screen, chosen like the recording (`RoomLayoutChooser`): what the audience sees, the layouts,
-//  and Turn it off. Draws `RoomModel`, calls `RoomActions`.
+//  reactions, and Turn it off. Draws `RoomModel`, calls `RoomActions`.
 //
 
 import SwiftUI
@@ -22,7 +22,7 @@ struct AudiencePanel: View {
     @State private var pictureNote: String?
     /// The own layout being renamed under the tiles.
     @State private var renaming: String?
-    /// The tiles as they are offered: one that drops for a moment moves nothing.
+    /// What is there, for the waiting line: a camera that drops for a moment changes no words.
     @State private var held: RoomAudienceFacts?
 
     private var audience: RoomAudience { model.audience ?? RoomAudience() }
@@ -81,25 +81,31 @@ struct AudiencePanel: View {
 
     private var cards: [RoomAudienceLayouts.Card] {
         let separate = model.separate
-        return RoomAudienceLayouts.cards(held ?? audience.facts, chosen: layout, own: own,
+        return RoomAudienceLayouts.cards(chosen: layout, own: own,
+                                         never: RoomAudienceLayouts.never(separate: separate != nil, questions: model.room.questionsOn),
                                          recording: RoomLayoutTiles.recordingDrawing(separate?.mode, own: own),
                                          picture: audience.picture)
     }
 
-    /// The same shape as the Recording panel: the picture, its sentence, the tiles, and the foot.
+    /// The same shape as the Recording panel: the picture, its sentence, the tiles, and Blank and Turn it off.
     private func chooser<Shown: View, Extras: View>(_ cards: [RoomAudienceLayouts.Card],
                                                     @ViewBuilder shown: @escaping (CGFloat) -> Shown,
                                                     @ViewBuilder extras: @escaping () -> Extras) -> some View {
-        RoomLayoutChooser(needs: RoomsLayoutButtons.needs(cards.map(tile)), longer: true, fitsWindow: inWindow,
-                          reserve: next.live ? 130 : 0) { width in
+        let all = RoomLayoutChoices.all(cards.map(tile), make: { ask(copyOfNow) })
+        let reset = actions.layoutReset(model.room.setup)
+        return RoomLayoutChooser(needs: RoomsLayoutButtons.needs(all), longer: true, fitsWindow: inWindow,
+                                 reserve: next.live ? 130 : 0) { width in
             shown(width)
         } under: {
-            if next.live { RoomAudienceSection(next: next, goBack: actions.audience.goBack) }
-            RoomLayoutChoices(tiles: cards.map(tile), own: own, renaming: $renaming,
-                              save: actions.own.rename)
+            VStack(alignment: .leading, spacing: RoomsSpace.x2) {
+                if next.live { RoomAudienceSection(next: next, goBack: actions.audience.goBack, reset: reset) }
+                else { RoomPanelSection(title: RoomRecordingViewRules.layoutsHeading, reset: reset) }
+                RoomLayoutChoices(tiles: cards.map(tile), own: own, renaming: $renaming,
+                                  save: actions.own.rename, make: { ask(copyOfNow) })
+            }
             extras()
         } foot: {
-            foot(cards)
+            if audience.isOn { foot }
         }
     }
 
@@ -128,24 +134,18 @@ struct AudiencePanel: View {
     /// "Make your own" starts from what is on.
     private var copyOfNow: RoomLayoutAsk { .copyOfNow(layout, shown: audience.lit) }
 
-    /// Always in reach: the foot every screen has, then Blank and Turn it off.
-    private func foot(_ cards: [RoomAudienceLayouts.Card]) -> some View {
-        VStack(spacing: RoomsSpace.x2) {
-            RoomLayoutFoot(tiles: cards.map(tile), make: { ask(copyOfNow) },
-                           reset: actions.layoutReset(model.room.setup))
-            if audience.isOn {
-                HStack(spacing: RoomsSpace.x2) {
-                    if !audience.offered.isEmpty {
-                        // Nothing up: Blank is what brings it back.
-                        if audience.lit.isEmpty && audience.waiting.isEmpty && isBlankable {
-                            MainButton("Blank", fillsWidth: true, action: actions.audience.blank)
-                        } else {
-                            QuietButton("Blank", fillsWidth: true, action: actions.audience.blank)
-                        }
-                    }
-                    QuietButton("Turn it off", fillsWidth: true, action: actions.audience.turnOff)
+    /// Always in reach.
+    private var foot: some View {
+        HStack(spacing: RoomsSpace.x2) {
+            if !audience.offered.isEmpty {
+                // Nothing up: Blank is what brings it back.
+                if audience.lit.isEmpty && audience.waiting.isEmpty && isBlankable {
+                    MainButton("Blank", fillsWidth: true, action: actions.audience.blank)
+                } else {
+                    QuietButton("Blank", fillsWidth: true, action: actions.audience.blank)
                 }
             }
+            QuietButton("Turn it off", fillsWidth: true, action: actions.audience.turnOff)
         }
         .padding(.top, RoomsSpace.x3)
     }
@@ -176,10 +176,19 @@ struct AudiencePanel: View {
         .padding(.top, RoomsSpace.x1)
     }
 
-    private var why: some View {
-        RoomLayoutWhy(title: RoomAudienceLayouts.titled(layout, own: own),
-                      sentence: RoomAudienceLayouts.sentence(layout, lit: audience.lit, own: own,
-                                                             separate: model.separate != nil))
+    /// A layout with nothing of its own to show yet says so: what is next first, else what is on.
+    @ViewBuilder private var why: some View {
+        if let ready = next.ready, let line = waiting(ready.layout) {
+            RoomLayoutWhy(title: next.title, sentence: line)
+        } else {
+            RoomLayoutWhy(title: RoomAudienceLayouts.titled(layout, own: own),
+                          sentence: waiting(layout) ?? RoomAudienceLayouts.sentence(layout, lit: audience.lit, own: own,
+                                                                                    separate: model.separate != nil))
+        }
+    }
+
+    private func waiting(_ layout: RoomAudienceLayout) -> String? {
+        audience.isOn ? RoomAudienceLayouts.waiting(layout, facts: held ?? audience.facts, own: own) : nil
     }
 
     // MARK: Under the tiles
@@ -221,12 +230,8 @@ struct AudiencePanel: View {
     /// Day 28: emoji rising over the screen. Off until asked for.
     @ViewBuilder private var reactions: some View {
         if let on = model.audienceReactions {
-            HStack(spacing: RoomsSpace.x2) {
-                SwitchRow(title: RoomSetupRules.reactions, isOn: on) { actions.setAudienceReactions(!on) }
-                if on { QuietButton("Choose which", size: .small, action: actions.openReactions).fixedSize() }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 44)
+            RoomReactionsRow(isOn: on, shown: model.shownReactions,
+                             toggle: { actions.setAudienceReactions(!on) }, open: actions.openReactions)
         }
     }
 

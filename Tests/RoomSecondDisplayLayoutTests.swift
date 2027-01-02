@@ -163,30 +163,6 @@ final class RoomSecondDisplayLayoutTests: XCTestCase {
 
     // MARK: The layouts offered
 
-    func testOnlyLayoutsThatWouldChangeThePictureAreOffered() {
-        typealias R = RoomRecordingViewRules
-        let table: [(others: Int, screen: Bool, chosen: RoomRecordingMode?, cards: [String], choice: Bool)] = [
-            // Alone, the switch is still there: the room keeps the choice.
-            (0, false, nil, [], true),
-            (0, true, nil, ["Auto", "Screen only", "Just me"], true),
-            (1, false, nil, ["Auto", "Active speaker", "Just me"], true),
-            (1, true, nil, ["Auto", "Active speaker", "Screen + speaker", "Side by side", "Screen only", "Just me"], true),
-            (2, false, nil, ["Auto", "Active speaker", "Side by side", "Gallery", "Just me"], true),
-            (2, true, nil, ["Auto", "Active speaker", "Screen + speaker", "Side by side", "Gallery", "Screen only",
-                            "Just me"], true),
-            (0, false, .auto, ["Auto"], true),
-            (0, false, .everyone, ["Gallery"], true),
-            (0, false, .justMe, ["Just me"], true),
-            (1, false, .sideBySide, ["Auto", "Active speaker", "Side by side", "Just me"], true),
-        ]
-        for row in table {
-            let offer = R.offer(.init(others: row.others, screen: row.screen), chosen: row.chosen)
-            let what = "\(row.others) \(row.screen) \(String(describing: row.chosen))"
-            XCTAssertEqual(offer.cards.map(\.title), row.cards, what)
-            XCTAssertEqual(offer.choice, row.choice, what)
-        }
-    }
-
     // MARK: People
 
     func testTilesKeepTheirShapeAndTheLastRowIsCentred() {

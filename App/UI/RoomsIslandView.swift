@@ -216,6 +216,11 @@ struct RoomsIslandView: View {
             view.frame(width: 52, height: 30)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityHidden(true)
+        } else if let number = words.number {
+            // The same mark as on the display.
+            RoomsDisplayMark(number: number, side: 28)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(words.markSpoken ?? "")
         } else {
             Image(systemName: words.symbol)
                 .font(.system(size: 13, weight: .semibold))

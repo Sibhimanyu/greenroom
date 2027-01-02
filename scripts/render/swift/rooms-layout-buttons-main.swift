@@ -44,9 +44,11 @@ MainActor.assumeIsolated {
     model.room.setup?.separateRecording = true
     model.room.setup?.recordingLayout = .screenAndSpeaker
 
-    let recording = RoomRecordingViewRules.offer(.init(others: people.count, screen: true), chosen: .screenAndSpeaker,
+    let recording = RoomRecordingViewRules.offer(chosen: .screenAndSpeaker,
                                                  own: mine, people: people.count)
-    let ids = (recording.cards + recording.own).map(\.id) + ["One person", "Pick a person"]
+    let ids = (recording.cards + recording.own).map(\.id) + ["One person", "Pick a person", RoomOwnRules.make]
+    model.recordingReactions = true
+    model.audienceReactions = true
     var next = model
     next.separate?.next.recording = true
     next.separate?.next.ready = .everyone
@@ -56,6 +58,18 @@ MainActor.assumeIsolated {
     @MainActor func panel(_ model: RoomModel, floating: Bool = false, people: Bool = false) -> some View {
         RoomRecordingPanel(model: model, actions: store.actions, floating: floating, opensPeople: people) { stage() }
     }
+    // Alone in the room, nothing shared, your own view recorded.
+    var alone = store.current!
+    alone.separate = nil
+    alone.layoutPanel = RoomRecordingView()
+    alone.iAmSharing = false
+    alone.people = alone.people.filter(\.isYou)
+    alone.recordingReactions = true
+    draw("recording-alone", panel(alone).roomsPanel(), size: CGSize(width: RoomsLayout.panelMax, height: 900))
+    var waiting = alone
+    waiting.layoutPanel = nil
+    waiting.separate = RoomRecordingView(mode: .screenAndMe, sentence: RoomAuto.waitsForScreen)
+    draw("recording-alone-waiting", panel(waiting).roomsPanel(), size: CGSize(width: RoomsLayout.panelMax, height: 900))
     draw("recording-docked", panel(model).roomsPanel(), size: CGSize(width: RoomsLayout.panelMax, height: 900), ids: ids)
     draw("recording-next", panel(next).roomsPanel(), size: CGSize(width: RoomsLayout.panelMax, height: 900), ids: ids)
     draw("recording-window", panel(model, floating: true).background(Brand.quiet).environment(\.roomsOnCard, true),
@@ -82,7 +96,7 @@ MainActor.assumeIsolated {
     facts.sharing = true
     audience.facts = facts
     audienceModel.audience = audience
-    let cards = RoomAudienceLayouts.cards(facts, chosen: audience.show.layout, own: mine)
+    let cards = RoomAudienceLayouts.cards(chosen: audience.show.layout, own: mine)
     draw("audience", AudiencePanel(model: audienceModel, actions: store.actions),
          size: CGSize(width: RoomsLayout.panelMax, height: 900), ids: cards.map(\.id))
     draw("displays", DisplaysPanel(model: audienceModel, actions: store.actions, opened: .audience),

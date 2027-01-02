@@ -38,6 +38,8 @@ enum RoomsMenuMeasure {
                     let answers = row.lazy ? [row.answer ?? ""] : choices.rows().map(\.title) + [row.answer ?? ""]
                     line += 36 + (answers.map { text($0, weight: 450) }.max() ?? 0)
                     take(choices.rows(), question: row.title)
+                } else if let answer = row.answer {
+                    line += 36 + text(answer, weight: 450)
                 }
                 longest = max(longest, line)
             }
@@ -255,7 +257,8 @@ struct RoomsMenuCard: View {
                 }
                 if let icon = item.icon { RoomsIcon(icon) }
                 if let leading = item.leading { leading }
-                if item.choices != nil {
+                // An answer with no choices behind it leads to a page: drawn the same.
+                if item.choices != nil || item.answer != nil {
                     RoomsPickLine(question: item.title, answer: item.answer ?? "", accessory: item.accessory)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {

@@ -83,7 +83,10 @@ struct RoomScreens: Equatable {
     private var dismissed: Set<String> = []
     private var mirrorDismissed = false
     var gone: [String: Away] = [:]
-    /// The displays of the asking there is now, for "Display 1 of 2".
+    /// Each display's number, by id: given as it first appears (several at once, left to right) and kept until the
+    /// room closes, through unplugging. The one number a display is called by.
+    private(set) var numberOf: [String: Int] = [:]
+    /// The displays of the asking there is now, in the order they are asked.
     private var round: [String] = []
     /// The audience display that was first: the Projector stays there while others copy it.
     private var primary: String?
@@ -146,7 +149,7 @@ struct RoomScreens: Equatable {
         if case .audience = last, on != nil { last = .audience(layout: layout) }
         let at = round.firstIndex(of: id).map { $0 + 1 }
         return DisplayAsk(id: id, name: label(id), last: last, at: round.count > 1 ? at : nil,
-                          of: round.count > 1 ? round.count : nil, role: role, round: turns)
+                          of: round.count > 1 ? round.count : nil, role: role, round: turns, number: numberOf[id])
     }
 
     /// The displays here, as they are, then the ones remembered.
@@ -204,7 +207,10 @@ struct RoomScreens: Equatable {
         let same = twins(of: id)
         guard let at = same.firstIndex(where: { $0.id == id }) else { return name }
         if same.count == 2 { return "\(name), the \(at == 0 ? "left" : "right") one" }
-        return "\(name), number \(at + 1)"
+        // Said by place, never as a number: the display's own number is the only one.
+        let place = at + 1
+        let ending = (11...13).contains(place % 100) ? "th" : [1: "st", 2: "nd", 3: "rd"][place % 10] ?? "th"
+        return "\(name), \(place)\(ending) from the left"
     }
 
     /// Nil unless several share the name: then 1, 2, left to right.
@@ -216,21 +222,19 @@ struct RoomScreens: Equatable {
     private var turns: [DisplayTurn] {
         guard round.count > 1 else { return [] }
         let known = Dictionary(uniqueKeysWithValues: known.filter(\.isHere).map { ($0.id, $0) })
-        return round.enumerated().map { at, id in
+        return round.map { id in
             let show = shown[id]
-            return DisplayTurn(id: id, number: at + 1, name: label(id), show: show,
+            return DisplayTurn(id: id, number: numberOf[id] ?? 0, name: label(id), show: show,
                                role: show == nil ? nil : known[id]?.given, putOff: show == nil && skipped.contains(id))
         }
     }
 
-    /// The numbers to show on the screens: on each still to be answered while several are asked about, so the card\u{2019}s
-    /// "display 2" can be found in the room; and on those alike while one of them is.
+    /// The numbers on the screens while one is asked about: on it and on each still waiting, and on those sharing
+    /// its name. Never over one that shows something.
     var numbers: [String: Int] {
         guard let question else { return [:] }
-        if round.count > 1 {
-            return Dictionary(uniqueKeysWithValues: round.enumerated().filter { shown[$1] == nil }.map { ($1, $0 + 1) })
-        }
-        return Dictionary(uniqueKeysWithValues: twins(of: question).enumerated().map { ($1.id, $0 + 1) })
+        let ids = waiting.filter { !dismissed.contains($0) } + twins(of: question).map(\.id).filter { shown[$0] == nil }
+        return Dictionary(ids.compactMap { id in numberOf[id].map { (id, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 
     /// Displays still spoken for, with those only just gone: the room\u{2019}s window put back on one does not take it.
@@ -423,7 +427,9 @@ struct RoomScreens: Equatable {
             skipped.remove(id)
             dismissed.remove(id)
         }
-        screens = old.compactMap { id in extras.first { $0.id == id } } + extras.filter { !old.contains($0.id) }
+        let came = extras.filter { !old.contains($0.id) }.sorted { $0.x < $1.x }
+        screens = old.compactMap { id in extras.first { $0.id == id } } + came
+        for seen in came where numberOf[seen.id] == nil { numberOf[seen.id] = numberOf.count + 1 }
         let back = now.filter { !old.contains($0) && gone[$0] != nil }
         for id in now where !old.contains(id) { log.append("\(label(id)) \(back.contains(id) ? "came back" : "appeared")") }
         for seen in extras where back.contains(seen.id) {

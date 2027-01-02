@@ -23,7 +23,6 @@ final class RoomShownTests: XCTestCase {
         XCTAssertEqual(mine(m), [.recordSeparately], "there alone too")
         m.noRecordings = false
         XCTAssertEqual(mine(m), [.recordSeparately, .recordings])
-        XCTAssertFalse(m.hasLayoutChoice, "Record's arrow keeps its own rule")
     }
 
     func testQuestionsPill() {
@@ -124,6 +123,5 @@ final class RoomShownTests: XCTestCase {
         var m = room()
         m.lingering = [.somebody]
         XCTAssertTrue(m.hasSomebodyElse)
-        XCTAssertTrue(m.hasLayoutChoice)
     }
 }

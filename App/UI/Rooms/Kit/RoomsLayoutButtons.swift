@@ -59,10 +59,11 @@ private struct RoomsLayoutButton: View {
     @State private var hovering = false
     @Environment(\.roomsOnCard) private var onCard
 
-    /// The pencil: under the pointer, and on the chosen one of the room's own. It does what the right click's does.
+    /// The pencil: on the chosen one that can be edited, and under the pointer on the room's own. It does what the
+    /// right click's does.
     private var edit: (() -> Void)? {
-        guard tile.own, hovering || tile.chosen else { return nil }
-        return tile.context?().first { RoomLayoutFootPress.edits($0.title) }?.action
+        guard tile.chosen || tile.own && hovering else { return nil }
+        return tile.context?().first { RoomLayoutEditRow.edits($0.title) }?.action
     }
 
     var body: some View {
@@ -91,7 +92,8 @@ private struct RoomsLayoutButton: View {
     }
 
     private func face(pencil: Bool, shape: RoundedRectangle) -> some View {
-        let fill = tile.chosen ? Brand.act : hovering ? Brand.quietDeep : onCard ? Brand.surface : Brand.quiet
+        let fill = tile.chosen ? Brand.act : hovering ? Brand.quietDeep : tile.make ? Color.clear
+            : onCard ? Brand.surface : Brand.quiet
         return HStack(spacing: 0) {
             tile.drawing
                 .environment(\.roomsSmallDrawing, true)
@@ -99,17 +101,22 @@ private struct RoomsLayoutButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .padding(.leading, RoomLayoutButtonRules.lead)
                 .padding(.trailing, RoomLayoutButtonRules.gap)
+            // Beside the pencil a long name is a little smaller, never moved: a press moves nothing.
             Text(tile.title).font(.rooms(.small, .semibold)).lineLimit(1).truncationMode(.tail)
+                .minimumScaleFactor(pencil ? 0.75 : 1)
             Spacer(minLength: 0)
             if tile.follows { sign("link") }
             if tile.opens != nil { sign(RoomsSymbol.chevronRight) }
         }
-        .padding(.trailing, pencil ? 26 : RoomLayoutButtonRules.tail)
+        .padding(.trailing, pencil ? 22 : RoomLayoutButtonRules.tail)
         .frame(maxWidth: .infinity)
         .frame(height: RoomLayoutButtonRules.height)
         .foregroundStyle(tile.chosen ? Brand.onAct : Brand.ink)
         .background(fill, in: shape)
         .overlay { if tile.next { shape.strokeBorder(Brand.honey, lineWidth: 3) } }
+        .overlay {
+            if tile.make { shape.strokeBorder(Brand.muted.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+        }
         .contentShape(shape)
     }
 

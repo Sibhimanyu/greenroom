@@ -29,7 +29,8 @@ struct RoomProjectorWindow: Equatable {
     /// Other audience displays, showing the Projector\u{2019}s picture. The last two as for the Projector.
     func showCopies(on ids: [String], revision: Int, groundAtOnce: Set<String>)
     func showPeople(_ displays: [RoomMineDisplay])
-    func showNumbers(_ numbers: [String: Int], asked: String?)
+    /// `names`: what is written under each number.
+    func showNumbers(_ numbers: [String: Int], names: [String: String], asked: String?)
     func keepRoomInSight()
     /// A question came up that may not be seen.
     func callAttention()
@@ -113,7 +114,7 @@ struct RoomProjectorWindow: Equatable {
         settling?()
         settling = nil
         send(.close)
-        desk.showNumbers([:], asked: nil)
+        desk.showNumbers([:], names: [:], asked: nil)
         desk.showPeople([])
         desk.showCopies(on: [], revision: pictureRevision, groundAtOnce: [])
         desk.closeProjector()
@@ -252,11 +253,13 @@ struct RoomProjectorWindow: Equatable {
             applied = RoomScreenPlan()
             desk.showPeople([])
             desk.showCopies(on: [], revision: pictureRevision, groundAtOnce: [])
-            return desk.showNumbers([:], asked: nil)
+            return desk.showNumbers([:], names: [:], asked: nil)
         }
         // First: it may put the room\u{2019}s window in front, which the plan says.
         desk.keepRoomInSight()
-        desk.showNumbers(rules.numbers, asked: rules.question)
+        let numbers = rules.numbers
+        desk.showNumbers(numbers, names: Dictionary(uniqueKeysWithValues: numbers.keys.map { ($0, rules.label($0)) }),
+                         asked: rules.question)
         let was = applied
         let plan = RoomScreenPlan.make(rules, heldByLaptop: heldByLaptop, desk: desk.read(), revision: pictureRevision)
         applied = plan
@@ -409,7 +412,10 @@ struct RoomProjectorWindow: Equatable {
         audience.isCardOpen = isCardOpen
         audience.saysMirrored = rules.saysMirrored
         audience.asked = isCardOpen
-        audience.displays = rules.screens.map { RoomAudienceDisplay(id: $0.id, name: rules.label($0.id), short: rules.shortLabel($0.id)) }
+        audience.displays = rules.screens.map {
+            RoomAudienceDisplay(id: $0.id, name: rules.label($0.id), short: rules.shortLabel($0.id),
+                                number: rules.numberOf[$0.id])
+        }
         audience.displayID = rules.on ?? audience.displays.first?.id ?? ""
         audience.ask = rules.ask
         audience.known = rules.known

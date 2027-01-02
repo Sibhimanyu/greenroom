@@ -252,23 +252,23 @@ import SwiftUI
         }
     }
 
-    func showNumbers(_ numbers: [String: Int], asked: String?) {
-        for (id, window) in numberWindows where numbers[id] == nil {
+    func showNumbers(_ numbers: [String: Int], names: [String: String], asked: String?) {
+        for (id, window) in numberWindows where numbers[id] == nil || DisplayResolver.screen(forUUID: id) == nil {
             window.orderOut(nil)
             numberWindows[id] = nil
         }
         for (id, number) in numbers {
             guard let screen = DisplayResolver.screen(forUUID: id) else { continue }
-            let side = ScreenNumber.side
-            let face = ScreenNumber(number: number, asked: id == asked)
-            let origin = NSPoint(x: screen.frame.midX - side / 2, y: screen.frame.midY - side / 2)
+            let size = NSSize(width: ScreenNumber.width(on: screen.frame.width), height: ScreenNumber.height)
+            let face = ScreenNumber(number: number, name: names[id] ?? "", width: size.width, asked: id == asked)
+            let frame = NSRect(origin: NSPoint(x: screen.frame.midX - size.width / 2,
+                                               y: screen.frame.midY - size.height / 2), size: size)
             if let window = numberWindows[id] {
-                if window.frame.origin != origin { window.setFrameOrigin(origin) }
+                if window.frame != frame { window.setFrame(frame, display: true) }
                 (window.contentView as? NSHostingView<ScreenNumber>)?.rootView = face
                 continue
             }
-            let window = RoomsWindows.window(.screenNumber, contentRect: NSRect(origin: origin, size: NSSize(width: side, height: side)),
-                                             styleMask: .borderless)
+            let window = RoomsWindows.window(.screenNumber, contentRect: frame, styleMask: .borderless)
             window.identifier = NSUserInterfaceItemIdentifier("rooms.screenNumber")
             window.isOpaque = false
             window.backgroundColor = .clear

@@ -111,6 +111,7 @@ enum RoomPartsRules {
         case [.talking]: return "activeSpeaker"
         case [.everyone]: return "everyone"
         case [.screen, .talking]: return "screenAndSpeaker"
+        case [.screen, .me]: return "screenAndMe"
         default: return nil
         }
     }

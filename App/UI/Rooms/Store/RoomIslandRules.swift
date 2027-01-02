@@ -141,14 +141,13 @@ enum RoomIslandRules {
     /// The display just plugged in: "Show it" for one this room has met, else what it can be. The same words, rules
     /// and presses as the card it replaces (`DisplayAsk`).
     static func display(_ ask: DisplayAsk, picking: String?, setup: RoomSetup) -> IslandCard {
-        let detail = [ask.name, RoomDisplaysRules.count(ask)].compactMap { $0 }.joined(separator: " \u{00B7} ")
         let has: RoomScreenRole? = ask.last.map { last in
             if case .mine = last { return .mine(ask.role ?? "") }
             return .audience
         }
         if let has, picking != ask.id {
             return IslandCard(key: "display|\(ask.id)", title: RoomDisplaysRules.again(has, in: setup.myScreens),
-                              detail: detail, symbol: "display", tone: .attention,
+                              detail: ask.name, symbol: "display", number: ask.number, tone: .attention,
                               buttons: [.init(label: RoomDisplaysRules.showIt, press: .displayShow(ask.id, role: has.word)),
                                         .init(label: RoomDisplaysRules.somethingElse, press: .displayPick(ask.id)),
                                         .init(label: RoomIslandSaid.notNow, press: .displayNotNow(ask.id))])
@@ -157,8 +156,8 @@ enum RoomIslandRules {
             IslandCard.Button(label: $0.title, press: .displayShow(ask.id, role: $0.role.word), chosen: $0.chosen)
         }
         let later = IslandCard.Button(label: RoomIslandSaid.notNow, press: .displayLater(ask.id))
-        return IslandCard(key: "display|\(ask.id)|choose", title: RoomDisplaysRules.question(ask), detail: detail,
-                          symbol: "display", tone: .attention, buttons: fitted(options, then: later), grid: true)
+        return IslandCard(key: "display|\(ask.id)|choose", title: RoomDisplaysRules.question(ask), detail: ask.name,
+                          symbol: "display", number: ask.number, tone: .attention, buttons: fitted(options, then: later), grid: true)
     }
 
     /// The width the choices have, and what a pill takes of it: by the letters, on the generous side.

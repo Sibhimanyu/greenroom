@@ -31,6 +31,8 @@ struct RoomsIslandWords: Equatable {
     var title: String
     var detail: String?
     var symbol: String
+    /// A display's number, drawn instead of the symbol.
+    var number: Int? = nil
     var tone = IslandTone.plain
     /// The first is the main button.
     var choices: [Choice] = []
@@ -45,6 +47,9 @@ struct RoomsIslandWords: Equatable {
     var grid = false
     /// The round x; nil: the card has none.
     var close: Press? = nil
+
+    /// What VoiceOver says of the number.
+    var markSpoken: String? { number.map { RoomDisplaysRules.mark($0, name: detail) } }
 
     /// Nil: nothing to draw.
     static func from(_ content: IslandContent) -> RoomsIslandWords? {
@@ -78,7 +83,8 @@ struct RoomsIslandWords: Equatable {
                                     symbol: prompt.style == .hand ? "hand.raised.fill" : "questionmark.circle",
                                     tone: .attention, choices: choices)
         case .room(let card):
-            return RoomsIslandWords(title: card.title, detail: card.detail, symbol: card.symbol, tone: card.tone,
+            return RoomsIslandWords(title: card.title, detail: card.detail, symbol: card.symbol, number: card.number,
+                                    tone: card.tone,
                                     choices: card.buttons.map {
                                         Choice(label: $0.label, press: .room($0.press), destructive: $0.destructive,
                                                chosen: $0.chosen, busy: $0.busy, spoken: $0.spoken)

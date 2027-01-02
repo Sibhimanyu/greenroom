@@ -283,12 +283,11 @@ enum RoomBarMenus {
             list = [RoomBarMenuEntry(title: countDown, deviceID: "countdown", segments: segments)]
             if model.keepsClips { list.append(clipRow(model, actions, keys)) }
         }
-        if model.hasLayoutChoice {
-            list.append(RoomBarMenuEntry(title: RoomRecordingViewRules.menuRow, isChosen: model.separate != nil,
-                                         action: {
-                if model.isOut(.recording) { actions.closeWindow(.recording, in: model) } else { actions.openRecordingLayout() }
-            }))
-        }
+        // Always there, alone too: the layout is chosen before anybody joins. It opens the page, never closes it.
+        list.append(RoomBarMenuEntry(title: RoomRecordingViewRules.menuRow, action: {
+            if model.iAmSharing && !model.isOut(.recording) { actions.toggleRecordingPanel(in: model) }
+            else { actions.showRecordingLayout(in: model) }
+        }, answer: model.layoutLine))
         return list
     }
 

@@ -49,7 +49,7 @@ final class RoomWebCatalogueTests: XCTestCase {
     /// Room settings\u{2019} audience tiles, "Same as the room" first.
     private var audienceChoices: [RoomJSON] {
         // A picture is named, so its card is listed: the web offers it only to a room that keeps it (`ifKept`).
-        let cards = RoomAudienceLayouts.cards(nil, chosen: .room, own: [], picture: "")
+        let cards = RoomAudienceLayouts.cards(chosen: .room, own: [], picture: "")
         return cards.map { card in
                 var extra: O = ["parts": parts(card.tiles)]
                 if card.layout == .recording { extra["only"] = only(.separateRecording) }
@@ -61,7 +61,7 @@ final class RoomWebCatalogueTests: XCTestCase {
     }
 
     private var recordingChoices: [RoomJSON] {
-        var cards = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
+        var cards = RoomRecordingViewRules.readyCards()
         cards.append(.init(mode: .audience, title: RoomAudienceLayouts.sameAsAudience,
                            tiles: RoomAudienceLayouts.tiles(for: .room, own: [])))
         return RoomRecordingViewRules.inOrder(cards, own: []).map { card in

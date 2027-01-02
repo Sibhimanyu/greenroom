@@ -14,6 +14,13 @@ struct RoomShownReactions: Codable, Equatable, Hashable {
 
     static let standard = RoomShownReactions(list: ["👏", "👍", "❤️", "😂", "🎉"])
     static let most = 24
+    static let chooseWords = "Choose the emoji"
+    /// The emoji that are shown, in one line under "Reactions".
+    var line: String {
+        if everything { return "Every emoji" }
+        if list.isEmpty { return "None" }
+        return list.prefix(8).joined(separator: " ") + (list.count > 8 ? " \u{2026}" : "")
+    }
     /// What "+" offers: the questions page\u{2019}s own picker.
     static let picker = ["😀", "😂", "🤣", "😍", "🤩", "😎", "🥳", "🤯", "😮", "😬", "😅", "😢", "😭", "😡", "😴", "🤔", "🥹", "🤞",
                          "👍", "👎", "👏", "🙌", "🙏", "💪", "👌", "🤝", "👀", "🔥", "❤️", "💔", "💯", "✨", "🎉", "💡", "✅", "❌", "❓", "❗", "🚀", "⭐"]

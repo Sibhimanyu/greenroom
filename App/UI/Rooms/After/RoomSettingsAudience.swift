@@ -41,6 +41,8 @@ struct RoomAudienceLayoutChoices: View {
     var resets = true
     /// The open room\u{2019}s Displays: what is got ready while the screen is up.
     var next = RoomAudienceNextShown()
+    /// The open room\u{2019}s: what is there now, for the waiting line.
+    var facts: RoomAudienceFacts? = nil
     var pageShape: CGFloat = 16.0 / 9
     @State private var renaming: String?
 
@@ -51,14 +53,29 @@ struct RoomAudienceLayoutChoices: View {
     private var staged: Bool { openRoom && next.live }
 
     var body: some View {
-        if staged {
-            RoomAudienceTop(next: next, pageShape: pageShape, returnTakes: renaming == nil,
-                            take: actions.audience.takeNext) { AudiencePanel.livePreview?() }
-            RoomAudienceSection(next: next, goBack: actions.audience.goBack)
+        VStack(alignment: .leading, spacing: RoomsSpace.x2) {
+            let reset = resets ? actions.layoutReset(setup, kept: !openRoom) : nil
+            if staged {
+                RoomAudienceTop(next: next, pageShape: pageShape, returnTakes: renaming == nil,
+                                take: actions.audience.takeNext) { AudiencePanel.livePreview?() }
+                RoomAudienceSection(next: next, goBack: actions.audience.goBack, reset: reset)
+            } else {
+                RoomPanelSection(title: RoomRecordingViewRules.layoutsHeading, reset: reset)
+            }
+            RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename,
+                              make: { ask(copyOfChosen) })
+            if let line = waiting {
+                Text(line).font(.rooms(.small)).foregroundStyle(Brand.muted).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
-        RoomLayoutFoot(tiles: tiles, make: { ask(copyOfChosen) },
-                       reset: actions.layoutReset(setup, kept: !openRoom), resets: resets)
+    }
+
+    private var waiting: String? {
+        guard openRoom else { return nil }
+        if let ready = next.ready, let line = RoomAudienceLayouts.waiting(ready.layout, facts: facts, own: setup.ownLayouts) {
+            return "\(next.title): \(line)"
+        }
+        return RoomAudienceLayouts.waiting(chosen, facts: facts, own: setup.ownLayouts)
     }
 
     private func choose(_ layout: RoomAudienceLayout) {
@@ -70,7 +87,7 @@ struct RoomAudienceLayoutChoices: View {
     private var tiles: [RoomsTile] {
         let recording = setup.separateRecording ? setup.recordingLayout : nil
         let cards = RoomAudienceLayouts.cards(
-            nil, chosen: chosen, own: setup.ownLayouts,
+            chosen: chosen, own: setup.ownLayouts,
             never: RoomAudienceLayouts.never(separate: setup.separateRecording, questions: page.room.questionsOn),
             recording: RoomLayoutTiles.recordingDrawing(recording, own: setup.ownLayouts),
             picture: RoomPictureRules.forScreen(setup, page.pictures))

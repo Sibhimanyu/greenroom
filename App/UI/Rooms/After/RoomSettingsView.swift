@@ -266,11 +266,10 @@ struct RoomSettingsView: View {
             audienceLayouts
             shelf(.audience, chosen: RoomPictureRules.forScreen(setup, page.pictures))
             if let line = RoomSetupRules.foot(under: setup.audience.layout) { foot(line) }
-            white {
-                switchRow(RoomSetupRules.reactions, detail: RoomSetupRules.reactionsOnScreen, isOn: setup.audienceReactions) {
-                    actions.setup.audienceReactions(!setup.audienceReactions)
-                }
-            }
+            RoomReactionsRow(isOn: setup.audienceReactions, shown: setup.shownReactions,
+                             detail: RoomSetupRules.reactionsOnScreen,
+                             toggle: { actions.setup.audienceReactions(!setup.audienceReactions) },
+                             choose: actions.setup.shownReactions)
             swapRow
         }
     }
@@ -329,10 +328,9 @@ struct RoomSettingsView: View {
         }
         recordingDrawing
         if setup.separateRecording {
+            RoomPanelSection(title: RoomRecordingViewRules.layoutsHeading, reset: actions.layoutReset(setup, kept: true))
             RoomLayoutChoices(tiles: layoutTiles, own: setup.ownLayouts, renaming: $renamingLayout,
-                              save: actions.setup.own.rename)
-            RoomLayoutFoot(tiles: layoutTiles, make: { askLayout(.make(setup.recordingLayout)) },
-                           reset: actions.layoutReset(setup, kept: true))
+                              save: actions.setup.own.rename, make: { askLayout(.make(setup.recordingLayout)) })
             if includesMe {
                 white {
                     switchRow(RoomRecordingViewRules.includeMe, isOn: setup.alwaysIncludeMe, action: actions.setup.includeMe)
@@ -341,11 +339,10 @@ struct RoomSettingsView: View {
         } else if let reset = actions.layoutReset(setup, kept: true) {
             RoomsLinkButton(RoomLayoutReset.title, action: reset).frame(maxWidth: .infinity)
         }
-        white {
-            switchRow(RoomSetupRules.reactions, detail: RoomSetupRules.reactionsInRecording, isOn: setup.recordingReactions) {
-                actions.setup.recordingReactions(!setup.recordingReactions)
-            }
-        }
+        RoomReactionsRow(isOn: setup.recordingReactions, shown: setup.shownReactions,
+                         detail: RoomSetupRules.reactionsInRecording,
+                         toggle: { actions.setup.recordingReactions(!setup.recordingReactions) },
+                         choose: actions.setup.shownReactions)
         // Last and on its own: every recording counts down, with a layout of its own or not.
         heading("Count down")
         // On the sand panel the segments\u{2019} own fill would not show: a white card holds them.
@@ -378,7 +375,7 @@ struct RoomSettingsView: View {
 
     /// The Recording panel\u{2019}s drawings, with the room\u{2019}s own. No "One person": the people are the room\u{2019}s.
     private var layoutTiles: [RoomsTile] {
-        var ready = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
+        var ready = RoomRecordingViewRules.readyCards()
         if setup.uses?.audience == true || setup.recordingLayout == .audience {
             ready.append(.init(mode: .audience, title: RoomAudienceLayouts.sameAsAudience,
                                tiles: RoomAudienceLayouts.tiles(for: setup.audience.layout, own: setup.ownLayouts,

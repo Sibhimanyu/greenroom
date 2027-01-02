@@ -38,9 +38,7 @@ extension RoomSettingsView {
         if see.onePicture {
             heading(RoomPictureLayout.layoutHeading)
             RoomLayoutChoices(tiles: pictureTiles(see), own: see.made, renaming: $renamingLayout,
-                              save: actions.setup.own.rename)
-            RoomLayoutFoot(tiles: pictureTiles(see), make: { askPicture(.picture(see.chosen), see) },
-                           resets: false)
+                              save: actions.setup.own.rename, make: { askPicture(.picture(see.chosen), see) })
         }
     }
 

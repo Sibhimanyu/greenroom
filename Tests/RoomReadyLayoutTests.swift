@@ -101,6 +101,11 @@ final class RoomReadyLayoutTests: XCTestCase {
         compare(.justMe, screen: false)
     }
 
+    func testACopyOfScreenAndMeAndMeInTheCornerDrawsWhatWasOn() {
+        compare(.screenAndMe, screen: true)
+        compare(.meCorner, screen: true)
+    }
+
     func testALayoutSavedBeforeIsKeptAsItWas() throws {
         let json = #"{"id":"a","name":"Mine","parts":[{"id":"1","picture":null,"rect":{"h":0.5,"w":0.5,"x":0,"y":0},"role":"talking","shape":"rounded","whole":false},{"id":"2","rect":{"h":0.5,"w":0.5,"x":0.5,"y":0},"role":"everyone","shape":"rounded","whole":false}]}"#
         let kept = try JSONDecoder().decode(RoomOwnLayout.self, from: Data(json.utf8))
@@ -135,10 +140,10 @@ final class RoomReadyLayoutTests: XCTestCase {
     }
 
     func testAButtonIsDrawnFromThePlaces() {
-        let cards = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
+        let cards = RoomRecordingViewRules.readyCards()
         let tiles = Dictionary(uniqueKeysWithValues: cards.map { ($0.mode.kept, $0.tiles.count) })
         XCTAssertEqual(tiles, ["auto": 1, "activeSpeaker": 5, "screenAndSpeaker": 2, "sideBySide": 5, "everyone": 9,
-                               "screenOnly": 1, "justMe": 1])
+                               "screenOnly": 1, "justMe": 1, "screenAndMe": 2, "meCorner": 2])
         // A copy\u{2019}s button is its original\u{2019}s.
         for card in cards where card.mode != .auto {
             let copy = RoomOwnLayout(id: "c", name: "C", parts: RoomStageLook.startingParts(of: card.mode, screen: true, others: 9))

@@ -487,7 +487,7 @@ import XCTest
         XCTAssertEqual(did, ["separate false", "layout justMe"])
         var alone = room()
         alone.people = [alone.people[0]]
-        XCTAssertFalse(controls(alone).can.contains("layout"))
+        XCTAssertTrue(controls(alone).can.contains("layout"), "every ready-made one is listed, alone or not")
     }
 
     func testTheCloseWordsAreTheMacsAndTheTokenFollowsWhatIsLost() {

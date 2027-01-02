@@ -49,7 +49,7 @@ struct RoomRecordingPanel<Live: View>: View {
         return RoomAudienceLayouts.tiles(for: layout, own: own, picture: screenPicture)
     }
     private var offer: RoomRecordingViewRules.Offer {
-        RoomRecordingViewRules.offer(held ?? facts, chosen: separate ? view.mode : nil, own: own, people: view.people.count,
+        RoomRecordingViewRules.offer(chosen: separate ? view.mode : nil, own: own, people: view.people.count,
                                      audience: audienceDrawing)
     }
     /// Escape is somebody else\u{2019}s: the count down, the name being typed, or what this panel puts away first.
@@ -102,8 +102,9 @@ struct RoomRecordingPanel<Live: View>: View {
 
     private var layouts: some View {
         let offer = offer
+        let all = RoomLayoutChoices.all(tiles(offer), make: { ask(copyOfNow) })
         // While recording, the room kept under the picture in a wide window is the same with Next and without.
-        return RoomLayoutChooser(needs: RoomsLayoutButtons.needs(tiles(offer)), longer: true, reserve: next.recording ? 130 : 0) { width in
+        return RoomLayoutChooser(needs: RoomsLayoutButtons.needs(all), longer: true, reserve: next.recording ? 130 : 0) { width in
             VStack(alignment: .leading, spacing: RecordingFit.spacing) {
                 top(offer)
                 // Two lines, said or not: a switch changes the words and nothing under them may move.
@@ -116,15 +117,7 @@ struct RoomRecordingPanel<Live: View>: View {
         } under: {
             under(offer)
         } foot: {
-            VStack(spacing: RoomsSpace.x2) {
-                RoomLayoutFoot(tiles: tiles(offer), make: { ask(copyOfNow) },
-                               reset: actions.layoutReset(model.room.setup))
-                // Its place is kept while your view is recorded: a switch turns the layout on, and nothing may move.
-                QuietButton(RoomRecordingViewRules.backToSame, icon: "arrow.uturn.backward", size: .small,
-                            spoken: "Record my view instead") { actions.recordSeparately(false) }
-                    .modifier(RoomLayoutFootPlace(shown: separate))
-            }
-            .padding(.top, RoomsSpace.x3)
+            EmptyView()
         }
     }
 
@@ -134,42 +127,43 @@ struct RoomRecordingPanel<Live: View>: View {
                          returnTakes: renaming == nil && !example, take: actions.takeNextLayout, live: live)
     }
 
+    /// A layout with nothing of its own to show yet says so: what is next first, else what is on.
+    private func waiting(_ mode: RoomRecordingMode) -> String? {
+        RoomRecordingViewRules.waiting(mode, facts: held ?? facts, own: own, followed: view.followed)
+    }
+
     @ViewBuilder private var why: some View {
-        let waits = separate && view.waitsForScreen
-        // Alone, a layout\u{2019}s own words would name a difference nobody can see yet; "3 more when" says it where it can.
-        if separate, RoomRecordingViewRules.saysNoLayouts(alone: (held ?? facts).alone, waits: waits, chosen: view.mode) {
-            if next.more == 0 {
-                Text(RoomRecordingViewRules.noLayouts).font(.rooms(.small)).roomsQuietWords()
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } else if !separate || waits || !view.sentence.isEmpty {
+        if let ready = next.ready, let line = waiting(ready) {
+            RoomLayoutWhy(title: next.readyTitle, sentence: line)
+        } else if separate, let line = waiting(view.mode) {
+            RoomLayoutWhy(title: RoomRecordingViewRules.title(view.mode, people: view.people, own: own), sentence: line)
+        } else if !separate || !view.sentence.isEmpty {
             // A name with nothing to say about it is on the green tile already.
             RoomLayoutWhy(title: separate ? RoomRecordingViewRules.title(view.mode, people: view.people, own: own) : "",
-                          sentence: !separate ? RoomRecordingViewRules.sameSentence
-                              : waits ? RoomAuto.waitsForScreen : view.sentence)
+                          sentence: separate ? view.sentence : RoomRecordingViewRules.sameSentence)
         }
     }
 
-    /// The layouts and what is put on the recording.
+    /// The layouts, what is put on the recording, and the way back to your view.
     @ViewBuilder private func under(_ offer: RoomRecordingViewRules.Offer) -> some View {
-        if !tiles(offer).isEmpty {
-            VStack(alignment: .leading, spacing: RoomsSpace.x2) {
-                section("Layouts", next.recording ? "Press one to get it ready. Press twice to switch at once."
-                            : "Press one to start on it.")
-                RoomLayoutChoices(tiles: tiles(offer), own: own, renaming: $renaming,
-                                  save: actions.own.rename)
-            }
-        }
-        if let line = RoomRecordingNext.moreLine(next.more) {
-            Text(line).font(.rooms(.small)).roomsQuietWords().frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: RoomsSpace.x2) {
+            section(RoomRecordingViewRules.layoutsHeading,
+                    next.recording ? "Press one to get it ready. Press twice to switch at once." : "Press one to start on it.",
+                    reset: actions.layoutReset(model.room.setup))
+            RoomLayoutChoices(tiles: tiles(offer), own: own, renaming: $renaming, save: actions.own.rename,
+                              make: { ask(copyOfNow) })
         }
         onRecording
+        if separate {
+            QuietButton(RoomRecordingViewRules.backToSame, icon: "arrow.uturn.backward", size: .small,
+                        spoken: "Record my view instead") { actions.recordSeparately(false) }
+        }
     }
 
     /// The line over the choices: "Go back" at its end, and why Next was cleared in place of the hint.
-    private func section(_ title: String, _ hint: String) -> some View {
+    private func section(_ title: String, _ hint: String, reset: (() -> Void)? = nil) -> some View {
         RoomPanelSection(title: title, detail: next.recording ? next.gone ?? hint : hint,
-                         goBack: next.recording && next.canGoBack ? actions.goBackLayout : nil)
+                         goBack: next.recording && next.canGoBack ? actions.goBackLayout : nil, reset: reset)
     }
 
     /// The small drawing of what is got ready, for where there is no live picture of it.
@@ -217,16 +211,13 @@ struct RoomRecordingPanel<Live: View>: View {
                 RoomPanelSection(title: RoomRecordingNext.onRecording)
                 // Day 28: emoji rising over the recording, whichever picture it takes.
                 if let on = model.recordingReactions {
-                    HStack(spacing: RoomsSpace.x2) {
-                        switchRow(RoomSetupRules.reactions, on) { actions.setRecordingReactions(!on) }
-                        if on { QuietButton("Choose which", size: .small, action: actions.openReactions).fixedSize() }
-                    }
+                    RoomReactionsRow(isOn: on, shown: model.shownReactions,
+                                     toggle: { actions.setRecordingReactions(!on) }, open: actions.openReactions)
                 }
                 if includeMe {
                     switchRow(RoomRecordingViewRules.includeMe, view.alwaysIncludeMe, actions.toggleAlwaysIncludeMe)
                 }
             }
-            .padding(.top, RoomsSpace.x2)
         }
     }
 

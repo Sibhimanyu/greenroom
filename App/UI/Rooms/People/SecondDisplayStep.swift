@@ -2,7 +2,8 @@
 //  SecondDisplayStep.swift
 //  Greenroom Rooms
 //
-//  "What do you want on it?" on the second display, its card, and the big number put on displays that look alike.
+//  "What do you want on it?" on the second display, its card, and the number and name put on a display
+//  that is asked about or waits.
 //  The question of which screen a display is comes on the island (`RoomIslandRules.display`).
 //
 
@@ -50,16 +51,31 @@ struct SecondDisplayStep: View {
     }
 }
 
+/// On a display that is asked about or waits: its number, and its name under it, readable from across a room.
 struct ScreenNumber: View {
     static let side: CGFloat = 320
+    static let gap: CGFloat = 24
+    static let nameHeight: CGFloat = 112
+    static let height = side + gap + nameHeight
+    /// The widest the name's plate may be on a display this wide.
+    static func width(on display: CGFloat) -> CGFloat { max(side, (display * 0.8).rounded(.down)) }
+
     let number: Int
+    let name: String
+    let width: CGFloat
     /// The one the card asks about now.
     var asked = false
 
     var body: some View {
-        Text("\(number)")
-            .font(.system(size: 200, weight: .bold)).foregroundStyle(asked ? Brand.ink : .white)
-            .frame(width: Self.side, height: Self.side)
-            .background(asked ? Brand.honey : Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 48))
+        VStack(spacing: Self.gap) {
+            RoomsDisplayMark(number: number, side: Self.side, honey: asked)
+            Text(name)
+                .font(Font(RoomsFont.named(64, weight: 600) as CTFont)).foregroundStyle(Brand.onAct)
+                .lineLimit(1).minimumScaleFactor(0.4).truncationMode(.middle)
+                .padding(.horizontal, RoomsSpace.x5)
+                .frame(height: Self.nameHeight)
+                .background(Brand.island.opacity(0.85), in: RoundedRectangle(cornerRadius: RoomsCorner.roomSmall))
+        }
+        .frame(width: width, height: Self.height)
     }
 }

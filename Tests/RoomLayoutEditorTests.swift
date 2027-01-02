@@ -31,14 +31,6 @@ final class RoomLayoutEditorTests: XCTestCase {
         XCTAssertEqual(store.actions.editedLayout(), layout.id)
     }
 
-    func testTheLineAboutLayoutsIsNotSaidOfYourOwn() {
-        XCTAssertTrue(RoomRecordingViewRules.saysNoLayouts(alone: true, waits: false, chosen: .auto))
-        XCTAssertTrue(RoomRecordingViewRules.saysNoLayouts(alone: true, waits: false, chosen: nil))
-        XCTAssertFalse(RoomRecordingViewRules.saysNoLayouts(alone: true, waits: false, chosen: .own("mine")))
-        XCTAssertFalse(RoomRecordingViewRules.saysNoLayouts(alone: false, waits: false, chosen: .auto))
-        XCTAssertFalse(RoomRecordingViewRules.saysNoLayouts(alone: true, waits: true, chosen: .auto))
-    }
-
     @MainActor func testTheEditorsKeysPassOnUnderAQuestion() {
         let layout = RoomOwnLayout(name: "My talk", parts: [part("screen", .screen, 0, 0, 1, 1)])
         let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .recording,
@@ -337,19 +329,14 @@ final class RoomLayoutEditorTests: XCTestCase {
 
     func testTheTilesOffered() {
         let own = [RoomOwnLayout(id: "k", name: "Auto", parts: [part("me", .me, 0.1, 0.1, 0.5, 0.5)])]
-        let alone = RoomRecordingViewRules.offer(.init(others: 0, screen: false), chosen: nil, own: own)
-        XCTAssertEqual(alone.cards.count, 0)
-        XCTAssertFalse(alone.person)
-        XCTAssertEqual(alone.own.map(\.title), ["Auto"])
-        let full = RoomRecordingViewRules.offer(.init(others: 2, screen: true), chosen: .auto, own: own, people: 2)
-        XCTAssertEqual(full.cards.map(\.title),
-                       ["Auto", "Active speaker", "Screen + speaker", "Side by side", "Gallery", "Screen only", "Just me"])
-        XCTAssertTrue(full.person)
-        XCTAssertEqual(full.cells, 9)
-        XCTAssertEqual(Set((full.cards + full.own).map(\.id)).count, 8)
-        // A pick whose thing has gone keeps its tile, so it can be left.
-        let gone = RoomRecordingViewRules.offer(.init(others: 0, screen: false), chosen: .screenOnly)
-        XCTAssertEqual(gone.cards.map(\.mode), [.screenOnly])
+        let offer = RoomRecordingViewRules.offer(chosen: .auto, own: own, people: 2)
+        XCTAssertEqual(offer.cards.map(\.title), ["Auto", "Just me", "Active speaker", "Side by side", "Gallery",
+                                                  "Screen only", "Screen + speaker", "Screen + me", "Me in the corner"])
+        XCTAssertEqual(offer.own.map(\.title), ["Auto"])
+        XCTAssertTrue(offer.person)
+        XCTAssertEqual(offer.cells, 11)
+        XCTAssertEqual(Set((offer.cards + offer.own).map(\.id)).count, 10)
+        XCTAssertFalse(RoomRecordingViewRules.offer(chosen: nil).person)
     }
 
     func testAlwaysIncludeMeIsThereWhileItCanDoSomething() {

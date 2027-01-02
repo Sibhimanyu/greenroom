@@ -45,7 +45,7 @@ import XCTest
     /// What the Mac\u{2019}s panel draws, as ids.
     private func panel(_ m: RoomModel) -> [String] {
         let own = m.room.setup?.ownLayouts ?? []
-        let offer = RoomRecordingViewRules.offer(.of(m), chosen: m.separate?.mode, own: own,
+        let offer = RoomRecordingViewRules.offer(chosen: m.separate?.mode, own: own,
                                                  people: m.recordingLayoutPanel?.people.count ?? 0)
         return RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).map { RoomWebControls.layoutID($0.mode) }
     }

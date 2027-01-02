@@ -32,8 +32,6 @@ struct RoomRecordingNextShown: Equatable {
     var canGoBack = false
     /// Why Next was cleared.
     var gone: String?
-    /// How many layouts appear when someone else joins.
-    var more = 0
     /// By name.
     var people: [Person] = []
 }
@@ -179,10 +177,10 @@ extension RoomRecordingMode: RoomNextChoice {
     func why(_ title: String) -> String {
         switch self {
         case .person: return "\(title) left"
-        case .screenOnly, .screenAndSpeaker: return "The screen share ended"
         case .own: return "That layout was deleted"
         case .audience: return "There is no audience screen now"
-        default: return "Too few people for \(title) now"
+        // A ready-made one waits, and is never dropped.
+        default: return "\(title) can\u{2019}t be shown now"
         }
     }
 }
@@ -203,28 +201,16 @@ extension RoomNext where Choice == RoomRecordingMode {
     /// A search field only with more people than this.
     static var searchOver: Int { 6 }
 
-    static func moreLine(_ count: Int) -> String? {
-        count > 0 ? "\(count) more when someone else joins" : nil
-    }
-
     // MARK: What can be shown
 
-    /// The ready-made layouts and "Same as audience screen" go by the panel\u{2019}s own offer.
-    static func can(_ mode: RoomRecordingMode, facts: RoomRecordingViewRules.Facts, own: [RoomOwnLayout],
-                    people: [UInt32], audience: Bool) -> Bool {
+    /// A missing screen or person is no reason to drop a ready-made one: it waits, as it does before a recording.
+    static func can(_ mode: RoomRecordingMode, own: [RoomOwnLayout], people: [UInt32], audience: Bool) -> Bool {
         switch mode {
         case .own(let id): return own.contains { $0.id == id }
         case .person(let id): return people.contains(id)
         case .audience: return audience
-        default: return RoomRecordingViewRules.offer(facts, chosen: nil, own: own).cards.contains { $0.mode == mode }
+        default: return true
         }
-    }
-
-    static func more(_ facts: RoomRecordingViewRules.Facts, chosen: RoomRecordingMode?, own: [RoomOwnLayout]) -> Int {
-        var joined = facts
-        joined.others += 1
-        let now = RoomRecordingViewRules.offer(facts, chosen: chosen, own: own).cards.map(\.mode)
-        return RoomRecordingViewRules.offer(joined, chosen: chosen, own: own).cards.filter { !now.contains($0.mode) }.count
     }
 
     // MARK: Pick a person

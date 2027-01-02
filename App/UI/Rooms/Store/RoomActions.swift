@@ -16,6 +16,8 @@ struct RoomPictureActions {
     var drop: (URL, RoomPicturePlace, _ noScreen: Bool, _ said: @escaping (String?) -> Void) -> Void = { _, _, _, _ in }
     var pick: (String, RoomPicturePlace, _ noScreen: Bool) -> Void = { _, _, _ in }
     var remove: (String) -> Void = { _ in }
+    /// The layout editor\u{2019}s: into the room, on no screen. Nil file: the Mac's chooser; nothing is said on Cancel.
+    var bring: (_ room: UUID, _ file: URL?, _ done: @escaping (RoomPictureBrought) -> Void) -> Void = { _, _, _ in }
 }
 
 /// The Faces window (day 26).
@@ -190,6 +192,8 @@ struct RoomActions {
 
     // MARK: The picture and the strip
     var dismissProblem: () -> Void = {}
+    /// The toolbar\u{2019}s mark: the closed warnings are asked again.
+    var showClosedWarning: () -> Void = {}
     var fixProblem: () -> Void = {}
     var openCameraSettings: () -> Void = {}
     /// The camera card's second button.

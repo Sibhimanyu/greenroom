@@ -279,6 +279,8 @@ Backgrounds (day 27): `App/Stage/CameraBackgroundChoice.swift`. The everyday app
 
 Files: `Store/RoomPictureStore.swift` is the only owner (`add` = `prepare`, any thread, then `keep`; `Live/RoomPicturePresses.swift` prepares a photo over 8 megapixels off the main thread): `<app data>/RoomPictures/<room id>/<picture id>.jpg|png`, the folder is the room's list, kept in memory there and read again after a change or as a room opens (rooms.json holds only choices: `RoomSetup.screenPicture`, and `RoomBackground.picture` = `roompic-<id>`). Rules and words `Store/RoomPictureRules.swift`; presses `Live/RoomPicturePresses.swift` (part of `RoomSetupPresses`); thumbnails `Kit/RoomPictureShelf.swift`; chooser and the camera's lookup `CoordinatorController+RoomPictures.swift` (`CameraBackgroundLibrary.roomPicture`, nil for everyday). Fallbacks and the copy of "Your picture": `RoomVisit.settlePictures`. The audience part is `RoomAudiencePart.picture`, drawn once into the page (`AudienceScreenContent.picture`); a share takes its place while there is one. A removed picture is moved to `RoomPictures/removed/`, never deleted: not offered again, still found by its key so recordings rebuild with it. Deleted rooms keep theirs for their 30 days; `RoomLibrary.init` then moves them there, and, only when rooms.json itself was read whole, any folder no room names. The tile's press names the picture it put up (`RoomPictureRules.remember`). Room settings' small drawing of a screen: `After/RoomScreenDrawing.swift`. Tests `Tests/RoomPictureTests.swift`.
 
+**A picture part is one certain picture (2 Jan; `plans/rooms/reports/j2-P.md`).** No set with a picture is listed while the room has none (`RoomAudienceLayouts.cards(picture:)`); `RoomPictureShelf` under the tiles is always there to add the first. A drawing's tile carries the picture's key (`RoomRecordingViewRules.Tile.picture`), drawn by `RoomsPartPicture` from `RoomPictureStore.listedURL`; one that is not on this Mac is a grey box with a photo mark, there and in the program (`RoomPlaceholderArt.missingPicture`; the audience screen keeps its day-30 logo card). A copy of a set is made of the picture that is up, placed by its shape (`RoomLayoutEditRequest.make(picture:)`, `RoomAudienceLayouts.asLayout`). The editor: "Add > Picture" and "Change picture" (`Recording/RoomLayoutEditorPictures.swift`), or a file dropped on the canvas, go through `RoomPictureActions.bring`, which keeps it as the shelf does and puts it on no screen; `RoomLayoutEditorModel.took`, `RoomLayoutEditing.usePicture`.
+
 ## One truth (day 26; `plans/rooms/reports/d26-one-truth-mend.md`)
 
 Each fact has one owner. The room's camera: `RoomEngineRules` (`Store/RoomSetupRules.swift`), which `chooseRoomCamera` and the test stand-ins both call: an away paired phone is taken, listened for and filmed once it connects; `RoomTrouble` says "Waiting for ..." or "... is unplugged", with the camera used meanwhile. The kept recording layout goes to the engine only once it has the room (`RoomLayoutRestore`, `LiveRoomRecordingView`). Room settings' recording row shows what the open room records now ("Only Asha, for now"; `RoomSetupPage.recording`), never changing the kept choice. Settings' "Choose a picture..." forwards to the room only when one was chosen. Tests `Tests/RoomOneTruthTests.swift`.
@@ -460,6 +462,17 @@ display (`IslandPlace`: the bar’s, else the room window’s, else main; never 
 `UI/IslandCardRules.swift`, `UI/RoomsIslandView.swift`, `UI/IslandShape.swift`, `UI/NotchStatusController+Rooms.swift`
 (the panel, click-through outside the shape) and `+Reads.swift`. Our own captures leave
 it out (`Visibility`, kind `.island`); nothing sets `sharingType`. Tests `Tests/RoomIslandRulesTests.swift`, `RoomsIslandTests.swift`.
+
+**The warning mark (2 Jan).** A `problem|` or `sound|` card closed with the x, or gone by itself, while the model still
+holds it: one amber mark on the toolbar and the sharing bar, before More (`Bar/RoomControls`), never folded
+(something else goes into More instead: `RoomPillRules.level(_:mark:displays:)`; the bar over other apps folds by
+`barLevels` when too wide for its window, telling its More through `RoomBarFolded`), said as the warning’s words and "Show it again". The desk alone says so
+(`RoomIslandDesk.closedWarning`, by key with the numbers out; `showAgain`), the store puts it on
+`RoomModel.closedWarning` like `turn`, and the press is `actions.showClosedWarning`. What is still true comes from
+`RoomIslandRules.warnings(m)`: `problem` and `otherWarnings` (`RoomModel.problemLines`: lines behind the said one, and
+those the room put away: `RoomTrouble.putAway`, `RoomBattery.held`, `roomSpaceDismissed`, `roomFolderPutAway`,
+`roomMicLostPutAway`). An answer on the card ("It’s fine") is not a close. A line behind another one in `problem`
+is said once that one is over. Not in the web. Tests `Tests/RoomClosedWarningTests.swift`.
 
 **Screens, night 1:** the question about a display is asked on the island (`display|<id>`, then `…|choose` for “Something
 else” and a new display); it stays until answered or unplugged, on the display you work on, never the one just

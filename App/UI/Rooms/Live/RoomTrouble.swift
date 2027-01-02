@@ -70,6 +70,10 @@ struct RoomTrouble {
     mutating func letIn(_ name: String) { known[name] = nil }
 
     private var away: Set<RoomProblem.Kind> = []
+    /// The lines still true that were put away.
+    private(set) var putAway: [RoomProblem] = []
+
+    mutating func bringBack(_ kind: RoomProblem.Kind) { away.remove(kind) }
 
     mutating func dismiss(_ kind: RoomProblem.Kind) {
         guard kind == .guestLost else { away.insert(kind); return }
@@ -146,6 +150,7 @@ struct RoomTrouble {
             all.append(RoomProblem(kind: .presenterEcho, text: PresenterSoundRules.echoWords(name), button: "Unmute", second: "OK"))
         }
         all += f.presenter; away.formIntersection(all.map(\.kind))
+        putAway = all.filter { away.contains($0.kind) }
         return all.filter { !away.contains($0.kind) }
     }
 }

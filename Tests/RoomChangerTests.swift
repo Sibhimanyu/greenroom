@@ -102,7 +102,7 @@ import XCTest
         XCTAssertEqual(request.nothingYet, "Add something to record.")
         XCTAssertEqual(request.title(.everyone), "Gallery")
         var editing = RoomLayoutEditing(request.layout)
-        XCTAssertEqual(request.addable(editing.draft), [.second, .talking, .next, .everyone, .list, .chat, .question],
+        XCTAssertEqual(request.addable(editing.draft), [.second, .talking, .next, .everyone, .list, .chat, .question, .picture],
                        "every part a recording holds")
         editing.add(.chat)
         actions.setup.own.save(editing.draft)
@@ -115,7 +115,7 @@ import XCTest
         let there = RoomLayoutEditRequest.make(.edit(now.ownLayouts[0]), room: id, own: now.ownLayouts, screen: true,
                                                others: 2, place: .participants, secondCamera: true)
         XCTAssertEqual(there.heading, "Participants see")
-        XCTAssertEqual(there.addable(there.layout), [.second, .question, .everyone])
+        XCTAssertEqual(there.addable(there.layout), [.second, .picture, .question, .everyone])
         let other = RoomLayoutEditRequest.make(.edit(now.ownLayouts[1]), room: id, own: now.ownLayouts, screen: true,
                                                others: 2, place: .audience)
         XCTAssertEqual(other.heading, "Audience screen")

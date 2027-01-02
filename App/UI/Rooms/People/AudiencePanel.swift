@@ -76,7 +76,8 @@ struct AudiencePanel: View {
     private var cards: [RoomAudienceLayouts.Card] {
         let separate = model.separate
         return RoomAudienceLayouts.cards(held ?? audience.facts, chosen: layout, own: own,
-                                         recording: RoomLayoutTiles.recordingDrawing(separate?.mode, own: own))
+                                         recording: RoomLayoutTiles.recordingDrawing(separate?.mode, own: own),
+                                         picture: audience.picture)
     }
 
     /// The same shape as the Recording panel: the picture, its sentence, the tiles, and the foot.
@@ -95,12 +96,7 @@ struct AudiencePanel: View {
     }
 
     private func tile(_ card: RoomAudienceLayouts.Card) -> RoomsTile {
-        // Picture with none yet asks for one.
-        let asks = card.layout == .parts([.picture]) && audience.pictures.isEmpty
-        var made = RoomLayoutTiles.tile(card, chosen: card.layout == layout) {
-            if asks { actions.pictures.add(.audience, noScreen) { pictureNote = $0 } }
-            else { actions.audience.choose(card.layout) }
-        }
+        var made = RoomLayoutTiles.tile(card, chosen: card.layout == layout) { actions.audience.choose(card.layout) }
         made.card = true
         made.context = {
             RoomLayoutTiles.menu(card, lit: audience.lit, own: own, actions: actions.own,
@@ -114,12 +110,14 @@ struct AudiencePanel: View {
         let others = model.recordingLayoutPanel?.people.count ?? model.onStage.filter { !$0.isYou }.count
         actions.editLayout(.make(ask, room: model.room.id, own: own, screen: audience.facts?.sharing == true,
                                  others: others, place: .audience, secondCamera: model.secondCamera.isThere,
-                                 pictures: audience.pictures, shape: audience.pageShape))
+                                 pictures: audience.pictures, picture: audience.picture, shape: audience.pageShape))
     }
 
     /// "Make your own" starts from what is on.
     private var copyOfNow: RoomLayoutAsk {
         if case .own(let id) = layout { return .make(.own(id)) }
+        // A set keeps all its parts, the ones with nothing to show yet too: their places are kept on the screen.
+        if case .parts(let parts) = layout, !parts.isEmpty { return .audience(parts) }
         return .audience(audience.lit)
     }
 
@@ -176,12 +174,10 @@ struct AudiencePanel: View {
 
     // MARK: Under the tiles
 
-    /// The room\u{2019}s pictures, while what is chosen has one.
-    @ViewBuilder private var pictures: some View {
-        if audience.show.wanted.contains(.picture) && !audience.pictures.isEmpty || pictureNote != nil {
-            RoomPictureShelf(pictures: audience.pictures, chosen: audience.picture, place: .audience, noScreen: noScreen,
-                             note: $pictureNote, actions: actions)
-        }
+    /// The room\u{2019}s pictures, and "Add a picture": the one way to bring the first.
+    private var pictures: some View {
+        RoomPictureShelf(pictures: audience.pictures, chosen: audience.picture, place: .audience, noScreen: noScreen,
+                         note: $pictureNote, actions: actions)
     }
 
     @ViewBuilder private var onExtras: some View {

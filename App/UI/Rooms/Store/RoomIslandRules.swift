@@ -87,11 +87,25 @@ enum RoomIslandRules {
                                   seconds: suggestion, after: .keepWindow))
         }
         if let missing = m.recordingInfo?.sounds.first(where: { $0.missing }) {
-            out.append(IslandCard(key: "sound|\(missing.text)", title: missing.text, symbol: "mic.slash", tone: .problem))
+            out.append(sound(missing))
         }
         // A message with something to do about it, which the room does not take back by itself.
         if let toast = m.toast, !toast.passes, toast.button != RoomIslandSaid.ok { out.append(card(toast)) }
         return out.map(closable)
+    }
+
+    /// Everything wrong the room knows of, the most important first, whether or not a card is up for it: what the
+    /// toolbar\u{2019}s mark can be about. Someone leaving is news, not something that stays wrong.
+    static func warnings(_ m: RoomModel) -> [IslandCard] {
+        let lines = ([m.problem].compactMap { $0 } + m.otherWarnings).filter { $0.kind != .guestLost }
+        let ordered = lines.filter(\.isUrgent) + lines.filter { !$0.isUrgent && $0.asks }
+            + lines.filter { !$0.isUrgent && !$0.asks }
+        return ordered.map { card($0, urgent: $0.isUrgent) }
+            + (m.recordingInfo?.sounds.filter(\.missing) ?? []).map(sound)
+    }
+
+    private static func sound(_ source: RoomSoundLine) -> IslandCard {
+        IslandCard(key: "sound|\(source.text)", title: source.text, symbol: "mic.slash", tone: .problem)
     }
 
     /// How long a suggestion that asks nothing is shown before it goes, as if closed.

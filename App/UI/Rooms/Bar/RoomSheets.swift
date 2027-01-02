@@ -185,6 +185,9 @@ struct RoomMoreMenu: View {
                     key: .participants) {
                     actions.togglePanel(.people, in: model)
                 }
+            case .chat:
+                add(RoomPanel.chat.title, RoomsSymbol.chat, state: model.chatPanel.unread == 0 ? "" : "\(model.chatPanel.unread) new",
+                    key: .chat) { actions.togglePanel(.chat, in: model) }
             case .faces:
                 add(RoomPanel.faces.title, RoomsSymbol.faces, state: model.facesIsOut ? "Open" : "", key: .faces) {
                     actions.toggleWindow(.faces, in: model)

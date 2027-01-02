@@ -122,6 +122,6 @@ import XCTest
         engine.roomMicLost = "Lapel"
         model.problem = RoomProblem(kind: .recordFailed, text: "Lapel was disconnected. Recording with Built-in.", button: "OK")
         actions.dismissProblem()
-        XCTAssertNil(engine.roomMicLost)
+        XCTAssertTrue(engine.roomMicLostPutAway)
     }
 }

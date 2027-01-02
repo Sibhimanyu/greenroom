@@ -8,7 +8,6 @@
 //
 
 import AppKit
-import ImageIO
 import SwiftUI
 
 struct RoomLayoutEditorPage: View {
@@ -35,7 +34,8 @@ struct RoomLayoutEditorPage: View {
         VStack(spacing: 0) {
             header
             VStack(spacing: RoomsSpace.x3) {
-                RoomLayoutCanvas(editor: editor, live: live, pressed: { typing = false })
+                RoomLayoutCanvas(editor: editor, live: live, pressed: { typing = false; editor.pictureNote = nil })
+                    .modifier(RoomEditorPictureDrop(editor: editor, bring: bringPicture))
                 VStack(spacing: RoomsSpace.x2) {
                     partsRow
                     optionsRow
@@ -99,13 +99,8 @@ struct RoomLayoutEditorPage: View {
 
     /// The room\u{2019}s own pictures and this display, for what nothing live says.
     private func readShapes() {
-        for picture in editor.request.pictures {
-            guard let source = CGImageSourceCreateWithURL(picture.url as CFURL, nil),
-                  let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                  let width = facts[kCGImagePropertyPixelWidth] as? Double,
-                  let height = facts[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { continue }
-            let turned = (facts[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
-            editor.shapes.pictures[RoomPictureRules.key(picture.id)] = turned ? height / width : width / height
+        for picture in editor.pictures {
+            editor.shapes.pictures[RoomPictureRules.key(picture.id)] = RoomPictureStore.shape(of: picture.url)
         }
         if let screen = NSScreen.main?.frame, screen.height > 0 { editor.shapes.display = screen.width / screen.height }
         editor.refresh()
@@ -228,11 +223,9 @@ struct RoomLayoutEditorPage: View {
         }
     }
 
-    private func addRows() -> [RoomsMenuRow] {
+    func addRows() -> [RoomsMenuRow] {
         addable.map { role in
-            if role == .picture && editor.request.pictures.count > 1 {
-                return RoomsMenuRow(id: role.rawValue, title: role.title, choices: .init(rows: pictureRows))
-            }
+            if role == .picture { return addPictureRow }
             return RoomsMenuRow(id: role.rawValue, title: editor.request.title(role), action: { add(role) })
         }
     }
@@ -322,6 +315,9 @@ struct RoomLayoutEditorPage: View {
                     }
                 }
             }
+            if part.known == .picture && takesPictures {
+                group { changePicture }
+            }
             group {
                 item("Bring up", off: editing.canOrder(1) ? nil : "Already on top") { editor.editing.order(1) }
                 item("Send down", off: editing.canOrder(-1) ? nil : "Already at the bottom") { editor.editing.order(-1) }
@@ -332,11 +328,11 @@ struct RoomLayoutEditorPage: View {
         .accessibilityLabel(part.known.map(editor.request.title) ?? "")
     }
 
-    private func group<Items: View>(@ViewBuilder _ items: () -> Items) -> some View {
+    func group<Items: View>(@ViewBuilder _ items: () -> Items) -> some View {
         HStack(spacing: 2, content: items).padding(3).background(Brand.surface, in: Capsule())
     }
 
-    private func item(_ title: String, chosen: Bool = false, off: String? = nil,
+    func item(_ title: String, chosen: Bool = false, off: String? = nil,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.rooms(.small, .semibold)).lineLimit(1)
@@ -353,16 +349,7 @@ struct RoomLayoutEditorPage: View {
     }
 
     private func add(_ role: RoomLayoutRole) {
-        editor.editing.add(role, picture: role == .picture ? editor.request.pictures.first.map { RoomPictureRules.key($0.id) } : nil)
-    }
-
-    private func pictureRows() -> [RoomsMenuRow] {
-        editor.request.pictures.enumerated().map { index, picture in
-            RoomsMenuRow(title: RoomPictureRules.name(index),
-                         accessory: AnyView(RoomsPictureDrawing(url: picture.url).frame(width: 40, height: 22.5)
-                            .clipShape(RoundedRectangle(cornerRadius: 4))),
-                         action: { editor.editing.add(.picture, picture: RoomPictureRules.key(picture.id)) })
-        }
+        editor.editing.add(role)
     }
 
     // MARK: Leaving

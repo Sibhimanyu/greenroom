@@ -14,6 +14,7 @@ import SwiftUI
     private var desk = RoomIslandDesk()
     /// The turn the room was last drawn with.
     private var told = RoomTurn.nothing
+    private var toldWarning: RoomClosedWarning?
     private var clock: Task<Void, Never>?
     private weak var store: LiveRoomStore?
     /// The room window or the bar, and the displays that show the audience screen.
@@ -28,8 +29,18 @@ import SwiftUI
     /// A new look at the room: whose turn it is to ask, for the model before anything draws it.
     func turn(_ m: RoomModel) -> RoomTurn {
         desk.take(m, at: Self.now)
-        told = desk.turn
+        (told, toldWarning) = (desk.turn, desk.closedWarning)
         return told
+    }
+
+    /// Put on the model with `turn`.
+    var closedWarning: RoomClosedWarning? { desk.closedWarning }
+
+    func showAgain() -> Set<RoomProblem.Kind> { desk.showAgain() }
+
+    /// The room is drawn again when what the desk says of it changed by itself.
+    private func tell() {
+        if desk.turn != told || desk.closedWarning != toldWarning { store?.sync() }
     }
 
     /// The room as it is now; `turn` has looked at it.
@@ -63,7 +74,7 @@ import SwiftUI
         clock?.cancel()
         clock = nil
         desk.clear()
-        told = .nothing
+        (told, toldWarning) = (.nothing, nil)
         came = ("", 0)
         steady = IslandSteadyButtons()
         island.setCountdownLook(nil)
@@ -98,7 +109,7 @@ import SwiftUI
                               dialog: RoomAskingNow.up > 0)
         show()
         // The share\u{2019}s turn comes by time too (the displays\u{2019} three seconds, the moment after an answer).
-        if desk.turn != told { store?.sync() }
+        tell()
         if let after { run(after) }
     }
 
@@ -121,6 +132,7 @@ import SwiftUI
             desk.answered(key)
         }
         show()
+        tell()
     }
 
     private func run(_ press: IslandCardPress) {

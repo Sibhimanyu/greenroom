@@ -264,9 +264,7 @@ struct RoomSettingsView: View {
         if used {
             audienceDrawing
             audienceLayouts
-            if !page.pictures.isEmpty && RoomSetupRules.wanted(setup).contains(.picture) || pictureNote != nil {
-                shelf(.audience, chosen: RoomPictureRules.forScreen(setup, page.pictures))
-            }
+            shelf(.audience, chosen: RoomPictureRules.forScreen(setup, page.pictures))
             if let line = RoomSetupRules.foot(under: setup.audience.layout) { foot(line) }
             white {
                 switchRow(RoomSetupRules.reactions, detail: RoomSetupRules.reactionsOnScreen, isOn: setup.audienceReactions) {
@@ -383,7 +381,8 @@ struct RoomSettingsView: View {
         var ready = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards()
         if setup.uses?.audience == true || setup.recordingLayout == .audience {
             ready.append(.init(mode: .audience, title: RoomAudienceLayouts.sameAsAudience,
-                               tiles: RoomAudienceLayouts.tiles(for: setup.audience.layout, own: setup.ownLayouts)))
+                               tiles: RoomAudienceLayouts.tiles(for: setup.audience.layout, own: setup.ownLayouts,
+                                                                picture: RoomPictureRules.forScreen(setup, page.pictures))))
         }
         let cards = RoomRecordingViewRules.inOrder(ready, own: RoomAudienceLayouts.forRecording(setup.ownLayouts)
             .map { RoomRecordingViewRules.card($0) })

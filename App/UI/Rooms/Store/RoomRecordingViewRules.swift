@@ -170,6 +170,10 @@ enum RoomRecordingViewRules {
         var isAuto = false
         /// The Recording panel, on a screen of yours.
         var isPanel = false
+        /// A picture part: the picture\u{2019}s key, drawn in its place ("" names none). Nil: a part of another kind.
+        var picture: String? = nil
+        /// The whole picture shows inside the tile; off: it fills it, cropped.
+        var whole = false
         /// Its layout\u{2019}s own colour (`RoomGround`), the same on every tile of it.
         var ground: String? = nil
     }
@@ -241,6 +245,7 @@ enum RoomRecordingViewRules {
             var made = tile(part.rect.x, part.rect.y, part.rect.w, part.rect.h, tint, screen: role == .screen && !mine)
             made.isPanel = role == .screen && mine
             made.shape = part.drawnShape
+            if role == .picture { (made.picture, made.whole) = (part.picture ?? "", part.whole) }
             made.ground = layout.ground
             return made
         }

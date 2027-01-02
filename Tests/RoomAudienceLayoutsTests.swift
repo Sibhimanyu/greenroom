@@ -50,15 +50,20 @@ final class RoomAudienceLayoutsTests: XCTestCase {
 
     func testOnlyWhatCanShowSomethingIsOffered() {
         let alone = RoomAudienceLayouts.cards(facts(), chosen: .room, own: [])
-        XCTAssertEqual(alone.map(\.title), ["Same as the room", "Picture"])
-        let shared = RoomAudienceLayouts.cards(facts(sharing: true, chat: true), chosen: .room, own: [layout("Mine", [.screen])])
+        XCTAssertEqual(alone.map(\.title), ["Same as the room"])
+        let withPicture = RoomAudienceLayouts.cards({ var f = facts(); f.picture = true; return f }(), chosen: .room,
+                                                    own: [], picture: "a1")
+        XCTAssertEqual(withPicture.map(\.title), ["Same as the room", "Picture"])
+        var seen = facts(sharing: true, chat: true)
+        seen.picture = true
+        let shared = RoomAudienceLayouts.cards(seen, chosen: .room, own: [layout("Mine", [.screen])], picture: "a1")
         XCTAssertEqual(shared.map(\.title), ["Same as the room", "Auto", "Screen", "Screen + chat", "Chat", "Picture", "Mine"])
         let chosen = RoomAudienceLayouts.cards(facts(), chosen: .parts([.questions]), own: [])
-        XCTAssertEqual(chosen.map(\.title), ["Same as the room", "Questions", "Picture"], "the chosen one stays")
+        XCTAssertEqual(chosen.map(\.title), ["Same as the room", "Questions"], "the chosen one stays")
     }
 
     func testWithNothingOpenAllButWhatTheRoomCanNeverHave() {
-        let all = RoomAudienceLayouts.cards(nil, chosen: .room, own: [])
+        let all = RoomAudienceLayouts.cards(nil, chosen: .room, own: [], picture: "a1")
         XCTAssertEqual(all.map(\.title), ["Same as the room", "Auto", "Same as recording", "Screen", "Screen + chat", "Screen + people",
                                           "People", "Chat", "Questions", "Picture"])
         let never = RoomAudienceLayouts.never(separate: false, questions: false)

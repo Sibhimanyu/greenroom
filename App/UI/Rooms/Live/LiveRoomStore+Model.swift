@@ -49,6 +49,7 @@ extension LiveRoomStore {
         next.screenFilled = sharingBar.cover.covered ? RoomScreenBox.shared.box ?? CGRect(x: 0, y: 0, width: 1, height: 1) : nil
         // One thing asks at a time: the card over the picture, the bar\u{2019}s, the web\u{2019}s and the island\u{2019}s.
         next.turn = island.turn(next)
+        next.closedWarning = island.closedWarning
         // The helpers\u{2019} pages are told when the room changes, not on the next beat.
         if next != current { current = next; coordinator.roomShownChanged() }
         sharingBar.present(next, actions: actions, coordinator: coordinator, used: audience.audienceScreens)

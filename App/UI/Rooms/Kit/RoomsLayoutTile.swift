@@ -77,6 +77,9 @@ struct RoomsLayoutDrawing: View {
                 ForEach(Array(tiles.filter { !$0.isAuto }.enumerated()), id: \.offset) { _, tile in
                     Group {
                         if tile.isPanel { RoomPanelMark().clipShape(shape(tile)) }
+                        else if let key = tile.picture {
+                            RoomsPartPicture(url: RoomPictureStore.listedURL(forKey: key), whole: tile.whole).clipShape(shape(tile))
+                        }
                         else { shape(tile).fill(tile.isScreen ? Brand.paper : tile.tint.color) }
                     }
                         // A screen is as white as a white ground: its edge is drawn.
@@ -116,6 +119,27 @@ struct RoomsSymbolDrawing: View {
             Image(systemName: icon).font(.system(size: 17))
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// A picture part in small: its picture, or where that is not on this Mac a quiet grey box with a photo mark.
+struct RoomsPartPicture: View {
+    let url: URL?
+    var whole = false
+
+    var body: some View {
+        if let url, let image = RoomPictureThumbnails.image(url) {
+            if whole {
+                Color.clear.overlay { Image(decorative: image, scale: 1).resizable().scaledToFit() }
+            } else {
+                RoomsFilledPicture(Image(decorative: image, scale: 1))
+            }
+        } else {
+            ZStack {
+                Brand.quietDeep
+                Image(systemName: "photo").font(.system(size: 13)).foregroundStyle(Brand.muted)
+            }
+        }
     }
 }
 

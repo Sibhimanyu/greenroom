@@ -17,21 +17,23 @@ extension RoomAudienceLayouts {
     /// A set of parts as an own layout with the same places (`AudienceScreenLayout.arrange`, as shares of the page).
     /// The code to ask is left out, as a recording has none. Ids are the roles, so the same parts give the same value.
     static func asLayout(_ parts: Set<RoomAudiencePart>, people: Int = 9, picture: String? = nil,
-                         aspect: CGFloat = 16.0 / 9, page: CGSize = CGSize(width: 1920, height: 1080)) -> RoomOwnLayout {
-        let made = AudienceScreenLayout.arrange(page: page, parts: parts.subtracting([.code]), people: people,
+                         aspect: CGFloat = 16.0 / 9, page: CGSize = CGSize(width: 1920, height: 1080),
+                         code: Bool = false) -> RoomOwnLayout {
+        let made = AudienceScreenLayout.arrange(page: page, parts: code ? parts : parts.subtracting([.code]), people: people,
                                                 aspect: aspect)
         var out: [RoomLayoutPart] = []
-        func add(_ role: RoomLayoutRole, _ r: CGRect, _ shape: LayerShape = .rounded, picture: String? = nil) {
+        func add(_ role: RoomLayoutRole, _ r: CGRect, whole: Bool? = nil, picture: String? = nil) {
             let unit = UnitRect(x: r.minX / page.width, y: r.minY / page.height,
                                 w: r.width / page.width, h: r.height / page.height)
-            out.append(RoomLayoutPart(id: role.rawValue, role: role, rect: unit, shape: shape, picture: picture))
+            out.append(RoomLayoutPart(id: role.rawValue, role: role, rect: unit, whole: whole, picture: picture))
         }
         let whole = CGRect(origin: .zero, size: page).insetBy(dx: AudienceScreenLayout.margin, dy: AudienceScreenLayout.margin)
         if let rect = made.screen {
+            // Under the share, which takes its place while there is one.
+            if parts.contains(.picture), let picture { add(.picture, rect, whole: true, picture: picture) }
             if parts.contains(.sharedScreen) { add(.screen, rect) }
-            else if parts.contains(.picture), let picture { add(.picture, rect, picture: picture) }
             // The room\u{2019}s or the recording\u{2019}s picture beside words is no part of a layout: its people stand there.
-            else { add(.everyone, rect) }
+            else if !parts.contains(.picture) { add(.everyone, rect) }
         }
         if let first = made.people.first {
             let area = made.people.dropFirst().reduce(first) { $0.union($1) }
@@ -41,6 +43,8 @@ extension RoomAudienceLayouts {
         if let rect = made.chat { add(.chat, rect) }
         if made.page == .chat { add(.chat, whole) }
         if made.page == .questions { add(.question, whole) }
+        if code, let rect = made.code { add(.code, rect) }
+        if code, made.page == .code { add(.code, whole) }
         return RoomOwnLayout(id: followID, name: sameAsAudience, parts: out)
     }
 

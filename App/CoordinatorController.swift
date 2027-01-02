@@ -3560,7 +3560,7 @@ final class CoordinatorController: ObservableObject {
     @Published var roomIsOpen = false { didSet { RoomQuiet.roomIsOpen = roomIsOpen; roomMicMuted = false; resetRoomOff()
         roomPhoneMics = []; roomPhoneCameras = []; roomCameraBeforePhone = nil; roomPhoneSay = nil; roomStoppedForSpace = false; roomSpaceMinutes = nil
         roomStoppedWords = nil; roomStoppedFile = nil; roomGuestSoundRefused = false; roomWakeWords = nil
-        roomMicLost = nil; roomNothingRecorded = false; roomSleptAt = nil
+        roomMicLost = nil; roomNothingRecorded = false; roomSleptAt = nil; roomMicLostPutAway = false; roomFolderPutAway = false
         roomFolderWords = nil; roomStoppedOffersDocuments = false; roomNextInDocuments = false } }
     /// Phones whose microphone the host turned on in the open room: they start off.
     @Published var roomPhoneMics: Set<String> = []
@@ -3582,6 +3582,8 @@ final class CoordinatorController: ObservableObject {
     var roomStoppedFile: URL?
     /// The chosen folder can't take recordings, and this one is in Documents.
     @Published var roomFolderWords: String?
+    /// Its line was put away; it is still so.
+    var roomFolderPutAway = false
     /// The stopped recording's folder failed: its line offers to record again in Documents, once.
     var roomStoppedOffersDocuments = false
     var roomNextInDocuments = false
@@ -3605,6 +3607,7 @@ final class CoordinatorController: ObservableObject {
     var roomSleptAt: Date?
     /// The main microphone that went away during this recording, until its line is put away.
     @Published var roomMicLost: String?
+    var roomMicLostPutAway = false
     /// The take that is closing kept nothing.
     var roomNothingRecorded = false
     /// Folders the room is done with whose recording is still being written.

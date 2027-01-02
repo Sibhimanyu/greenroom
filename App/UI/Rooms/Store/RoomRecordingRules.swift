@@ -179,6 +179,8 @@ struct RoomStillWatched: Equatable {
 struct RoomBattery {
     static let lowPercent = 10
     private var done = false
+    /// The line that would be said, had it not been put away.
+    private(set) var held: String?
 
     /// The line to say now, or nil. `percent` is nil on a Mac with no battery.
     mutating func line(recording: Bool, onBattery: Bool, percent: Int?) -> String? {
@@ -186,11 +188,15 @@ struct RoomBattery {
             self = .init()
             return nil
         }
-        guard onBattery, !done, let percent, percent <= Self.lowPercent else { return nil }
-        return "Battery at \(percent)%. Plug in to keep recording."
+        held = nil
+        guard onBattery, let percent, percent <= Self.lowPercent else { return nil }
+        let words = "Battery at \(percent)%. Plug in to keep recording."
+        if done { held = words }
+        return done ? nil : words
     }
 
     mutating func putAway() { done = true }
+    mutating func bringBack() { done = false }
 }
 
 // MARK: Recordings on a drive that is not there

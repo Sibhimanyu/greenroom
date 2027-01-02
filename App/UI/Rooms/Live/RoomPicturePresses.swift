@@ -18,13 +18,36 @@ extension RoomSetupPresses {
     private func addPicture(from file: URL, to id: UUID, for place: RoomPicturePlace, noScreen: Bool,
                             said: @escaping (String?) -> Void) {
         guard visit.library.room(id) != nil else { return }
-        let prepare = place == .card ? RoomPictureStore.prepareCover : RoomPictureStore.prepare
-        guard RoomPictureStore.isLarge(file) else {
-            return keepPicture(prepare(file), in: id, for: place, noScreen: noScreen, said: said)
-        }
-        Task { [weak self] in
-            let made = await Task.detached(priority: .userInitiated) { prepare(file) }.value
+        read(file, for: place) { [weak self] made in
             self?.keepPicture(made, in: id, for: place, noScreen: noScreen, said: said)
+        }
+    }
+
+    private func read(_ file: URL, for place: RoomPicturePlace,
+                      then: @escaping (Result<RoomPictureStore.Prepared, RoomPictureStore.Failure>) -> Void) {
+        let prepare = place == .card ? RoomPictureStore.prepareCover : RoomPictureStore.prepare
+        guard RoomPictureStore.isLarge(file) else { return then(prepare(file)) }
+        Task {
+            let made = await Task.detached(priority: .userInitiated) { prepare(file) }.value
+            then(made)
+        }
+    }
+
+    /// The layout editor\u{2019}s picture: kept as the shelf keeps one, and chosen for no screen before its Save.
+    private func bringPicture(_ file: URL, to id: UUID, done: @escaping (RoomPictureBrought) -> Void) {
+        guard visit.library.room(id) != nil else { return }
+        read(file, for: .audience) { [weak self] made in
+            guard let self, self.visit.library.room(id) != nil else { return }
+            let store = self.pictureStore
+            let kept = made.flatMap { store.keep($0, in: id) }
+            var out = RoomPictureBrought(pictures: store.pictures(of: id))
+            switch kept {
+            case .success(let picture): out.id = picture
+            case .failure(let failure): out.words = failure.words
+            }
+            done(out)
+            self.publishList()
+            self.redraw()
         }
     }
 
@@ -91,5 +114,9 @@ extension RoomSetupPresses {
             self.choosePicture(picture, in: id, for: place, noScreen: noScreen)
         }
         a.pictures.remove = { [weak self] in self?.askToRemove($0) }
+        a.pictures.bring = { [weak self] room, file, done in
+            if let file { self?.bringPicture(file, to: room, done: done); return }
+            self?.engine.chooseRoomPictureFile { [weak self] file in self?.bringPicture(file, to: room, done: done) }
+        }
     }
 }

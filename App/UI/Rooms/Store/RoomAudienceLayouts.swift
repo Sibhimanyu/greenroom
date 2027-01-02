@@ -111,11 +111,11 @@ enum RoomAudienceLayouts {
     }
 
     /// The tiles. `facts` nil: nothing is open, so all but what the room can `never` have. Open, a tile is there only
-    /// when it can show something now or is the chosen one; Picture always, as it asks for one. `recording`: the
-    /// drawing of what is recorded now.
+    /// when it can show something now or is the chosen one. `picture`: the id of the picture that is up; with nil the
+    /// room has none and no set with a picture is listed. `recording`: the drawing of what is recorded now.
     static func cards(_ facts: RoomAudienceFacts?, chosen: RoomAudienceLayout, own: [RoomOwnLayout],
                       never: Set<RoomAudiencePart> = [],
-                      recording: [RoomRecordingViewRules.Tile]? = nil) -> [Card] {
+                      recording: [RoomRecordingViewRules.Tile]? = nil, picture: String? = nil) -> [Card] {
         let there = facts.map(RoomAudienceRules.there)
         func offered(_ layout: RoomAudienceLayout, _ can: @autoclosure () -> Bool, _ parts: Set<RoomAudiencePart>) -> Bool {
             if layout == chosen { return true }
@@ -131,14 +131,14 @@ enum RoomAudienceLayouts {
         }
         for preset in presets {
             let layout = RoomAudienceLayout.parts(preset.parts)
-            // Picture is offered with none kept: its press asks for one.
-            guard offered(layout, preset.parts == [.picture] || preset.parts.isSubset(of: there ?? []), preset.parts)
-            else { continue }
-            out.append(Card(layout: layout, title: preset.title, tiles: tiles(parts: preset.parts)))
+            if preset.parts.contains(.picture) && picture == nil { continue }
+            guard offered(layout, preset.parts.isSubset(of: there ?? []), preset.parts) else { continue }
+            out.append(Card(layout: layout, title: preset.title, tiles: tiles(parts: preset.parts, picture: picture)))
         }
         // A set kept from before, that is none of these: one tile of its own until another is chosen.
-        if case .parts(let parts) = chosen, !presets.contains(where: { $0.parts == parts }) {
-            out.append(Card(layout: chosen, title: title(chosen, own: own), tiles: tiles(parts: parts)))
+        if case .parts(let parts) = chosen, !presets.contains(where: { $0.parts == parts }),
+           picture != nil || !parts.contains(.picture) {
+            out.append(Card(layout: chosen, title: title(chosen, own: own), tiles: tiles(parts: parts, picture: picture)))
         }
         // The room\u{2019}s own after the ready-made ones, as everywhere.
         return out + own.map { Card(layout: .own($0.id), title: $0.name, tiles: RoomRecordingViewRules.card($0).tiles) }
@@ -147,8 +147,8 @@ enum RoomAudienceLayouts {
     private static let autoDrawing = [RoomRecordingViewRules.Tile(rect: CGRect(x: 0, y: 0, width: 1, height: 1),
                                                                   tint: .honey, isAuto: true)]
 
-    /// A set of parts, drawn where the page would put them.
-    static func tiles(parts: Set<RoomAudiencePart>) -> [RoomRecordingViewRules.Tile] {
+    /// A set of parts, drawn where the page would put them. `picture`: the id of the one that is up.
+    static func tiles(parts: Set<RoomAudiencePart>, picture: String? = nil) -> [RoomRecordingViewRules.Tile] {
         typealias Tile = RoomRecordingViewRules.Tile
         let page = CGSize(width: 1920, height: 1080)
         func share(_ r: CGRect) -> CGRect {
@@ -159,7 +159,12 @@ enum RoomAudienceLayouts {
         var out: [Tile] = []
         if let rect = made.screen {
             let screen = parts.contains(.sharedScreen)
-            out.append(Tile(rect: share(rect), tint: screen ? .wheat : .sage, isScreen: screen))
+            var tile = Tile(rect: share(rect), tint: screen ? .wheat : .sage, isScreen: screen)
+            // A share takes the picture\u{2019}s place, as on the page.
+            if !screen && parts.contains(.picture) {
+                (tile.picture, tile.whole) = (picture.map(RoomPictureRules.key) ?? "", true)
+            }
+            out.append(tile)
         }
         let tints = RoomTint.allCases
         out += made.people.enumerated().map { Tile(rect: share($0.element), tint: tints[$0.offset % tints.count]) }
@@ -175,12 +180,13 @@ enum RoomAudienceLayouts {
     }
 
     /// The drawing of what is chosen, for the recording\u{2019}s "Same as audience screen" tile.
-    static func tiles(for layout: RoomAudienceLayout, own: [RoomOwnLayout]) -> [RoomRecordingViewRules.Tile] {
+    static func tiles(for layout: RoomAudienceLayout, own: [RoomOwnLayout],
+                      picture: String? = nil) -> [RoomRecordingViewRules.Tile] {
         switch layout {
         case .auto: return autoDrawing
         case .room: return tiles(parts: [.room])
         case .recording: return tiles(parts: [.recording])
-        case .parts(let parts): return tiles(parts: parts)
+        case .parts(let parts): return tiles(parts: parts, picture: picture)
         case .own(let id): return own.first { $0.id == id }.map { RoomRecordingViewRules.card($0).tiles } ?? []
         }
     }

@@ -28,6 +28,8 @@ struct SharingBar: View {
     /// Where the smile button is along the bar, and how wide the bar\u{2019}s column is.
     @State private var smile: CGFloat?
     @State private var column: CGFloat = 0
+    /// What the pill folded, for More\u{2019}s rows.
+    @State private var folded = RoomPillRules.Level()
 
     var body: some View {
         Group {
@@ -75,7 +77,7 @@ struct SharingBar: View {
             } else if model.menuOpen && !shutMore {
                 RoomBarKept(over: overhang) {
                     RoomMoreMenu(model: model, actions: inBar, maxHeight: min(464, max(room, 200)),
-                                 onBar: true, opensDown: opensDown)
+                                 folded: folded.folded, foldsReact: folded.foldsReact, onBar: true, opensDown: opensDown)
                         .fixedSize(horizontal: true, vertical: false)
                 }
             } else if model.reactCardOpen {
@@ -92,6 +94,7 @@ struct SharingBar: View {
         .coordinateSpace(name: RoomSmileSpot.space)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { column = $0 }
         .onPreferenceChange(RoomSmileSpot.self) { smile = $0 }
+        .onPreferenceChange(RoomBarFolded.self) { folded = $0 ?? RoomPillRules.Level() }
     }
 
     /// The last button of the bar: the small G.

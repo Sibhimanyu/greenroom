@@ -113,6 +113,6 @@ extension RoomBarMenus {
 
     private static func editRequest(_ ask: RoomLayoutAsk, _ model: RoomModel, _ see: RoomPeopleSeeShown) -> RoomLayoutEditRequest {
         .make(ask, room: model.room.id, own: see.own, screen: true, others: 1, place: .participants,
-              secondCamera: model.secondCamera.isThere, pictures: model.audience?.pictures ?? [])
+              secondCamera: model.secondCamera.isThere, pictures: model.settingsPage.pictures)
     }
 }

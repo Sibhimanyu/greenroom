@@ -14,6 +14,14 @@ struct RoomPictureItem: Equatable, Identifiable {
     var url: URL
 }
 
+/// What the layout editor is told of a picture it brought: its id (nil: it was not kept, `words` says why) and the
+/// room's pictures now.
+struct RoomPictureBrought: Equatable {
+    var id: String? = nil
+    var pictures: [RoomPictureItem] = []
+    var words: String? = nil
+}
+
 /// Where a picture was asked for.
 enum RoomPicturePlace: Equatable { case behindMe, audience, card }
 
@@ -22,6 +30,9 @@ enum RoomPictureRules {
     static func name(_ index: Int) -> String { "Picture \(index + 1)" }
 
     static let add = "Add a picture"
+    /// The layout editor\u{2019}s.
+    static let choose = "Choose a picture\u{2026}"
+    static let change = "Change picture"
     static let unreadable = "That picture can\u{2019}t be read."
     static let noSpace = "Not enough space on this Mac for that picture."
     static let notSaved = "The picture could not be saved."

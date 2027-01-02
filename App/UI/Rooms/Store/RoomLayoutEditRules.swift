@@ -64,10 +64,12 @@ struct RoomLayoutEditRequest: Equatable {
         return out
     }
 
-    /// `screen` and `others`: what is here now, which a copy of a ready-made layout is made of.
+    /// `screen` and `others`: what is here now, which a copy of a ready-made layout is made of. `picture`: the id of
+    /// the picture that is up (nil: the first).
     static func make(_ ask: RoomLayoutAsk, room: UUID, own: [RoomOwnLayout], screen: Bool, others: Int,
                      place: RoomLayoutPlace, fromSettings: Bool = false, secondCamera: Bool = false,
-                     pictures: [RoomPictureItem] = [], shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
+                     pictures: [RoomPictureItem] = [], picture: String? = nil,
+                     shape: CGFloat = 16.0 / 9) -> RoomLayoutEditRequest {
         var layout: RoomOwnLayout
         var isNew = true
         func fresh(_ name: String, _ mode: RoomRecordingMode) -> RoomOwnLayout {
@@ -87,10 +89,14 @@ struct RoomLayoutEditRequest: Equatable {
             layout = made
         case .audience(let parts, let title):
             let wanted: Set<RoomAudiencePart> = parts.isEmpty ? [.sharedScreen] : parts
-            var made = RoomAudienceLayouts.asLayout(wanted, picture: pictures.first.map { RoomPictureRules.key($0.id) },
-                                                    page: RoomStageLook.page(shape: Double(shape)))
+            let up = pictures.first { $0.id == picture } ?? pictures.first
+            // A picture that is up keeps its own shape, and the parts are placed round it as the screen places them.
+            let its = wanted.contains(.picture) && !wanted.contains(.sharedScreen)
+                ? up.flatMap { RoomPictureStore.shape(of: $0.url) } : nil
             // A copy for the screen keeps the code to ask; a recording cannot hold it.
-            if wanted.contains(.code) && place == .audience { made.add(.code) }
+            var made = RoomAudienceLayouts.asLayout(wanted, picture: up.map { RoomPictureRules.key($0.id) },
+                                                    aspect: CGFloat(its ?? 16.0 / 9),
+                                                    page: RoomStageLook.page(shape: Double(shape)), code: place == .audience)
             made.id = UUID().uuidString
             made.name = title.map { "\($0) copy" } ?? RoomOwnRules.suggested(made) ?? RoomOwnRules.newName
             made.name = RoomOwnRules.name(made.name, in: own)

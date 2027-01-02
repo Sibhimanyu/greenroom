@@ -130,6 +130,15 @@ struct RoomProblem: Equatable {
     var isMain = false
 }
 
+/// A warning that was closed, or passed, and is still true: the toolbar\u{2019}s mark (`RoomIslandDesk.closedWarning`).
+struct RoomClosedWarning: Equatable {
+    /// The most important one\u{2019}s own words, and how many there are.
+    var words: String
+    var count: Int
+    static let showAgain = "Show it again"
+    var spoken: String { (words.hasSuffix(".") ? String(words.dropLast()) : words) + ". " + Self.showAgain }
+}
+
 /// A message where the picture would be.
 struct RoomPictureNotice: Equatable {
     enum Kind: String { case opening, cameraBlocked, waitingForShare, gettingCallReady, failed, cameraOff }

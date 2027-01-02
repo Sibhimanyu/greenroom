@@ -38,11 +38,15 @@ struct RoomRecordingPanel<Live: View>: View {
     private var onPeople: Bool { (page ?? opensPeople) && !next.people.isEmpty }
     private var facts: RoomRecordingViewRules.Facts { .of(model) }
     private var own: [RoomOwnLayout] { model.room.setup?.ownLayouts ?? [] }
+    /// The id of the picture that is up on the audience screen.
+    private var screenPicture: String? {
+        RoomPictureRules.forScreen(model.room.setup ?? RoomSetup(), model.settingsPage.pictures)
+    }
     /// "Same as audience screen" is drawn as that screen is set; nil while the room has no audience screen.
     private var audienceDrawing: [RoomRecordingViewRules.Tile]? {
         guard RoomAudienceLayouts.hasScreen(model.room.setup, isOn: model.audience?.isOn == true) else { return nil }
         let layout = model.audience?.show.layout ?? model.room.setup?.audience.layout ?? .room
-        return RoomAudienceLayouts.tiles(for: layout, own: own)
+        return RoomAudienceLayouts.tiles(for: layout, own: own, picture: screenPicture)
     }
     private var offer: RoomRecordingViewRules.Offer {
         RoomRecordingViewRules.offer(held ?? facts, chosen: separate ? view.mode : nil, own: own, people: view.people.count,
@@ -258,7 +262,7 @@ struct RoomRecordingPanel<Live: View>: View {
         var request = RoomLayoutEditRequest.make(ask, room: model.room.id, own: own, screen: now.screen,
                                                  others: now.others, place: .recording,
                                                  secondCamera: model.secondCamera.isThere,
-                                                 pictures: model.settingsPage.pictures)
+                                                 pictures: model.settingsPage.pictures, picture: screenPicture)
         if case .edit(let layout) = ask, next.recording, !(separate && view.mode == layout.mode) { request.staysOff = true }
         actions.editLayout(request)
     }

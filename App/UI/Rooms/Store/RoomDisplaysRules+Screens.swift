@@ -86,7 +86,8 @@ extension RoomDisplaysRules {
             }
             request = .make(ask, room: facts.room, own: setup.ownLayouts, screen: true, others: 1,
                             place: .audience, fromSettings: facts.fromSettings, secondCamera: facts.secondCamera,
-                            pictures: facts.pictures, shape: shape ?? 16.0 / 9)
+                            pictures: facts.pictures,
+                            picture: RoomPictureRules.forScreen(setup, facts.pictures), shape: shape ?? 16.0 / 9)
         case .mine(let id):
             guard let screen = setup.myScreens.first(where: { $0.id == id }) else { return nil }
             request = RoomMineLayouts.request(setup.ownLayouts.first { $0.id == screen.own }, room: facts.room,

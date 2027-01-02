@@ -274,6 +274,95 @@ final class RoomPictureRuleTests: XCTestCase {
         XCTAssertEqual(RoomAudienceRules.there(facts), [.picture])
     }
 
+    // MARK: A picture part is one certain picture (2 Jan)
+
+    func testNoPictureTileOrSetWhileTheRoomHasNone() {
+        var facts = RoomAudienceFacts()
+        facts.chat = true
+        for chosen in [RoomAudienceLayout.room, .parts([.picture]), .parts([.picture, .chat])] {
+            for there in [facts, nil] {
+                let cards = RoomAudienceLayouts.cards(there, chosen: chosen, own: [])
+                XCTAssertFalse(cards.contains { if case .parts(let p) = $0.layout { return p.contains(.picture) } else { return false } },
+                               "\(chosen)")
+            }
+        }
+    }
+
+    func testAPictureIsOfferedInTheEditorWithNoneKept() {
+        for place in [RoomLayoutPlace.recording, .audience, .participants] {
+            let request = RoomLayoutEditRequest.make(.make(.auto), room: UUID(), own: [], screen: true, others: 1, place: place)
+            XCTAssertTrue(request.addable(request.layout).contains(.picture), "\(place)")
+        }
+    }
+
+    /// The copy is made of the picture that is up, and its places are the screen\u{2019}s, whatever the picture\u{2019}s shape.
+    func testACopyKeepsThePictureThatIsUpItsPlaceAndTheChat() throws {
+        let folder = try DrawnPictures.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tall = try DrawnPictures.make(folder.appendingPathComponent("tall.png"), 300, 400, "public.png")
+        let first = RoomPictureItem(id: "a1", url: folder.appendingPathComponent("none.png"))
+        let up = RoomPictureItem(id: "b2", url: tall)
+        let request = RoomLayoutEditRequest.make(.audience([.picture, .chat], "Picture + chat"), room: UUID(), own: [], screen: false,
+                                                 others: 0, place: .audience, pictures: [first, up], picture: up.id)
+        XCTAssertEqual(request.layout.parts.map(\.known), [.picture, .chat])
+        let part = try XCTUnwrap(request.layout.parts.first { $0.known == .picture })
+        XCTAssertEqual(part.picture, RoomPictureRules.key("b2"))
+        let page = RoomStageLook.page(shape: 16.0 / 9)
+        let screen = try XCTUnwrap(AudienceScreenLayout.arrange(page: page, parts: [.picture, .chat], people: 9, aspect: 0.75).screen)
+        XCTAssertEqual(part.rect.x, screen.minX / page.width, accuracy: 0.001)
+        XCTAssertEqual(part.rect.w, screen.width / page.width, accuracy: 0.001)
+        XCTAssertEqual(part.rect.h, screen.height / page.height, accuracy: 0.001)
+    }
+
+    /// Every ready-made set and one kept from before: the parts of the copy are the parts of the set.
+    func testACopyOfEverySetKeepsItsParts() {
+        let picture = RoomPictureItem(id: "a1", url: URL(fileURLWithPath: "/x/a1.jpg"))
+        let kept: [Set<RoomAudiencePart>] = [[.picture, .chat], [.picture, .sharedScreen], [.picture, .people, .questions],
+                                             [.sharedScreen, .code], [.people, .chat], [.questions, .chat], [.code]]
+        for parts in RoomAudienceLayouts.presets.map(\.parts) + kept {
+            let request = RoomLayoutEditRequest.make(.audience(parts, "Set"), room: UUID(), own: [], screen: true, others: 1,
+                                                     place: .audience, pictures: [picture])
+            XCTAssertEqual(Set(request.layout.parts.compactMap { role in role.known.map(Self.part) }), parts, "\(parts)")
+        }
+    }
+
+    /// A tile of a picture part carries the picture; the chat beside it is drawn too.
+    func testEveryTileOfAPictureCarriesIt() throws {
+        let key = RoomPictureRules.key("a1")
+        let sets = RoomAudienceLayouts.tiles(for: .parts([.picture, .chat]), own: [], picture: "a1")
+        XCTAssertEqual(sets.map(\.picture), [key, nil])
+        let cards = RoomAudienceLayouts.cards(nil, chosen: .room, own: [], picture: "a1")
+        let tile = try XCTUnwrap(cards.first { $0.layout == .parts([.picture]) }?.tiles)
+        XCTAssertEqual(tile.map(\.picture), [key])
+        let copy = RoomLayoutEditRequest.make(.audience([.picture, .chat], "Set"), room: UUID(), own: [], screen: false, others: 0,
+                                              place: .audience,
+                                              pictures: [RoomPictureItem(id: "a1", url: URL(fileURLWithPath: "/x/a1.jpg"))])
+        let drawn = RoomRecordingViewRules.card(copy.layout).tiles
+        XCTAssertEqual(drawn.map(\.picture), [key, nil])
+        XCTAssertTrue(drawn.allSatisfy { CGRect(x: 0, y: 0, width: 1, height: 1).contains($0.rect) && $0.rect.width > 0.1 })
+    }
+
+    func testAPictureThatIsNotOnThisMacKeepsItsPart() {
+        var setup = RoomSetup()
+        setup.ownLayouts = [RoomOwnLayout(id: "a", name: "A", parts: [
+            RoomLayoutPart(role: .picture, rect: UnitRect(x: 0, y: 0, w: 1, h: 1), picture: RoomPictureRules.key("abc123"))])]
+        _ = RoomPictureRules.settle(&setup, [])
+        XCTAssertEqual(setup.ownLayouts[0].parts.count, 1)
+        XCTAssertNil(RoomPictureStore.listedURL(forKey: RoomPictureRules.key("abc123")))
+        XCTAssertEqual(RoomRecordingViewRules.card(setup.ownLayouts[0]).tiles.map(\.picture), [RoomPictureRules.key("abc123")])
+    }
+
+    private static func part(_ role: RoomLayoutRole) -> RoomAudiencePart {
+        switch role {
+        case .screen: return .sharedScreen
+        case .picture: return .picture
+        case .chat: return .chat
+        case .question: return .questions
+        case .code: return .code
+        default: return .people
+        }
+    }
+
     /// The picture is a main part, like a shared screen: with every other tile, at the usual shapes, nothing
     /// overlaps or leaves the page, and it keeps its own shape.
     func testLayoutWithEveryOtherTile() {
@@ -440,6 +529,32 @@ final class RoomPictureRuleTests: XCTestCase {
         XCTAssertEqual(kept.screenPicture, ids[0])
         XCTAssertNil(mac.chosenBackground)
         XCTAssertEqual(applied, [], "no open room to act on")
+    }
+
+    func testTheEditorsPictureIsKeptAndPutNowhere() throws {
+        overList()
+        _ = try add(.audience, "first.png")
+        let before = kept
+        var brought: [RoomPictureBrought] = []
+        mac.chosenFile = try file("second.png", shade: 0.9)
+        actions.pictures.bring(room, nil) { brought.append($0) }
+        XCTAssertEqual(brought.count, 1)
+        XCTAssertEqual(brought[0].pictures.count, 2)
+        XCTAssertEqual(brought[0].id, brought[0].pictures.last?.id)
+        XCTAssertNil(brought[0].words)
+        XCTAssertEqual(kept, before, "nothing on any screen changed")
+        XCTAssertNotNil(RoomPictureStore.listedURL(forKey: RoomPictureRules.key(brought[0].pictures[1].id)))
+
+        mac.chosenFile = nil
+        actions.pictures.bring(room, nil) { brought.append($0) }
+        XCTAssertEqual(brought.count, 1, "Cancel says and adds nothing")
+
+        let junk = folder.appendingPathComponent("junk.png")
+        try Data("no".utf8).write(to: junk)
+        actions.pictures.bring(room, junk) { brought.append($0) }
+        XCTAssertEqual(brought.last?.words, RoomPictureRules.unreadable)
+        XCTAssertNil(brought.last?.id)
+        XCTAssertEqual(store.pictures(of: room).count, 2)
     }
 
     func testAPictureThatCantBeReadSaysSoAndChangesNothing() throws {

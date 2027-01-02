@@ -387,7 +387,7 @@ import Foundation
         a.cancelSheet = { [weak self] in self?.deleteQuestion = nil; self?.press { $0.sheet = "" } }
 
         a.dismissProblem = { [weak self] in self?.press { $0.warn = "" } }
-        a.fixProblem = { [weak self] in self?.press { $0.warn = "" } }
+        a.fixProblem = { [weak self] in self?.press { $0.warn = "" } }; a.showClosedWarning = { [weak self] in self?.press { _ in } }
         a.retryOpen = a.fixProblem
         a.retryGuest = a.fixProblem
         a.openCameraSettings = { [weak self] in self?.press { $0.block = 0 } }

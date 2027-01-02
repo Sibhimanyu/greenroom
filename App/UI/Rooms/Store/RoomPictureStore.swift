@@ -107,6 +107,22 @@ struct RoomPictureStore {
         return nil
     }
 
+    /// The file of a key among the pictures listed so far: what a tile draws. Nil: it is not on this Mac.
+    static func listedURL(forKey key: String) -> URL? {
+        guard let id = RoomPictureRules.id(ofKey: key) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return listed.values.lazy.flatMap { $0 }.first { $0.id == id }?.url
+    }
+
+    /// Width over height as drawn (turned the right way up); nil when it can't be read. Only the header is read.
+    static func shape(of file: URL) -> Double? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = facts[kCGImagePropertyPixelWidth] as? Double,
+              let height = facts[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { return nil }
+        return (facts[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? height / width : width / height
+    }
+
     private static var read: [String: Bool] = [:]
     private static let lock = NSLock()
 

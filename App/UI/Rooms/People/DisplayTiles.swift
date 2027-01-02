@@ -28,6 +28,8 @@ struct RoomShowDrawing: View {
     let own: [RoomOwnLayout]
     /// The recording\u{2019}s layout, drawn where the audience sees what is recorded.
     var recorded: [RoomRecordingViewRules.Tile]? = nil
+    /// The id of the picture that is up.
+    var picture: String? = nil
 
     var body: some View {
         Group {
@@ -35,7 +37,7 @@ struct RoomShowDrawing: View {
             case .audience(let word):
                 let layout = RoomAudienceLayout(word: word) ?? .room
                 sixteenNine(layout == .recording ? recorded ?? RoomAudienceLayouts.tiles(parts: [.recording])
-                            : RoomAudienceLayouts.tiles(for: layout, own: own))
+                            : RoomAudienceLayouts.tiles(for: layout, own: own, picture: picture))
             case .mine(let pieces, let id):
                 if let layout = own.first(where: { $0.id == id }) {
                     sixteenNine(RoomRecordingViewRules.card(layout, mine: true).tiles)
@@ -63,6 +65,7 @@ struct RoomDisplayTiles: View {
     var current: RoomScreenRole? = nil
     var columns = 3
     var recorded: [RoomRecordingViewRules.Tile]? = nil
+    var picture: String? = nil
     let pick: (RoomScreenRole) -> Void
 
     var body: some View {
@@ -72,7 +75,8 @@ struct RoomDisplayTiles: View {
     private func tile(_ option: RoomDisplayOption) -> RoomsTile {
         RoomsTile(id: option.id, title: option.title, chosen: option.chosen,
                   spoken: [option.title, RoomDisplaysRules.who(option.show)].compactMap { $0 }.joined(separator: ", "),
-                  drawing: AnyView(RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded))) {
+                  drawing: AnyView(RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded,
+                                                   picture: picture))) {
             pick(option.role)
         }
     }

@@ -154,6 +154,7 @@ import SwiftUI
         made.shown = { [weak self] in self?.current }
         made.publishList = { [weak self] in self?.publishList() }
         made.hideList = { [weak self] in self?.shelf.hideList() }
+        made.showWarningAgain = { [weak self] in self?.island.showAgain() ?? [] }
         made.watch = { [weak self] in self?.shelf.watch(justSaved: $0) }
         made.openSend = { [weak self] in self?.actions.openSend($0) }
         made.edit = { RoomsEditorDoor.shared.editing = $0.path }

@@ -460,6 +460,12 @@ final class ShotDrawing {
                 return radius > 0.5 ? rounded(drawn, in: inner, radius: radius) : drawn
             }
             drawn = PictureKit.fill(picture, in: rect)
+        } else if panel == nil, box.picture != nil {
+            // A picture that is not on this Mac keeps its place.
+            let size = CGSize(width: rect.width.rounded(), height: rect.height.rounded())
+            drawn = piece("missing|\(Int(size.width))x\(Int(size.height))") {
+                RoomPlaceholderArt.missingPicture(size: size).map { CIImage(cgImage: $0) } ?? .empty()
+            }.transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
         } else {
             drawn = quiet
         }

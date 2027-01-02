@@ -28,7 +28,7 @@ extension RoomSettingsView {
     @ViewBuilder var audienceLayouts: some View {
         let words = RoomAudienceLayouts.kept(chosen, own: setup.ownLayouts, separate: setup.separateRecording)
         RoomLayoutWhy(title: words.title, sentence: words.sentence).padding(.horizontal, 14)
-        RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: false, note: $pictureNote)
+        RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: false)
     }
 }
 
@@ -40,7 +40,6 @@ struct RoomAudienceLayoutChoices: View {
     let openRoom: Bool
     var columns: Int? = nil
     var resets = true
-    @Binding var note: String?
     @State private var renaming: String?
 
     private var setup: RoomSetup { page.setup }
@@ -62,14 +61,10 @@ struct RoomAudienceLayoutChoices: View {
         let cards = RoomAudienceLayouts.cards(
             nil, chosen: chosen, own: setup.ownLayouts,
             never: RoomAudienceLayouts.never(separate: setup.separateRecording, questions: page.room.questionsOn),
-            recording: RoomLayoutTiles.recordingDrawing(recording, own: setup.ownLayouts))
+            recording: RoomLayoutTiles.recordingDrawing(recording, own: setup.ownLayouts),
+            picture: RoomPictureRules.forScreen(setup, page.pictures))
         return cards.map { card in
-            // Picture with none yet asks for one.
-            let asks = card.layout == .parts([.picture]) && page.pictures.isEmpty
-            var tile = RoomLayoutTiles.tile(card, chosen: card.layout == chosen) {
-                if asks { actions.pictures.add(.audience, false) { note = $0 } }
-                else { choose(card.layout) }
-            }
+            var tile = RoomLayoutTiles.tile(card, chosen: card.layout == chosen) { choose(card.layout) }
             tile.context = {
                 RoomLayoutTiles.menu(card, lit: RoomSetupRules.wanted(setup), own: setup.ownLayouts, actions: own,
                                      editing: actions.editedLayout(), ask: ask, rename: { renaming = $0 })
@@ -87,6 +82,7 @@ struct RoomAudienceLayoutChoices: View {
     private func ask(_ ask: RoomLayoutAsk) {
         actions.editLayout(.make(ask, room: page.room.id, own: setup.ownLayouts, screen: true,
                                  others: page.recording?.people.count ?? 1, place: .audience, fromSettings: !openRoom,
-                                 secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures))
+                                 secondCamera: page.secondCamera.chosen != nil, pictures: page.pictures,
+                                 picture: RoomPictureRules.forScreen(setup, page.pictures)))
     }
 }

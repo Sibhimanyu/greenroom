@@ -17,7 +17,7 @@ extension CoordinatorController {
         let now = Date()
         let place = roomPlace()
         roomNextInDocuments = false
-        roomFolderWords = place.words
+        (roomFolderWords, roomFolderPutAway) = (place.words, false)
         let held = sessionFolder.flatMap {
             $0.deletingLastPathComponent().standardizedFileURL == place.folder.standardizedFileURL ? $0 : nil
         }
@@ -31,7 +31,7 @@ extension CoordinatorController {
         roomStoppedWords = nil
         roomStoppedOffersDocuments = false
         roomWakeWords = nil
-        roomMicLost = nil
+        (roomMicLost, roomMicLostPutAway) = (nil, false)
         roomNothingRecorded = false
         SessionLibrary.shared.sessionBegan(folder: folder, mode: .record,
                                            typedTitle: SessionFolders.sanitizedClassName(className), startedAt: now)
@@ -156,7 +156,7 @@ extension CoordinatorController {
     // MARK: The microphone
 
     func noteRoomMicLost(_ name: String) {
-        if roomIsOpen, isRecording { roomMicLost = name }
+        if roomIsOpen, isRecording { (roomMicLost, roomMicLostPutAway) = (name, false) }
     }
 
     /// What a finished file plays; 0 when it cannot be read. `RoomTakeRules.plays` decides what that means.
@@ -249,9 +249,10 @@ extension CoordinatorController {
                         freeBytes: free, stopsAt: SessionRecorder.minimumFreeBytes, recordedBytes: written,
                         recordedSeconds: seconds) else { continue }
                 let warns = minutes <= StorageEstimateRules.roomWarnMinutes || free < RoomsFolderRules.lowBelow
-                let shows = warns && RoomsFolderRules.spaceShows(minutes: max(minutes, 1),
-                                                                dismissed: &self.roomSpaceDismissed, saidNearEnd: &saidNearEnd)
-                self.roomSpaceMinutes = shows ? max(minutes, 1) : nil
+                // Near the end it is said again. Put away, the minutes are still kept: the toolbar\u{2019}s mark needs them.
+                if warns { _ = RoomsFolderRules.spaceShows(minutes: max(minutes, 1), dismissed: &self.roomSpaceDismissed,
+                                                          saidNearEnd: &saidNearEnd) }
+                self.roomSpaceMinutes = warns ? max(minutes, 1) : nil
             }
         }
     }

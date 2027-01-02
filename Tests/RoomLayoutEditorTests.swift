@@ -178,6 +178,30 @@ final class RoomLayoutEditorTests: XCTestCase {
         XCTAssertTrue(e.canUndo)
     }
 
+    @MainActor func testAPictureBroughtIsAddedThenChangedInItsPlace() {
+        let layout = RoomOwnLayout(name: "Mine", parts: [RoomLayoutPart(role: .chat, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))])
+        let model = RoomLayoutEditorModel(.make(.edit(layout), room: UUID(), own: [layout], screen: true, others: 1, place: .audience))
+        XCTAssertTrue(model.request.addable(model.editing.draft).contains(.picture))
+        let items = ["a1", "b2"].map { RoomPictureItem(id: $0, url: URL(fileURLWithPath: "/x/\($0).jpg")) }
+        model.took(RoomPictureBrought(pictures: items, words: RoomPictureRules.unreadable))
+        XCTAssertEqual(model.pictureNote, RoomPictureRules.unreadable)
+        XCTAssertFalse(model.editing.changed)
+
+        model.took(RoomPictureBrought(id: "a1", pictures: [items[0]]))
+        XCTAssertNil(model.pictureNote)
+        XCTAssertEqual(model.pictures, [items[0]])
+        let added = model.editing.draft.parts.first { $0.known == .picture }
+        XCTAssertEqual(added?.picture, RoomPictureRules.key("a1"))
+
+        model.editing.choose(nil)
+        model.took(RoomPictureBrought(id: "b2", pictures: items))
+        let changed = model.editing.draft.parts.first { $0.known == .picture }
+        XCTAssertEqual(changed?.picture, RoomPictureRules.key("b2"))
+        XCTAssertEqual(changed?.rect, added?.rect)
+        XCTAssertEqual(model.editing.chosen, changed?.id)
+        XCTAssertEqual(model.editing.draft.parts.count, 2)
+    }
+
     func testTheKeys() {
         XCTAssertEqual(RoomLayoutKey.of(code: 123, command: false, shift: false), .move(dx: -1, dy: 0))
         XCTAssertEqual(RoomLayoutKey.of(code: 126, command: false, shift: true), .resize(dx: 0, dy: -1))

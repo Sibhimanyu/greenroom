@@ -119,7 +119,8 @@ struct DisplaysPanel: View {
 
     /// One display\u{2019}s page: the same tiles the question has.
     @ViewBuilder private func change(_ card: RoomDisplayCard, _ id: String) -> some View {
-        RoomDisplayTiles(setup: setup, current: card.role, columns: inWindow ? 4 : 3, recorded: recorded) { role in
+        RoomDisplayTiles(setup: setup, current: card.role, columns: inWindow ? 4 : 3, recorded: recorded,
+                         picture: RoomPictureRules.forScreen(setup, model.settingsPage.pictures)) { role in
             actions.audience.give(id, role)
             page = nil
         }

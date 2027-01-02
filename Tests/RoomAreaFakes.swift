@@ -152,6 +152,8 @@ import XCTest
     var roomSpaceMinutes: Int?
     var roomSpaceDismissed = false
     var roomMicLost: String?
+    var roomMicLostPutAway = false
+    var roomFolderPutAway = false
     var takeFailure: String?
     var roomNextInDocuments = false
     func cancelRecordingCountdown() { asked.append("cancel countdown") }

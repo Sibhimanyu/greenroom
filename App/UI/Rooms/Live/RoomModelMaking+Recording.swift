@@ -118,6 +118,14 @@ extension RoomModel {
     static func problemLine(_ room: SavedRoom, _ facts: RoomScreenFacts, guests: RoomGuests, guestsWhy: String?,
                             trouble: [RoomProblem], battery: inout RoomBattery,
                             ended: RoomCallEnd = .other) -> RoomProblem? {
+        problemLines(room, facts, guests: guests, guestsWhy: guestsWhy, trouble: trouble, battery: &battery, ended: ended).line
+    }
+
+    /// The one line that is said, and the others that are still true: behind it, or put away (`putAway`: the trouble
+    /// lines that were).
+    static func problemLines(_ room: SavedRoom, _ facts: RoomScreenFacts, guests: RoomGuests, guestsWhy: String?,
+                             trouble: [RoomProblem], putAway: [RoomProblem] = [], battery: inout RoomBattery,
+                             ended: RoomCallEnd = .other) -> (line: RoomProblem?, others: [RoomProblem]) {
         let recording = facts.isRecording
         var lines = RoomLines()
         if facts.micOff == .unconfirmed {
@@ -198,6 +206,12 @@ extension RoomModel {
                                     percent: recording ? facts.batteryPercent : nil) {
             lines.battery = RoomProblem(kind: .batteryLow, text: words, button: "OK")
         }
-        return lines.first
+        var held = RoomLines(trouble: putAway)
+        if facts.micLostPutAway { (held.micLost, lines.micLost) = (lines.micLost, nil) }
+        if facts.folderPutAway { (held.folder, lines.folder) = (lines.folder, nil) }
+        if facts.spacePutAway { (held.nearlyFull, lines.nearlyFull) = (lines.nearlyFull, nil) }
+        held.battery = battery.held.map { RoomProblem(kind: .batteryLow, text: $0, button: "OK") }
+        let line = lines.first
+        return (line, lines.ordered.filter { $0 != line } + held.ordered)
     }
 }

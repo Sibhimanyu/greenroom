@@ -49,7 +49,8 @@ extension RoomLayoutEditRequest {
     /// What "Add" offers for the place. A recording takes every part it can hold.
     func addable(_ draft: RoomOwnLayout) -> [RoomLayoutRole] {
         let roles = draft.addable(secondCamera: secondCamera, audience: forAudience)
-            .filter { $0 != .picture || !pictures.isEmpty }
+            // A picture can be brought from the editor, except for a room that is not made yet.
+            .filter { $0 != .picture || keep == nil || !pictures.isEmpty }
             .filter { !forMine || RoomMineLayouts.roles.contains($0) }
         guard forPicture else { return roles }
         return RoomPictureLayout.roles.filter(roles.contains)
@@ -191,6 +192,25 @@ extension RoomActions {
     @Published var tidies = 0
     /// The shapes of the pictures arriving now, read as `refresh` is asked; `arriving` is set by the live room.
     @Published var shapes = RoomSourceShapes()
+    /// The room\u{2019}s pictures now: as asked with, and after each one brought here.
+    @Published var pictures: [RoomPictureItem]
+    /// Why the last picture brought was not kept.
+    @Published var pictureNote: String?
+
+    func took(_ brought: RoomPictureBrought) {
+        pictures = brought.pictures
+        pictureNote = brought.words
+        guard let picture = brought.pictures.first(where: { $0.id == brought.id }) else { return }
+        use(picture)
+    }
+
+    /// The picture part shows this one; with none yet, one is added.
+    func use(_ picture: RoomPictureItem) {
+        let key = RoomPictureRules.key(picture.id)
+        shapes.pictures[key] = RoomPictureStore.shape(of: picture.url)
+        editing.usePicture(key)
+    }
+
     var arriving: () -> RoomSourceShapes = { RoomSourceShapes() }
 
     func refresh() {
@@ -209,10 +229,20 @@ extension RoomActions {
     init(_ request: RoomLayoutEditRequest) {
         self.request = request
         editing = RoomLayoutEditing(request.layout, mine: request.forMine)
+        pictures = request.pictures
     }
 
     /// The editor\u{2019}s keys are its own only while nothing is over it.
     func takesKeys(menuOpen: Bool) -> Bool { !asking && !menuOpen && RoomAskingNow.up == 0 }
+}
+
+extension RoomLayoutEditing {
+    /// A layout has one picture part: it keeps its place and shows this one.
+    mutating func usePicture(_ key: String) {
+        guard let part = draft.parts.first(where: { $0.known == .picture }) else { return add(.picture, picture: key) }
+        choose(part.id)
+        change { $0.picture = key }
+    }
 }
 
 @MainActor final class RoomLayoutDoor: ObservableObject {

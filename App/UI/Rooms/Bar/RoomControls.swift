@@ -18,6 +18,7 @@ struct RoomControls: View {
     @Environment(\.roomsKeys) private var keys
     @State private var hovering = false
     @State private var held: [RoomPillButton]?
+    @State private var heldMark: Bool?
     /// Where the keyboard and VoiceOver return when More closes.
     @FocusState private var onMore: Bool
     @AccessibilityFocusState private var spokenMore: Bool
@@ -171,8 +172,11 @@ struct RoomControls: View {
     private var pill: some View {
         Group {
             if ends != nil {
-                // Over other apps it never folds: its window is wide enough.
-                row(RoomPillRules.Level(compact: true))
+                // Over other apps it folds only when its widest would not fit the bar\u{2019}s window.
+                ViewThatFits(in: .horizontal) {
+                    ForEach(RoomPillRules.barLevels.indices, id: \.self) { row(RoomPillRules.barLevels[$0]) }
+                }
+                .frame(maxWidth: SharingBarWindow.size.width - 2 * RoomSlimBar.margin)
             } else {
                 ViewThatFits(in: .horizontal) {
                     row(RoomPillRules.levels[0])
@@ -203,9 +207,11 @@ struct RoomControls: View {
             DispatchQueue.main.async { actions.keyAskDone() }
         }
         .animation(.easeOut(duration: 0.18), value: model.toolbarButtons(held: held))
+        .animation(.easeOut(duration: 0.18), value: model.offersWarningMark(held: heldMark))
         .onHover { hovering = $0 }
         .onChange(of: hovering || openMenu != nil || model.menuOpen) { _, busy in
             held = busy ? model.toolbarButtons : nil
+            heldMark = busy ? model.closedWarning != nil : nil
         }
         .onChange(of: model.menuOpen) { _, open in if !open { onMore = true; spokenMore = true } }
         .accessibilityElement(children: .contain)
@@ -216,7 +222,11 @@ struct RoomControls: View {
         model.toolbarButtons(held: held).filter { !level.folded.contains($0) }
     }
 
-    private func row(_ level: RoomPillRules.Level) -> some View {
+    private func row(_ plain: RoomPillRules.Level) -> some View {
+        let marked = model.offersWarningMark(held: heldMark)
+        let level = RoomPillRules.level(plain, mark: marked, displays: model.offersDisplaysButton)
+        // Chat folded away: its count stands on More.
+        let unread = level.folded.contains(.chat) ? model.chatPanel.unread : 0
         let compact = level.compact
         return HStack(spacing: slim ? RoomSlimBar.spacing : RoomPillRules.spacing(compact: compact)) {
             if let ends { ends }
@@ -258,13 +268,13 @@ struct RoomControls: View {
             if model.canDraw && model.iAmSharing && !model.boardUp {
                 round(RoomsSymbol.draw, name: "Draw", key: .draw, spoken: "Draw on what you share", action: actions.toggleDrawing)
             }
-            if ends != nil && model.offersFaces {
+            if ends != nil && model.offersFaces && !level.foldsFaces {
                 round(RoomsSymbol.faces, name: RoomPanel.faces.title, open: model.facesIsOut, key: .faces,
                       spoken: model.facesIsOut ? "Faces, open" : "Faces") {
                     actions.toggleWindow(.faces, in: model)
                 }
             }
-            if model.offersDisplaysButton {
+            if model.offersDisplaysButton && !level.foldsDisplays {
                 let open = model.isOut(.audience) || (ends == nil && model.card == .audience)
                 round(RoomsSymbol.audienceScreen, name: RoomDisplaysRules.title, open: open,
                       spoken: open ? "Displays, open" : "Displays") {
@@ -278,15 +288,27 @@ struct RoomControls: View {
             ForEach(buttons.filter(early.contains), id: \.self) { panelButton($0).transition(.scale(scale: 0.6).combined(with: .opacity)) }
             if model.offersReact && !level.foldsReact { reactButton }
             ForEach(buttons.filter { !early.contains($0) }, id: \.self) { panelButton($0).transition(.scale(scale: 0.6).combined(with: .opacity)) }
-            round(RoomsSymbol.more, name: "More", spoken: model.menuOpen ? "More, open" : "More", action: actions.toggleMenu)
+            // Never folds: a warning that was closed and is still so.
+            if let warning = model.closedWarning, marked {
+                round("exclamationmark.triangle.fill", name: warning.spoken, ink: Brand.amber, spoken: warning.spoken,
+                      action: actions.showClosedWarning)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            round(RoomsSymbol.more, name: "More", spoken: (model.menuOpen ? "More, open" : "More") + (unread > 0 ? ", chat, \(unread) unread" : ""),
+                  action: actions.toggleMenu)
                 .focused($onMore)
                 .accessibilityFocused($spokenMore)
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 { RoomsCount(count: unread).allowsHitTesting(false) }
+                }
                 .overlay(alignment: .bottom) { if level.foldsReact { reactCard } }
                 .zIndex(level.foldsReact && model.reactCardOpen ? 1 : 0)
             endButton(asIcon: level.endsAsIcon)
             collapseButton
         }
         // The narrowest window: smaller buttons, so that End still stands.
+        // The bar\u{2019}s More is drawn outside the pill: it is told what this one folded.
+        .preference(key: RoomBarFolded.self, value: slim ? level : nil)
         .environment(\.roomPillSide, level.endsAsIcon ? CGFloat(RoomPillRules.tightButton) : nil)
         .padding(slim ? RoomSlimBar.padding : RoomPillRules.padding(compact: compact))
         // Over other apps you are sharing, so the pill is frosted, and a drag anywhere on it moves it.
@@ -376,9 +398,10 @@ struct RoomControls: View {
     private var shareState: String { onePicture ? "sharing now as one picture" : "sharing now" }
 
     private func round(_ icon: String, name: String, on: Bool = false, off: Bool = false, open: Bool = false,
-                       waits: Bool = false, key: RoomKey? = nil, spoken: String, action: @escaping () -> Void) -> some View {
+                       waits: Bool = false, key: RoomKey? = nil, ink: Color? = nil, spoken: String,
+                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            RoomPillFace(icon: icon, ink: off ? Brand.red : Brand.ink, side: buttonSide,
+            RoomPillFace(icon: icon, ink: ink ?? (off ? Brand.red : Brand.ink), side: buttonSide,
                          fill: on ? Brand.liveSoft : (open ? Brand.quiet : Color.clear), waits: waits)
         }
         .buttonStyle(RoomsHoverStyle(corner: buttonSide / 2))

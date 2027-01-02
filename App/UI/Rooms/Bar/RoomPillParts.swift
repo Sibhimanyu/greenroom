@@ -50,6 +50,12 @@ struct RoomBarEndButton: View {
     }
 }
 
+/// What the bar over other apps folded into More to fit.
+struct RoomBarFolded: PreferenceKey {
+    static let defaultValue: RoomPillRules.Level? = nil
+    static func reduce(value: inout RoomPillRules.Level?, nextValue: () -> RoomPillRules.Level?) { value = value ?? nextValue() }
+}
+
 /// The smile button\u{2019}s middle along the bar over other apps, for its card.
 struct RoomSmileSpot: PreferenceKey {
     static let space = "rooms.bar"

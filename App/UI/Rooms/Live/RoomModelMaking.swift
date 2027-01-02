@@ -69,8 +69,10 @@ extension RoomModel {
             m.notice = RoomPictureNotice(kind: .opening, title: "Opening the room", text: room.withoutCamera ? "Without a camera." : "Starting your camera.")
         }
         let troubles = troubleFacts(room, facts, camera: &memory.cameraName)
-        m.problem = problemLine(room, facts, guests: visit.guests, guestsWhy: visit.guestsWhy,
-                                trouble: memory.trouble.problems(troubles), battery: &memory.battery, ended: facts.callEnd)
+        let said = memory.trouble.problems(troubles)
+        (m.problem, m.otherWarnings) = problemLines(room, facts, guests: visit.guests, guestsWhy: visit.guestsWhy,
+                                                    trouble: said, putAway: memory.trouble.putAway,
+                                                    battery: &memory.battery, ended: facts.callEnd)
         m.callEnding = visit.callWarning.notice(others: !facts.callGuests.isEmpty, link: m.joinLink,
                                                 chatOff: facts.callChatOff, copied: visit.linkCopied)
         m.callOnAgain = visit.callAgain && facts.isCall && facts.callGuests.isEmpty && facts.directCount == 0

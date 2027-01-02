@@ -124,7 +124,8 @@ struct RoomSettingsDisplayList: View {
             } else {
                 Button { toggle(role) } label: {
                     HStack(spacing: RoomsSpace.x3) {
-                        RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded).frame(width: 88)
+                        RoomShowDrawing(show: option.show, own: setup.ownLayouts, recorded: recorded,
+                                        picture: RoomPictureRules.forScreen(setup, page.pictures)).frame(width: 88)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(title).font(.rooms(.body, .semibold)).truncationMode(.middle)
                             Text(layout).font(.rooms(.small))
@@ -166,8 +167,9 @@ struct RoomSettingsDisplayList: View {
         switch role {
         case .audience:
             RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: screensOnly, columns: 3,
-                                      resets: screensOnly, note: $pictureNote)
-            if let pictureNote { words(pictureNote, small: true) }
+                                      resets: screensOnly)
+            RoomPictureShelf(pictures: page.pictures, chosen: RoomPictureRules.forScreen(setup, page.pictures),
+                             place: .audience, note: $pictureNote, actions: actions)
         case .mine(let id):
             if let screen = setup.myScreens.first(where: { $0.id == id }) {
                 let here = known.first { $0.given == role && $0.isHere }
@@ -234,7 +236,8 @@ struct RoomSettingsDisplayList: View {
         RoomsLinkButton("Back to \(RoomDisplaysRules.title)") { changing = nil }
         Text(display.name).font(.rooms(.body, weight: 640)).lineLimit(1).truncationMode(.middle)
             .accessibilityAddTraits(.isHeader)
-        RoomDisplayTiles(setup: setup, current: display.given, columns: 4) { role in
+        RoomDisplayTiles(setup: setup, current: display.given, columns: 4,
+                         picture: RoomPictureRules.forScreen(setup, page.pictures)) { role in
             actions.audience.give(display.id, role)
             changing = nil
         }

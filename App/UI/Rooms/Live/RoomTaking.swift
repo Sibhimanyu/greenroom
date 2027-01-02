@@ -26,6 +26,8 @@ import Foundation
     var roomSpaceMinutes: Int? { get set }
     var roomSpaceDismissed: Bool { get set }
     var roomMicLost: String? { get set }
+    var roomMicLostPutAway: Bool { get set }
+    var roomFolderPutAway: Bool { get set }
     var roomNextInDocuments: Bool { get set }
 }
 
@@ -56,6 +58,8 @@ extension RoomTakingEngine {
     var publishList: () -> Void = {}
     /// The recordings list, put away for the saved card.
     var hideList: () -> Void = {}
+    /// The island\u{2019}s closed warnings are asked again; the kinds of line to bring back.
+    var showWarningAgain: () -> Set<RoomProblem.Kind> = { [] }
     /// The list may not have read it yet.
     var watch: (URL) -> Void = { _ in }
     var openSend: (String) -> Void = { _ in }
@@ -115,14 +119,24 @@ extension RoomTakingEngine {
                                    micLost: engine.roomMicLost.map(RoomModel.shortDevice)) {
         case .trouble(let kind): visit.state.trouble.dismiss(kind)
         case .stopped: engine.roomStoppedWords = nil; engine.roomStoppedForSpace = false
-        case .folder: engine.roomFolderWords = nil
+        case .folder: engine.roomFolderPutAway = true
         case .wake: engine.roomWakeWords = nil
-        case .micLost: engine.roomMicLost = nil
+        case .micLost: engine.roomMicLostPutAway = true
         case .takeFailed: engine.forgetTakeFailure()
-        case .space: engine.roomSpaceMinutes = nil; engine.roomSpaceDismissed = true
+        case .space: engine.roomSpaceDismissed = true
         case .battery: visit.state.battery.putAway()
         case .nothing: break
         }
+        redraw()
+    }
+
+    /// The toolbar\u{2019}s mark, pressed: what the room itself put away is said again too.
+    private func showClosedWarning() {
+        let kinds = showWarningAgain()
+        for kind in kinds { visit.state.trouble.bringBack(kind) }
+        if kinds.contains(.batteryLow) { visit.state.battery.bringBack() }
+        if kinds.contains(.diskNearlyFull) { engine.roomSpaceDismissed = false }
+        if kinds.contains(.recordFailed) { (engine.roomFolderPutAway, engine.roomMicLostPutAway) = (false, false) }
         redraw()
     }
 
@@ -172,5 +186,6 @@ extension RoomTakingEngine {
             self.openSend(file.path)
         }
         a.dismissProblem = { [weak self] in self?.dismissProblem() }
+        a.showClosedWarning = { [weak self] in self?.showClosedWarning() }
     }
 }

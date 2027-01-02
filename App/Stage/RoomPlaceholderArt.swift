@@ -56,6 +56,29 @@ enum RoomPlaceholderArt {
         return context.makeImage()
     }
 
+    /// Where a layout\u{2019}s picture is not on this Mac: a quiet grey box with a small photo mark.
+    static func missingPicture(size: CGSize) -> CGImage? {
+        let w = min(size.width.rounded(), 4096), h = min(size.height.rounded(), 4096)
+        guard w >= 1, h >= 1, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        context.setFillColor(colour(0xE4E7EC).cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let side = min(min(w, h) * 0.4, 120)
+        let look = NSImage.SymbolConfiguration(pointSize: side, weight: .regular)
+            .applying(.init(paletteColors: [colour(0x667085)]))
+        if let mark = NSImage(systemSymbolName: "photo", accessibilityDescription: nil)?.withSymbolConfiguration(look),
+           mark.size.width > 0 {
+            let fit = side / mark.size.width
+            let at = CGSize(width: side, height: mark.size.height * fit)
+            mark.draw(in: CGRect(x: (w - at.width) / 2, y: (h - at.height) / 2, width: at.width, height: at.height))
+        }
+        return context.makeImage()
+    }
+
     // MARK: What is in the middle
 
     private struct Piece {

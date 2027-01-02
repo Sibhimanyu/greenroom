@@ -248,6 +248,10 @@ struct RoomModel: Equatable {
     var shareAsk: RoomShareCard? = nil
     /// Which question is up on the island, for the whole room (`RoomAskingQueue`); nil before the store has asked.
     var turn: RoomTurn? = nil
+    /// Warnings still true that `problem` does not show: put away by the room, or behind the line it shows.
+    var otherWarnings: [RoomProblem] = []
+    /// The island\u{2019}s desk says it; the store puts it here as it does `turn`.
+    var closedWarning: RoomClosedWarning? = nil
     /// The call\u{2019}s video is small and One picture is on: said on the island after every question.
     var pictureBlurry = false
     /// This window fills the shared screen: the screen's place in your view, as shares of the picture.

@@ -43,7 +43,7 @@ extension RoomModel {
 enum RoomPillButton: String, Equatable, CaseIterable { case people, chat, questions, feedback }
 
 /// How the pill gives way in a narrow window: closer together first, then Questions into More, then People, then Feedback.
-/// Chat always stays. The view takes the first of `levels` that fits, so nothing flickers while resizing.
+/// Chat stays, but for the narrowest with the warning mark (`level(_:mark:displays:)`). The view takes the first of `levels` that fits, so nothing flickers while resizing.
 enum RoomPillRules {
     struct Level: Equatable {
         var compact = false
@@ -52,6 +52,10 @@ enum RoomPillRules {
         var foldsReact = false
         /// The narrowest: smaller buttons, no line before the panels, and End is its icon.
         var endsAsIcon = false
+        /// Displays is only its row of More.
+        var foldsDisplays = false
+        /// Faces, on the bar over other apps, is only its row of More.
+        var foldsFaces = false
     }
     static let levels = [Level(), Level(compact: true), Level(compact: true, folded: [.questions]),
                          Level(compact: true, folded: [.questions, .people]),
@@ -59,6 +63,33 @@ enum RoomPillRules {
                          Level(compact: true, folded: [.questions, .people, .feedback], foldsReact: true),
                          Level(compact: true, folded: [.questions, .people, .feedback], foldsReact: true,
                                endsAsIcon: true)]
+
+    /// The bar over other apps, the first that fits its window: what More lists anyway goes first, then Questions,
+    /// React, Feedback, People and last Chat. The mark is never among them.
+    static let barLevels: [Level] = {
+        var level = Level(compact: true)
+        var all = [level]
+        (level.foldsDisplays, level.foldsFaces) = (true, true)
+        all.append(level)
+        level.folded = [.questions]
+        all.append(level)
+        level.foldsReact = true
+        all.append(level)
+        for button in [RoomPillButton.feedback, .people, .chat] {
+            level.folded.append(button)
+            all.append(level)
+        }
+        return all
+    }()
+
+    /// The mark takes another button\u{2019}s place on the narrowest toolbar, so the pill is no wider with it: Displays,
+    /// where it has a button (More lists it anyway), else Chat.
+    static func level(_ level: Level, mark: Bool, displays: Bool) -> Level {
+        guard mark && level.endsAsIcon else { return level }
+        var level = level
+        if displays { level.foldsDisplays = true } else { level.folded.append(.chat) }
+        return level
+    }
 
     static let button = 48.0, arrow = 28.0, divider = 5.0, tightButton = 44.0
     /// End: its word, its icon where the word has no room, and the space kept before it.
@@ -72,7 +103,10 @@ enum RoomPillRules {
     }
 
     /// How wide the room's pill is. `words` is the width of Record's words; `draw` while you share.
-    static func width(_ level: Level, words: Double, draw: Bool, feedback: Bool = false, react: Bool = false) -> Double {
+    static func width(_ level: Level, words: Double, draw: Bool, feedback: Bool = false, react: Bool = false,
+                      warning: Bool = false, displays: Bool = false) -> Double {
+        let level = Self.level(level, mark: warning, displays: displays)
+        let extra: Double = (warning ? 1 : 0) + (displays && !level.foldsDisplays ? 1 : 0)
         // Feedback is a button only once there is something of it.
         let there = RoomPillButton.allCases.filter { feedback || $0 != .feedback }
         let panel = Double(there.filter { !level.folded.contains($0) }.count)
@@ -80,9 +114,10 @@ enum RoomPillRules {
         let side = level.endsAsIcon ? tightButton : button
         let line = level.endsAsIcon ? 0 : divider
         let buttons = 3 * (side + arrow) + recordWidth(compact: level.compact, words: words) + arrow
-            + (draw ? side : 0) + line + (panel + 1) * side + (react && !level.foldsReact ? side : 0)
+            + (draw ? side : 0) + line + (panel + 1 + extra) * side + (react && !level.foldsReact ? side : 0)
             + endGap + (level.endsAsIcon ? endIcon : endWord)
         let items = 4 + (draw ? 1 : 0) + (line > 0 ? 1 : 0) + panel + 1 + (react && !level.foldsReact ? 1 : 0) + 1
+            + extra
         return buttons + (items - 1) * spacing(compact: level.compact) + 2 * padding(compact: level.compact)
     }
 }
@@ -107,6 +142,10 @@ extension RoomModel {
         case .feedback: return !feedback.isEmpty
         }
     }
+
+    /// The mark before More. `held` is nil with no pointer on the toolbar, else whether the mark was there when it
+    /// came: like the other buttons it does not appear under the pointer. It goes at once, pressed or over.
+    func offersWarningMark(held: Bool?) -> Bool { closedWarning != nil && held != false }
 
     func isOpen(_ button: RoomPillButton) -> Bool { isOut(button.tab.panel) || panelShows(button.tab) }
 
@@ -137,7 +176,7 @@ extension RoomPillButton {
 /// What More lists, in order.
 enum RoomMoreRow: Equatable {
     /// `questionsPanel` opens the panel whose button the pill folded away; `questions` is the switch.
-    case react, people, questionsPanel, feedback, questions, joinCard, recordSeparately, displays, reactions, background, recordings,
+    case react, people, chat, questionsPanel, feedback, questions, joinCard, recordSeparately, displays, reactions, background, recordings,
          roomSettings, closeRoom
     /// While you share: the Faces window.
     case faces
@@ -154,6 +193,7 @@ extension RoomModel {
         var rows: [RoomMoreRow] = []
         if foldsReact && offersReact { rows.append(.react) }
         if folded.contains(.people) && offers(.people) { rows.append(.people) }
+        if folded.contains(.chat) && offers(.chat) { rows.append(.chat) }
         if folded.contains(.questions) && room.questionsOn { rows.append(.questionsPanel) }
         if folded.contains(.feedback) && offers(.feedback) { rows.append(.feedback) }
         if onBar && callStatus != nil { rows.append(.call) }

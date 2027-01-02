@@ -93,7 +93,7 @@ struct RoomLayoutCanvas: View {
     private func samples(_ size: CGSize) -> some View {
         ForEach(editing.draft.parts.filter { $0.known != nil }) { part in
             let frame = RoomLayoutEditing.frame(part.rect, in: size)
-            RoomLayoutSample(part: RoomLayoutEditing.onProgram(part, shape: editor.request.canvasShape), picture: editor.request.pictures.first { RoomPictureRules.key($0.id) == part.picture },
+            RoomLayoutSample(part: RoomLayoutEditing.onProgram(part, shape: editor.request.canvasShape), picture: editor.pictures.first { RoomPictureRules.key($0.id) == part.picture },
                              mine: editor.request.forMine)
                 .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
@@ -233,6 +233,11 @@ struct RoomLayoutSample: View {
             }
             .background(Brand.quiet)
             .clipShape(RoundedRectangle(cornerRadius: part.drawnShape == .rounded ? 8 : 0))
+        } else if part.known == .picture {
+            // Its picture, whole or filled as set; never an empty coloured box.
+            RoomsPartPicture(url: picture?.url, whole: part.whole)
+                .clipShape(part.drawnShape == .circle ? AnyShape(Circle())
+                    : AnyShape(RoundedRectangle(cornerRadius: part.drawnShape == .rounded ? 12 : 0)))
         } else if let art = Self.example?(part) {
             Image(decorative: art, scale: 1).resizable()
         } else {
@@ -254,9 +259,6 @@ struct RoomLayoutSample: View {
                     }
                     .foregroundStyle(tint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                } else if let picture {
-                    RoomsPictureDrawing(url: picture.url)
-                        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: corner)))
                 } else {
                     (round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: corner))).fill(tint)
                 }

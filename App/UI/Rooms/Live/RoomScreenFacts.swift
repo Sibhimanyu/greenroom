@@ -201,6 +201,10 @@ struct RoomScreenFacts: Equatable {
     var stoppedOffersDocuments = false
     var folderWords: String?
     var spaceMinutes: Int?
+    /// Put away by the host and still so.
+    var micLostPutAway = false
+    var folderPutAway = false
+    var spacePutAway = false
     var onBattery = false
     var batteryPercent: Int?
 

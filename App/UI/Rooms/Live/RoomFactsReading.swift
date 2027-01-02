@@ -119,6 +119,9 @@ extension RoomScreenFacts {
         f.stoppedOffersDocuments = coordinator.roomStoppedOffersDocuments
         f.folderWords = coordinator.roomFolderWords
         f.spaceMinutes = coordinator.roomSpaceMinutes
+        f.micLostPutAway = coordinator.roomMicLostPutAway
+        f.folderPutAway = coordinator.roomFolderPutAway
+        f.spacePutAway = coordinator.roomSpaceDismissed
         if f.isRecording {
             f.onBattery = !AutoUploadConditions.onPower
             f.batteryPercent = AutoUploadConditions.batteryPercent

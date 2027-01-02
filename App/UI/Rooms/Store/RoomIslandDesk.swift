@@ -41,6 +41,8 @@ struct RoomIslandDesk {
     private var heard: Set<String> = []
     /// Closed and still so: each key with the messages said by then. Forgotten once the room no longer holds the card.
     private var putAway: [String: Int] = [:]
+    /// Warnings closed with the x, or gone by themselves, and still held: by `mark`.
+    private var closed: Set<String> = []
     /// Who was at the door when the card for several was closed.
     private var doorAway: Set<String> = []
     /// How long each standing suggestion has been shown.
@@ -51,6 +53,39 @@ struct RoomIslandDesk {
     var card: IslandCard? {
         if let passing, passing.key == Self.recordingCard, waits.first?.urgent != true { return passing }
         return waits.first ?? passing
+    }
+
+    /// The toolbar\u{2019}s mark: the closed warnings the room still holds, less any whose card is up or coming.
+    var closedWarning: RoomClosedWarning? {
+        guard let m = last, !closed.isEmpty else { return nil }
+        let coming = Set((standing + [passing].compactMap { $0 } + line.map(\.card)).map { Self.mark($0.key) })
+        let still = RoomIslandRules.warnings(m).filter {
+            let mark = Self.mark($0.key)
+            return closed.contains(mark) && !coming.contains(mark)
+        }
+        return still.first.map { RoomClosedWarning(words: $0.title, count: still.count) }
+    }
+
+    /// The mark, pressed: nothing closed is put away any more, so it is asked again in the usual order. Returns the
+    /// kinds of line the room itself may have put away, for it to bring back.
+    mutating func showAgain() -> Set<RoomProblem.Kind> {
+        guard let m = last else { return [] }
+        let again = closed
+        closed = []
+        putAway = putAway.filter { !again.contains(Self.mark($0.key)) }
+        heard = heard.filter { !again.contains(Self.mark($0)) }
+        return Set(([m.problem].compactMap { $0 } + m.otherWarnings)
+            .filter { again.contains(Self.mark("problem|\($0.text)")) }.map(\.kind))
+    }
+
+    /// A warning\u{2019}s key with its numbers out: "12 more minutes" turning to 11 is the same warning.
+    private static func mark(_ key: String) -> String {
+        guard key.hasPrefix("problem|") else { return key }
+        return key.replacingOccurrences(of: "[0-9]+", with: "#", options: .regularExpression)
+    }
+
+    private mutating func shut(_ card: IslandCard) {
+        if card.key.hasPrefix("problem|") || card.key.hasPrefix("sound|") { closed.insert(Self.mark(card.key)) }
     }
 
     /// The room went: nothing of it is said in the next.
@@ -64,6 +99,7 @@ struct RoomIslandDesk {
         // A message said again is said again, in the same words too.
         putAway = putAway.filter { there.contains($0.key) && (!$0.key.hasPrefix("toast|") || $0.value == m.toastsSaid) }
         stayed = stayed.filter { there.contains($0.key) }
+        closed.formIntersection(RoomIslandRules.warnings(m).map { Self.mark($0.key) })
         doorAway.formIntersection(m.knocks.map(\.id))
         standing = all.filter { !isAway($0) }
         let held = RoomIslandRules.news(m)
@@ -118,6 +154,8 @@ struct RoomIslandDesk {
                        dialog: Bool = false) -> IslandCardPress? {
         defer { clock = now }
         self.dialog = dialog
+        // News that waited too long is not said; a warning among it is marked instead.
+        for old in line where now - old.since > Self.stale { shut(old.card) }
         line.removeAll { now - $0.since > Self.stale }
         settle(at: now)
         let went = showing && !held ? max(0, now - (clock ?? now)) : 0
@@ -132,6 +170,7 @@ struct RoomIslandDesk {
         shownFor += went
         guard shownFor >= (up.seconds ?? 3) * slower else { return nil }
         passing = nil
+        shut(up)
         if up.key == Self.blurryCard { saidBlurry = true }
         next(at: now)
         return up.after
@@ -150,6 +189,7 @@ struct RoomIslandDesk {
     mutating func close(_ key: String, at now: TimeInterval) -> IslandCardPress? {
         guard let up = card, up.key == key, let close = up.close else { return nil }
         if passing?.key == key {
+            shut(up)
             answered(key)
             next(at: now)
         } else {
@@ -160,6 +200,7 @@ struct RoomIslandDesk {
     }
 
     private mutating func away(_ card: IslandCard, at now: TimeInterval) {
+        shut(card)
         putAway[card.key] = last?.toastsSaid ?? 0
         if card.key.hasPrefix("door|") { doorAway = Self.atDoor(card.key) }
         stayed[card.key] = nil

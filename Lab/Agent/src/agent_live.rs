@@ -731,6 +731,10 @@ impl Live {
                 if self.conns.get(&id).is_some_and(|c| c.link.talk_wanted && Some(c.person.as_str()) == talker) && !opus.is_empty() {
                     let frame = crate::media::encode_frame(FrameKind::Opus, time_us, &opus);
                     if let Some(h) = self.shared.helper.lock().unwrap().as_ref() {
+                        // CR48: what is played is what is recorded.
+                        if let Some(c) = self.conns.get(&id) {
+                            self.shared.recorder.talk(&c.person, time_us, &opus);
+                        }
                         let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &frame)));
                     }
                 }

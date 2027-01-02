@@ -43,6 +43,8 @@ pub enum Source {
     Mic,
     Sound,
     Events,
+    /// What the crew said to the tester (CR48): every talker in one file, each block led by who.
+    Talk,
 }
 
 impl Source {
@@ -53,6 +55,7 @@ impl Source {
             Source::Mic => "mic",
             Source::Sound => "sound",
             Source::Events => "events",
+            Source::Talk => "talk",
         }
     }
     pub fn file(self) -> String {
@@ -242,7 +245,7 @@ impl Want {
             Source::Camera => self.camera,
             Source::Mic => self.mic,
             Source::Sound => self.sound,
-            Source::Events => true,
+            Source::Events | Source::Talk => true,
         }
     }
     pub fn any(&self) -> bool {
@@ -303,7 +306,7 @@ enum Item {
 struct Gate {
     queued: AtomicUsize,
     /// Frames and blocks that are not in the recording though they were meant to be: screen, camera, mic, sound, events.
-    dropped: [AtomicU64; 5],
+    dropped: [AtomicU64; 6],
     /// Video: a config has arrived.
     configured: [AtomicBool; 2],
     /// Video: nothing but a key frame goes in until one has.
@@ -325,7 +328,11 @@ impl Gate {
 
     fn dropped(&self) -> Value {
         let n = |s: Source| self.dropped[s as usize].load(Ordering::SeqCst);
-        json!({"screen": n(Source::Screen), "camera": n(Source::Camera), "mic": n(Source::Mic), "sound": n(Source::Sound), "events": n(Source::Events)})
+        let mut out = json!({"screen": n(Source::Screen), "camera": n(Source::Camera), "mic": n(Source::Mic), "sound": n(Source::Sound), "events": n(Source::Events)});
+        if n(Source::Talk) > 0 {
+            out["talk"] = n(Source::Talk).into();
+        }
+        out
     }
 }
 
@@ -339,8 +346,22 @@ struct Active {
     /// The open pause's start, and the pauses before it added up.
     pause: Option<u64>,
     paused_total: u64,
+    /// Who has talked in this take, at most `TALKERS`.
+    talkers: Vec<Talker>,
     _awake: crate::awake::AwakeGuard,
 }
+
+/// Where one person's talk is on the recording's clock: their own stamps keep the spacing of a press, ours say when it was.
+struct Talker {
+    person: String,
+    sender: u64,
+    local: u64,
+}
+
+/// The most people a take keeps a track for.
+pub const TALKERS: usize = 16;
+/// A block whose place by the sender's stamps is this far from when it arrived begins anew: another press.
+const TALK_DRIFT: u64 = 300_000;
 
 #[derive(Default)]
 struct Visit {
@@ -443,7 +464,7 @@ impl Recorder {
         let gate = Arc::new(Gate::default());
         gate.need_key.iter().for_each(|k| k.store(true, Ordering::SeqCst));
         let (tx, rx) = mpsc::channel();
-        *active = Some(Active { session: request.session.clone(), take: request.take, want: request.want, gate: gate.clone(), tx, zero, pause: None, paused_total: 0, _awake: crate::awake::hold() });
+        *active = Some(Active { session: request.session.clone(), take: request.take, want: request.want, gate: gate.clone(), tx, zero, pause: None, paused_total: 0, talkers: Vec::new(), _awake: crate::awake::hold() });
         let me = self.clone();
         let (session_id, take) = (request.session.clone(), request.take);
         std::thread::Builder::new()
@@ -552,6 +573,37 @@ impl Recorder {
             a.gate.lost[v].store(false, Ordering::SeqCst);
         }
         None
+    }
+
+    /// A block of a crew member's talk (CR48), accepted for playing. `person` is the server's id for them, or
+    /// `finish::MAC`; `at` is the sender's clock in microseconds.
+    pub fn talk(&self, person: &str, at: u64, opus: &[u8]) {
+        let mut active = self.active.lock().unwrap();
+        let Some(a) = active.as_mut() else { return };
+        if a.pause.is_some() || opus.is_empty() || person.is_empty() || person.len() > 128 {
+            return;
+        }
+        let now = (self.options.now)();
+        let i = match a.talkers.iter().position(|t| t.person == person) {
+            Some(i) => i,
+            None if a.talkers.len() < TALKERS => {
+                a.talkers.push(Talker { person: person.into(), sender: at, local: now });
+                a.talkers.len() - 1
+            }
+            None => return a.gate.drop_one(Source::Talk),
+        };
+        let who = &mut a.talkers[i];
+        let spaced = at.checked_sub(who.sender).and_then(|d| who.local.checked_add(d)).filter(|t| t.abs_diff(now) <= TALK_DRIFT);
+        let t = spaced.unwrap_or_else(|| {
+            who.sender = at;
+            who.local = now;
+            now
+        });
+        let mut data = Vec::with_capacity(1 + person.len() + opus.len());
+        data.push(person.len() as u8);
+        data.extend(person.as_bytes());
+        data.extend(opus);
+        self.push(a, Source::Talk, raw::OPUS, t, Arc::new(data), 0);
     }
 
     /// A video stream's `config`. Kept through a pause: the next frames need it.

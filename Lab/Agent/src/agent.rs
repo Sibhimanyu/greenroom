@@ -2506,8 +2506,9 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
                 None | Some(None) => break,
                 // Opus blocks (kind 4) in WifiCamWire framing, stamped on the host's take clock; the helper plays them in order.
                 Some(Some(Frame::Binary(b))) => {
-                    if matches!(media::parse_header(&b), Some(h) if h.kind == media::FrameKind::Opus) {
+                    if let Some(head) = media::parse_header(&b).filter(|h| h.kind == media::FrameKind::Opus) {
                         if let Some(h) = shared.helper.lock().unwrap().as_ref() {
+                            shared.recorder.talk(crate::record::finish::MAC, head.timestamp_us, &b[media::HEADER_LEN..]);
                             let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &b)));
                         }
                     }

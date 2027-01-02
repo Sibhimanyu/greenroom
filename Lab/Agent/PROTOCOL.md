@@ -898,6 +898,11 @@ page's talk (PROTOCOL-live.md mid 3) from the one whose turn it is, and the sess
 nothing while paused. Each person gets one AAC track, as long as the take, silent where they did not talk, on the take's
 clock; at most 16 people a take. The laptop's own sound track does not hold them.
 
+What the other tracks pick up: on a Mac the helper's own playing is left out of the sound track, for a web session as for the
+Mac app, and with no headset the microphone is echo-cancelled by macOS while somebody talks (how well is not measured). On
+Windows the sound track leaves it out from Windows 10 2004 on, and **the microphone has no echo cancellation**: without a
+headset the voice is heard in the tester's track too.
+
 In the take's package (nothing is added when nobody talked):
 
 | what | content |

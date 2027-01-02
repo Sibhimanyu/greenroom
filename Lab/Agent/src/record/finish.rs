@@ -93,7 +93,7 @@ fn events(dir: &Path, meta: &TakeMeta, last_media: u64) -> io::Result<Events> {
 /// The last capture time of a media file: the end of a take that never stopped.
 fn last_time(dir: &Path) -> io::Result<u64> {
     let mut last = 0;
-    for s in [Source::Screen, Source::Camera, Source::Mic, Source::Sound] {
+    for s in [Source::Screen, Source::Camera, Source::Mic, Source::Sound, Source::Talk] {
         raw::read(&dir.join(s.file()), |r| {
             if r.kind != raw::CONFIG {
                 // An audio block and a frame last about this long past their stamp.
@@ -218,21 +218,27 @@ fn packets(path: &Path, tl: &Timeline) -> io::Result<(Vec<Packet>, Survey)> {
 /// One audio stream as AAC, `seconds` long from the take's zero: the raw Opus packets placed by their times (gaps are
 /// silence), then the converter. None when the stream has nothing.
 fn aac(o: &Options, dir: &Path, source: Source, tl: &Timeline) -> Result<Option<PathBuf>, String> {
-    let out = dir.join(format!("{}.aac", source.name()));
+    let path = dir.join(source.file());
+    let (packets, _) = packets(&path, tl).map_err(|e| e.to_string())?;
+    let channels = if source == Source::Sound { 2 } else { 1 };
+    aac_of(o, dir, source.name(), &path, packets, channels, tl)
+}
+
+/// `aac` of some of a raw file's packets, under its own name.
+fn aac_of(o: &Options, dir: &Path, stem: &str, path: &Path, mut packets: Vec<Packet>, channels: u16, tl: &Timeline) -> Result<Option<PathBuf>, String> {
+    let out = dir.join(format!("{stem}.aac"));
     if out.exists() {
         return Ok(Some(out));
     }
-    let path = dir.join(source.file());
-    let (mut packets, _) = packets(&path, tl).map_err(|e| e.to_string())?;
     if packets.is_empty() {
         return Ok(None);
     }
     packets.sort_by_key(|p| p.0);
-    room(o, dir, &[&path])?;
-    let input = dir.join(format!("{}.opus", source.name()));
+    room(o, dir, &[path])?;
+    let input = dir.join(format!("{stem}.opus"));
     (|| -> io::Result<()> {
         use std::io::{Read, Seek};
-        let mut from = File::open(&path)?;
+        let mut from = File::open(path)?;
         let mut w = io::BufWriter::new(private::create(&input)?);
         for (at, offset, len) in &packets {
             let mut data = vec![0; *len as usize];
@@ -247,12 +253,89 @@ fn aac(o: &Options, dir: &Path, source: Source, tl: &Timeline) -> Result<Option<
     .map_err(|e| e.to_string())?;
     let tool: &dyn MediaTool = o.tool.as_deref().ok_or("no media converter on this computer")?;
     let tmp = private::temporary(&out);
-    let channels = if source == Source::Sound { 2 } else { 1 };
     tool.aac(&input, &tmp, channels, tl.duration_us() * 48 / 1000)?;
     private::restrict(&tmp);
     std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(input);
     Ok(Some(out))
+}
+
+/// The person of a `talk` block that came from the session's Mac, which has no server id.
+pub const MAC: &str = "mac";
+
+/// What `talk.rec` holds for each person, in the order they first talked, and for the file as a whole.
+fn talkers(path: &Path, tl: &Timeline) -> io::Result<(Vec<(String, Vec<Packet>)>, Survey)> {
+    let mut out: Vec<(String, Vec<Packet>)> = Vec::new();
+    let (mut wanted, mut cut_wrongly, mut unreadable) = (0, false, false);
+    let damaged = raw::read(path, |r| {
+        if r.kind != raw::OPUS {
+            return;
+        }
+        cut_wrongly |= in_a_pause(tl, r.t);
+        let Some(us) = tl.at(r.t) else { return };
+        let len = r.data.first().map_or(0, |n| usize::from(*n));
+        let Some(person) = r.data.get(1..1 + len).and_then(|b| std::str::from_utf8(b).ok()).filter(|p| !p.is_empty() && r.data.len() > 1 + len) else {
+            unreadable = true;
+            return;
+        };
+        wanted += 1;
+        let i = out.iter().position(|(p, _)| p == person).unwrap_or_else(|| {
+            out.push((person.into(), Vec::new()));
+            out.len() - 1
+        });
+        out[i].1.push((us * 48 / 1000, r.offset + 1 + len as u64, (r.data.len() - 1 - len) as u32));
+    })?;
+    let trouble = if damaged || unreadable {
+        Some("part of it is damaged")
+    } else if cut_wrongly {
+        Some("it has sound from inside a pause")
+    } else {
+        None
+    };
+    Ok((out, Survey { wanted, trouble }))
+}
+
+/// One person's track, as `talk.json` keeps it: the raw file may be gone by the time a second run reads this.
+#[derive(Serialize, Deserialize)]
+struct Track {
+    person: String,
+    file: String,
+    first_ms: u64,
+    seconds: f64,
+}
+
+/// The crew's tracks (CR48), made into `voices` if they are not there yet.
+fn talk_tracks(o: &Options, dir: &Path, package: &Path, voices: &str, tl: &Timeline, duration: u64) -> Result<Vec<Track>, String> {
+    let list = dir.join("talk.json");
+    if let Some(done) = std::fs::read(&list).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        return Ok(done);
+    }
+    let path = dir.join(Source::Talk.file());
+    let (people, _) = talkers(&path, tl).map_err(|e| e.to_string())?;
+    let (mut out, mut crew) = (Vec::new(), 0);
+    for (i, (person, packets)) in people.into_iter().enumerate() {
+        let file = if person == MAC {
+            "Control room.m4a".to_string()
+        } else {
+            crew += 1;
+            format!("Crew voice {crew}.m4a")
+        };
+        let first_ms = packets.iter().map(|p| p.0).min().unwrap_or(0) / 48;
+        // A packet is 20 ms.
+        let seconds = round3(packets.len() as f64 * 0.02);
+        let to = package.join(voices).join(&file);
+        if !to.exists() {
+            let Some(converted) = aac_of(o, dir, &format!("talk-{i}"), &path, packets, 1, tl)? else { continue };
+            room(o, package, &[&converted])?;
+            put_mp4(&to, None, Some(audio(&converted, 1).map_err(|e| e.to_string())?), duration)?;
+            let _ = std::fs::remove_file(converted);
+        }
+        out.push(Track { person, file, first_ms, seconds });
+    }
+    if !out.is_empty() {
+        private::write_atomic(&list, &serde_json::to_vec(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
 }
 
 /// The converter's output: `u32 priming`, then `u32 length | access unit` until the end.
@@ -329,10 +412,11 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
 
     // Looked at before anything is removed: a raw file goes only if all it holds that is wanted has gone somewhere.
     let mut surveys = BTreeMap::new();
-    for s in [Source::Screen, Source::Camera, Source::Mic, Source::Sound] {
+    for s in [Source::Screen, Source::Camera, Source::Mic, Source::Sound, Source::Talk] {
         let path = dir.join(s.file());
         let mut survey = match s {
             Source::Screen | Source::Camera => video(&path, &tl).map_err(io)?.1,
+            Source::Talk => talkers(&path, &tl).map_err(io)?.1,
             _ => packets(&path, &tl).map_err(io)?.1,
         };
         if events.damaged {
@@ -420,6 +504,25 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
         }
     }
 
+    // What the crew said.
+    let talk = talk_tracks(o, &dir, &package, &voices, &tl, duration)?;
+    let mut crew = Vec::new();
+    for t in &talk {
+        let label = t.file.trim_end_matches(".m4a");
+        let mut heard = json!({"name": label, "userID": 0, "file": t.file, "firstHeardMs": t.first_ms, "secondsHeard": t.seconds});
+        let mut track = json!({"name": "Control room", "path": format!("{voices}/{}", t.file), "offset": 0.0});
+        if t.person != MAC {
+            heard["person"] = json!(t.person);
+            track["person"] = json!(t.person);
+            track["name"] = json!("Crew");
+        }
+        voice_list.push(heard);
+        crew.push(track);
+    }
+    if !talk.is_empty() && clean(Source::Talk) {
+        remove(&[&dir.join(Source::Talk.file())]);
+    }
+
     // What is still here either holds nothing wanted, or stays.
     let made = |s: Source| match s {
         Source::Screen => package.join(&screen_path).exists(),
@@ -427,6 +530,7 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
         Source::Mic => package.join(&mic_rel).exists(),
         Source::Sound => package.join(&screen_path).exists() || package.join(&sound_rel).exists(),
         Source::Events => true,
+        Source::Talk => !talk.is_empty(),
     };
     let mut kept = Vec::new();
     for (s, survey) in &surveys {
@@ -457,13 +561,16 @@ pub fn finish(o: &Options, session_dir: &Path, take: u32) -> Result<Summary, Str
         device.insert("data".into(), json!(files));
     }
     let devices: Vec<Value> = if device.len() > 1 { vec![Value::Object(device)] } else { Vec::new() };
-    let entry = json!({
+    let mut entry = json!({
         "no": meta.take,
         "name": meta.title.as_deref().unwrap_or(&name),
         "seconds": round3(duration as f64 / 1e6),
         "log": log,
         "devices": devices,
     });
+    if !crew.is_empty() {
+        entry["voices"] = json!(crew);
+    }
     if !package.join("thumbnail.jpg").exists() && package.join(&screen_path).exists() {
         let at = (duration as f64 / 1e6 - 0.1).clamp(0.0, 1.0);
         let out = package.join("thumbnail.jpg");

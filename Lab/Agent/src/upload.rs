@@ -733,3 +733,20 @@ fn cut(source: &Path, from: u64, len: u64, head: &[u8], tail: &[u8], to: &Path) 
     }
     out.write_all(tail)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crews_voices_go_with_the_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let voices = dir.path().join("Take 1 voices");
+        std::fs::create_dir_all(&voices).unwrap();
+        for name in ["Crew voice 1.m4a", "Control room.m4a", "voices.json", ".partial"] {
+            std::fs::write(voices.join(name), b"x").unwrap();
+        }
+        let files: Vec<String> = files_of(dir.path(), 1).into_keys().collect();
+        assert_eq!(files, ["Take 1 voices/Control room.m4a", "Take 1 voices/Crew voice 1.m4a", "Take 1 voices/voices.json"]);
+    }
+}

@@ -87,6 +87,11 @@ pub(super) fn health(shared: &Shared) -> serde_json::Value {
             health["screen"] = if v { "off" } else { "on" }.into();
         }
     }
+    // Recordings not up yet (CR33), for the warning about the disk. Left out when there are none.
+    let (count, bytes) = crate::upload::waiting_size(&shared.cfg.state.recordings_dir(), &shared.recorder);
+    if count > 0 {
+        health["waiting"] = serde_json::json!({ "count": count, "bytes": bytes });
+    }
     // Nobody logged in: there is no helper to ask, and nothing is unlocked.
     if !shared.helper_connected() && console_is_root() {
         health["locked"] = true.into();

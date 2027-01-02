@@ -96,10 +96,11 @@ final class LabAppUpdateTests: XCTestCase {
     }
 
     func testTheFeedAndTheKeyAreNeverGreenrooms() throws {
-        let lab = try plist("Lab/App/Info.plist"), greenroom = try plist("App/Info.plist")
+        let lab = try plist("Lab/App/Info.plist")
         XCTAssertEqual(lab["SUFeedURL"] as? String, "https://sibhimanyu.github.io/greenroom/lab/appcast.xml")
-        XCTAssertNotEqual(lab["SUFeedURL"] as? String, greenroom["SUFeedURL"] as? String)
-        XCTAssertNotEqual(lab["SUPublicEDKey"] as? String, greenroom["SUPublicEDKey"] as? String)
+        // Greenroom's, written here: Lab is tested without Greenroom's files.
+        XCTAssertNotEqual(lab["SUFeedURL"] as? String, "https://sibhimanyu.github.io/greenroom/appcast.xml")
+        XCTAssertNotEqual(lab["SUPublicEDKey"] as? String, "BaTWPfK1RvQAZv5RWFLbWaVkZ/KEN2umYzl0/Zvmkjw=")
         XCTAssertEqual(lab["SUScheduledCheckInterval"] as? Int, 86400)
         XCTAssertEqual(lab["SUAllowsAutomaticUpdates"] as? Bool, false)
     }

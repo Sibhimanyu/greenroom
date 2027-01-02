@@ -416,6 +416,57 @@ fn one_deleted_for_good_goes_from_here_too_and_one_in_recently_deleted_stays() {
 }
 
 #[test]
+fn a_take_never_begun_goes_when_it_is_deleted_for_good_even_while_something_is_on() {
+    // Never begun, nothing else on: the first "start" removes it.
+    let rig = Rig::new();
+    assert!(rig.state()["folder"].as_str().unwrap_or_default().is_empty(), "never begun");
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted_for_good");
+    rig.uploader().step();
+    assert!(!rig.package(SCREEN).exists() && !rig.root.join("s1/uploads/Take 1.json").exists());
+
+    // Something is on: nothing is sent, and it still goes.
+    let rig = Rig::new();
+    rig.busy.store(true, Ordering::SeqCst);
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted");
+    rig.uploader().step();
+    assert!(rig.package(SCREEN).exists(), "it can still be put back");
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted_for_good");
+    rig.uploader().step();
+    assert!(!rig.package(SCREEN).exists() && rig.cloud.lock().unwrap().seen.is_empty());
+}
+
+#[test]
+fn one_being_recorded_is_never_asked_about_or_removed() {
+    // As during a recording: marked for the upload, raw files only, no summary yet.
+    let rig = Rig::new();
+    std::fs::remove_file(rig.root.join("s1/takes/Take 1.json")).unwrap();
+    std::fs::create_dir_all(rig.root.join("s1/raw/Take 1")).unwrap();
+    std::fs::write(rig.root.join("s1/raw/Take 1/screen.rec"), [0; 10]).unwrap();
+    rig.cloud.lock().unwrap().refuse_start = Some("deleted_for_good");
+    for busy in [true, false] {
+        rig.busy.store(busy, Ordering::SeqCst);
+        rig.uploader().step();
+    }
+    assert!(rig.cloud.lock().unwrap().asked.is_empty());
+    assert!(rig.root.join("s1/raw/Take 1/screen.rec").exists());
+}
+
+#[test]
+fn what_waits_is_counted_with_its_bytes_until_it_is_up() {
+    let rig = Rig::new();
+    let recorder = Recorder::new(Options::new(rig.root.clone(), Arc::new(|| 0)));
+    std::fs::create_dir_all(rig.root.join("s1/raw/Take 1")).unwrap();
+    std::fs::write(rig.root.join("s1/raw/Take 1/screen.rec"), [0; 100]).unwrap();
+    // The two videos, its log and the raw file; not "Take 10"'s.
+    assert_eq!(upload::waiting_size(&rig.root, &recorder), (1, 2500 + 300 + 2 + 100));
+    let rig = Rig::new();
+    rig.take(&["screen.rec"]);
+    upload::mark(&rig.root, "s1", 1, "lap1");
+    rig.uploader().step();
+    assert_eq!(upload::waiting_size(&rig.root, &recorder), (0, 0));
+}
+
+#[test]
 fn a_take_no_web_session_made_is_never_sent_and_one_with_raw_files_kept_stays() {
     let rig = Rig::new();
     upload::unmark(&rig.root, "s1", 1);

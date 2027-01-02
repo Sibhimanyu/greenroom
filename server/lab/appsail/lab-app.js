@@ -83,7 +83,10 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const liveCache = cacheSegment ? makeLiveCache({ segment: cacheSegment, clock, sdkFor }) : makeMemoryCache({ clock });
   const memory = makeMemory();
   const libFor = libForIn || ((req) => makeLib({ backend: storeFor(req).lib, memory, strict: isProduction(req), onNotReady: (write) => T.mark(req, 'not_ready', write) }));
-  const auth = authIn || makeAuth({ libFor, clock, liveCache });
+  // One Catalyst project, so a segment set on both apps is one store, and auth.js's keys are the same on both: Lab's sign-in links carry a prefix,
+  // or Greenroom's approve page (which has no domain rule) could allow a sign-in that was started here.
+  const linkCache = { get: (k) => liveCache.get('lab:' + k), put: (k, v, o) => liveCache.put('lab:' + k, v, o), del: (k) => liveCache.del('lab:' + k) };
+  const auth = authIn || makeAuth({ libFor, clock, liveCache: linkCache });
   const limits = makeLimits();
   const net = fetch ? { fetch } : {};
   // The person's WorkDrive connection, made on Greenroom's address, is read (and its access token renewed) with the same keys.

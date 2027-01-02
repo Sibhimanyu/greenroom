@@ -131,7 +131,13 @@ final class StageEncoder {
                 AVVideoAllowFrameReorderingKey: false,
             ] as [String: Any],
         ]
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        // The input raises an exception, which ends the app, on a property its encoder lacks (HEVC and the alpha codec
+        // without the hardware have no DataRateLimits). So the encoder is asked first, and then the writer, which says no.
+        let settings = try Self.askingTheEncoder(videoSettings, codec: layer?.codec, size: size)
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
+            throw RecorderError.writerRejected("this Mac cannot encode this video now")
+        }
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         video.expectsMediaDataInRealTime = true
         adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: video,
@@ -161,6 +167,46 @@ final class StageEncoder {
         guard writer.startWriting() else {
             throw RecorderError.writerRejected(writer.error?.localizedDescription ?? "startWriting failed")
         }
+    }
+
+    /// Properties an encoder may lack. They are left out when it does; everything else is never touched.
+    static let optionalProperties: [String] = [
+        kVTCompressionPropertyKey_DataRateLimits as String,
+        kVTCompressionPropertyKey_TargetQualityForAlpha as String,
+        kVTCompressionPropertyKey_AlphaChannelMode as String,
+    ]
+
+    /// Test seam: what "the encoder" supports; an answer of nil is no encoder at all. The app never sets it.
+    nonisolated(unsafe) static var testEncoderProperties: ((CMVideoCodecType) -> Set<String>?)?
+
+    private static func encoderProperties(_ codec: CMVideoCodecType, size: CGSize, spec: CFDictionary?) -> Set<String>? {
+        if let testEncoderProperties { return testEncoderProperties(codec) }
+        var found: CFDictionary?
+        guard VTCopySupportedPropertyDictionaryForEncoder(width: Int32(size.width), height: Int32(size.height),
+                                                          codecType: codec, encoderSpecification: spec,
+                                                          encoderIDOut: nil, supportedPropertiesOut: &found) == noErr,
+              let dictionary = found as? [String: Any] else { return nil }
+        return Set(dictionary.keys)
+    }
+
+    /// `settings` without what the encoder for it does not support. A layer with no encoder for its codec throws, and
+    /// fails alone; the recording itself (`layer` nil) goes on with the plain settings.
+    static func askingTheEncoder(_ settings: [String: Any], codec layer: LayerEncoderProfile.Codec?, size: CGSize) throws -> [String: Any] {
+        let codec: CMVideoCodecType
+        switch layer {
+        case .hevc: codec = kCMVideoCodecType_HEVC
+        case .hevcWithAlpha: codec = kCMVideoCodecType_HEVCWithAlpha
+        case .h264, nil: codec = kCMVideoCodecType_H264
+        }
+        let spec = (settings[AVVideoEncoderSpecificationKey] as? [String: Any]).map { $0 as CFDictionary }
+        let supported = encoderProperties(codec, size: size, spec: spec)
+        if supported == nil, layer != nil { throw RecorderError.writerRejected("no encoder for this layer now") }
+        var out = settings
+        if var compression = out[AVVideoCompressionPropertiesKey] as? [String: Any] {
+            for key in optionalProperties where supported?.contains(key) != true { compression[key] = nil }
+            out[AVVideoCompressionPropertiesKey] = compression
+        }
+        return out
     }
 
     /// Video settings for a layer file (R4.2, R5.1). The alpha codec is straight alpha with its own quality.

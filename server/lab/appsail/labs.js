@@ -5,6 +5,7 @@
 // Never log an email, a name, a code or what is being tested.
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
+const { makeLeaving } = require('./labs-leaving');
 const M = require('./labs-mail');
 const { joinId } = require('./labs-codes');
 const { mayUseLabs, labDomains } = require('./lab-who');
@@ -36,6 +37,7 @@ const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
 function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
+  const leaving = makeLeaving({ live, care });
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -160,11 +162,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
   async function remove(ctx) {
     const { v, place, body } = ctx;
     if (L.clean(body.name, L.NAME_MAX) !== place.name) return err(409, 'Type the lab’s name to delete it.', 'name_mismatch');
-    await v.lib.update('LabPlace', place.id, { state: 'deleted' });   // from here on everything answers not found
-    for (const l of await laptopsOf(v, place.place)) await v.lib.update('LabLaptop', l.id, { state: 'removed' });
-    await live.labGone(v, place.place);
-    await v.cancel({ place: place.place }, () => true, ctx.who);
-    await v.record(place.place, ctx.who, 'lab_deleted', { lab: place.name });
+    await leaving.labLeaves(v, place, await laptopsOf(v, place.place), ctx.who);
     return ok();
   }
 
@@ -216,22 +214,25 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const { v, me, place, body } = ctx;
     const booking = body.booking;
     if (booking !== undefined && !L.isId(booking)) return bad('Which booking?');
-    return v.lock('request:' + request, async () => {
+    return v.lock('request:' + request, () => leaving.leave(v, place.place, { take: async () => {
       const which = (b) => booking === undefined || b.booking === booking;
       const n = await v.cancel({ place: place.place, request }, (b) => L.isTheirs(b, me.userId, ctx.who) && which(b), ctx.who);
-      if (n) { await v.record(place.place, ctx.who, 'cancelled', { request }); return ok(); }
+      if (n) return async () => { await v.record(place.place, ctx.who, 'cancelled', { request }); return ok(); };
       return booking !== undefined && L.isAdmin(ctx.role) ? cancelTheirs(ctx, request, booking) : notFound();
-    });
+    } }));
   }
+  // An admin cancels somebody else's booking that has not begun.
   async function cancelTheirs(ctx, request, booking) {
     const { v, me, place, now } = ctx;
     const b = (await v.bookings({ place: place.place, request, state: 'held' })).find((x) => x.booking === booking);
     if (!b || L.isTheirs(b, me.userId, ctx.who) || num(b.ends) <= now) return notFound();
     if (num(b.starts) <= now) return err(409, 'That booking is running now. Use Free up on the laptop.', 'running');
     await v.patchBooking(b, { state: 'cancelled', decided_by: ctx.who });
-    const laptop = namesOf(await v.lib.select('LabLaptop', { place: place.place }))(b.laptop);
-    await v.record(place.place, ctx.who, 'cancelled', { request, laptops: [laptop], person: b.email, name: b.name || '' });
-    return said({ ok: true }, await mail(ctx, [b.email], 'cancelled', { laptops: [laptop], rows: [slot(b)] }));
+    return async () => {
+      const laptop = namesOf(await v.lib.select('LabLaptop', { place: place.place }))(b.laptop);
+      await v.record(place.place, ctx.who, 'cancelled', { request, laptops: [laptop], person: b.email, name: b.name || '' });
+      return said({ ok: true }, await mail(ctx, [b.email], 'cancelled', { laptops: [laptop], rows: [slot(b)] }));
+    };
   }
 
   async function mine({ v, me, place, now }) {
@@ -408,7 +409,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const all = await laptopsOf(v, place.place);
     if (!wanted.value.every((id) => all.some((l) => l.laptop === id))) return notFound();
 
-    return v.lock('people:' + place.place, () => v.lock('request:' + request, async () => {
+    return v.lock('people:' + place.place, () => v.lock('request:' + request, () => leaving.leave(v, place.place, { take: async () => {
       const every = await v.bookings({ place: place.place, request });
       const rows = every.filter((b) => b.state === 'held' && num(b.ends) > now).sort(bySoonest);
       if (!rows.length) return notFound();
@@ -454,20 +455,22 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       }
       for (const b of rows) await v.lock(b.laptop, () => v.lib.remove('LabBooking', b.id));
 
+      return async () => {
       const name = namesOf(await v.lib.select('LabLaptop', { place: place.place }));
       const names = wanted.value.map(name), wasNames = [...new Set(rows.map((b) => b.laptop))].map(name);
       await v.record(place.place, ctx.who, 'changed', { request, laptops: names, days: days.value, wasLaptops: wasNames, wasDays: daysOf(rows), person: person.email, name: person.name });
       const sent = person.email === ctx.who ? undefined : await mail(ctx, [person.email], 'changed', { laptops: names, rows: days.value, about });
       const people = await namesByEmail(v, place.place);
       return said(answerFor(request, person, first.scheduled_by || '', people, held, rowOut), sent);
-    }));
+      };
+    } })));
   }
 
   async function give(ctx, request) {
     const { v, place, body, now } = ctx;
     const email = L.memberEmail(body.email, domains());
     if (!email) return bad('Use an email address of your company.');
-    return v.lock('people:' + place.place, () => v.lock('request:' + request, async () => {
+    return v.lock('people:' + place.place, () => v.lock('request:' + request, () => leaving.leave(v, place.place, { take: async () => {
       const all = await v.bookings({ place: place.place, request });
       const rows = all.filter((b) => b.state === 'held' && num(b.ends) > now).sort(bySoonest);
       if (!rows.length) return notFound();
@@ -495,6 +498,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
       if (now2.length !== rows.length) return err(409, 'Somebody else changed this booking. Look again.', 'changed');
 
+      return async () => {
       const name = namesOf(await laptopsOf(v, place.place));
       const names = [...new Set(rows.map((b) => b.laptop))].map(name), days = daysOf(rows);
       await v.record(place.place, ctx.who, 'given', { request: next, laptops: names, person: email, name: person.name, from: from.email, fromName: from.name, days });
@@ -504,7 +508,8 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const sent = !told.length ? undefined : told.every((s) => s === 'sent') ? 'sent' : 'not_sent';
       const people = await namesByEmail(v, place.place);
       return said(answerFor(next, person, by, people, rows, rowOut), sent);
-    }));
+      };
+    } })));
   }
 
   const wholeOf = (held, request) => {
@@ -686,11 +691,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     return ok({ laptop: laptop.laptop, name });
   }
   async function removeLaptop(ctx, laptop) {
-    await ctx.v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
-    await live.laptopGone(ctx.v, ctx.place.place, laptop.laptop);
-    await ctx.v.cancel({ place: ctx.place.place, laptop: laptop.laptop }, () => true, ctx.who);
-    await care.forget(ctx.v, laptop, ctx.now);
-    await ctx.v.record(ctx.place.place, ctx.who, 'laptop_removed', { laptop: laptop.laptop, name: laptop.name });
+    await leaving.laptopLeaves(ctx.v, { ...laptop, place: ctx.place.place }, { what: 'laptop_removed', by: ctx.who, now: ctx.now });
     return ok();
   }
   // CR25. The booking running now ends now, and a live session hands the laptop back once its recording is saved (live.js). The person who
@@ -699,12 +700,15 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const { v, place, now } = ctx;
     const running = (await v.heldOf(place.place)).find((b) => b.laptop === laptop.laptop && num(b.starts) <= now && num(b.ends) > now);
     // The session first, while the booking still stands: so it leaves as freed, not as run out.
-    const session = await live.freeUp(v, place.place, laptop.laptop, ctx.me.name || ctx.who);
-    if (running) await v.patchBooking(running, { state: 'ended', ends: now, decided_by: ctx.who });
-    if (!running && !session) return err(409, 'Nobody has that laptop right now.', 'not_in_use');
-    const people = [...new Set([running && running.email, session && session.host].filter(Boolean))];
-    await v.record(place.place, ctx.who, 'laptop_freed', { laptop: laptop.laptop, name: laptop.name, person: people[0] });
-    return said({ ok: true }, await mail(ctx, people.filter((e) => e !== ctx.who), 'freed', { laptop: laptop.name }));
+    return leaving.leave(v, place.place, { session: { free: laptop.laptop, by: ctx.me.name || ctx.who }, take: async (session) => {
+      if (running) await v.patchBooking(running, { state: 'ended', ends: now, decided_by: ctx.who });
+      if (!running && !session) return err(409, 'Nobody has that laptop right now.', 'not_in_use');
+      return async () => {
+        const people = [...new Set([running && running.email, session && session.host].filter(Boolean))];
+        await v.record(place.place, ctx.who, 'laptop_freed', { laptop: laptop.laptop, name: laptop.name, person: people[0] });
+        return said({ ok: true }, await mail(ctx, people.filter((e) => e !== ctx.who), 'freed', { laptop: laptop.name }));
+      };
+    } });
   }
 
   // ---- people (LA9): the owner, the admins and who was asked to be one are member rows; the hosts are read off the bookings.
@@ -774,7 +778,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
 
   async function change(ctx, email) {
     const { v, place, body, now } = ctx;
-    return v.lock('people:' + place.place, async () => {
+    return v.lock('people:' + place.place, () => leaving.leave(v, place.place, { take: async () => {
       const rows = (await rowsOfPerson(v, place.place, email)).filter((m) => isReal(place, m));
       if (!rows.length) return notFound();
       if (rows.some((m) => L.isOwnerRow(place, m))) return theOwner();
@@ -806,15 +810,17 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
         sent = await offer(ctx, m.email, patch.offered);
       } else await v.record(place.place, ctx.who, 'person_changed', { ...about, role: 'admin' });
       return said({ person: personOut(place, next) }, sent);
-    });
+    } }));
   }
 
   // `rows`: their member rows. The session hears first, while what they hold still stands, so that it ends as taken away and not as run out.
   async function dropPerson(ctx, rows, bookings, email) {
     const { v, place } = ctx;
-    await live.personGone(v, place.place, [...new Set([email, ...rows.map((r) => L.lower(r.email)), ...bookings.map((b) => b.email)])]);
-    for (const r of rows) await v.lib.remove('LabMember', r.id);
-    await v.cancel({ place: place.place }, bookingsOfPerson([...rows, { email }]), ctx.who);
+    const people = [...new Set([email, ...rows.map((r) => L.lower(r.email)), ...bookings.map((b) => b.email)])];
+    await leaving.leave(v, place.place, { session: { people }, take: async () => {
+      for (const r of rows) await v.lib.remove('LabMember', r.id);
+      await v.cancel({ place: place.place }, bookingsOfPerson([...rows, { email }]), ctx.who);
+    } });
   }
   async function removePerson(ctx, email) {
     const { v, place } = ctx;
@@ -883,14 +889,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
   }
 
   // ---- the routes
-  // The routes that can take access away (M2). Approving and scheduling only give it: a booking that begins is CR14's 'time'.
-  const narrows = (method, [, what, , then], count) => method !== 'GET' && (what === 'people' || what === 'leave' || what === 'refuse'
-    || (what === 'requests' && (method === 'DELETE' || then === 'give' || then === 'change')) || (what === 'laptops' && (then === 'free' || (method === 'DELETE' && count === 3))));
   async function route(ctx, parts) {
-    const after = narrows(ctx.method, parts, parts.length) ? await live.watch(ctx.v, parts[0]) : null;
-    try { return await routeTo(ctx, parts); } finally { if (after) await after(); }
-  }
-  async function routeTo(ctx, parts) {
     const { method } = ctx;
     if (!parts.length) return method === 'GET' ? list(ctx) : method === 'POST' ? create(ctx) : wrongMethod();
     if (parts.length === 1 && parts[0] === 'link') return method === 'POST' ? checkLink(ctx) : wrongMethod();

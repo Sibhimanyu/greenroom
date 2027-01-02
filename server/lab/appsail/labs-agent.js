@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
+const { makeLeaving } = require('./labs-leaving');
 const { joinId } = require('./labs-codes');
 
 const BODY_MAX = 8192;
@@ -24,6 +25,7 @@ const WAKE_AHEAD_MS = 7 * 24 * 3600 * 1000;
 const { num } = L;
 
 function makeLabsAgent({ store, care, codes, live, status, uploads = null, env = process.env, clock = Date.now }) {
+  const leaving = makeLeaving({ live, care });
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
@@ -208,12 +210,8 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         const known = await care.did(v, laptop, body, now);
         return known ? answer(200, { state: 'linked' }) : err(404, 'not found', 'not_found');
       }
-      await v.lib.update('LabLaptop', laptop.id, { state: 'removed' });
+      await leaving.laptopLeaves(v, laptop, { what: 'laptop_left', now });
       laptops.delete(laptop.laptop);
-      await live.laptopGone(v, laptop.place, laptop.laptop);
-      await v.cancel({ place: laptop.place, laptop: laptop.laptop });
-      await care.forget(v, laptop, now);
-      await v.record(laptop.place, '', 'laptop_left', { laptop: laptop.laptop, name: laptop.name });
       return answer(200, { state: 'removed' });
     } catch (e) {
       console.error('labs agent error', what, e && (e.code || e.name) ? e.code || e.name : 'unknown');
@@ -237,12 +235,8 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
     }
     // A laptop belongs to one lab: whatever it was before ends here.
     for (const old of await mine()) {
-      await v.lib.update('LabLaptop', old.id, { state: 'removed' });
+      await leaving.laptopLeaves(v, old, { what: 'laptop_left', now });
       laptops.delete(old.laptop);
-      await live.laptopGone(v, old.place, old.laptop);
-      await v.cancel({ place: old.place, laptop: old.laptop });
-      await care.forget(v, old, now);
-      await v.record(old.place, '', 'laptop_left', { laptop: old.laptop, name: old.name });
     }
     await v.lib.insert('LabLaptop', {
       laptop: L.newId(), place: place.place, name: row.name, kind: row.kind || '', os: row.os || '', version: row.version || '',

@@ -35,3 +35,12 @@
 
 /* Recordings: the rows and the link under them keep the page heading's width. */
 .lb-recordings .lb-rcs, .lb-recordings .binlink { max-width: 1120px; margin-left: auto; margin-right: auto; }
+
+/* Recordings' All / Mine / Shared with me and search, beside the heading. */
+.lb-find { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; max-width: 100%; }
+.lb-find[hidden] { display: none; }
+.lb-search { display: flex; align-items: center; gap: 8px; width: 300px; max-width: 100%; height: 44px; padding: 0 16px; border-radius: 99px; background: var(--sand); color: var(--faint); }
+.lb-search:focus-within { outline: 2px solid var(--brand-deep); outline-offset: -2px; }
+.lb-search .icon { flex: none; width: 16px; height: 16px; }
+.lb-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 15.5px; color: var(--ink); }
+@media (max-width: 640px) { .lb-find, .lb-search { width: 100%; } }

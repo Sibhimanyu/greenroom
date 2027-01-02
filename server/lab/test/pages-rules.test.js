@@ -37,6 +37,8 @@ test('a week starts on Monday', () => {
   assert.strictEqual(L.weekStart(NOW), at(2026, 12, 28));
   assert.strictEqual(L.weekStart(at(2027, 1, 3, 23)), at(2026, 12, 28));
   assert.strictEqual(L.weekLabel(at(2026, 12, 28)), '28 Dec 2026 to 3 Jan 2027');
+  assert.strictEqual(L.weekLabel(at(2027, 1, 4), at(2027, 1, 5)), '4 Jan to 10 Jan');
+  assert.strictEqual(L.weekLabel(at(2026, 12, 7), at(2027, 1, 5)), '7 Dec to 13 Dec 2026');
 });
 
 
@@ -262,3 +264,19 @@ test('Today: a booking later the same day is today, around midnight and in anoth
 });
 
 test('a state the pages do not know is not ready', () => assert.strictEqual(L.state('something new').word, 'Not ready'));
+
+test('the line under a recording on Today: laptop, weekday date, sections', () => {
+  const now = new Date(2027, 0, 2, 9).getTime(), at = new Date(2026, 11, 31, 11).getTime();
+  assert.equal(L.recLine({ device: 'Lab-01', started: at, sections: 3 }, now), 'Lab-01 \u00b7 Thu 31 Dec \u00b7 3 sections');
+  assert.equal(L.recLine({ started: at, sections: 1 }, now), 'Thu 31 Dec \u00b7 1 section');
+  assert.equal(L.recLine({ device: 'Lab-01', started: at, sections: 0 }, now), 'Lab-01 \u00b7 Thu 31 Dec');
+});
+
+test('Recordings: whose, and a search in names, laptops, people and notes', () => {
+  const mine = { title: 'Checkout test - Tester 1', device: 'Lab-01', notes: 'stuck at the coupon box' };
+  const theirs = { title: 'Sign-up form - Tester 2', device: 'Lab-02', mine: false, owner: { name: 'Grace Hopper' } };
+  assert.ok(L.recMatches(mine, 'all', '') && L.recMatches(mine, 'mine', 'coupon lab-01') && !L.recMatches(mine, 'shared', ''));
+  assert.ok(L.recMatches(theirs, 'shared', 'grace sign-up') && !L.recMatches(theirs, 'mine', '') && !L.recMatches(theirs, 'all', 'coupon'));
+  assert.deepStrictEqual(L.recNone('all', ' x ')[0], 'No recording matches \u201cx\u201d.');
+  assert.deepStrictEqual(L.recNone('shared', ''), ['Nothing here yet', 'What people share with you shows up here.']);
+});

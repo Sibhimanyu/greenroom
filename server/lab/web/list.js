@@ -12,9 +12,14 @@
     c.classList.add("lb-page", "lb-recordings");
     const rows = window.LabRows("Recordings");
     const out = el("div", null, el("div", { class: "lb-loading", role: "status", "aria-label": "Loading" }, el("div", { class: "skeleton" }), el("div", { class: "skeleton" })));
-    c.append(el("div", { class: "lb-head" }, el("div", { class: "t" }, el("h1", null, "Recordings"))), out, el("p", { class: "binlink" }, el("a", { href: "/deleted/" }, "Recently deleted"))); c.focus({ preventScroll: true });
 
-    let sessions = [], waiting = [], order = [], timer = 0, failures = 0, turn = 0;
+    let sessions = [], waiting = [], order = [], timer = 0, failures = 0, turn = 0, scope = "all", loaded = false;
+    // All / Mine / Shared with me and the search, shown once there is anything to narrow.
+    const find = el("input", { type: "search", "aria-label": "Search names and notes", placeholder: "Search names and notes", autocomplete: "off", spellcheck: "false" });
+    const whose = window.LabUI.seg("Whose", [{ value: "all", label: "All" }, { value: "mine", label: "Mine" }, { value: "shared", label: "Shared with me" }], scope, (v) => { scope = v; if (loaded) draw(); });
+    const tools = el("div", { class: "lb-find", hidden: true }, whose.node, el("div", { class: "lb-search" }, Sh.icon("search"), find));
+    find.addEventListener("input", () => draw());
+    c.append(el("div", { class: "lb-head" }, el("div", { class: "t" }, el("h1", null, "Recordings")), tools), out, el("p", { class: "binlink" }, el("a", { href: "/deleted/" }, "Recently deleted"))); c.focus({ preventScroll: true });
     const first = (name) => String(name || "").trim().split(/\s+/)[0];
     const onWay = (s) => !s.hasPackage;
     const keyOf = (x) => "s" + x.id;
@@ -31,7 +36,7 @@
       const mine = x.mine !== false, waitingOne = x.mine === undefined;
       const owner = mine ? "" : first(x.owner && x.owner.name);
       const length = x.length || (x.ended > x.started ? (x.ended - x.started) / 1000 : 0);
-      const sub = [x.device, W.when(x.started, now), length ? clock(length) : "", mine ? "" : "Shared by " + ((x.owner && x.owner.name) || "someone")].filter(Boolean).join(" · ");
+      const sub = [x.device, W.when(x.started, now), length ? clock(length) : "", mine && x.sections ? x.sections + (x.sections === 1 ? " section" : " sections") : "", mine ? "" : "Shared by " + ((x.owner && x.owner.name) || "someone")].filter(Boolean).join(" · ");
       const ready = !waitingOne && x.hasPackage;
       const href = waitingOne ? null : "/session/?id=" + encodeURIComponent(x.id);
       const u = ready ? null : x.upload;
@@ -72,7 +77,9 @@
       order = [...way.map(keyOf), ...order, ...done.map(keyOf)];
     }
     function draw() {
-      const now = Date.now(), byKey = new Map(all().map((x) => [keyOf(x), x]));
+      const now = Date.now(), any = all().length > 0, byKey = new Map(all().filter((x) => window.LabRules.recMatches(x, scope, find.value)).map((x) => [keyOf(x), x]));
+      tools.hidden = !any;
+      if (any && !byKey.size) { const [head, words] = window.LabRules.recNone(scope, find.value); return out.replaceChildren(Sh.empty("search", head, words)); }
       if (!byKey.size) return out.replaceChildren(Sh.empty("video", "No Lab recordings", "A recording you make, or one that is shared with you, is listed here."));
       if (out.firstChild !== rows.node) out.replaceChildren(rows.node);
       rows.draw(order.filter((k) => byKey.has(k)).map((k) => item(byKey.get(k), now)));
@@ -91,7 +98,7 @@
       if (mine !== turn) return true;
       if (r.status !== 200) return false;
       sessions = r.body.sessions || []; waiting = r.body.waiting || [];
-      failures = 0; arrange(); draw(); schedule();
+      failures = 0; loaded = true; arrange(); draw(); schedule();
       return true;
     }
     async function poll() {

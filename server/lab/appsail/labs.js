@@ -482,20 +482,26 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const by = email === ctx.who ? '' : ctx.who;
       const next = L.newId();
       const moved = [];
+      // Back to how they were: only the rows that still carry our change. One another server has since given on stays theirs.
+      const undo = async () => {
+        const ours = new Set((await v.bookings({ place: place.place, request: next })).map((b) => b.booking));
+        for (const b of moved.filter((x) => ours.has(x.booking))) await v.patchBooking(b, { request, email: b.email, user_id: b.user_id || '', name: b.name || '', scheduled_by: b.scheduled_by || '', decided_by: b.decided_by || '' });
+      };
       try {
         for (const b of rows) {
           await v.patchBooking(b, { request: next, email, user_id: person.user_id, name: person.name, scheduled_by: by, decided_by: ctx.who });
           moved.push(b);
         }
+        // Another server may have given or cancelled it in the same moment: then ours go back.
+        const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
+        if (now2.length !== rows.length) {
+          await undo();
+          return err(409, 'Somebody else changed this booking. Look again.', 'changed');
+        }
       } catch (e) {
-        try {
-          for (const b of moved) await v.patchBooking(b, { request, email: b.email, user_id: b.user_id || '', name: b.name || '', scheduled_by: b.scheduled_by || '', decided_by: b.decided_by || '' });
-        } catch (_) { /* the rows that moved stay moved: still one person each, never two on one time */ }
+        try { await undo(); } catch (_) { /* the rows that moved stay moved: still one person each, never two on one time */ }
         throw e;
       }
-      // Another server may have given or cancelled it in the same moment.
-      const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
-      if (now2.length !== rows.length) return err(409, 'Somebody else changed this booking. Look again.', 'changed');
 
       return async () => {
       const name = namesOf(await laptopsOf(v, place.place));

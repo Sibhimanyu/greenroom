@@ -24,6 +24,10 @@ One commit, so one revert. Nothing deployed depends on it: the site's `docs/lab/
 Greenroom does not change for its users, and there are no secrets in the diff. Server tests pass on a trial merge.
 
 **Before the merge**
+**M1 to M12 are fixed on the branch (2027-01-02), with tests; none of it has been tried on a real laptop.** The laptop's part needs a new agent release, the Mac app's a new build.
+
+Open, for the owner: may somebody use a laptop only during their booked hours (today a booking gives access from its approval until its last day ends, whenever nobody else has the laptop)? Where does saved chat go? Does a laptop of a lab that is also paired by code always need a booking?
+
 - M1. Freeing a laptop or cancelling a booking takes back the access that booking gave, as giving it away does (CR25, LA8).
 - M2. Access an admin ends during a recording stops control, talk and every other action at once; only the recording is saved first (CR7).
 - M3. Removing a laptop, or deleting a lab, says first how many recordings are still waiting on it to be uploaded: they stay on that laptop.

@@ -26,6 +26,7 @@ The owner, 2027-01-02: "The Mac app and the web app should act the same. I keep 
 | Today, Admin, admins start without booking | being built | being built | LA13, LA14 |
 | Live heatmap | none | one map at a time | CR47 |
 | Live gaze, and gaze in recordings | not computed | computed on the host's Mac | to be decided: where it runs, and the model's licence |
+| The crew's voice in the recording | not saved, only who talked and when | own track, "Control room" | to be decided; proposed: one track per person, both |
 | Low disk warning, by laptop name | being built | names no computer | CR46 |
 
 ## Only on the Mac, on purpose

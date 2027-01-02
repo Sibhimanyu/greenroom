@@ -45,6 +45,8 @@ enum LabAdminTab: String, CaseIterable, Identifiable {
 struct LabAdminQuestion: Identifiable {
     let id = UUID()
     var ask: LabAdminRules.Ask
+    /// Remove laptop: its name, whose unsent recordings the dialog says first.
+    var unsentOn: String? = nil
     var run: @MainActor () async -> String?
 }
 
@@ -127,7 +129,11 @@ final class LabAdminModel: ObservableObject {
     @Published private(set) var thisWeek: [LabAdminBooking]?
     /// The laptop whose own page is open.
     @Published var openLaptop: String?
-    private var waitingOnLab: Int?
+    /// What the open Remove laptop or Delete lab dialog knows of recordings not yet uploaded.
+    @Published private(set) var unsent = LabUnsent.known(0)
+    /// How long the dialog's button waits for that answer.
+    var unsentWait: TimeInterval = 3
+    private var unsentAsk = 0
     @Published private(set) var laptopPage: LabAdminLaptopPageData?
 
     @Published private(set) var people: [LabPerson] = []
@@ -431,13 +437,11 @@ final class LabAdminModel: ObservableObject {
     }
 
     func askRemoveLaptop(_ id: String, name: String) {
-        let laptop = laptopPage?.laptop.laptop == id ? laptopPage?.laptop : laptops.first { $0.laptop == id }
-        let words = [LabAdminRules.waiting(laptop?.recordingsWaiting, lab: false),
-                     "It leaves \(lab.name) and its bookings are cancelled. To use it again you add it with a new code."]
         let ask = LabAdminRules.Ask(title: "Remove \(name) from the lab?",
-                                    words: words.compactMap { $0 }.joined(separator: " "),
+                                    words: "It leaves \(lab.name) and its bookings are cancelled. To use it again you add it with a new code.",
                                     yes: "Remove", destructive: true)
-        sheet = .question(LabAdminQuestion(ask: ask) { [weak self] in
+        checkUnsent { [client, place] in try? await client.unsent(place, laptop: id) }
+        sheet = .question(LabAdminQuestion(ask: ask, unsentOn: name) { [weak self] in
             guard let self else { return nil }
             if case .failure(let f) = await client.removeLaptop(place, id), f.status != 404 { return f.words("Couldn’t remove it.") }
             await open(laptop: nil)
@@ -584,16 +588,38 @@ final class LabAdminModel: ObservableObject {
         }
     }
 
-    /// Reads the lab again first, for what is waiting on its laptops; a read that fails says nothing of it.
-    func askDeleteLab() async {
-        waitingOnLab = (try? await client.labs())?.labs.first { $0.place == place }?.recordingsWaiting
+    func askDeleteLab() {
+        checkUnsent { [client, place] in try? await client.unsent(place) }
         sheet = .deleteLab
     }
 
+    /// Asked once, as the dialog opens. A late answer still counts.
+    private func checkUnsent(_ read: @escaping @Sendable () async -> Int?) {
+        unsentAsk += 1
+        let ask = unsentAsk
+        unsent = .checking
+        Task {
+            let count = await read()
+            if ask == unsentAsk { unsent = count.map(LabUnsent.known) ?? .unknown }
+        }
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(unsentWait * 1_000_000_000))
+            if ask == unsentAsk, unsent == .checking { unsent = .unknown }
+        }
+    }
+
+    /// A question's words, with what is still to upload first.
+    func words(of question: LabAdminQuestion) -> String {
+        [question.unsentOn.flatMap { LabAdminRules.unsentWords(unsent, laptop: $0) }, question.ask.words]
+            .compactMap { $0 }.joined(separator: "\n\n")
+    }
+
     var deleteLabWords: String {
-        [LabAdminRules.waiting(waitingOnLab, lab: true),
-         "Its laptops are unlinked and its bookings cancelled. Recordings stay with their hosts. Type \(lab.name) to delete it."]
-            .compactMap { $0 }.joined(separator: " ")
+        let first = LabAdminRules.unsentWords(unsent, laptop: nil)
+        var some = false
+        if case .known(let n) = unsent { some = n > 0 }
+        return [first, "Its laptops are unlinked and its bookings cancelled. \(some ? "Uploaded recordings" : "Recordings") stay with their hosts. "
+                + "Type \(lab.name) to delete it."].compactMap { $0 }.joined(separator: "\n\n")
     }
 
     func deleteLab(typed: String) async -> String? {

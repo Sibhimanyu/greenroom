@@ -84,8 +84,7 @@ struct LabSettingsView: View {
         .labPopover()
         .sheet(item: $editing) { p in LabPresetEditor(store: presets, preset: p) { editing = nil } }
         .background(Color.clear.sheet(item: $deleting) { p in
-            LabAskDialog(title: "Delete \u{201C}\(p.name)\u{201D}?", message: "The preset is removed from this Mac.", confirm: "Delete preset",
-                         destructive: true, cancel: { deleting = nil }) { deleting = nil; presets.delete(p.id) }
+            LabPresetDeleteQuestion(name: p.name, cancel: { deleting = nil }) { deleting = nil; presets.delete(p.id) }
         })
     }
 
@@ -113,5 +112,17 @@ struct LabSettingsView: View {
     /// The line under a row's name.
     private func help(_ text: String) -> some View {
         Text(text).font(.lab(.small)).foregroundStyle(LabColor.muted)
+    }
+}
+
+/// Asked before a preset goes (M9).
+struct LabPresetDeleteQuestion: View {
+    let name: String
+    let cancel: () -> Void
+    let delete: () -> Void
+
+    var body: some View {
+        LabAskDialog(title: "Delete \u{201C}\(name)\u{201D}?", message: "The preset is removed from this Mac.", confirm: "Delete preset",
+                     destructive: true, cancel: cancel, action: delete)
     }
 }

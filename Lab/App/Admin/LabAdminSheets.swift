@@ -30,7 +30,7 @@ struct LabAdminSheetView: View {
             case .deleteLab:
                 LabAdminNameSheet(model: model, title: "Delete \(model.lab.name)?", label: "Type the lab’s name to delete it", value: "", yes: "Delete lab",
                                   message: model.deleteLabWords,
-                                  destructive: true) { await model.deleteLab(typed: $0) }
+                                  destructive: true, waiting: model.unsent == .checking) { await model.deleteLab(typed: $0) }
             }
         }
         .labBase()
@@ -70,6 +70,8 @@ private struct LabAdminButtons: View {
     let model: LabAdminModel
     let yes: String
     var destructive = false
+    /// The dialog is still reading something it says before the button.
+    var waiting = false
     let run: () async -> String?
     @Binding var said: String
     @State private var working = false
@@ -89,20 +91,21 @@ private struct LabAdminButtons: View {
             }
         }
         .buttonStyle(.labPill(destructive ? .stop : .main))
-        .disabled(working)
+        .disabled(working || waiting)
     }
 }
 
 struct LabAdminQuestionSheet: View {
-    let model: LabAdminModel
+    @ObservedObject var model: LabAdminModel
     let question: LabAdminQuestion
     @State private var said = ""
 
     var body: some View {
-        LabDialog(title: question.ask.title, message: question.ask.words) {
+        LabDialog(title: question.ask.title, message: model.words(of: question)) {
             LabAdminSaid(words: said)
         } buttons: {
-            LabAdminButtons(model: model, yes: question.ask.yes, destructive: question.ask.destructive, run: question.run, said: $said)
+            LabAdminButtons(model: model, yes: question.ask.yes, destructive: question.ask.destructive,
+                            waiting: question.unsentOn != nil && model.unsent == .checking, run: question.run, said: $said)
         }
     }
 }
@@ -115,6 +118,7 @@ struct LabAdminNameSheet: View {
     let yes: String
     var message: String? = nil
     var destructive = false
+    var waiting = false
     let run: (String) async -> String?
     @State private var said = ""
 
@@ -123,7 +127,7 @@ struct LabAdminNameSheet: View {
             LabAdminField(label: label, text: $value, focus: true)
             LabAdminSaid(words: said)
         } buttons: {
-            LabAdminButtons(model: model, yes: yes, destructive: destructive, run: { await run(value) }, said: $said)
+            LabAdminButtons(model: model, yes: yes, destructive: destructive, waiting: waiting, run: { await run(value) }, said: $said)
         }
     }
 }
@@ -464,7 +468,7 @@ struct LabAdminSettingsSheet: View {
             }
             if model.lab.isOwner {
                 row("Delete this lab", "Removes its laptops and cancels every booking.") {
-                    Button { Task { await model.askDeleteLab() } } label: { Text("Delete lab").foregroundStyle(LabColor.red) }
+                    Button { model.askDeleteLab() } label: { Text("Delete lab").foregroundStyle(LabColor.red) }
                         .buttonStyle(.labPill(.white, .small))
                 }
             }

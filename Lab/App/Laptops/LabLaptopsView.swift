@@ -205,7 +205,10 @@ extension LabModel {
             } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
-            return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why,
+            let disk = row.lab?.freeBytes.flatMap { $0 <= LabWords.lowDiskFrom ? LabWords.left($0) : nil }
+            let waiting = LabWords.waitingUpload(row.lab?.waiting)
+            let line = [row.lab?.kind ?? "", disk ?? "", String(waiting.dropLast())].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            return LabStartLaptop(id: row.id, name: row.name, line: line, why: why,
                                   note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first,
                                   tag: lab?.asleep == true ? "Asleep" : row.lab?.online == false ? "Not heard" : "Online")
         }

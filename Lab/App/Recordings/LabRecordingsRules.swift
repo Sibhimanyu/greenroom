@@ -201,23 +201,6 @@ enum LabRecordingsRules {
         }
     }
 
-    /// The list's order, as on the website: on the way first, oldest first, then the rest, newest first. Ids already
-    /// placed keep their places, so that a row does not jump when it becomes ready.
-    static func arrange(_ rows: [LabRecording], kept: [String]) -> [String] {
-        let known = Set(kept)
-        let fresh = rows.filter { !known.contains($0.id) }
-        func onWay(_ r: LabRecording) -> Bool {
-            switch r.place {
-            case .onLaptop, .uploading, .queued, .stopped: return true
-            case .workDrive, .changedHere, .thisMac: return false
-            }
-        }
-        let way = fresh.filter(onWay).sorted { $0.started < $1.started }
-        let done = fresh.filter { !onWay($0) }.sorted { $0.started > $1.started }
-        let present = Set(rows.map(\.id))
-        return way.map(\.id) + kept.filter { present.contains($0) } + done.map(\.id)
-    }
-
     /// The words under the heading when the scope or the search leaves nothing.
     static func none(scope: LabRecordingScope, query: String) -> (heading: String, words: String) {
         let typed = query.trimmingCharacters(in: .whitespaces)

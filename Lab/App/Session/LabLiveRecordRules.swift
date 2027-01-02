@@ -74,7 +74,7 @@ enum LabLiveRecordRules {
 
     private static let problems = [
         "disk": "its disk is nearly full", "camera": "the camera is not allowed or not found", "mic": "the microphone is not allowed or not found",
-        "screen": "screen recording is not allowed", "permission": "a permission is missing on the laptop", "no_answer": "the laptop did not answer",
+        "screen": "Screen Recording is not allowed", "permission": "a permission is missing on the laptop", "no_answer": "the laptop did not answer",
         "other": "something went wrong on the laptop",
     ]
 

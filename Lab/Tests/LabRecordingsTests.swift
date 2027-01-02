@@ -120,13 +120,11 @@ final class LabRecordingsRulesTests: XCTestCase {
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .mine, query: "").map(\.id), ["m"])
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .shared, query: "").map(\.id), ["t"])
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .all, query: "lab-04").map(\.id), ["t"])
-        XCTAssertEqual(LabRecordingsRules.arrange(rows, kept: []), ["m", "t"])
-
+        XCTAssertEqual(rows.map(\.id), ["m", "t"])
         let older = cloud("u", 10, ready: false) { $0.upload = .init(state: "uploading", percent: 40) }
         let newer = cloud("w", 20, ready: false) { $0.upload = .init(state: "waiting") }
-        let more = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [mine, older], waiting: [newer]))
-        XCTAssertEqual(LabRecordingsRules.arrange(more, kept: []), ["u", "w", "m"], "on the way first, oldest first")
-        XCTAssertEqual(LabRecordingsRules.arrange(more, kept: ["m", "u", "gone"]), ["w", "m", "u"], "rows keep their places")
+        let more = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [older, mine], waiting: [newer]))
+        XCTAssertEqual(more.map(\.id), ["m", "w", "u"], "newest first, on the way or not")
         XCTAssertEqual(more.filter(\.onlyOnLaptop).map(\.id), ["w"])
         let noted = cloud("n", 30) { $0.notes = "Could not find the coupon" }
         let found = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [noted]))

@@ -23,6 +23,10 @@ struct LabServerLaptop: Equatable, Decodable {
     var bonjour: String
     /// With `why` `permissions`: which it does not have.
     var missing: [String]? = nil
+    /// Free disk, said only when it is low.
+    var freeBytes: Double? = nil
+    /// Recordings on it that are not uploaded yet.
+    var waiting: LabWaiting? = nil
 }
 
 /// Why a laptop cannot be used, or why its session is no more. The screens word these.

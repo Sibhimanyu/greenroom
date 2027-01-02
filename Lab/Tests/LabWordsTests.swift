@@ -37,6 +37,13 @@ final class LabWordsTests: XCTestCase {
             "disk_full": LabAdminRules.problem("disk", laptop: name),
             "ends_in_10": LabWords.endsSoon(name, minutes: 10),
             "ends_in_2": LabWords.endsSoon(name, minutes: 2),
+            "waiting_one": LabWords.waitingUpload(LabWaiting(count: 1, bytes: 1.4e9)),
+            "waiting_many": LabWords.waitingUpload(LabWaiting(count: 3, bytes: 12e9)),
+            "permission_screen": LabWords.permission("screen"),
+            "permission_camera": LabWords.permission("camera"),
+            "permission_mic": LabWords.permission("mic"),
+            "permission_accessibility": LabWords.permission("accessibility"),
+            "permission_input": LabWords.permission("input"),
         ]
         let table = try table()
         XCTAssertEqual(Set(table.keys), Set(mine.keys))

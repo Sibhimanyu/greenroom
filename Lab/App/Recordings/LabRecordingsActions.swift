@@ -123,11 +123,6 @@ struct LabRenameDialog: View {
     }
 }
 
-/// A box for the rows' order, changed while drawing without asking for another draw.
-final class LabKeptOrder {
-    var ids: [String] = []
-}
-
 struct LabRecordingsView: View {
     @ObservedObject var model: LabModel
     @ObservedObject private var cloud: LabCloud
@@ -138,9 +133,6 @@ struct LabRecordingsView: View {
     @State private var deleting: LabRecording?
     @State private var forGood: LabCloudRecording?
     @State private var discarding: LabRecording?
-    /// The order the rows have taken, kept while the page is up.
-    @State private var order = LabKeptOrder()
-
     init(model: LabModel) {
         self.model = model
         cloud = model.cloud
@@ -203,9 +195,7 @@ struct LabRecordingsView: View {
     private func page(_ rows: [LabRecording]) -> some View {
         let shown = LabRecordingsRules.filter(rows, scope: scope, query: model.search)
         let now = Date()
-        order.ids = LabRecordingsRules.arrange(rows, kept: order.ids)
-        let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let cards = order.ids.compactMap { byID[$0] }.map { model.recordingCard($0, now: now) }
+        let cards = shown.map { model.recordingCard($0, now: now) }
         func row(_ id: String) -> LabRecording? { rows.first { $0.id == id } }
         return LabRecordingsPage(
             rows: cards, any: !rows.isEmpty, scope: $scope, query: $model.search,

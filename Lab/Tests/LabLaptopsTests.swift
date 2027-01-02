@@ -23,11 +23,11 @@ final class LabLaptopsPlaceTests: XCTestCase {
             LabLaptopsRules.addCrew(typed, me: "me@example.com", to: list)
         }
         XCTAssertEqual(try add(" Grace@example.com ").get().map(\.role), [.moderator])
-        XCTAssertThrowsError(try add("me@example.com"))
-        XCTAssertThrowsError(try add("grace"))
-        XCTAssertThrowsError(try add("a@x.org b@x.org"))
+        XCTAssertThrowsError(try add("me@example.com").get())
+        XCTAssertThrowsError(try add("grace").get())
+        XCTAssertThrowsError(try add("a@x.org b@x.org").get())
         let full = (1...LabLaptopsRules.mostCrew).map { LabCrewInvite(email: "p\($0)@example.com", role: .moderator) }
-        XCTAssertThrowsError(try add("one@example.com", to: full))
+        XCTAssertThrowsError(try add("one@example.com", to: full).get())
     }
 
     func testLaptopsOfOneTimeAreOneSpan() {

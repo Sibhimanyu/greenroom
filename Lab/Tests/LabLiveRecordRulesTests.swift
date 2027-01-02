@@ -83,7 +83,7 @@ final class LabLiveRecordRulesTests: XCTestCase {
         let rules = try String(contentsOf: web.appendingPathComponent("live/live-rules.js"), encoding: .utf8)
         for words in ["Not recording: ", " has not answered", "Cancel recording", "Starting\u{2026}", "Saving\u{2026}", "Stop recording",
                       "Check that it is awake and has internet.", "its disk is nearly full", "the laptop did not answer",
-                      "stopped or did not start: ", " GB left", "Record both", "Record all ", "not begun to record",
+                      "stopped or did not start: ", "Record both", "Record all ", "not begun to record",
                       "Its recording stops and is saved when it is back.", "Nothing is being recorded now."] {
             XCTAssertTrue(rules.contains(words), words)
         }

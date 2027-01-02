@@ -740,7 +740,7 @@
       const askable = on && link.caps.includes("ask") && may("operate");
       P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable, canFull() && on, l.ask && l.ask.email === you]), () => [
         el("span", { class: "lb-tag lv-lapname" }, l.name),
-        !l.connected ? el("span", { class: "lb-tag amber" }, "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
+        !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
         ...wrong.map((w) => el("span", { class: "lv-wrong" }, el("span", { class: "lb-tag amber" }, P.icon("warn"), w.text),
           askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null)),
         el("span", { class: "sp" }),
@@ -764,7 +764,7 @@
       let over = null;
       if (!l.connected) {
         const others = snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
-        over = { big: true, lost: others.map((x) => [x.laptop, x.name]), title: R.lost(l), text: R.CHECK + " The page keeps trying." + (l.rec.state === "on" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
+        over = { big: true, lost: others.map((x) => [x.laptop, x.name]), title: R.lost(l), text: (l.asleep ? "It stays in the session and comes back when it wakes." : R.CHECK + " The page keeps trying.") + (l.rec.state === "on" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
       } else if (!window.RTCPeerConnection) over = { big: true, title: "This browser cannot show the screen", text: "Use a current Chrome, Edge, Safari or Firefox." };
       else if (!on) over = Object.assign({ big: true, retry: !!(link && link.trouble) }, K.words(link, l.name));
       else if (link.stalled) over = { title: "No picture from " + l.name + " for a moment", text: "" };

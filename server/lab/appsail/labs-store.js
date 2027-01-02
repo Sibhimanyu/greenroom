@@ -15,7 +15,7 @@ const SWEEP_MAX = 100;
 // The columns whose plain names the Data Store may reserve: what the code calls them -> what the table does. Only here; the API keeps the plain ones.
 const COLUMNS = {
   LabMember: { until: 'until_ms' },
-  LabLaptop: { os: 'os_name' },
+  LabLaptop: { os: 'os_name', asleep: 'asleep_ms' },
   LabBooking: { request: 'request_id', starts: 'starts_ms', ends: 'ends_ms' },
   LabHistory: { at: 'at_ms', what: 'action' },
   LabJoin: { os: 'os_name' },

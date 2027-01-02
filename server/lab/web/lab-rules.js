@@ -93,8 +93,11 @@
   L.permission = (k) => PERMISSION[k] || "";
   L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
   const until = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.end(ms) + " today" : L.end(ms) + " on " + L.day(ms));
+  // PROTOCOL.md 14, the same words everywhere.
+  L.asleep = (name) => name + " went to sleep";
   // The line under "Free now / In use / Not ready" for somebody asking: never a name.
   L.freeLine = (lap, now) => {
+    if (lap.asleep) return L.asleep(lap.name) + ". You can still ask for a later day.";
     if (lap.state === "in_use") return lap.freeAt > now ? "Free from " + until(lap.freeAt, now) + "." : "Being used now.";
     if (lap.state === "not_ready" && L.needs(lap.missing)) return L.needs(lap.missing) + ". You can still ask for a later day.";
     if (lap.state === "not_ready") return "Switched off or offline. You can still ask for a later day.";
@@ -112,9 +115,9 @@
   L.fromToday = (next, now) => (next && next.starts > now && L.dayStart(next.starts) === L.dayStart(now) ? (next.name || next.email || "Somebody") + " has it from " + L.time(next.starts) + "." : "");
   // An admin's row under Laptops: what it is, who has it or who comes next, and whether they may start on it directly (LA13).
   L.adminLaptop = (lap, now) => {
-    const needs = L.needs(lap.missing), held = lap.now, ready = lap.online && !needs;
+    const needs = L.needs(lap.missing), held = lap.now, ready = lap.online && !needs && !lap.asleep;
     const taken = !!lap.session || (!held && lap.state === "in_use");
-    const tag = needs ? { word: "Not ready", dot: "off" } : taken ? { word: "In use", dot: "r" } : held ? { word: "Booked", dot: "a" } : lap.online ? { word: "Free", dot: "g" } : { word: "Offline", dot: "off" };
+    const tag = lap.asleep ? { word: "Asleep", dot: "off" } : needs ? { word: "Not ready", dot: "off" } : taken ? { word: "In use", dot: "r" } : held ? { word: "Booked", dot: "a" } : lap.online ? { word: "Free", dot: "g" } : { word: "Offline", dot: "off" };
     const parts = [];
     // An offline laptop's battery is old news: neither the figure nor "low" is said.
     // A missing permission is said in the line, with the others.
@@ -125,7 +128,8 @@
     if (needs) parts.push(needs + ".");
     if (lap.using) parts.push("In use by " + (lap.using.name || lap.using.email) + ".");
     else if (lap.session) parts.push("In a session now.");
-    if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
+    if (lap.asleep) parts.push(L.asleep(lap.name) + ".");
+    else if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
     const next = lap.next;
     if (next && next.starts > now && (ready || taken)) parts.push(L.fromToday(next, now) || "Next: " + (next.name || next.email) + ", " + L.day(next.starts, now) + ", " + L.time(next.starts) + ".");
     else if (ready && !held && !taken) parts.push("No bookings coming up.");
@@ -229,8 +233,9 @@
     const booked = lap.now && !lap.now.mine;   // somebody else's booking: the admin's own does not stop anything
     const agent = lap.care === true;
 
-    const tag = started ? { word: VERB(started.verb).doing, dot: "a", cls: "amber" } : lap.state === "in_use" ? { word: "In use", dot: "r" } : L.needs(lap.missing) ? { word: "Not ready", dot: "off" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
-    const when = lap.now ? "Booked until " + until(lap.now.ends, now)
+    const tag = started ? { word: VERB(started.verb).doing, dot: "a", cls: "amber" } : lap.state === "in_use" ? { word: "In use", dot: "r" } : lap.asleep ? { word: "Asleep", dot: "off" } : L.needs(lap.missing) ? { word: "Not ready", dot: "off" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+    const when = lap.asleep ? L.asleep(lap.name)
+      : lap.now ? "Booked until " + until(lap.now.ends, now)
       : !lap.online ? (lap.seen > 0 ? "Last seen " + at(lap.seen, now) + ", " + L.ago(lap.seen, now) : "Not seen yet")
       : page.next ? "Next booking: " + (page.next.name || page.next.email) + ", " + L.day(page.next.starts, now) + ", " + L.time(page.next.starts) : "No bookings coming up";
     const sub = [lap.kind, lap.os, when].filter(Boolean).join(" · ");

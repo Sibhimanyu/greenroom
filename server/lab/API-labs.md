@@ -127,6 +127,13 @@ this order: `screen`, `camera`, `mic`, `accessibility`, `input`. Words: "Needs A
 Screen Recording, Camera, Microphone, Accessibility, Input Monitoring). "Switched off or offline" only when there is no `missing`. Booking
 another day stays possible. Nothing starts on it: 409 `permissions` (web: `laptops`; Mac: `missing`).
 
+### `asleep`: a laptop that went to sleep (PROTOCOL.md 14)
+
+Every laptop object (the same answers as `missing`) has `"asleep": true` from the laptop's `asleep` call until a `here` signed later
+arrives; otherwise no such field. Its `state` is then `not_ready`, and nothing starts on it: 409 `asleep` (web: `laptops`). In a session
+snapshot it is also `connected: false`. Words everywhere: "Lab-03 went to sleep". Without the column `LabLaptop.asleep_ms` the answers
+outside a session say nothing of it.
+
 ## Create links (LA11)
 
 A lab is created only with a **create link**: `<LAB_ORIGIN>/new/#<link>`. It is made for one email address, works once and ends after
@@ -577,6 +584,11 @@ row update $0.00008). "Watched": the laptops list asked every 10 seconds. "Befor
 | Switched off for an hour, watched | 43 | 0 | 360 | 0 | $0.0233 | $0.0216 |
 
 360 of a watched hour's row reads are the list's own, one select for all the lab's laptops: a lab with many shares that cost.
+
+## `POST /api/labs/agent/asleep`
+
+Signed like `here`. `{"laptop"}` -> `{"state": "linked"}` or `"removed"`. The signed `x-lab-time` is kept (`LabLaptop.asleep_ms`); one
+signed before a `here` that has already arrived changes nothing. It does not touch `seen` or health and never answers with `do`.
 
 ## `POST /api/labs/agent/upload`
 

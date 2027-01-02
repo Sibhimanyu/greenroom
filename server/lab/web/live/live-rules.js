@@ -73,7 +73,8 @@
   // A laptop of a running session that has not been heard from, and an order to record it has not confirmed.
   R.UNANSWERED = 20000;
   R.CHECK = "Check that it is awake and has internet.";
-  R.lost = (l) => l.name + " has not been heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "");
+  R.lost = (l) => (l.asleep ? (root.LabRules || require("../lab-rules.js")).asleep(l.name)
+    : l.name + " has not been heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : ""));
   R.unanswered = (l, now) => l.rec.state === "starting" && now - l.rec.asked >= R.UNANSWERED;
   R.notRecording = (l) => "Not recording: " + l.name + " has not answered";
 
@@ -118,6 +119,7 @@
   };
   // A laptop in the narrow column: its dot (ready, recording, lost), what is said beside its name, and that in words.
   R.tile = (l, now) => {
+    if (l.asleep) return { dot: "off", since: 0, word: "Asleep", said: R.lost(l) };
     if (!l.connected) return { dot: "off", since: 0, word: "Lost", said: l.lostAt ? "Lost since " + R.timeOfDay(l.lostAt) : "Lost" };
     if (l.rec.state === "off") return { dot: "g", since: 0, word: "", said: "Not recording" };
     if (l.rec.state === "on") return { dot: "r", since: l.rec.since || 0, word: "", said: "Recording" };
@@ -181,7 +183,7 @@
   R.notePlaceholder = (kind, l, now) => (kind === "chat" ? "Message the crew" : l && R.recordedFor(l.rec, now) ? "Add a note at " + R.recordedFor(l.rec, now) : "Add a note");
 
   // ---- the start page
-  R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
+  R.why = (why) => ({ asleep: "Went to sleep", busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
   R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + (root.LabRules || require("../lab-rules.js")).end(l.until) : "",
     l.next && new Date(l.next.starts).toDateString() === new Date(now).toDateString() ? l.next.name + " has it from " + R.timeOfDay(l.next.starts) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
@@ -197,6 +199,7 @@
     const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
     const who = R.list(names), one = names.length === 1;
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
+    if (body.code === "asleep") return who + " went to sleep.";
     if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
     if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";

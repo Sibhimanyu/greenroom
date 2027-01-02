@@ -7,8 +7,8 @@ const HEALTH = { permissions: { screen: true, camera: true }, session: false };
 const here = (l, more = {}) => l.call('here', { laptop: l.id, version: '0.2.0', care: 1, live: 1, health: HEALTH, ...more });
 
 // laptops: how many. hosts: who holds a booking of them all, running now (so Ada cannot use them). admins: who else is an admin.
-async function studio({ laptops = 1, hosts = [], admins = [], env = {}, unique = true, ordered = true, app = {} } = {}) {
-  const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered, app });
+async function studio({ laptops = 1, hosts = [], admins = [], env = {}, unique = true, ordered = true, app = {}, missingColumns = {} } = {}) {
+  const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered, app, missingColumns });
   const place = await lab(w, 'Northside Lab');
   const list = [];
   for (let i = 0; i < laptops; i++) {

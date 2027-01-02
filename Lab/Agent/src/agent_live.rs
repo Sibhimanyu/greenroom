@@ -574,6 +574,7 @@ impl Live {
                     }
                     self.shared.forward(message);
                 }
+                Act::Point(message) => self.shared.forward(message),
                 Act::Device(message) => {
                     // Only what the laptop has said it can set: on the person's own Mac (`this_mac`) it says nothing.
                     if self.shared.levels().is_some() {
@@ -626,10 +627,11 @@ impl Live {
     fn let_go(&mut self, id: u64) {
         let Some(c) = self.conns.get_mut(&id) else { return };
         c.link.talk_wanted = false;
-        let acts = c.link.release_all();
+        let mut acts = c.link.release_all();
+        acts.extend(c.link.unpoint());
         let strokes = std::mem::take(&mut c.strokes);
         for act in acts {
-            if let Act::Input(message) = act {
+            if let Act::Input(message) | Act::Point(message) = act {
                 self.shared.forward(message);
             }
         }
@@ -702,6 +704,9 @@ impl Live {
                 let mut caps = Vec::new();
                 if overlay {
                     caps.extend(["draw", "undo", "calibrate"]);
+                }
+                if overlay && self.shared.capabilities().iter().any(|c| c == "pointer") {
+                    caps.push("point");
                 }
                 if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
                     caps.push("ask");

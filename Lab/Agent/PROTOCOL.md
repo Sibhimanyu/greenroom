@@ -331,6 +331,11 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
   host must wait for `control.started` before sending input, and the helper ignores input outside a `control.start`...`control.end` pair.
 * A session end or link loss ends control. The host logs `control.start/click/end` itself.
 
+**Dragging and double clicks.** A `control.move` while a button is down drags with it; on the Mac the helper posts the
+button's drag event, with the modifiers held at the press and the same click count, and moves once more before a
+release that is somewhere else. Presses of one button within the system's double-click time and 5 points count up
+(2 is a double click, 3 selects a line); Windows counts them itself. Buttons still down when control ends are let go.
+
 ### 6.8 What the device reports
 
 ```json

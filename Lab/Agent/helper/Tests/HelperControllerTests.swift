@@ -505,6 +505,18 @@ final class HelperControllerTests: XCTestCase {
         send(c, .captureStop)
     }
 
+    func testAButtonStillDownIsLetGoWhenControlEnds() {
+        let (c, p, out) = make()
+        send(c, .captureStart(sessionID: "s", screen: false, camera: false, mic: false, fps: nil, maxDimension: nil, agentClockUS: 0))
+        send(c, .forward(.controlStart(controlID: "c1")))
+        wait("control.started") { out.texts().contains { if case .relay(.controlStarted("c1")) = $0 { return true } else { return false } } }
+        send(c, .forward(.controlClick(x: 0.5, y: 0.5, button: .left, action: .down)))
+        send(c, .forward(.controlEnd(controlID: "c1")))
+        wait("the release") { p.injector.posted.count >= 2 }
+        XCTAssertEqual(p.injector.posted.last, [.button(.left, down: false, at: CGPoint(x: 720, y: 450), clickCount: 1)])
+        send(c, .captureStop)
+    }
+
     func testTakeControlIsDeniedWithoutAccessibility() {
         let (c, p, out) = make()
         p.injector.isTrusted = false

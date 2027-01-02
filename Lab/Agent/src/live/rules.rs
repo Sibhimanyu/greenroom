@@ -13,6 +13,9 @@ const OFFSET_WINDOW_MS: u64 = 30_000;
 pub const HOLD_MS: u64 = 1_000;
 /// A message is at most this long.
 pub const MAX_MESSAGE: usize = 16 * 1024;
+/// A pointing dot with nothing said for this long is taken away.
+pub const POINT_MS: u64 = 3_000;
+const MAX_POINTS_A_SECOND: usize = 60;
 const MAX_HELD: usize = 16;
 const MODIFIERS: [&str; 4] = ["shift", "control", "alt", "command"];
 
@@ -51,6 +54,9 @@ enum Said {
     MarkEnd,
     MarkErase,
     MarkClear,
+    PointerMove,
+    PointerClick,
+    PointerHide,
     ControlReleaseAll,
     ControlHold,
     ControlMove,
@@ -76,6 +82,9 @@ impl Said {
             "mark.end" => Said::MarkEnd,
             "mark.erase" => Said::MarkErase,
             "mark.clear" => Said::MarkClear,
+            "pointer.move" => Said::PointerMove,
+            "pointer.click" => Said::PointerClick,
+            "pointer.hide" => Said::PointerHide,
             "control.release_all" => Said::ControlReleaseAll,
             "control.hold" => Said::ControlHold,
             "control.move" => Said::ControlMove,
@@ -106,6 +115,9 @@ impl Said {
             | Said::MarkEnd
             | Said::MarkErase
             | Said::MarkClear
+            | Said::PointerMove
+            | Said::PointerClick
+            | Said::PointerHide
             | Said::ControlMove
             | Said::ControlClick
             | Said::ControlKey
@@ -135,6 +147,8 @@ pub enum Act {
     Input(Message),
     /// Draw this on the overlay (`mark.*`).
     Mark(Message),
+    /// Move, ripple or take away the pointing dot (`pointer.*`).
+    Point(Message),
     /// Volume or brightness, from the host or an operator.
     Device(Message),
     Denied { of: String, reason: &'static str },
@@ -182,6 +196,9 @@ pub struct Link {
     /// The page holds "talk"; sound is played only while the server also says it is theirs.
     pub talk_wanted: bool,
     last_denied_ms: Option<u64>,
+    /// When it last pointed, while its dot may be up; and its pointer messages of the last second.
+    pointed_ms: Option<u64>,
+    pointed: VecDeque<u64>,
     last_keyframe_ms: [Option<u64>; 2],
 }
 
@@ -231,13 +248,44 @@ impl Link {
         out
     }
 
+    /// Takes this connection's dot away, if it may have one.
+    pub fn unpoint(&mut self) -> Vec<Act> {
+        self.pointed_ms.take().map_or_else(Vec::new, |_| vec![Act::Point(Message::PointerHide {})])
+    }
+
     /// Call often (at least every 250 ms).
     pub fn tick(&mut self, now_ms: u64) -> Vec<Act> {
-        if self.holds_anything() && now_ms.saturating_sub(self.held_since_hold_ms) >= HOLD_MS {
-            self.release_all()
-        } else {
-            Vec::new()
+        let mut out = if self.holds_anything() && now_ms.saturating_sub(self.held_since_hold_ms) >= HOLD_MS { self.release_all() } else { Vec::new() };
+        if self.pointed_ms.is_some_and(|t| now_ms.saturating_sub(t) >= POINT_MS) {
+            out.extend(self.unpoint());
         }
+        out
+    }
+
+    fn point_at(&mut self, now_ms: u64, m: &Value, late: bool) -> Vec<Act> {
+        let Ok(message) = serde_json::from_value::<Message>(m.clone()) else { return Vec::new() };
+        if message == (Message::PointerHide {}) {
+            return self.unpoint();
+        }
+        if late || message.validate().is_err() {
+            return Vec::new();
+        }
+        if matches!(message, Message::PointerMove { .. }) {
+            let n = m["n"].as_u64().unwrap_or(0);
+            if n < self.newest_move {
+                return Vec::new();
+            }
+            self.newest_move = n;
+        }
+        while self.pointed.front().is_some_and(|&t| now_ms.saturating_sub(t) >= 1_000) {
+            self.pointed.pop_front();
+        }
+        if self.pointed.len() >= MAX_POINTS_A_SECOND {
+            return Vec::new();
+        }
+        self.pointed.push_back(now_ms);
+        self.pointed_ms = Some(now_ms);
+        vec![Act::Point(message)]
     }
 
     fn denied(&mut self, now_ms: u64, of: &str, reason: &'static str) -> Vec<Act> {
@@ -255,7 +303,7 @@ impl Link {
         }
         let Ok(m) = serde_json::from_slice::<Value>(bytes) else { return Vec::new() };
         let Some(kind) = m["type"].as_str() else { return Vec::new() };
-        if channel == Channel::Pointer && kind != "control.move" {
+        if channel == Channel::Pointer && !matches!(kind, "control.move" | "pointer.move") {
             return Vec::new();
         }
         let Some(said) = Said::parse(kind) else { return Vec::new() };
@@ -265,6 +313,7 @@ impl Link {
             // A release is taken there first, whoever sends it.
             Said::ControlReleaseAll | Said::ControlHold | Said::ControlMove | Said::ControlClick | Said::ControlKey | Said::ControlScroll => self.control(said, kind, &m, now_ms, standing, late),
             _ if !allowed => self.denied(now_ms, kind, "role"),
+            Said::PointerMove | Said::PointerClick | Said::PointerHide => self.point_at(now_ms, &m, late),
             Said::MarkBegin | Said::MarkPoints | Said::MarkEnd | Said::MarkErase | Said::MarkClear => match serde_json::from_value::<Message>(m.clone()) {
                 Ok(mark) if mark.validate().is_ok() && !matches!(mark, Message::MarkBegin { tool: Tool::Pointer, .. }) => vec![Act::Mark(mark)],
                 _ => Vec::new(),
@@ -395,6 +444,9 @@ impl Link {
             | Said::MarkEnd
             | Said::MarkErase
             | Said::MarkClear
+            | Said::PointerMove
+            | Said::PointerClick
+            | Said::PointerHide
             | Said::TalkOn
             | Said::TalkOff
             | Said::Permit
@@ -468,6 +520,35 @@ mod tests {
         for m in [json!({"type": "device.set_volume", "level": 1.5, "muted": false}), json!({"type": "device.set_volume", "level": 0.5}), json!({"type": "device.set_brightness", "level": -1}), json!({"type": "device.set_bluetooth", "on": false})] {
             assert!(send(&mut Link::default(), 0, HOST, m.clone()).is_empty(), "{m}");
         }
+    }
+
+    #[test]
+    fn the_host_and_an_operator_point_without_control_and_the_dot_goes_by_itself() {
+        let point = |kind: &str, n: u64| json!({"type": kind, "x": 0.5, "y": 0.25, "n": n});
+        let hide = json!({"type": "pointer.hide"});
+        let moderator = Standing { role: "moderator", controller: true, talker: false };
+        assert_eq!(send(&mut Link::default(), 0, moderator, point("pointer.click", 1)), [Act::Denied { of: "pointer.click".into(), reason: "role" }]);
+        for role in ["host", "operator"] {
+            let s = Standing { role, controller: false, talker: false };
+            let mut l = Link::default();
+            let moved = l.message(Channel::Pointer, 100, s, point("pointer.move", 5).to_string().as_bytes());
+            assert_eq!(moved, [Act::Point(Message::PointerMove { x: 0.5, y: 0.25 })]);
+            assert!(l.message(Channel::Pointer, 110, s, point("pointer.move", 4).to_string().as_bytes()).is_empty(), "older");
+            assert!(l.message(Channel::Pointer, 120, s, point("pointer.click", 9).to_string().as_bytes()).is_empty(), "wrong channel");
+            assert!(!l.holds_anything(), "nothing is pressed");
+            assert!(l.tick(100 + POINT_MS - 1).is_empty());
+            assert_eq!(l.tick(100 + POINT_MS), [Act::Point(Message::PointerHide {})]);
+            assert!(l.tick(100 + POINT_MS * 2).is_empty());
+            assert!(l.unpoint().is_empty());
+            assert_eq!(send(&mut l, 9_000, s, point("pointer.click", 10)).len(), 1);
+            assert_eq!(send(&mut l, 9_001, s, hide.clone()), [Act::Point(Message::PointerHide {})]);
+            assert!(send(&mut l, 9_002, s, hide.clone()).is_empty());
+        }
+        // Out of the picture, and more than a person's hand makes.
+        assert!(send(&mut Link::default(), 0, HOST, json!({"type": "pointer.move", "x": 1.5, "y": 0.0})).is_empty());
+        let mut l = Link::default();
+        let obeyed = (0..200).filter(|i| !send(&mut l, 5_000 + i, HOST, point("pointer.move", *i)).is_empty()).count();
+        assert_eq!(obeyed, MAX_POINTS_A_SECOND);
     }
 
     #[test]

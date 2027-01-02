@@ -514,6 +514,7 @@ One message asks for one thing; one `command.result` answers it. `name` is also 
 | `power.restart` | `confirm` | | service (`shutdown -r now`) |
 | `power.shutdown` | `confirm` | | service (`shutdown -h now`) |
 | `power.log_out` | `confirm` | | helper (asks loginwindow; polite, apps may hold it up; macOS may ask the tester once to allow it) |
+| `power.mode` | `mode`: `low`, `auto` or `high` | | service (`pmset`; Mac only; 6.28) |
 | `power.keep_awake` | `on` | | helper (power assertion; let go when a real session ends, or the host leaves with no session) |
 | `apps.list` | | `apps` | helper |
 | `apps.open` | `bundle_id` | | helper |
@@ -565,7 +566,7 @@ signal and free space are ignored). Each message is the whole picture. Every fie
     "wifi":{"ssid":"Lab","rssi_dbm":-52,"noise_dbm":-91,"tx_rate_mbps":866},
     "displays":[{"id":1,"width":1440,"height":900,"pixel_width":2880,"pixel_height":1800,"scale":2.0,"main":true,"builtin":true}],
     "captured_display":1,"screen_locked":false,"on_console":true,"secure_input":false,"appearance":"light","night_shift":false,"keep_awake":false,"input_volume":0.6,
-    "mac":"aa:bb:cc:dd:ee:ff","interface":"en0","at_login_window":false,"controller":"Control room A","control_active":false}
+    "power_mode":"auto","power_modes":["low","auto","high"],"mac":"aa:bb:cc:dd:ee:ff","interface":"en0","at_login_window":false,"controller":"Control room A","control_active":false}
 ```
 
 * `input_volume` is the default input device's, absent when it has no volume control (set it with `audio.set_input_volume`).
@@ -878,6 +879,17 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
 * `idle`: no mouse or key for 10 s (`t` is the last input + 10 s), then `on:false` at the first one, with the time it happened.
 * `role` is one of `button link menuitem tab checkbox radio textbox combobox slider listitem treeitem image text document other`. `ctx` may be empty.
   A `name` is left empty when it is the window's title or part of it, has several lines or is over 120 characters; otherwise it is cut to 60.
+
+### 6.28 Power mode (CR47; capability `power.mode`, macOS)
+
+* `device.info` says `power_mode` (`low`, `auto` or `high`: the one for the power source in use now) and `power_modes`, what
+  this Mac has. `high` is listed only where macOS offers High Power (some MacBook Pro, Mac mini and Mac Studio models).
+  Both fields are absent when the Mac has no power modes, on Windows and before the service is installed.
+* `power.mode {mode}` sets it for the charger and for the battery (a source that cannot do that mode keeps its own). A mode
+  not in `power_modes` answers `unsupported`.
+* **The laptop's own setting comes back.** Before the first change the service writes both values down (on disk). It puts
+  them back when no session runs any more (ended, link or server lost), and when it starts, so a crash or a restart cannot
+  leave it changed. Nothing else in the energy settings is touched.
 
 ## 7. Safety: a host that goes quiet
 

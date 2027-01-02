@@ -111,6 +111,10 @@ Reliable messages can arrive over a second late. For each connection the laptop 
 | `{"type":"device.set_volume","level":0.5,"muted":false}` | host, operator | PROTOCOL.md 6.13; answered by `device.levels` |
 | `{"type":"device.set_brightness","level":0.8}` | host, operator | the same |
 | `{"type":"talk.on"}` / `{"type":"talk.off"}` | the talker | opens or closes the speaker path for mid 3 |
+| `{"type":"identify"}` | host, operator | shows which laptop this is (PROTOCOL.md 6.10; only with `identify`) |
+| `{"type":"device.set_bluetooth","on":false}` | host, operator | PROTOCOL.md 6.13; only when `device.levels` had `bluetooth`. Ask before turning off |
+| `{"type":"command","request_id":"w1","name":"power.mode","mode":"low"}` | host, operator | PROTOCOL.md 6.14, one of `ready.commands` (below); answered by `command.result` |
+| `{"type":"heat","on":true}` | host, operator, moderator | **Live heatmap** (CR47, only with `heat`): send the tester's clicks and pointer, or stop |
 | `{"type":"calibrate"}` | host, operator | runs eye calibration on the laptop (only offered with the `calibrate` capability) |
 | `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera`, `mic`, `accessibility` or `input` (the last two from 0.1.15): the laptop asks its own person (only with `ask`). Nothing else asks: a session brings up no question by itself (PROTOCOL.md 6.19) |
 
@@ -124,18 +128,54 @@ server's `control`, which the laptop reads each second.
 
 | message | when |
 |---|---|
-| `{"type":"ready","caps":["draw","undo","point","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
+| `{"type":"ready","caps":["draw","undo","point","calibrate","ask","identify","heat"],"commands":["power.mode","apps.list"]}` | once the channel opens. The page offers only what is listed |
 | `{"type":"state","screen":"ok","browser":"ok","camera":"denied","mic":"ok","speaking":false}` | after `ready` and on every change. Each of `screen`, `browser` (the test website is open), `camera`, `mic`: `"ok"`, `"denied"`, `"missing"`; leave out what is unknown. `speaking`: the tester is talking now |
 | `{"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}` | to the host and operators: after `ready` and on every change. A value with no control is left out; with none at all, only after some were sent. The page shows a slider only for a value it was sent |
+| `{"type":"command.result",…}`, `{"type":"test.progress",…}` | to the connection that sent the command (PROTOCOL.md 6.14, 6.16) |
+| `{"type":"device.info",…}` | to the host and operators: after `ready` and on every change (PROTOCOL.md 6.15, without `mac`, `interface`, `controller`) |
+| `{"type":"heat.…"}` | only after `heat` on (below) |
 | `{"type":"alive"}` | every second |
 | `{"type":"denied","of":"control.key","reason":"control"}` | a message was not obeyed: `role`, `control` (not yours), `late`. At most one a second |
 | `{"type":"bye","reason":"permit_expired"}` | before closing: `permit_expired`, `role`, `removed`, `session_over` |
 
 The lobby's checks show only what `state` says.
 
+### Commands (CR47)
+
+`ready.commands` lists the `command` names this connection may send and this laptop can carry out, of: `power.lock`,
+`power.sleep`, `power.restart`, `power.mode`, `display.appearance`, `display.night_shift`, `focus.dnd`,
+`audio.list_outputs`, `audio.set_output`, `audio.set_input_volume`, `apps.list`, `apps.open`, `apps.open_url`,
+`test.prepare`, `test.finish`. It is empty for a moderator. Arguments, results, codes, `confirm` (restart) and rate limits
+are those of PROTOCOL.md 6.14. Anything else answers `command.result` with `unsupported`. `power.sleep` and
+`power.restart` are refused (`busy`) while the laptop records; the page asks its person first.
+
+Wi-Fi name: `device.info.wifi.ssid`, absent when macOS will not say it. Dark mode and Night Shift: `appearance`,
+`night_shift`. Microphone level: `input_volume`. Play through: `audio.list_outputs` and `audio.set_output`. Battery:
+`battery_percent`, `charging`, `power_mode`, `power_modes`. Do Not Disturb cannot be read and is listed only on a Mac
+that has the two shortcuts of PROTOCOL.md 6.14.
+
+### Live heatmap (CR47)
+
+Only with `heat`, and only after this connection sent `heat` on. Positions are 0 to 1 of the screen from the top left;
+times are milliseconds since this tester began. Nothing else is ever in these messages: no keys, text, addresses, names
+of things clicked or window titles. What the crew does while controlling is left out.
+
+| message | when |
+|---|---|
+| `{"type":"heat.state","input":"ok"}` | first, and on change. `"blocked"`: the laptop may not read input (macOS: Input Monitoring is off), so there are no clicks or pointer; say so |
+| `{"type":"heat.sum","t":93000,"grid":[48,27],"pointer":[[50,3],[51,7]]}` | once, then: where the pointer has been since this tester began, as `[cell, count]` with `cell = row*48 + column`, one count per sample, only cells with any |
+| `{"type":"heat.sum.clicks","t":93000,"clicks":[[0.51,0.26,81200]]}` | with it: the clicks so far as `[x, y, t]`, the newest 500 |
+| `{"type":"heat.point","t":93100,"x":0.52,"y":0.27}` | live, at most 10 a second |
+| `{"type":"heat.click","t":93150,"x":0.52,"y":0.27}` | live |
+| `{"type":"heat.reset"}` | Next tester: forget everything shown; times start again at 0 |
+
+The page keeps "Last 30 seconds" from `t`; "Since the start" is the sums plus what arrives live. The laptop keeps the sums
+in memory only, for the session's current tester, and drops them at Next tester and at the end of the session. They hold
+what happened while the laptop was being watched or recorded.
+
 ## 4. Roles, and letting go
 
-- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `pointer.*`, `device.set_*`, `calibrate` and `permission.ask` only from
+- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `pointer.*`, `device.set_*`, `command`, `identify`, `calibrate` and `permission.ask` only from
   `host` and `operator`. A moderator can watch and talk.
 - **The laptop releases every held key and button** of a connection when: no `control.hold` for 1 s while something is held; either channel closes; the
   connection fails or disconnects; `control` changes; the person leaves `crew` or changes role; the permit runs out; the session ends.

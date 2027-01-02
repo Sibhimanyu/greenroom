@@ -361,6 +361,11 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
                     continuation.resume(returning: .failure(command.name, code: "unsupported", reason: "\(name) cannot do this. Its agent may need an update."))
                     return
                 }
+                if env.member != nil, case .askPermission(let permission) = command {
+                    say(LabMemberRules.permissionAsk(permission.wireName))
+                    continuation.resume(returning: CommandOutcome(requestID: "", name: command.name, ok: true, text: "prompted"))
+                    return
+                }
                 commands.run(command, send: { self.say($0) }, progress: progress) { continuation.resume(returning: $0) }
             }
         }
@@ -533,7 +538,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             h.capabilities = LabCapabilities(LabMemberRules.capabilities(caps: caps, commands: commands))
             hello = h
             updateSnapshot { $0.capabilities = h.capabilities }
-            if caps.contains("heat") { say(#"{"type":"heat","on":true}"#) }
+            if caps.contains("heat") { say(LabMemberRules.heatOn) }
             sink?.labSignal(.connected, device: deviceID)
             reconcileSession()
         case let .state(camera, mic, screen):

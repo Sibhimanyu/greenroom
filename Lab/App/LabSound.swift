@@ -199,15 +199,28 @@ final class LabSoundWriter {
                 try? await Task.sleep(nanoseconds: 5_000_000)
             }
         }
+        var closed = false
         if writer.status == .writing {
-            input.markAsFinished()
-            await writer.finishWriting()
+            // A writer in the wrong state raises an Objective-C exception, and a close may never answer.
+            let answered = await StageEncoder.within(8) {
+                await withCheckedContinuation { c in
+                    DispatchQueue(label: "lab.sound.finish").async {
+                        if GRCatch({ input.markAsFinished(); writer.finishWriting { c.resume() } }) != nil { c.resume() }
+                    }
+                }
+            }
+            closed = answered && writer.status == .completed
         }
-        guard writer.status == .completed else {
-            log("\(name) did not close cleanly (\(writer.error?.localizedDescription ?? "writer failed")); it is left out.")
-            writer.cancelWriting()
-            try? FileManager.default.removeItem(at: url)
-            return nil
+        if !closed {
+            // What was written in fragments is still on disk, and is kept when it plays. The writer is left alone.
+            let why = writer.error?.localizedDescription ?? "writer failed"
+            let readable = (try? await AVURLAsset(url: url).load(.duration)).flatMap { $0.isNumeric && $0.seconds > 0 ? $0.seconds : nil }
+            guard readable != nil else {
+                log("\(name) could not be read back (\(why)); it is left out.")
+                try? FileManager.default.removeItem(at: url)
+                return nil
+            }
+            log("\(name) did not close cleanly (\(why)); what plays is kept.")
         }
         // Kept even when the Mac was silent throughout: a silent track says so.
         return VoiceEntry(name: name, userID: 0, file: url.lastPathComponent, firstHeardMs: activity.firstHeardMs,
@@ -226,7 +239,9 @@ final class LabSoundWriter {
 
     private func append(_ stereo: [Float], cursor: inout Int) -> Bool {
         guard !stereo.isEmpty else { return true }
-        guard let input, input.isReadyForMoreMediaData, let buffer = Self.buffer(stereo, atFrame: cursor), input.append(buffer) else { return false }
+        guard let input, input.isReadyForMoreMediaData, let buffer = Self.buffer(stereo, atFrame: cursor) else { return false }
+        var appended = false
+        guard GRCatch({ appended = input.append(buffer) }) == nil, appended else { return false }
         cursor += stereo.count / 2
         return true
     }

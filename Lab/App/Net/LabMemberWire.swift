@@ -71,6 +71,12 @@ enum LabMemberRules {
         return names
     }
 
+    /// Asks for the laptop's clicks and pointer (the heatmap).
+    static let heatOn = #"{"type":"heat","on":true}"#
+
+    /// A member asks with its own message, never with `command`, which the laptop refuses a member for this.
+    static func permissionAsk(_ permission: String) -> String { #"{"type":"permission.ask","permission":"\#(permission)"}"# }
+
     /// `n` counts up by one on the connection, `at` is this Mac's own milliseconds.
     static func stamp(_ text: String, n: Int, atMs: Int) -> String {
         guard var o = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return text }

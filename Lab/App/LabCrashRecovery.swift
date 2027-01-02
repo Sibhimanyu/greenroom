@@ -33,7 +33,8 @@ enum LabCrashRecovery {
         let fm = FileManager.default
         let marker = TakeMarkerStore.read(in: folder)
         let owned = marker.map {
-            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), isRunning: { kill($0, 0) == 0 })
+            CrashRecoveryRules.isOwnedByLiveProcess(markerPID: $0.pid, selfPID: getpid(), startedAt: $0.startedAt,
+                                                    isRunning: { kill($0, 0) == 0 }, processStart: CrashRecovery.processStart)
         } ?? false
         let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
         var recovered: [URL] = []

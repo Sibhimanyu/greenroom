@@ -1258,6 +1258,8 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Why a device cannot be calibrated now, nil when it can. No take is needed: the camera session starts by itself.
     func gazeBlockReason(for tile: LabTile) -> String? {
+        // The laptop does not tell a member where it drew the dots, so the calibration cannot be fitted here.
+        if savedOnLaptop(tile.id) { return "Live gaze does not work on a lab\u{2019}s laptop yet." }
         if !tile.isConnected { return "\(tile.device.name) is not connected." }
         switch tile.gaze {
         case .calibrating, .fitting: return "The calibration is on \(tile.device.name)\u{2019}s screen now."

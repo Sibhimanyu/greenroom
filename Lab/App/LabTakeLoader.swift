@@ -23,7 +23,8 @@ enum LabTakeLoader {
                                              fileExists: { fm.fileExists(atPath: dir.appendingPathComponent($0).path) })
             func playable(_ kind: TakeLayerKind, fallback: String) -> URL? {
                 if let entry = manifest.entry(kind) {
-                    return entry.status == .ok ? dir.appendingPathComponent(entry.file) : nil
+                    // A short file plays as far as it goes: its recording was cut off, not lost.
+                    return entry.status == .ok || entry.status == .short ? dir.appendingPathComponent(entry.file) : nil
                 }
                 // No layers.json (a take that never closed and was not recovered): the file itself, if it reads.
                 let url = dir.appendingPathComponent(fallback)

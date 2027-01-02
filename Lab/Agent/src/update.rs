@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::commands::{Command, CommandRunner, SystemRunner};
 use crate::config::SERVICE_STATE_DIR;
+use crate::release_sig;
 use crate::service::{BIN_PATH, HELPER_APP};
 #[cfg(unix)]
 use crate::config::{HELPER_LABEL, SERVICE_LABEL, SERVICE_LOG};
@@ -36,6 +37,7 @@ const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
 /// Two of `apply`'s refusals that the caller tells apart.
 pub const ALREADY: &str = "An update is already being applied on this device.";
 pub const MISMATCH: &str = "The download did not match its checksum, so nothing was changed.";
+pub const UNSIGNED: &str = "This update is not signed by Greenroom Lab, so it was not installed.";
 /// An unconfirmed update older than this is stuck, not under way.
 const UNDER_WAY: Duration = Duration::from_secs(5 * 60);
 
@@ -69,6 +71,11 @@ fn has_package(_release: &serde_json::Value, _version: &str) -> bool {
 fn has_package(release: &serde_json::Value, version: &str) -> bool {
     let name = archive_name(version);
     release["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"].as_str() == Some(name.as_str())))
+}
+
+/// This computer's name in a release's signed statement.
+pub fn platform() -> &'static str {
+    release_sig::of_archive(&archive_name("0.0.0")).expect("a release archive's name").0
 }
 
 #[cfg(unix)]
@@ -254,6 +261,8 @@ pub struct UpdateEnv {
     pub current_version: String,
     pub console_uid: u32,
     release_base: String,
+    /// Who may have signed what this installs (LA16).
+    keys: Vec<[u8; 32]>,
     /// curl's `--proto`: https only outside tests.
     protocols: &'static str,
     pub settle: Duration,
@@ -281,6 +290,7 @@ impl UpdateEnv {
             current_version: env!("CARGO_PKG_VERSION").into(),
             console_uid,
             release_base: RELEASE_BASE.into(),
+            keys: release_sig::accepted(),
             protocols: "=https",
             settle: SETTLE,
             watch_window: WATCH_WINDOW,
@@ -298,6 +308,7 @@ impl UpdateEnv {
             current_version: current_version.into(),
             console_uid: 501,
             release_base: release_base.into(),
+            keys: vec![release_sig::test_key::public()],
             protocols: "=file",
             settle: Duration::from_millis(200),
             watch_window: Duration::from_millis(400),
@@ -444,8 +455,16 @@ impl UpdateEnv {
 
         progress(Phase::Checking);
         let bytes = std::fs::read(&tarball).map_err(|e| format!("Could not read the download: {e}"))?;
-        if !hex::encode(Sha256::digest(&bytes)).eq_ignore_ascii_case(&req.sha256) {
+        let sha256 = hex::encode(Sha256::digest(&bytes));
+        if !sha256.eq_ignore_ascii_case(&req.sha256) {
             return Err(MISMATCH.into());
+        }
+        // LA16: before anything of it is unpacked or run, whoever asked for it.
+        let sig = dir.join("signature");
+        let signed = self.curl(&format!("{}{}", req.url, release_sig::SUFFIX), &sig).is_ok()
+            && std::fs::read_to_string(&sig).is_ok_and(|s| release_sig::signed(&self.keys, &release_sig::statement(platform(), &req.version, &sha256), &s));
+        if !signed {
+            return Err(UNSIGNED.into());
         }
         self.run(Command::new(&tar(), &[UNPACK_FLAGS, &tarball.to_string_lossy(), "-C", &pkg.to_string_lossy()]))
             .map_err(|_| "The download could not be unpacked, so nothing was changed.".to_string())?;
@@ -621,6 +640,7 @@ impl UpdateEnv {
         let mut out = vec![
             format!("download {} into {} (root only)", req.url, dir.display()),
             format!("check SHA-256 {}", req.sha256),
+            format!("check the release's signature in {}{}", req.url, release_sig::SUFFIX),
             format!("check that the packaged grlab --version says {}", req.version),
             format!("keep the installed files as {} and {}", self.layout.previous_bin().display(), self.layout.previous_app().display()),
             format!("write {} and start the {} s rollback watchdog", self.layout.marker().display(), self.watch_window.as_secs()),

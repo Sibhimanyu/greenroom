@@ -46,6 +46,14 @@ impl Advert {
 pub struct Advertisement {
     daemon: ServiceDaemon,
     fullname: String,
+    info: ServiceInfo,
+}
+
+impl Advertisement {
+    /// Says it again. Registering the same record once more announces it and sends no goodbye.
+    pub fn announce(&self) -> Result<()> {
+        Ok(self.daemon.register(self.info.clone())?)
+    }
 }
 
 impl Drop for Advertisement {
@@ -62,8 +70,8 @@ pub fn advertise(advert: &Advert) -> Result<Advertisement> {
     let props: Vec<(&str, &str)> = txt.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let info = ServiceInfo::new(SERVICE_TYPE, &advert.instance(), &advert.host_name(), "", advert.port, &props[..])?.enable_addr_auto();
     let fullname = info.get_fullname().to_string();
-    daemon.register(info)?;
-    Ok(Advertisement { daemon, fullname })
+    daemon.register(info.clone())?;
+    Ok(Advertisement { daemon, fullname, info })
 }
 
 #[cfg(test)]
@@ -88,6 +96,44 @@ mod tests {
         assert_eq!(a.instance(), "grlab-01234567");
         assert_eq!(a.host_name(), "grlab-01234567.local.");
         assert_eq!(crate::config::SERVICE_TYPE, "_greenroomlab._tcp.local.");
+    }
+
+    /// On the loopback interface only, so nothing leaves this computer: a browser hears the repeat and no goodbye.
+    #[test]
+    fn announcing_again_never_takes_the_laptop_away() {
+        use mdns_sd::{IfKind, ServiceEvent};
+        let only_here = || {
+            let d = ServiceDaemon::new().unwrap();
+            d.disable_interface(IfKind::All).unwrap();
+            d.enable_interface(IfKind::LoopbackV4).unwrap();
+            d
+        };
+        const TYPE: &str = "_grlabtest._tcp.local.";
+        let browser = only_here();
+        let heard = browser.browse(TYPE).unwrap();
+        let daemon = only_here();
+        let info = ServiceInfo::new(TYPE, "grlab-test", "grlab-test.local.", "127.0.0.1", 1, &[("id", "x")][..]).unwrap();
+        daemon.register(info.clone()).unwrap();
+        let advert = Advertisement { daemon, fullname: info.get_fullname().to_string(), info };
+        let next = |wait: u64| {
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(wait);
+            let mut got = Vec::new();
+            while let Ok(e) = heard.recv_deadline(until) {
+                match e {
+                    ServiceEvent::ServiceResolved(_) => got.push("resolved"),
+                    ServiceEvent::ServiceRemoved(..) => got.push("removed"),
+                    _ => {}
+                }
+            }
+            got
+        };
+        assert!(next(3000).contains(&"resolved"), "found on loopback");
+        let said = advert.daemon.monitor().unwrap();
+        for _ in 0..3 {
+            advert.announce().unwrap();
+            assert!(!next(1500).contains(&"removed"));
+        }
+        assert!(said.try_iter().filter(|e| matches!(e, mdns_sd::DaemonEvent::Announce(..))).count() >= 3, "each one was sent");
     }
 
     #[test]

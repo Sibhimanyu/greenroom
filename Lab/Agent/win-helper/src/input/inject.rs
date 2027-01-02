@@ -257,6 +257,23 @@ pub fn send(actions: &[Action]) {
 
 #[cfg(test)]
 mod tests {
+    /// Windows needs no drag event: a move with the button down drags. Double clicks it counts itself, from two
+    /// presses close in time and place, so nothing may come between them.
+    #[test]
+    fn a_move_with_a_button_held_keeps_it_down_and_two_clicks_are_just_two_presses() {
+        use super::{Action, Button, Injector};
+        use serde_json::json;
+        let mut i = Injector::default();
+        let click = |action: &str, x: f64| json!({"type": "control.click", "x": x, "y": 0.5, "button": "left", "action": action});
+        assert_eq!(i.actions(&click("down", 0.2)), [Action::Move { x: 0.2, y: 0.5 }, Action::Button { button: Button::Left, down: true }]);
+        assert_eq!(i.actions(&json!({"type": "control.move", "x": 0.6, "y": 0.5})), [Action::Move { x: 0.6, y: 0.5 }]);
+        assert_eq!(i.actions(&click("up", 0.7)), [Action::Move { x: 0.7, y: 0.5 }, Action::Button { button: Button::Left, down: false }]);
+        let twice: Vec<Action> = [click("click", 0.3), click("click", 0.3)].iter().flat_map(|m| i.actions(m)).collect();
+        let once = [Action::Move { x: 0.3, y: 0.5 }, Action::Button { button: Button::Left, down: true }, Action::Button { button: Button::Left, down: false }];
+        assert_eq!(twice, [once, once].concat());
+        assert!(i.release_all().is_empty());
+    }
+
     #[test]
     fn three_lines_is_one_notch() {
         assert_eq!(super::wheel_units(3.0), 120);

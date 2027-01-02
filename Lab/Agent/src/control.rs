@@ -17,6 +17,7 @@ const COMMAND_TABLE: &[(&str, Who, Does)] = &[
     ("power.lock", Who::OtherMac, Does::Acts),
     ("power.display_sleep", Who::OtherMac, Does::Acts),
     ("power.sleep", Who::Paired, Does::Acts),
+    ("power.mode", Who::OtherMac, Does::Acts),
     ("power.restart", Who::Paired, Does::Acts),
     ("power.log_out", Who::Paired, Does::Acts),
     ("power.shutdown", Who::Paired, Does::Acts),
@@ -96,7 +97,7 @@ pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;
 pub const PREVIEW_MAX_DIMENSION: u32 = 960;
 
 /// Run by the root service itself; everything else is run by the session helper.
-pub const SERVICE_COMMANDS: &[&str] = &["power.sleep", "power.restart", "power.shutdown"];
+pub const SERVICE_COMMANDS: &[&str] = &["power.sleep", "power.restart", "power.shutdown", "power.mode"];
 
 /// Need a `confirm` token: the host asked the person first.
 pub const DESTRUCTIVE: &[&str] = &["power.restart", "power.shutdown", "power.log_out"];
@@ -146,6 +147,7 @@ pub fn check_args(r: &CommandRequest) -> Result<(), String> {
         "apps.open" | "apps.quit" | "apps.force_quit" => bundle(&r.bundle_id),
         "apps.hide_others" => r.bundle_id.as_ref().map_or(Ok(()), |_| bundle(&r.bundle_id)),
         "apps.open_url" => check(url_ok(need(&r.url, "url")?), "url must be an http or https address"),
+        "power.mode" => check(matches!(need(&r.mode, "mode")?.as_str(), "low" | "auto" | "high"), "mode must be low, auto or high"),
         "display.appearance" => check(matches!(need(&r.mode, "mode")?.as_str(), "dark" | "light"), "mode must be dark or light"),
         "display.select" => need(&r.display_id, "display_id").map(|_| ()),
         "audio.set_output" => check(need(&r.device, "device").map(|d| !d.is_empty() && d.len() <= 256)?, "device must be 1 to 256 characters"),
@@ -190,6 +192,7 @@ const PER_SECOND: f64 = 10.0;
 fn min_gap_ms(name: &str) -> u64 {
     match name {
         "power.lock" | "power.display_sleep" | "power.sleep" | "power.restart" | "power.log_out" | "power.shutdown" => 3_000,
+        "power.mode" => 1_000,
         "test.prepare" | "test.finish" => 2_000,
         "apps.list" | "audio.list_outputs" => 250,
         "clipboard.set" | "clipboard.get" => 200,

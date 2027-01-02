@@ -16,13 +16,14 @@ use tokio::net::UdpSocket;
 use super::*;
 use crate::awake::AwakeGuard;
 use crate::live::engine::{Engine, Happened, Refused};
+use crate::live::heat::Heat;
 use crate::live::media::annexb;
 use crate::live::permit::{self, About, ServerKey};
 use crate::live::rules::{Act, Link, Standing};
 use crate::live::takes::{self, Takes};
 use crate::live::rate;
 use crate::media::{parse_avcc, parse_header, AvcConfig, FrameKind};
-use crate::protocol::{CommandRequest, Point};
+use crate::protocol::{CommandOutcome, CommandRequest, Point};
 use crate::record::{Command as Record, StartRequest, Want};
 
 /// The capture a web session holds.
@@ -47,7 +48,16 @@ struct Conn {
     last_state: String,
     /// The volume and brightness last said to it; empty: none yet.
     last_levels: String,
+    /// The `device.info` last said to it.
+    last_info: String,
+    /// It asked for the live heatmap.
+    heat: bool,
 }
+
+/// What a page may ask for by `command` (PROTOCOL-live.md), when this laptop can.
+const WEB_COMMANDS: &[&str] = &["power.lock", "power.sleep", "power.restart", "power.mode", "display.appearance", "display.night_shift", "focus.dnd", "audio.list_outputs", "audio.set_output", "audio.set_input_volume", "apps.list", "apps.open", "apps.open_url", "test.prepare", "test.finish"];
+/// Commands whose answer is still awaited.
+const ASKED: usize = 64;
 
 /// The session the server says wants this laptop.
 struct Session {
@@ -76,6 +86,9 @@ struct Session {
     open_at: Option<tokio::time::Instant>,
     calibrate_at: Option<tokio::time::Instant>,
     calibration: Option<Value>,
+    /// The tester's clicks and pointer since they began, and whether input may be read, as last said.
+    heat: Heat,
+    input_said: Option<bool>,
     _awake: AwakeGuard,
 }
 
@@ -110,6 +123,8 @@ struct Live {
     routes: HashMap<SocketAddr, SocketAddr>,
     conns: HashMap<u64, Conn>,
     session: Option<Session>,
+    /// Commands asked and not yet answered: our request id, the connection, theirs.
+    asked: VecDeque<(String, u64, String)>,
     configs: HashMap<StreamKind, (AvcConfig, u32, u32)>,
     controlling: bool,
     talking: bool,
@@ -232,8 +247,11 @@ impl Shared {
 }
 
 /// `device.levels` for the page: only what there is a control for.
-fn levels_message(volume: Option<f64>, muted: Option<bool>, brightness: Option<f64>) -> Value {
+fn levels_message(volume: Option<f64>, muted: Option<bool>, brightness: Option<f64>, bluetooth: Option<bool>) -> Value {
     let mut m = json!({"type": "device.levels"});
+    if let Some(on) = bluetooth {
+        m["bluetooth"] = json!(on);
+    }
     if let Some(v) = volume {
         m["volume"] = json!(v);
         m["muted"] = json!(muted.unwrap_or(false));
@@ -353,6 +371,8 @@ impl Live {
                 open_at: None,
                 calibrate_at: None,
                 calibration: None,
+                heat: Heat::new(self.clock.elapsed().as_millis() as u64),
+                input_said: None,
                 _awake: crate::awake::hold(),
             });
         }
@@ -411,6 +431,12 @@ impl Live {
                     Some(seen) if o.round > seen => {
                         // Next tester: a clean browser, then a new calibration. No recording is touched.
                         s.calibration = None;
+                        s.heat = Heat::new(self.clock.elapsed().as_millis() as u64);
+                        for (&id, c) in &self.conns {
+                            if c.heat {
+                                self.engine.send(std::time::Instant::now(), id, r#"{"type":"heat.reset"}"#);
+                            }
+                        }
                         self.shared.close_web(web::Control::End);
                         s.open_at = Some(now + Duration::from_millis(1_500));
                         s.calibrate_at = Some(now + Duration::from_millis(3_000));
@@ -546,7 +572,7 @@ impl Live {
             Refused::Full => "full",
             Refused::Offer => "offer",
         })?;
-        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new() });
+        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false });
         self.shared.live_capture();
         Ok(answer)
     }
@@ -574,9 +600,21 @@ impl Live {
                     }
                     self.shared.forward(message);
                 }
+                Act::Point(message) => self.shared.forward(message),
+                Act::Identify => {
+                    if self.shared.display_available() {
+                        self.shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&self.shared.device_name()), tester_label: String::new() });
+                    }
+                }
+                Act::Command(request) => self.command(id, *request),
+                Act::Heat(on) => self.heat(id, on),
                 Act::Device(message) => {
                     // Only what the laptop has said it can set: on the person's own Mac (`this_mac`) it says nothing.
-                    if self.shared.levels().is_some() {
+                    let has = match self.shared.levels() {
+                        Some(Message::DeviceLevels { bluetooth, .. }) => !matches!(message, Message::DeviceSetBluetooth { .. }) || bluetooth.is_some(),
+                        _ => false,
+                    };
+                    if has {
                         self.shared.forward(message);
                     }
                 }
@@ -596,6 +634,111 @@ impl Live {
             }
         }
         self.talk_state();
+    }
+
+    // ---- the side panel's commands ----
+
+    /// What this connection may ask for now: the host's and the operators' only.
+    fn commands_for(&self, id: u64) -> Vec<&'static str> {
+        if !self.conns.get(&id).is_some_and(|c| matches!(c.role.as_str(), "host" | "operator")) {
+            return Vec::new();
+        }
+        let can = self.shared.capabilities();
+        WEB_COMMANDS.iter().copied().filter(|n| can.iter().any(|c| c == n)).collect()
+    }
+
+    /// A `command`, run as a session Mac's would be. The agent's own request id goes on, and the page's comes back.
+    fn command(&mut self, id: u64, mut request: CommandRequest) {
+        if !control::request_id_ok(&request.request_id) {
+            return;
+        }
+        if !self.commands_for(id).contains(&request.name.as_str()) {
+            let m = CommandOutcome::failed(&request, "unsupported", "This device cannot do that.");
+            return self.say(id, serde_json::from_str(&m.to_json()).unwrap_or_default());
+        }
+        self.numbered += 1;
+        let ours = format!("live-{}", self.numbered);
+        self.asked.push_back((ours.clone(), id, std::mem::replace(&mut request.request_id, ours)));
+        while self.asked.len() > ASKED {
+            self.asked.pop_front();
+        }
+        for reply in run_command_from(&self.shared, request, true) {
+            self.answer(&reply);
+        }
+    }
+
+    /// `command.result` or `test.progress`, to whoever asked.
+    fn answer(&mut self, message: &Message) {
+        let Ok(mut v) = serde_json::from_str::<Value>(&message.to_json()) else { return };
+        let Some(at) = self.asked.iter().position(|a| v["request_id"] == a.0.as_str()) else { return };
+        let (id, theirs) = (self.asked[at].1, self.asked[at].2.clone());
+        v["request_id"] = json!(theirs);
+        if v["type"] == "command.result" {
+            self.asked.remove(at);
+        }
+        if self.conns.contains_key(&id) {
+            self.say(id, v);
+        }
+    }
+
+    // ---- the live heatmap ----
+
+    fn can_read_input(&self) -> bool {
+        self.shared.helper.lock().unwrap().as_ref().is_some_and(|h| h.permissions.is_none_or(|p| p.input))
+    }
+
+    fn logs_input(&self) -> bool {
+        self.shared.helper.lock().unwrap().as_ref().is_some_and(|h| h.capabilities.input_log)
+    }
+
+    fn heat(&mut self, id: u64, on: bool) {
+        let on = on && self.logs_input();
+        let ok = self.can_read_input();
+        let now = self.clock.elapsed().as_millis() as u64;
+        let sums = self.session.as_ref().map(|s| s.heat.sums(now));
+        let Some(c) = self.conns.get_mut(&id) else { return };
+        c.heat = on;
+        if let (true, Some(sums)) = (on, sums) {
+            self.say(id, json!({"type": "heat.state", "input": if ok { "ok" } else { "blocked" }}));
+            for message in sums {
+                self.say(id, message);
+            }
+        }
+    }
+
+    /// To every connection that asked for the heatmap.
+    fn tell_watching(&mut self, message: &Value) {
+        let to: Vec<u64> = self.conns.iter().filter(|(_, c)| c.heat).map(|(&id, _)| id).collect();
+        for id in to {
+            self.say(id, message.clone());
+        }
+    }
+
+    fn input(&mut self, x: f64, y: f64, click: bool) {
+        let now = self.clock.elapsed().as_millis() as u64;
+        let Some(s) = self.session.as_mut() else { return };
+        let message = if click { s.heat.click(now, x, y) } else { s.heat.point(now, x, y) };
+        if let Some(message) = message {
+            self.tell_watching(&message);
+        }
+    }
+
+    /// `device.info` to the host and operators: when they connect and when it changes.
+    fn send_info(&mut self) {
+        let Ok(mut info) = serde_json::from_str::<Value>(&self.shared.device_info().to_json()) else { return };
+        if let Some(o) = info.as_object_mut() {
+            for key in ["mac", "interface", "controller"] {
+                o.remove(key);
+            }
+        }
+        let text = info.to_string();
+        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_info != text).map(|(&id, _)| id).collect();
+        for id in stale {
+            self.say(id, info.clone());
+            if let Some(c) = self.conns.get_mut(&id) {
+                c.last_info = text.clone();
+            }
+        }
     }
 
     fn renew(&mut self, id: u64, text: &str) {
@@ -626,10 +769,11 @@ impl Live {
     fn let_go(&mut self, id: u64) {
         let Some(c) = self.conns.get_mut(&id) else { return };
         c.link.talk_wanted = false;
-        let acts = c.link.release_all();
+        let mut acts = c.link.release_all();
+        acts.extend(c.link.unpoint());
         let strokes = std::mem::take(&mut c.strokes);
         for act in acts {
-            if let Act::Input(message) = act {
+            if let Act::Input(message) | Act::Point(message) = act {
                 self.shared.forward(message);
             }
         }
@@ -703,15 +847,26 @@ impl Live {
                 if overlay {
                     caps.extend(["draw", "undo", "calibrate"]);
                 }
+                if overlay && self.shared.capabilities().iter().any(|c| c == "pointer") {
+                    caps.push("point");
+                }
                 if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
                     caps.push("ask");
                 }
-                self.say(id, json!({"type": "ready", "caps": caps}));
+                if overlay {
+                    caps.push("identify");
+                }
+                if self.logs_input() {
+                    caps.push("heat");
+                }
+                let commands = self.commands_for(id);
+                self.say(id, json!({"type": "ready", "caps": caps, "commands": commands}));
                 if let Some(c) = self.conns.get_mut(&id) {
                     c.ready = true;
                 }
                 self.send_state();
                 self.send_levels();
+                self.send_info();
             }
             Happened::Message(id, channel, bytes) => {
                 let Some(s) = &self.session else { return };
@@ -726,6 +881,10 @@ impl Live {
                 if self.conns.get(&id).is_some_and(|c| c.link.talk_wanted && Some(c.person.as_str()) == talker) && !opus.is_empty() {
                     let frame = crate::media::encode_frame(FrameKind::Opus, time_us, &opus);
                     if let Some(h) = self.shared.helper.lock().unwrap().as_ref() {
+                        // CR48: what is played is what is recorded.
+                        if let Some(c) = self.conns.get(&id) {
+                            self.shared.recorder.talk(&c.person, time_us, &opus);
+                        }
                         let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &frame)));
                     }
                 }
@@ -778,11 +937,11 @@ impl Live {
     /// has no control for is left out (PROTOCOL.md 6.13).
     fn send_levels(&mut self) {
         let message = match self.shared.levels() {
-            Some(Message::DeviceLevels { volume, muted, brightness, .. }) => levels_message(volume, muted, brightness),
-            _ => levels_message(None, None, None),
+            Some(Message::DeviceLevels { volume, muted, brightness, bluetooth }) => levels_message(volume, muted, brightness, bluetooth),
+            _ => levels_message(None, None, None, None),
         };
         let text = message.to_string();
-        let none = levels_message(None, None, None).to_string();
+        let none = levels_message(None, None, None, None).to_string();
         let stale: Vec<u64> = self.conns.iter()
             .filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_levels != text && !(c.last_levels.is_empty() && text == none))
             .map(|(&id, _)| id)
@@ -854,6 +1013,11 @@ impl Live {
     /// Every second while in a session.
     fn second(&mut self) {
         self.watch_recorder();
+        self.send_info();
+        let ok = self.can_read_input();
+        if self.session.as_mut().is_some_and(|s| s.input_said.replace(ok) == Some(!ok)) {
+            self.tell_watching(&json!({"type": "heat.state", "input": if ok { "ok" } else { "blocked" }}));
+        }
         let Some(s) = self.session.as_mut() else { return };
         let now = tokio::time::Instant::now();
         let capture = s.capture && self.shared.live_on();
@@ -1034,7 +1198,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
         socket: None,
         routes: HashMap::new(),
         conns: HashMap::new(),
-        session: None,
+        session: None, asked: VecDeque::new(),
         configs: HashMap::new(),
         controlling: false,
         talking: false,
@@ -1087,6 +1251,8 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
                         s.calibration = Some(v);
                     }
                 }
+                LiveSays::Answer(m) => live.answer(&m),
+                LiveSays::Input { x, y, click } => live.input(x, y, click),
                 LiveSays::Voice(speaking) => {
                     live.speaking = speaking;
                     live.send_state();
@@ -1125,8 +1291,23 @@ mod levels_tests {
 
     #[test]
     fn only_what_there_is_a_control_for_is_said_to_the_page() {
-        assert_eq!(levels_message(Some(0.5), None, None), json!({"type": "device.levels", "volume": 0.5, "muted": false}));
-        assert_eq!(levels_message(None, Some(true), Some(1.0)), json!({"type": "device.levels", "brightness": 1.0}));
-        assert_eq!(levels_message(None, None, None), json!({"type": "device.levels"}));
+        assert_eq!(levels_message(Some(0.5), None, None, None), json!({"type": "device.levels", "volume": 0.5, "muted": false}));
+        assert_eq!(levels_message(None, Some(true), Some(1.0), None), json!({"type": "device.levels", "brightness": 1.0}));
+        assert_eq!(levels_message(None, None, None, None), json!({"type": "device.levels"}));
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::*;
+
+    #[test]
+    fn the_page_may_ask_only_for_commands_there_are_and_never_to_end_the_persons_login() {
+        for name in WEB_COMMANDS {
+            assert!(control::COMMANDS.contains(name), "{name}");
+        }
+        for name in ["power.shutdown", "power.log_out", "clipboard.get", "clipboard.set", "input.type_text", "permissions.ask"] {
+            assert!(!WEB_COMMANDS.contains(&name), "{name}");
+        }
     }
 }

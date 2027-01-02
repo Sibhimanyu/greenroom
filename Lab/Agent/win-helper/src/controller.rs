@@ -159,6 +159,9 @@ impl Controller {
             ToHelper::WebQuit { test_id } => {
                 let _ = self.web.send(WebCmd::Quit { test_id });
             }
+            ToHelper::Awake { on } => {
+                let _ = self.system.send(json!({"type": "awake", "on": on}));
+            }
             ToHelper::HostGone {} => {
                 let _ = self.system.send(json!({"type": "host.gone"}));
             }
@@ -237,6 +240,7 @@ impl Controller {
         self.end_session(false);
         let _ = self.web.send(WebCmd::QuitAll);
         let _ = self.ui.send(UiCmd::PairingHide);
+        let _ = self.system.send(json!({"type": "awake", "on": false}));
         // Nothing is true any more once the agent is gone.
         let _ = self.ui.send(UiCmd::Indicator(None));
         self.permissions = None;

@@ -773,3 +773,151 @@ fn a_converter_that_cannot_be_lowered_still_converts() {
     tool.thumbnail(&video, &d.path().join("t.jpg"), 0.0).unwrap();
     assert!(std::fs::read(d.path().join("t.jpg")).unwrap().starts_with(&[0xFF, 0xD8]));
 }
+
+// ---- the crew's voices (CR48) ----
+
+/// `(what was converted, [(milliseconds, the block)])` of each audio track handed to the converter.
+type Heard = Arc<std::sync::Mutex<Vec<(String, Vec<(u64, Vec<u8>)>)>>>;
+
+struct Listening(Heard);
+impl MediaTool for Listening {
+    fn aac(&self, input: &Path, output: &Path, channels: u16, samples: u64) -> Result<(), String> {
+        let b = std::fs::read(input).unwrap();
+        let (mut at, mut blocks) = (0, Vec::new());
+        while at < b.len() {
+            let pos = u64::from_be_bytes(b[at..at + 8].try_into().unwrap());
+            let len = u32::from_be_bytes(b[at + 8..at + 12].try_into().unwrap()) as usize;
+            blocks.push((pos / 48, b[at + 12..at + 12 + len].to_vec()));
+            at += 12 + len;
+        }
+        self.0.lock().unwrap().push((input.file_stem().unwrap().to_string_lossy().into_owned(), blocks));
+        FakeTool.aac(input, output, channels, samples)
+    }
+    fn thumbnail(&self, v: &Path, o: &Path, s: f64) -> Result<(), String> {
+        FakeTool.thumbnail(v, o, s)
+    }
+}
+
+fn listening() -> (Rig, Heard) {
+    let heard = Heard::default();
+    let tool = heard.clone();
+    (rig(move |o| o.tool = Some(Arc::new(Listening(tool)))), heard)
+}
+
+impl Rig {
+    /// `n` blocks, one every 20 ms from `ms`, stamped on a clock of the speaker's own.
+    fn talk(&self, person: &str, ms: u64, n: u64, mark: u8) {
+        for i in 0..n {
+            self.now.fetch_max(ZERO + (ms + i * 20) * 1000, Ordering::SeqCst);
+            self.recorder.talk(person, 7_000_000 + (ms + i * 20) * 1000, &[mark, i as u8]);
+        }
+    }
+
+    fn end(&self, ms: u64) -> Value {
+        self.now.fetch_max(ZERO + ms * 1000, Ordering::SeqCst);
+        self.recorder.stop().unwrap();
+        self.settle()
+    }
+
+    fn voices(&self) -> (Value, Value) {
+        let entry = self.json("lab-web.json")["takes"][0].clone();
+        (entry["voices"].clone(), self.json("Take 1 voices/voices.json"))
+    }
+}
+
+#[test]
+fn one_talker_gets_a_track_on_the_recordings_clock() {
+    let (r, heard) = listening();
+    r.start(1, Want::default());
+    r.talk("p-1", 1_000, 3, 1);
+    r.talk("p-1", 4_000, 2, 1);
+    let state = r.end(6_000);
+    assert_eq!(state["last"]["problems"], json!([]), "{state}");
+    let (crew, list) = r.voices();
+    assert_eq!(crew, json!([{"person": "p-1", "name": "Crew", "path": "Take 1 voices/Crew voice 1.m4a", "offset": 0.0}]));
+    assert_eq!(list, json!([{"name": "Crew voice 1", "userID": 0, "file": "Crew voice 1.m4a", "firstHeardMs": 1000, "secondsHeard": 0.1, "person": "p-1"}]));
+    assert!(r.package().join("Take 1 voices/Crew voice 1.m4a").exists());
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard[0].1.iter().map(|b| b.0).collect::<Vec<_>>(), [1000, 1020, 1040, 4000, 4020]);
+    assert_eq!(heard[0].1[0].1, [1, 0], "the block, without who said it");
+    assert!(!r.raw(1).exists());
+}
+
+#[test]
+fn two_people_one_after_the_other_get_two_tracks() {
+    let (r, heard) = listening();
+    r.start(1, Want::default());
+    r.talk("p-2", 500, 2, 2);
+    r.talk("mac", 1_500, 2, 9);
+    r.talk("p-1", 2_000, 2, 1);
+    r.talk("p-2", 3_000, 1, 2);
+    r.end(4_000);
+    let (crew, list) = r.voices();
+    let paths: Vec<_> = crew.as_array().unwrap().iter().map(|v| (v["person"].clone(), v["name"].clone(), v["path"].clone())).collect();
+    assert_eq!(
+        paths,
+        [
+            (json!("p-2"), json!("Crew"), json!("Take 1 voices/Crew voice 1.m4a")),
+            (Value::Null, json!("Control room"), json!("Take 1 voices/Control room.m4a")),
+            (json!("p-1"), json!("Crew"), json!("Take 1 voices/Crew voice 2.m4a")),
+        ]
+    );
+    assert_eq!(list.as_array().unwrap().len(), 3);
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard[0].1.iter().map(|b| (b.0, b.1[0])).collect::<Vec<_>>(), [(500, 2), (520, 2), (3000, 2)]);
+    assert_eq!(heard[2].1.iter().map(|b| (b.0, b.1[0])).collect::<Vec<_>>(), [(2000, 1), (2020, 1)]);
+}
+
+#[test]
+fn talk_across_a_pause_leaves_the_pause_out() {
+    let (r, heard) = listening();
+    r.start(1, Want::default());
+    r.talk("p-1", 1_000, 2, 1);
+    r.now.store(ZERO + 2_000_000, Ordering::SeqCst);
+    r.recorder.pause().unwrap();
+    r.talk("p-1", 3_000, 5, 1);
+    r.now.store(ZERO + 5_000_000, Ordering::SeqCst);
+    r.recorder.resume().unwrap();
+    r.talk("p-1", 5_000, 2, 1);
+    let state = r.end(6_000);
+    assert_eq!(state["last"]["problems"], json!([]), "{state}");
+    // Three seconds were paused, so what came at 5 s is at 2 s of the take.
+    assert_eq!(heard.lock().unwrap()[0].1.iter().map(|b| b.0).collect::<Vec<_>>(), [1000, 1020, 2000, 2020]);
+}
+
+#[test]
+fn a_crash_in_the_middle_keeps_the_talk() {
+    let (r, _) = listening();
+    r.start(1, Want::default());
+    r.talk("p-1", 1_000, 10, 1);
+    // What is on the disk when the power goes: the raw folder as it is now.
+    let raw = r.raw(1);
+    let until = Instant::now() + Duration::from_secs(20);
+    while std::fs::metadata(raw.join("talk.rec")).map_or(0, |m| m.len()) < 10 * 20 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let (after, heard) = listening();
+    let copy = after.raw(1);
+    std::fs::create_dir_all(&copy).unwrap();
+    for f in std::fs::read_dir(&raw).unwrap().flatten() {
+        std::fs::copy(f.path(), copy.join(f.file_name())).unwrap();
+    }
+    let done = after.recorder.finish_pending();
+    assert_eq!(done[0]["problems"], json!([]), "{done:?}");
+    assert_eq!(after.voices().0[0]["person"], "p-1");
+    assert_eq!(heard.lock().unwrap()[0].1.len(), 10);
+}
+
+#[test]
+fn no_talk_adds_nothing() {
+    let (r, heard) = listening();
+    // Before the take, and after it: not recorded.
+    r.talk("p-1", 0, 3, 1);
+    r.start(1, Want::default());
+    r.end(2_000);
+    r.talk("p-1", 3_000, 3, 1);
+    assert!(r.json("lab-web.json")["takes"][0].get("voices").is_none());
+    assert!(!r.package().join("Take 1 voices").exists());
+    assert!(heard.lock().unwrap().is_empty());
+}

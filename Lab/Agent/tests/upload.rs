@@ -27,6 +27,10 @@ struct Cloud {
     faults: Vec<u16>,
     /// A request is never answered.
     stall: bool,
+    /// Each file is answered only after this long.
+    slow: Option<Duration>,
+    refuse_progress: bool,
+    progress: Vec<(u64, u64)>,
     pass: u32,
     /// What the lab server was asked, and what it answers otherwise.
     asked: Vec<String>,
@@ -60,7 +64,12 @@ impl Server for Lab {
             "start" if c.refuse_start.is_some() => no(c.refuse_start.expect("just checked")),
             "start" if c.done => ok(json!({"done": true})),
             "start" => ok(json!({"folder": "FOLDER1"})),
-            "progress" => ok(json!({})),
+            "progress" if c.refuse_progress => None,
+            "progress" => {
+                let n = |k: &str| body[k].as_u64().unwrap();
+                c.progress.push((n("done"), n("total")));
+                ok(json!({}))
+            }
             "pass" => {
                 if body["fresh"] == true {
                     c.pass += 1;
@@ -166,6 +175,10 @@ fn serve(cloud: &Shared, mut stream: TcpStream) {
             }
         }
     };
+    let slow = cloud.lock().unwrap().slow;
+    if let Some(wait) = slow {
+        std::thread::sleep(wait);
+    }
     let answer = answer.to_string();
     let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
 }
@@ -314,11 +327,65 @@ fn a_pass_is_sent_nowhere_but_to_zoho() {
 }
 
 #[test]
+fn the_computer_is_held_awake_until_the_recording_is_up_and_not_for_ever() {
+    let rig = Rig::new();
+    let limit = Duration::from_millis(300);
+    let mut u = rig.uploader().awake_for(limit);
+    assert!(u.holds_awake());
+    // Nothing moves: let go, until something else is on, which starts the count again.
+    std::thread::sleep(limit * 2);
+    assert!(!u.holds_awake());
+    rig.busy.store(true, Ordering::SeqCst);
+    assert!(u.holds_awake());
+    rig.busy.store(false, Ordering::SeqCst);
+    assert!(u.holds_awake());
+    std::thread::sleep(limit * 2);
+    assert!(!u.holds_awake());
+    // A take whose package is not made yet counts too; a new one starts the count again.
+    upload::mark(&rig.root, "s2", 1, "lap1");
+    assert!(u.holds_awake());
+    upload::unmark(&rig.root, "s2", 1);
+    // Up, and gone from here: nothing to stay awake for.
+    let mut u = rig.uploader();
+    assert!(u.holds_awake());
+    u.step();
+    assert!(!u.holds_awake());
+}
+
+#[test]
+fn how_far_it_got_is_told_while_a_file_is_still_going_and_never_more_than_that() {
+    let rig = Rig::new();
+    rig.cloud.lock().unwrap().slow = Some(Duration::from_millis(2500));
+    rig.uploader().step();
+    let c = rig.cloud.lock().unwrap();
+    let total = c.progress.iter().map(|p| p.1).max().unwrap();
+    // The first file is the small camera video, whole in one request: something is said before it is answered.
+    let first = c.progress[0].0;
+    assert!(first > 0 && first <= 300, "{:?}", c.progress);
+    assert!(c.progress.iter().all(|p| p.0 <= total));
+    assert!(c.asked.iter().any(|a| a.starts_with("finish")), "{:?}", c.asked);
+}
+
+#[test]
+fn a_progress_call_that_fails_stops_nothing() {
+    let rig = Rig::new();
+    rig.cloud.lock().unwrap().refuse_progress = true;
+    rig.uploader().step();
+    // Whole on the server, so the copy here is gone.
+    assert!(!rig.package(SCREEN).exists());
+    assert!(rig.cloud.lock().unwrap().asked.iter().any(|a| a.starts_with("finish")));
+}
+
+#[test]
 fn nothing_is_sent_while_something_is_on() {
     let rig = Rig::new();
     rig.busy.store(true, Ordering::SeqCst);
-    rig.uploader().step();
-    assert!(rig.cloud.lock().unwrap().asked.is_empty());
+    let mut waiting = rig.uploader();
+    waiting.step();
+    waiting.step();
+    // Only that it is on its way, said once.
+    assert_eq!(rig.cloud.lock().unwrap().asked, ["start "]);
+    assert!(rig.cloud.lock().unwrap().seen.is_empty());
     // And what is on its way is stopped.
     rig.busy.store(false, Ordering::SeqCst);
     rig.cloud.lock().unwrap().stall = true;

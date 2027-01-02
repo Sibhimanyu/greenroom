@@ -2,6 +2,7 @@
 //! root service puts it back. `Watchdog::step` decides from what was observed; `observe` and `Action::command` are the
 //! only places that know the macOS tools. Nothing here ever asks a person for a password.
 
+use crate::protocol::Message;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -458,6 +459,49 @@ fn known_ssid(_tool: &dyn NetworkTool) -> Option<String> {
     None
 }
 
+/// The most notices kept for a host, and how old one may be when it is sent.
+const MAX_NOTICES: usize = 10;
+const NOTICE_LIFE: Duration = Duration::from_secs(10 * 60);
+
+/// A clock that keeps counting while the computer sleeps (`Instant` does not on macOS).
+pub fn since_start() -> Duration {
+    #[cfg(target_os = "macos")]
+    {
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: a valid out pointer.
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC_RAW, &mut t) };
+        Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed()
+    }
+}
+
+/// `device.notice`s waiting for a host, each with when it happened (`since_start`).
+#[derive(Default)]
+pub struct Notices(Vec<(Duration, String, String, u64)>);
+
+impl Notices {
+    pub fn keep(&mut self, now: Duration, kind: &str, detail: String, off_seconds: u64) {
+        self.0.push((now, kind.into(), detail, off_seconds));
+        let extra = self.0.len().saturating_sub(MAX_NOTICES);
+        self.0.drain(..extra);
+    }
+
+    /// Those still worth saying, each with its age; all are forgotten.
+    pub fn take(&mut self, now: Duration) -> Vec<Message> {
+        std::mem::take(&mut self.0)
+            .into_iter()
+            .filter_map(|(at, kind, detail, off_seconds)| {
+                let age = now.saturating_sub(at);
+                (age <= NOTICE_LIFE).then(|| Message::DeviceNotice { kind, detail, off_seconds, age_s: Some(age.as_secs()) })
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -675,5 +719,23 @@ mod tests {
         assert_eq!(ssid("Current Wi-Fi Network: Lab\n").as_deref(), Some("Lab"));
         assert_eq!(ssid("  SSID : <redacted>\nYou are not associated with an AirPort network.\n"), None);
         assert_eq!(preferred("Preferred networks on en0:\n\tLab\n\tHome Wi-Fi\n"), ["Lab", "Home Wi-Fi"]);
+    }
+
+    #[test]
+    fn a_notice_says_how_old_it_is_and_an_old_one_is_dropped() {
+        let at = |s: u64| Duration::from_secs(s);
+        let mut n = Notices::default();
+        n.keep(at(100), "network_restored", "a".into(), 3);
+        n.keep(at(400), "network_switched", "b".into(), 0);
+        let got = n.take(at(700));
+        let ages: Vec<_> = got.iter().map(|m| match m { Message::DeviceNotice { detail, age_s, .. } => (detail.as_str(), *age_s), _ => panic!() }).collect();
+        assert_eq!(ages, [("a", Some(600)), ("b", Some(300))]);
+        assert!(n.take(at(700)).is_empty(), "said once");
+        n.keep(at(100), "network_restored", "a".into(), 3);
+        assert!(n.take(at(701)).is_empty());
+        for i in 0..12 {
+            n.keep(at(i), "k", i.to_string(), 0);
+        }
+        assert_eq!(n.take(at(12)).len(), MAX_NOTICES);
     }
 }

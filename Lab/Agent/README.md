@@ -185,6 +185,8 @@ network; failures are retried after 5 s, doubling to 10 minutes. What has gone i
 pass that allows sending is only ever in memory and on curl's standard input). A chunk is first written to a temporary file beside it (64 MiB at
 most). The laptop's copy is deleted only when the server has checked the whole recording; a take with `kept` files stays. A laptop that leaves a
 lab and joins again cannot upload its earlier takes.
+While a recording waits, the computer is held awake (not the display) until 15 minutes pass with nothing moving
+(`PROTOCOL.md` 7a).
 
 The download does not carry the Mac app's `Take N layers` or `lab-session.json`, so its player does not open it.
 Windows records the raw files, but its helper does not convert yet, so takes stay unfinished there, and none of the

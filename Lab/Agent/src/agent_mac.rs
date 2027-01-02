@@ -16,6 +16,8 @@ pub(super) const MAX_STRANGERS: usize = 32;
 pub(super) struct Gate(Mutex<Option<Grant>>);
 
 struct Grant {
+    /// The system and the display stay on for the lab's Mac session, linked or not (LA12).
+    _awake: crate::awake::AwakeGuard,
     session: String,
     laptop: String,
     key: ServerKey,
@@ -65,7 +67,7 @@ impl Shared {
     pub(super) fn mac_hold(&self, fp: &str) {
         let der = [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], &[7; 32]].concat();
         let key = ServerKey::parse(&base64::engine::general_purpose::STANDARD.encode(der)).expect("a key");
-        *self.mac.0.lock().unwrap() = Some(Grant { session: "s".into(), laptop: "lp".into(), key, fp: fp.into(), server_ms: 0, heard: Instant::now(), order_until: 60_000, permit_until: None });
+        *self.mac.0.lock().unwrap() = Some(Grant { _awake: crate::awake::hold(), session: "s".into(), laptop: "lp".into(), key, fp: fp.into(), server_ms: 0, heard: Instant::now(), order_until: 60_000, permit_until: None });
     }
 
     #[cfg(test)]
@@ -134,7 +136,7 @@ impl Shared {
         if gate.is_none() {
             log("a Mac session of the lab wants this computer");
         }
-        *gate = Some(Grant { session: id.into(), laptop: m.laptop, key, fp: order.fingerprint, server_ms: time_ms, heard: Instant::now(), order_until: order.expires_ms, permit_until });
+        *gate = Some(Grant { _awake: crate::awake::hold(), session: id.into(), laptop: m.laptop, key, fp: order.fingerprint, server_ms: time_ms, heard: Instant::now(), order_until: order.expires_ms, permit_until });
     }
 
     /// The session is over, taken away, or this computer left the lab.

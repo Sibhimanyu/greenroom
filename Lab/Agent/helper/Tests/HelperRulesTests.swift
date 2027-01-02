@@ -174,6 +174,55 @@ final class HelperInputRulesTests: XCTestCase {
                        [.button(.left, down: false, at: p, clickCount: 1, flags: .maskCommand)])
     }
 
+    private func run(_ mouse: inout InjectRules.MouseState, _ message: HostMessage, _ now: Double) -> [InjectAction] {
+        mouse.actions(for: message, display: display, now: now, doubleClickInterval: 0.5)
+    }
+
+    private func click(_ x: Double, _ action: HostButtonAction, _ button: HostMouseButton = .left, _ modifiers: [String] = []) -> HostMessage {
+        .controlClick(x: x, y: 0.25, button: button, action: action, modifiers: modifiers)
+    }
+
+    func testAMoveWithAButtonHeldIsADragOfItAndTheReleaseGetsTheLastPoint() {
+        var m = InjectRules.MouseState()
+        _ = run(&m, click(0.5, .down, .left, ["command"]), 10)
+        let a = CGPoint(x: 600, y: 125), b = CGPoint(x: 700, y: 125)
+        XCTAssertEqual(run(&m, .controlMove(x: 0.6, y: 0.25), 10.1), [.drag(.left, to: a, delta: CGSize(width: 100, height: 0), clickCount: 1, flags: .maskCommand)])
+        XCTAssertEqual(run(&m, click(0.7, .up), 10.2), [.drag(.left, to: b, delta: CGSize(width: 100, height: 0), clickCount: 1, flags: .maskCommand),
+                                                       .button(.left, down: false, at: b, clickCount: 1)])
+        XCTAssertEqual(run(&m, .controlMove(x: 0.6, y: 0.25), 10.3), [.move(a)], "let go")
+        for button in [HostMouseButton.right, .middle] {
+            var other = InjectRules.MouseState()
+            _ = run(&other, click(0.5, .down, button), 0)
+            guard case .drag(button, _, _, _, _) = run(&other, .controlMove(x: 0.6, y: 0.25), 0)[0] else { return XCTFail("\(button)") }
+        }
+    }
+
+    func testControlEndingLetsGoOfWhatIsHeld() {
+        var m = InjectRules.MouseState()
+        _ = run(&m, click(0.5, .down), 0)
+        _ = run(&m, .controlMove(x: 0.6, y: 0.25), 0.1)
+        XCTAssertEqual(m.releaseAll(), [.button(.left, down: false, at: CGPoint(x: 600, y: 125), clickCount: 1)])
+        XCTAssertEqual(m.releaseAll(), [])
+        XCTAssertEqual(run(&m, .controlMove(x: 0.5, y: 0.25), 0.2), [.move(CGPoint(x: 500, y: 125))])
+    }
+
+    func testPressesCloseInTimeAndPlaceCountUp() {
+        func counts(_ actions: [InjectAction]) -> [Int] {
+            actions.compactMap { if case let .button(_, _, _, count, _) = $0 { return count } else { return nil } }
+        }
+        var m = InjectRules.MouseState()
+        XCTAssertEqual(counts(run(&m, click(0.5, .click), 1.0)), [1, 1])
+        XCTAssertEqual(counts(run(&m, click(0.503, .click), 1.4)), [2, 2], "three points away")
+        XCTAssertEqual(counts(run(&m, click(0.5, .down), 1.8)), [3])
+        XCTAssertEqual(counts(run(&m, click(0.5, .up), 1.9)), [3])
+        XCTAssertEqual(counts(run(&m, click(0.5, .click), 2.9)), [1, 1], "too late")
+        XCTAssertEqual(counts(run(&m, click(0.52, .click), 3.0)), [1, 1], "too far")
+        XCTAssertEqual(counts(run(&m, click(0.52, .click, .right), 3.1)), [1, 1], "another button")
+        XCTAssertEqual(counts(run(&m, click(0.5, .down), 5)), [1])
+        guard case let .drag(_, _, _, count, _) = run(&m, .controlMove(x: 0.9, y: 0.25), 5.1)[0] else { return XCTFail("a drag") }
+        XCTAssertEqual(count, 1)
+    }
+
     func testScrollDirectionIsFlippedForCGEvent() {
         // The wire: positive dy scrolls down. CGEvent wheel1: positive scrolls up.
         XCTAssertEqual(InjectRules.actions(for: .controlScroll(x: 0.5, y: 0.5, dx: 0, dy: 3), display: display), [.scroll(at: CGPoint(x: 500, y: 250), wheelY: -3, wheelX: 0)])

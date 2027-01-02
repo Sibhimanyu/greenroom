@@ -524,6 +524,7 @@ async fn real_main() -> Result<()> {
                     updater: Some(std::sync::Arc::new(UpdateEnv::system(console_uid.unwrap_or_else(service::console_uid)))),
                     // Only the root service may sleep or restart this Mac.
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
+                    energy: (cfg!(target_os = "macos") && labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),
@@ -555,7 +556,13 @@ async fn real_main() -> Result<()> {
                     eprintln!("[grlab] could not write {}: {e}", service::OPENER_APP);
                 }
             }
+            labagent::awake::use_system(*service);
             let running = agent::start(cfg.clone()).await?;
+            // Only the installed service says that this computer sleeps.
+            #[cfg(target_os = "macos")]
+            if *service && !labagent::power::watch(running.power_notices()) {
+                eprintln!("[grlab] could not watch for sleep");
+            }
             println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
             println!("device {} \"{}\"  fingerprint {}", running.device_id, running.device_name, running.fingerprint);
             println!("helper socket {}", cfg.helper_socket.display());
@@ -588,6 +595,7 @@ async fn run_this_mac(cli: &Cli, t: Target, trust_host: Option<&std::path::Path>
     cfg.device_name = name;
     cfg.this_mac = Some(host);
     let helper_socket = cfg.helper_socket.clone();
+    labagent::awake::use_system(false);
     let running = agent::start(cfg).await?;
     let ready = labagent::this_mac::ready_line(running.local_addr.port(), &running.device_id, &running.fingerprint, &helper_socket.to_string_lossy());
     let mut out = std::io::stdout();

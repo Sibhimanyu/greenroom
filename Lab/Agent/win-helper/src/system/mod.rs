@@ -10,6 +10,7 @@
 pub mod commands;
 pub mod info;
 pub mod levels;
+pub mod staying;
 #[cfg(windows)]
 pub(crate) mod windows_machine;
 
@@ -84,6 +85,7 @@ fn run(machine: Arc<dyn Machine>, rx: Receiver<Value>, out: crate::Outbox) {
     let mut sent_info: Option<info::Info> = None;
     let mut next_poll = Instant::now();
     let mut polls = 0u32;
+    let mut staying = staying::Staying::default();
 
     loop {
         match rx.recv_timeout(next_poll.saturating_duration_since(Instant::now())) {
@@ -110,7 +112,13 @@ fn run(machine: Arc<dyn Machine>, rx: Receiver<Value>, out: crate::Outbox) {
                             publish_levels(&*machine, &mut sent_levels, &send);
                         }
                     }
-                    "command" => runner.command(&message),
+                    "command" => {
+                        if message["name"] == "power.display_sleep" {
+                            staying.display_slept(machine.last_input());
+                        }
+                        runner.command(&message)
+                    }
+                    "awake" => staying.set(message["on"] == true),
                     "service.hello" => {
                         // Not a relay: the service reads it itself.
                         let mut names = commands::controls(machine.has_input_volume(), machine.levels().bluetooth.is_some());
@@ -131,7 +139,10 @@ fn run(machine: Arc<dyn Machine>, rx: Receiver<Value>, out: crate::Outbox) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
         // Held by this thread: Windows ties it to the thread that asked.
-        machine.apply_keep_awake(runner.keep_awake());
+        machine.apply_keep_awake(runner.keep_awake() || staying.on());
+        if staying.nudge(Instant::now(), machine.last_input()) {
+            machine.nudge();
+        }
         if Instant::now() >= next_poll {
             next_poll = Instant::now() + Duration::from_secs_f64(levels::POLL_SECONDS);
             publish_levels(&*machine, &mut sent_levels, &send);

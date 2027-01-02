@@ -107,6 +107,12 @@ pub trait Machine: std::marker::Send + std::marker::Sync {
     fn power(&self, what: Power) -> Done;
     /// Called only from the system thread.
     fn apply_keep_awake(&self, on: bool);
+    /// An input that moves nothing: the display comes on and no screen saver starts.
+    fn nudge(&self) {}
+    /// When somebody last used the PC, as Windows counts it.
+    fn last_input(&self) -> u32 {
+        0
+    }
     /// Programs with a window, without the shell and this helper.
     fn apps(&self) -> Vec<App>;
     /// Asks its windows to close, never forcing.
@@ -119,7 +125,7 @@ pub trait Machine: std::marker::Send + std::marker::Sync {
     fn set_appearance(&self, dark: bool) -> Done;
     fn set_desktop_icons(&self, shown: bool) -> Done;
     fn downloads(&self) -> Option<std::path::PathBuf>;
-    /// "2026-12-23 14.05.09", local time.
+    /// `stamp`, local time.
     fn timestamp(&self) -> String;
     fn read_clipboard(&self) -> Result<String, Failure>;
     fn write_clipboard(&self, text: &str) -> Done;
@@ -228,6 +234,12 @@ pub fn should_move(name: &str) -> bool {
         && !name.starts_with("Before test ")
         && lower != "desktop.ini"
         && ![".download", ".crdownload", ".part", ".partial", ".tmp"].iter().any(|e| lower.ends_with(e))
+}
+
+/// "2026-12-23 2.05.09 PM": a time a person reads is 12-hour.
+pub fn stamp([year, month, day]: [u16; 3], [hour, minute, second]: [u16; 3]) -> String {
+    let (half, of) = (if hour < 12 { "AM" } else { "PM" }, (hour + 11) % 12 + 1);
+    format!("{year:04}-{month:02}-{day:02} {of}.{minute:02}.{second:02} {half}")
 }
 
 /// Moves what is in Downloads into `Before test <time>`. Nothing is deleted. Returns how many moved.
@@ -709,6 +721,14 @@ mod tests {
         body["type"] = json!("command");
         body["request_id"] = json!("r1");
         run(shared, &body)
+    }
+
+    #[test]
+    fn a_time_in_a_name_is_twelve_hour() {
+        let at = |h, m| super::stamp([2027, 1, 2], [h, m, 9]);
+        assert_eq!(at(0, 0), "2027-01-02 12.00.09 AM");
+        assert_eq!(at(12, 30), "2027-01-02 12.30.09 PM");
+        assert_eq!(at(16, 5), "2027-01-02 4.05.09 PM");
     }
 
     #[test]

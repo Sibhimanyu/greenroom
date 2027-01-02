@@ -37,6 +37,7 @@ use windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, SendInput, INPUT, INPUT_0, INPUT_MOUSE, LASTINPUTINFO, MOUSEEVENTF_MOVE, MOUSEINPUT};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
@@ -468,6 +469,21 @@ impl Machine for WindowsMachine {
         }
     }
 
+    fn nudge(&self) {
+        // SAFETY: one complete input structure; a move by nothing.
+        unsafe {
+            let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_MOVE, dwExtraInfo: crate::input::inject::MARKER, ..Default::default() } } };
+            SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    fn last_input(&self) -> u32 {
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        // SAFETY: a valid out pointer with its size set.
+        let _ = unsafe { GetLastInputInfo(&mut info) };
+        info.dwTime
+    }
+
     fn apps(&self) -> Vec<App> {
         // SAFETY: the foreground window handle may be null, which matches nothing.
         let front = unsafe { GetForegroundWindow() };
@@ -582,7 +598,7 @@ impl Machine for WindowsMachine {
     fn timestamp(&self) -> String {
         // SAFETY: returns a structure.
         let t = unsafe { GetLocalTime() };
-        format!("{:04}-{:02}-{:02} {:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+        super::commands::stamp([t.wYear, t.wMonth, t.wDay], [t.wHour, t.wMinute, t.wSecond])
     }
 
     fn read_clipboard(&self) -> Result<String, Failure> {

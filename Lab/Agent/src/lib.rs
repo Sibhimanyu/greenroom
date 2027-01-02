@@ -28,6 +28,8 @@ pub mod network;
 #[cfg(any(windows, test))]
 pub mod netsh;
 pub mod pairing;
+pub mod power;
+pub mod power_mode;
 pub mod protocol;
 pub mod record;
 #[cfg_attr(windows, path = "win/service.rs")]

@@ -129,7 +129,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         let db = PhoneMicRules.levelDB(block.samples)
         lock.lock(); levels[device] = (db, LabTakeClock.hostNow()); let recorder = _recorder; lock.unlock()
         audioTally.add("micBlocks \(device.prefix(8))")
-        monitor.play(block.samples, device: device)
+        monitor.play(block.samples, device: device, captured: block.hostStart)
         recorder?.audio(block, device: device)
     }
 
@@ -2145,8 +2145,30 @@ final class LabControlRoomModel: ObservableObject {
         tile.muted = muted
         LabLog.log("listen \(muted ? "off" : "on"): \(tile.label) [\(tile.id)] output=\(LabLog.outputDeviceName())")
         router.monitor.setMuted(muted, device: tile.id)
+        if !muted { sayBluetooth() }
         log(LabEventRules.simple(muted ? .listenOff : .listenOn, at: nowMs(), device: tile.id))
         applyStreams()
+    }
+
+    /// Whether this Mac's output is Bluetooth; tests give their own.
+    var outputIsBluetooth: () -> Bool = { LabSoundOutput.isBluetooth() }
+    private var saidBluetooth = false
+
+    /// CR50: told when listening starts, once until the output is something else again.
+    private func sayBluetooth() {
+        guard outputIsBluetooth() else { saidBluetooth = false; return }
+        guard !saidBluetooth else { return }
+        saidBluetooth = true
+        say(LabSoundDelayRules.bluetoothWords)
+    }
+
+    /// Mouth to ear for a laptop's voice, for its details (CR50). Nil before it has been listened to.
+    func soundDelayMs(of tile: LabTile) -> Int? { router.monitor.delayMs(device: tile.id) }
+
+    /// The talk microphone made ready before the first press (CR50). The session window asks.
+    func prepareTalk() {
+        guard !isPreview else { return }
+        talk.prepare()
     }
 
     /// R39: asks the machine for control; it answers `.controlStarted` (then `inControl`) or `.controlDenied`. Asked before

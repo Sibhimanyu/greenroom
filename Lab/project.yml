@@ -281,6 +281,8 @@ targets:
       - path: App/LabResumeRules.swift
       - path: App/LabNoticeRules.swift
       - path: App/LabTime.swift
+      - path: App/LabSoundDelayRules.swift
+      - path: App/LabSoundOutput.swift
       - path: App/Session/LabSessionRailRules.swift
       - path: App/LabNetworkRules.swift
       - path: App/LabEventStore.swift

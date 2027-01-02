@@ -45,7 +45,7 @@ struct LabInspector: View {
                     Fact("Battery", LabMachineInfoRules.batteryLine(percent: facts.batteryPercent, charging: info?.charging, onAC: info?.onAC)),
                     Fact(status?.network == nil ? "Wi-Fi" : "Wi-Fi signal", tile.silentSeconds != nil ? nil : LabMachineInfoRules.wifiLine(info?.wifi) ?? facts.wifi?.capitalized),
                     Fact("Round trip", tile.roundTripMs.map { "\($0) ms" }, mono: true),
-                ])
+                ] + (model.fleet.soundDelayMs(of: tile).map { [Fact("Sound delay", "about \($0) ms", mono: true)] } ?? []))
                 if let report = status?.network, model.hub.offers(.wifi, on: tile.id) {
                     section("Wi-Fi") {
                         LabWifiSection(machine: tile.label, report: report, blocked: model.hub.networkBlockReason(for: tile.id),

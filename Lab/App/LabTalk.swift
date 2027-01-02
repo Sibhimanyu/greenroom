@@ -14,6 +14,12 @@ protocol LabTalkMicSource: AnyObject {
     var onProblem: ((String) -> Void)? { get set }
     func begin()
     func end()
+    /// Makes ready what can be without opening the microphone.
+    func prepare()
+}
+
+extension LabTalkMicSource {
+    func prepare() {}
 }
 
 final class LabTalkSender {
@@ -31,6 +37,8 @@ final class LabTalkSender {
         self.encoder = encoder
         mic.onBlock = { [weak self] samples, start in self?.block(samples, start: start) }
     }
+
+    func prepare() { mic.prepare() }
 
     func begin(to connections: [LabAgentConnection]) {
         lock.lock()

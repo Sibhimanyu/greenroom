@@ -320,6 +320,7 @@ private struct LabMachineContent: View {
         .onAppear {
             quality = LabStreamQuality.stored(machine: tile.id)
             registerTalkKey()
+            fleet.prepareTalk()
             focused = true
             takeRequest()
         }

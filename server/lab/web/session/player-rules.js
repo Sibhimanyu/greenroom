@@ -178,6 +178,11 @@
 
   // ---- heatmaps (LabHeatmapRules.swift)
   P.HEAT = [["clicks", "Clicks"], ["pointer", "Pointer"], ["gaze", "Gaze"]];
+  // Each map's own colour, the live heatmap's (live-heat.js), used when more than one is on.
+  P.TINT = { clicks: [228, 85, 59], pointer: [123, 79, 192], gaze: [22, 128, 168] };
+  // Switches in any mix (LW12): `on` with `key` added or taken away, in the order of P.HEAT.
+  P.heatSwitch = (on, key, yes) => P.HEAT.map((h) => h[0]).filter((k) => (k === key ? yes : on.includes(k)));
+  P.heatWords = (on) => P.HEAT.filter((h) => on.includes(h[0])).map((h) => h[1].toLowerCase()).join(" and ");
   P.SIGMA = { clicks: 1.6, pointer: 2.0, gaze: 3.0 };
   P.COLUMNS = 64;
   P.DWELL_CAP = 2000;
@@ -300,9 +305,10 @@
     return S[S.length - 1].slice(1);
   };
   // The picture's file name and the line printed on it.
-  const heatWord = (mode) => (P.HEAT.find((h) => h[0] === mode) || ["", "Heat"])[1];
-  P.exportName = (take, device, mode, place) => [take, device, heatWord(mode) + (mode === "gaze" ? " (Experimental)" : ""), "heatmap", place].filter(Boolean).join(" ").replace(/[/:\\\u0000-\u001f\u007f]/g, "-") + ".png";
-  P.caption = (take, device, mode, place) => [take, device, heatWord(mode) + " heatmap", place, mode === "gaze" ? "Experimental" : ""].filter(Boolean).join(" \u00b7 ");
+  // `mode`: one, or those on together.
+  const heatWord = (mode) => (Array.isArray(mode) ? mode : [mode]).map((m) => (P.HEAT.find((h) => h[0] === m) || ["", "Heat"])[1]).join(" and ");
+  P.exportName = (take, device, mode, place) => [take, device, heatWord(mode) + ([].concat(mode).includes("gaze") ? " (Experimental)" : ""), "heatmap", place].filter(Boolean).join(" ").replace(/[/:\\\u0000-\u001f\u007f]/g, "-") + ".png";
+  P.caption = (take, device, mode, place) => [take, device, heatWord(mode) + " heatmap", place, [].concat(mode).includes("gaze") ? "Experimental" : ""].filter(Boolean).join(" \u00b7 ");
 
   if (typeof module === "object" && module.exports) module.exports = P;
   else root.LabPlayerRules = P;

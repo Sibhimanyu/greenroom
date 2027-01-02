@@ -19,6 +19,7 @@ final class RoomsArchitectureTests: XCTestCase {
         "RoomsOldUIWatcher.swift": "watches the engine for the everyday app's windows opening over a room",
         "RoomsPhonePairing.swift": "starts and stops the engine's phone pairing",
         "PeopleScreen/LiveAudiencePicture.swift": "the audience screen's live picture",
+        "PeopleScreen/LiveAudiencePicture+Put.swift": "the same picture as it goes out, kept beside it for its size",
         "PeopleScreen/LiveAudiencePicture+Parts.swift": "the same picture's people, kept beside it for its size",
         "PeopleScreen/LiveRoomPeopleScreen.swift": "the store's side of the people screen",
         "PeopleScreen/RoomRecordingTap.swift": "takes the recording's picture from the engine",

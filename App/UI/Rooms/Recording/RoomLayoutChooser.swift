@@ -2,26 +2,26 @@
 //  RoomLayoutChooser.swift
 //  Greenroom Rooms
 //
-//  The one shape of "which layout": the picture and why it is as it is, the layouts as tiles, and along the bottom
+//  The one shape of "which layout": the picture and why it is as it is, the layouts as small buttons, and along the bottom
 //  what makes, edits and resets one. Every screen\u{2019}s layouts are chosen this way.
 //
 
 import SwiftUI
 
 struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
-    /// How many tiles there are: it decides where the picture and they stand.
-    let cells: Int
-    /// There is more under the tiles than they are: it may scroll in any arrangement.
+    /// The room each layout\u{2019}s button needs (`RoomsLayoutButtons.needs`): it decides where the picture and they stand.
+    let needs: [CGFloat]
+    /// There is more under the layouts than they are: it may scroll in any arrangement.
     var longer = false
     /// Its window is as tall as its page until somebody sizes it (`roomsFitWindow`).
     var fitsWindow = false
-    /// Height under the picture that is not the tiles, kept out of the picture when they are fitted.
+    /// Height under the picture that is not the layouts, kept out of the picture when they are fitted.
     var reserve: CGFloat = 0
     /// The picture, at the width it is given, with its sentence.
     @ViewBuilder let shown: (CGFloat) -> Shown
-    /// The tiles, in this many columns, and what goes under them.
-    @ViewBuilder let under: (Int) -> Under
-    /// Always in reach, however many tiles stand above it.
+    /// The layouts, and what goes under them.
+    @ViewBuilder let under: () -> Under
+    /// Always in reach, however many layouts stand above it.
     @ViewBuilder let foot: () -> Foot
 
     @Environment(\.roomsFitWindow) private var fitWindow
@@ -30,7 +30,7 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
     @State private var wanted: CGFloat = 0
     @State private var given: CGFloat = 0
 
-    /// Narrower than this, the picture is on top and the tiles stand three to a row under it.
+    /// Narrower than this, the picture is on top and the layouts stand under it.
     static var narrowBelow: CGFloat { 500 }
     static var fade: CGFloat { 18 }
 
@@ -43,7 +43,7 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
             GeometryReader { space in
                 let narrow = space.size.width < Self.narrowBelow
                 let room = CGSize(width: space.size.width, height: space.size.height - reserve)
-                let fit = RecordingFit.fit(count: cells, in: room, keeping: form)
+                let fit = RecordingFit.fit(needs: needs, in: room, keeping: form)
                 let fades = narrow || fit.scrolls || (longer && wanted > given + 1)
                 ScrollView(.vertical) {
                     content(narrow ? nil : fit, width: space.size.width, height: space.size.height)
@@ -52,7 +52,7 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
                         .frame(maxWidth: .infinity, minHeight: space.size.height,
                                alignment: narrow || fit.scrolls || longer ? .top : .center)
                 }
-                // What goes on below fades out: cut off sharp, a tile lost its name and nothing said there was more.
+                // What goes on below fades out: cut off sharp, nothing said there was more.
                 .mask {
                     VStack(spacing: 0) {
                         Color.black
@@ -72,24 +72,24 @@ struct RoomLayoutChooser<Shown: View, Under: View, Foot: View>: View {
     /// `fit` nil: a narrow column.
     @ViewBuilder private func content(_ fit: RecordingFit?, width: CGFloat, height: CGFloat) -> some View {
         if let fit {
-            let columns = max(fit.columns, 1)
-            let block = RecordingFit.block(cells, columns: columns, drawing: fit.drawing).width
             if fit.form == .side {
                 HStack(alignment: longer ? .top : .center, spacing: RecordingFit.sideGap) {
                     shown(fit.picture.width).environment(\.roomsNextBelow, true)
-                    VStack(spacing: RoomsSpace.x2) { under(columns) }.frame(width: block)
+                    VStack(spacing: RoomsSpace.x2) { under() }.frame(width: fit.block)
                 }
             } else {
                 VStack(spacing: RecordingFit.spacing) {
                     shown(fit.picture.width)
-                    VStack(spacing: RoomsSpace.x2) { under(columns) }.frame(width: cells > 0 ? block : min(width, 320))
+                    VStack(spacing: RoomsSpace.x2) { under() }.frame(width: needs.isEmpty ? min(width, 320) : fit.block)
                 }
             }
         } else {
             VStack(spacing: RecordingFit.spacing) {
-                // Low enough that two rows of tiles show with it.
-                shown(min(width, max(220, height * 0.32 * 16 / 9)))
-                VStack(spacing: RoomsSpace.x2) { under(3) }
+                // As large as leaves the layouts on the page with it.
+                let left = height - reserve - RecordingFit.above - RecordingFit.spacing
+                    - RoomLayoutButtonRules.height(needs, width: width)
+                shown(min(width, max(220, left * 16 / 9)))
+                VStack(spacing: RoomsSpace.x2) { under() }
             }
         }
     }
@@ -159,17 +159,16 @@ struct RoomLayoutWhy: View {
     }
 }
 
-/// One screen\u{2019}s layouts, wherever they are chosen: the tiles, ready-made then the room\u{2019}s own, and the name field
-/// of Rename under them.
+/// One screen\u{2019}s layouts, wherever they are chosen: small buttons, ready-made then the room\u{2019}s own, and the name
+/// field of Rename under them.
 struct RoomLayoutChoices: View {
     let tiles: [RoomsTile]
-    var columns: Int? = nil
     let own: [RoomOwnLayout]
     @Binding var renaming: String?
     let save: (String, String) -> Void
 
     var body: some View {
-        RoomsTileGrid(tiles: tiles, columns: columns)
+        RoomsLayoutButtons(tiles: tiles)
         if let layout = own.first(where: { $0.id == renaming }) {
             RoomLayoutNameField(layout: layout, save: { save(layout.id, $0) }, done: { renaming = nil })
                 .id(layout.id)
@@ -178,9 +177,9 @@ struct RoomLayoutChoices: View {
 }
 
 /// Under them, the same everywhere: "Make your own", "Edit layout" for the chosen one, and "Reset layouts"
-/// (`RoomLayoutFootPress`). One that is not offered keeps its place, so a press moves nothing.
+/// (`RoomLayoutFootPress`), in one row where they fit. One that is not offered keeps its place, so a press moves nothing.
 struct RoomLayoutFoot: View {
-    /// The screen\u{2019}s tiles: "Edit layout" is the chosen one\u{2019}s right click.
+    /// The screen\u{2019}s layouts: "Edit layout" is the chosen one\u{2019}s right click.
     let tiles: [RoomsTile]
     let make: () -> Void
     /// Nil: there is nothing to reset.
@@ -195,18 +194,23 @@ struct RoomLayoutFoot: View {
     var body: some View {
         let edit = edit
         let offered = RoomLayoutFootPress.offered(edit: edit != nil, reset: reset != nil)
-        VStack(spacing: RoomsSpace.x2) {
-            // In the narrowest window one under the other: side by side they pushed the whole page off both edges.
-            ViewThatFits(in: .horizontal) {
+        // In the narrowest window one under the other: side by side they pushed the whole page off both edges.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: RoomsSpace.x2) { buttons(edit, offered); resetLink(offered) }
+            VStack(spacing: RoomsSpace.x2) {
                 HStack(spacing: RoomsSpace.x2) { buttons(edit, offered) }
-                VStack(spacing: RoomsSpace.x2) { buttons(edit, offered) }
+                resetLink(offered)
             }
-            if resets {
-                RoomsLinkButton(RoomLayoutFootPress.reset.title) { reset?() }
-                    .modifier(RoomLayoutFootPlace(shown: offered.contains(.reset)))
-            }
+            VStack(spacing: RoomsSpace.x2) { buttons(edit, offered); resetLink(offered) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func resetLink(_ offered: [RoomLayoutFootPress]) -> some View {
+        if resets {
+            RoomsLinkButton(RoomLayoutFootPress.reset.title) { reset?() }
+                .modifier(RoomLayoutFootPlace(shown: offered.contains(.reset)))
+        }
     }
 
     @ViewBuilder private func buttons(_ edit: (() -> Void)?, _ offered: [RoomLayoutFootPress]) -> some View {

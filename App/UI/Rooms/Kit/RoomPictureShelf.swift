@@ -14,6 +14,8 @@ struct RoomPictureShelf: View {
     /// The ticked one, by id.
     let chosen: String?
     let place: RoomPicturePlace
+    /// The one got ready in Next, by id: the yellow edge.
+    var ready: String? = nil
     var noScreen = false
     /// What went wrong with the last picture, said here.
     @Binding var note: String?
@@ -59,7 +61,8 @@ struct RoomPictureShelf: View {
                 }
                 .background(Brand.quiet)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(isChosen ? Brand.act : Brand.line, lineWidth: isChosen ? 3 : 1))
+                .overlay(shape.strokeBorder(picture.id == ready ? Brand.honey : isChosen ? Brand.act : Brand.line,
+                                            lineWidth: picture.id == ready || isChosen ? 3 : 1))
                 .overlay(alignment: .bottomTrailing) {
                     if isChosen {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.onAct, Brand.act).padding(4)
@@ -69,6 +72,7 @@ struct RoomPictureShelf: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
+        .accessibilityValue(picture.id == ready ? RoomRecordingNext.nextTitle : "")
         .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
         .overlay(alignment: .topTrailing) {
             Button { actions.pictures.remove(picture.id) } label: {

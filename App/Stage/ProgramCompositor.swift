@@ -171,6 +171,8 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
     private var nextPicture: RoomShowing?
     private var nextMade = 0
     var nextDrawn: Int { lock.lock(); defer { lock.unlock() }; return nextMade }
+    /// The same for the audience screen\u{2019}s Next, where it is a layout of the room\u{2019}s own.
+    let audienceNext = RoomAudienceNextDraw()
     /// The render queue\u{2019}s own: who the draft\u{2019}s "talking" parts hold.
     private var draftAuto = RoomAuto()
     private let queue = DispatchQueue(label: "greenroom.stage.program", qos: .userInteractive)
@@ -338,6 +340,7 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         roomPanels.clear()
         audiencePanels.clear()
         nextPanels.clear()
+        audienceNext.set(nil)
         I420Conversion.letBuffersGo()
     }
 
@@ -411,6 +414,8 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
     func addRoomDraftSink(_ sink: StageFrameSink) { draftSinks.add(sink); syncAttachment() }
     func addRoomNextSink(_ sink: StageFrameSink) { nextSinks.add(sink); syncAttachment() }
     func removeRoomNextSink(_ sink: StageFrameSink) { nextSinks.remove(sink); syncAttachment() }
+    func addAudienceNextSink(_ sink: StageFrameSink) { audienceNext.sinks.add(sink); syncAttachment() }
+    func removeAudienceNextSink(_ sink: StageFrameSink) { audienceNext.sinks.remove(sink); syncAttachment() }
     func removeRoomDraftSink(_ sink: StageFrameSink) {
         draftSinks.remove(sink)
         if draftSinks.isEmpty { exampleCards.clear() }
@@ -644,6 +649,11 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
             demand = PeopleFeedRules.adding((roomDrawn(sources, nextPicture) ?? []).filter { $0.id != RoomSecondTile.id }
                 .map { .init(id: $0.id, height: $0.height * third) }, to: demand)
         }
+        if !audienceNext.sinks.isEmpty, let want = audienceNext.wanted {
+            let scale = RoomAudienceNextDraw.size(of: want.page).height / want.page.height
+            demand = PeopleFeedRules.adding((roomDrawn(sources, audienceNext.picture) ?? []).filter { $0.id != RoomSecondTile.id }
+                .map { .init(id: $0.id, height: $0.height * scale) }, to: demand)
+        }
         return demand
     }
 
@@ -789,7 +799,7 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         lock.lock()
         let wantsStage = !sinks.isEmpty || !cleanSinks.isEmpty || !viewerSinks.isEmpty || !pictureSinks.isEmpty || !previewSinks.isEmpty
             || !cleanPreviewSinks.isEmpty || !myViewSinks.isEmpty || !windowSinks.isEmpty || !draftSinks.isEmpty
-            || !nextSinks.isEmpty
+            || !nextSinks.isEmpty || !audienceNext.sinks.isEmpty
             || audienceLayout != nil
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
@@ -1181,6 +1191,15 @@ final class ProgramCompositor: StageFrameSource, StageClockSink, StageLayerSourc
         if let live, !draftSinks.isEmpty { drawDraft(live, snap, pool: pool) }
         // After the recording and every viewer\u{2019}s picture is handed on.
         defer { if let live, !nextSinks.isEmpty { drawNext(live, snap) } }
+        defer {
+            if let live, !audienceNext.sinks.isEmpty {
+                lock.lock()
+                let words = (panelWords.chat, panelWords.question, panelWords.colours, panelPeople)
+                lock.unlock()
+                audienceNext.draw(live, sources: snap.inputs.sources, inputs: snap.inputs, now: snap.now, time: snap.stageTime,
+                                  words: words, context: context, colorSpace: sRGB)
+            }
+        }
         // A room whose recording has its own layout: until something takes it (the recorder, the audience screen), it
         // is composed for its places but not drawn. Without that layout `mine` is nil and it is always drawn.
         if one?.layout == nil { pictureDraw = RoomPictureDraw() }

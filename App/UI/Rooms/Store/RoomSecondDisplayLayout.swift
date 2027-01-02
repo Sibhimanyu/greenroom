@@ -9,104 +9,117 @@
 
 import CoreGraphics
 
+/// The layouts as small buttons (2 Jan): how many go in a row and where each stands. Plain widths in, so what
+/// draws them and what fits the picture over them never differ.
+enum RoomLayoutButtonRules {
+    static let height: CGFloat = 40
+    static let spacing: CGFloat = 6
+    static let drawing = CGSize(width: 32, height: 18)
+    /// Before the drawing, between it and the name, and after the name.
+    static let lead: CGFloat = 8, gap: CGFloat = 6, tail: CGFloat = 2
+    /// A small sign at the right end (the link, the chevron) with the room round it.
+    static let sign: CGFloat = 18
+    /// Two in a row from this width each; three or more only from `wide` each.
+    static let narrowest: CGFloat = 140, wide: CGFloat = 170
+    static let most = 5
+
+    /// What a button needs to show its whole name.
+    static func need(name: CGFloat, sign signed: Bool = false) -> CGFloat {
+        lead + drawing.width + gap + name.rounded(.up) + tail + (signed ? sign : 0)
+    }
+
+    static func columns(_ width: CGFloat) -> Int {
+        let wideOnes = Int((width + spacing) / (wide + spacing))
+        if wideOnes >= 3 { return min(wideOnes, most) }
+        return width >= 2 * narrowest + spacing ? 2 : 1
+    }
+
+    static func cell(_ width: CGFloat) -> CGFloat {
+        let n = CGFloat(columns(width))
+        return max(0, (width - spacing * (n - 1)) / n)
+    }
+
+    /// Each button's place, in their order. `needs` is 0 for a name that may be cut (the room's own): it takes one
+    /// place. A ready-made name that does not fit one takes two or more; the button left alone before it is as wide as
+    /// the row.
+    static func places(_ needs: [CGFloat], width: CGFloat) -> [CGRect] {
+        let columns = columns(width), cell = cell(width)
+        var rows: [[(index: Int, span: Int)]] = [], used = columns
+        for (index, need) in needs.enumerated() {
+            let span = min(columns, max(1, Int(((need + spacing) / (cell + spacing)).rounded(.up))))
+            if used + span > columns {
+                if let last = rows.indices.last, used < columns, let item = rows[last].indices.last {
+                    rows[last][item].span += columns - used
+                }
+                rows.append([])
+                used = 0
+            }
+            rows[rows.count - 1].append((index, span))
+            used += span
+        }
+        var out = [CGRect](repeating: .zero, count: needs.count)
+        for (line, row) in rows.enumerated() {
+            var x: CGFloat = 0
+            for item in row {
+                let wide = cell * CGFloat(item.span) + spacing * CGFloat(item.span - 1)
+                out[item.index] = CGRect(x: x, y: CGFloat(line) * (height + spacing), width: wide, height: height)
+                x += wide + spacing
+            }
+        }
+        return out
+    }
+
+    static func height(_ needs: [CGFloat], width: CGFloat) -> CGFloat {
+        places(needs, width: width).map(\.maxY).max() ?? 0
+    }
+}
+
 /// The Recording panel's page in the space between its header and its switch.
 struct RecordingFit: Equatable {
-    /// The layouts beside the picture, in one row under it, or in two or three columns under it.
-    enum Form: Equatable { case side, row, tall }
+    /// The layouts beside the picture, or under it.
+    enum Form: Equatable { case side, under }
 
-    var form: Form = .tall
+    var form: Form = .under
     var picture: CGSize = .zero
-    /// The width of one layout drawing; its height is 9/16 of it.
-    var drawing: CGFloat = 0
-    var columns = 1
+    /// The width the layouts stand in.
+    var block: CGFloat = 0
     var scrolls = false
-    /// How tall the page is with the drawings at their first size.
-    var height: CGFloat = 0
 
-    static let smallestDrawing: CGFloat = 120
-    static let gap: CGFloat = 8
     static let sideGap: CGFloat = 16
-    /// The name under a drawing and the cell's own margins.
-    static let cellExtra: CGFloat = 28
-    static let cellMargin: CGFloat = 8
     /// Around the picture: the room for the red edge's label, the line saying why, and the space between.
     static let above: CGFloat = 44
     static let spacing: CGFloat = 12
+    /// Beside the picture they stand two in a row, as in the panel.
+    static let sideBlock: CGFloat = 336
+    /// Under it they are never spread wider than five.
+    static let widestBlock = CGFloat(RoomLayoutButtonRules.most) * RoomLayoutButtonRules.wide
+        + CGFloat(RoomLayoutButtonRules.most - 1) * RoomLayoutButtonRules.spacing
 
-    static func rows(_ count: Int, _ columns: Int) -> Int { (count + columns - 1) / columns }
-
-    /// The size of `count` cells in `columns`.
-    static func block(_ count: Int, columns: Int, drawing: CGFloat) -> CGSize {
-        let rows = CGFloat(rows(count, columns))
-        return CGSize(width: CGFloat(columns) * (drawing + cellMargin) + CGFloat(columns - 1) * gap,
-                      height: rows * (drawing * 9 / 16 + cellExtra) + (rows - 1) * gap)
-    }
-
-    /// The widest drawing that lets `rows` cells stand in `height`, and `columns` in `width`.
-    private static func widest(_ width: CGFloat, _ columns: Int, _ height: CGFloat, _ rows: Int) -> CGFloat {
-        min((width - CGFloat(columns - 1) * gap) / CGFloat(columns) - cellMargin,
-            ((height - CGFloat(rows - 1) * gap) / CGFloat(rows) - cellExtra) * 16 / 9)
-    }
-
-    private var area: CGFloat { picture.width * picture.height }
-
-    static func fit(count: Int, in size: CGSize, keeping: Form? = nil) -> RecordingFit {
+    static func fit(needs: [CGFloat], in size: CGSize, keeping: Form? = nil) -> RecordingFit {
         let w = max(size.width, 0), h = max(size.height, 0)
-        func wide(_ width: CGFloat) -> CGSize { CGSize(width: width.rounded(.down), height: (width.rounded(.down) * 9 / 16)) }
-        guard count > 0 else {
-            let picture = wide(max(min(w, (h - above) * 16 / 9), min(w, 240)))
-            return RecordingFit(form: .tall, picture: picture, height: picture.height + above)
-        }
-        var found: [(fit: RecordingFit, used: CGFloat)] = []
-        /// `used` is the part of the space the picture and the drawings reach across and down.
-        func add(_ form: Form, _ picture: CGSize, _ drawing: CGFloat, _ columns: Int, _ height: CGFloat) {
-            let cells = block(count, columns: columns, drawing: drawing)
-            let used = form == .side
-                ? (picture.width + sideGap + cells.width) * max(picture.height + above, cells.height)
-                : max(picture.width, cells.width) * (picture.height + above + spacing + cells.height)
-            found.append((RecordingFit(form: form, picture: picture, drawing: drawing.rounded(.down), columns: columns,
-                                       height: height), used))
-        }
-        // Beside the picture.
-        let beside = count <= 3 ? 1 : 2, besideRows = rows(count, beside)
-        for first in [min(max(w * 0.14, smallestDrawing), 400), smallestDrawing] {
-            let d = min(first, ((h - CGFloat(besideRows - 1) * gap) / CGFloat(besideRows) - cellExtra) * 16 / 9)
-            guard d >= smallestDrawing else { continue }
-            let cells = block(count, columns: beside, drawing: d)
-            let picture = wide(min(w - cells.width - sideGap, (h - above) * 16 / 9))
-            guard picture.width >= 320 else { continue }
-            // Room left over goes to the drawings, never past the picture's own height.
-            let grown = max(d, min(widest(w - picture.width - sideGap, beside, max(picture.height, cells.height), besideRows), d * 1.5))
-            add(.side, picture, grown, beside, max(picture.height + above, cells.height))
-            break
-        }
-        // Under it: all in a row, or in two or three columns.
-        for columns in Set([count, min(2, count), min(3, count)]).sorted(by: >) {
-            let lines = rows(count, columns), below = above + spacing
-            for first in [min(max(w * 0.12, smallestDrawing), 360), smallestDrawing] {
-                let d = min(first, (w - CGFloat(columns - 1) * gap) / CGFloat(columns) - cellMargin)
-                guard d >= smallestDrawing else { continue }
-                let cells = block(count, columns: columns, drawing: d)
-                let picture = wide(min(w, (h - below - cells.height) * 16 / 9))
-                guard picture.width >= min(240, w) - 1 else { continue }
-                let grown = count == 1 ? d : max(d, min(widest(w, columns, h - below - picture.height, lines), 520))
-                add(columns == count && lines == 1 ? .row : .tall, picture, grown, columns, picture.height + below + cells.height)
-                break
+        func wide(_ width: CGFloat) -> CGSize { CGSize(width: width.rounded(.down), height: width.rounded(.down) * 9 / 16) }
+        let block = min(w, widestBlock)
+        let tall = RoomLayoutButtonRules.height(needs, width: block)
+        var found: [RecordingFit] = []
+        if !needs.isEmpty {
+            let picture = wide(min(w - sideBlock - sideGap, (h - above) * 16 / 9))
+            if picture.width >= 320 && RoomLayoutButtonRules.height(needs, width: sideBlock) <= h {
+                found.append(RecordingFit(form: .side, picture: picture, block: sideBlock))
             }
         }
-        guard let largest = found.map(\.fit.area).max() else {
-            // Too low for everything: the picture whole, the drawings readable, and it scrolls.
-            let columns = w >= 2 * (smallestDrawing + cellMargin) + gap ? 2 : 1
-            let d = max(smallestDrawing, min((w - CGFloat(columns - 1) * gap) / CGFloat(columns) - cellMargin, 150))
-            let picture = wide(w)
-            return RecordingFit(form: .tall, picture: picture, drawing: d.rounded(.down), columns: columns, scrolls: true,
-                                height: picture.height + above + spacing + block(count, columns: columns, drawing: d).height)
+        let under = needs.isEmpty ? wide(max(min(w, (h - above) * 16 / 9), min(w, 240)))
+            : wide(min(w, (h - above - spacing - tall) * 16 / 9))
+        if needs.isEmpty || under.width >= min(240, w) - 1 {
+            found.append(RecordingFit(form: .under, picture: under, block: block))
         }
-        // The largest picture; among those nearly as large, the one that leaves least empty.
-        let best = found.filter { $0.fit.area >= largest * 0.9 }.max { $0.used < $1.used }!.fit
+        // Too low for everything: the picture stays large enough to read, and the page scrolls.
+        guard let best = found.max(by: { $0.picture.width < $1.picture.width }) else {
+            return RecordingFit(form: .under, picture: wide(min(w, max(320, (h - above) * 16 / 9 * 0.6))), block: block,
+                                scrolls: true)
+        }
         // While a window is resized the present form stays until another is clearly better.
-        if let keeping, keeping != best.form,
-           let kept = found.first(where: { $0.fit.form == keeping })?.fit, kept.area * 1.1 >= best.area { return kept }
+        if let keeping, keeping != best.form, let kept = found.first(where: { $0.form == keeping }),
+           kept.picture.width * 1.05 >= best.picture.width { return kept }
         return best
     }
 }

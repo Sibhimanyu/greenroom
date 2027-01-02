@@ -258,9 +258,9 @@ final class RoomLayoutPlacesTests: XCTestCase {
     func testSaveLandsOnTheScreenItWasOpenedFor() {
         var landed: [String] = []
         var actions = RoomActions()
-        actions.chooseRecordingMode = { landed.append("recording \($0.kept)") }
+        actions.stageRecordingLayout = { landed.append("recording \($0.kept)") }
         actions.setup.layout = { landed.append("kept recording \($0.kept)") }
-        actions.audience.choose = { landed.append("audience \($0.word)") }
+        actions.audience.stage = { landed.append("audience \($0.word)") }
         actions.setup.audienceLayout = { landed.append("kept audience \($0.word)") }
         actions.choosePictureLayout = { landed.append("participants \($0 ?? "")") }
         actions.setup.pictureLayout = { landed.append("kept participants \($0 ?? "")") }
@@ -286,11 +286,5 @@ final class RoomLayoutPlacesTests: XCTestCase {
         XCTAssertEqual(save(.participants, settings: true), ["kept participants own:o"])
         XCTAssertEqual(save(.mine, screen: "mine2"), ["mine2 o"])
         XCTAssertEqual(save(.mine, settings: true, screen: "mine"), ["mine o"])
-        // Another layout changed while the recording runs: the recording stays as it is.
-        var other = RoomLayoutEditRequest(room: UUID(), layout: mine, isNew: false, place: .recording)
-        other.staysOff = true
-        landed = []
-        other.put(mine, actions, settings: false)
-        XCTAssertEqual(landed, [])
     }
 }

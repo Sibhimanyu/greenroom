@@ -127,34 +127,36 @@ final class RoomSecondDisplayLayoutTests: XCTestCase {
 
     // MARK: The Recording panel
 
-    func testDrawingsAreNeverSquashedAndTheCellsStayInTheSpace() {
+    func testTheLayoutsAndThePictureStayInTheSpace() {
         for width in stride(from: 270, through: 2600, by: 97) {
             for height in stride(from: 250, through: 1800, by: 83) {
-                for count in [0, 2, 3, 5, 6] {
+                for count in [0, 2, 3, 5, 9] {
                     let size = CGSize(width: width, height: height)
-                    let fit = RecordingFit.fit(count: count, in: size)
+                    let needs = Array(repeating: CGFloat(150), count: count)
+                    let fit = RecordingFit.fit(needs: needs, in: size)
                     let what = "\(count) in \(size): \(fit)"
                     XCTAssertEqual(fit.picture.width * 9 / 16, fit.picture.height, accuracy: 0.01, what)
                     XCTAssertLessThanOrEqual(fit.picture.width, size.width, what)
-                    guard count > 0 else { continue }
-                    XCTAssertGreaterThanOrEqual(fit.drawing, RecordingFit.smallestDrawing, what)
-                    let cells = RecordingFit.block(count, columns: fit.columns, drawing: fit.drawing)
-                    let across = fit.form == .side ? fit.picture.width + RecordingFit.sideGap + cells.width : cells.width
-                    XCTAssertLessThanOrEqual(across, size.width + 1, what)
-                    guard !fit.scrolls else { continue }
-                    let down = fit.form == .side ? max(cells.height, fit.picture.height + RecordingFit.above)
-                        : cells.height + fit.picture.height + RecordingFit.above + RecordingFit.spacing
-                    XCTAssertLessThanOrEqual(down, size.height + 1, what)
+                    XCTAssertLessThanOrEqual(fit.block, size.width, what)
+                    guard count > 0, !fit.scrolls else { continue }
+                    let tall = RoomLayoutButtonRules.height(needs, width: fit.block)
+                    if fit.form == .side {
+                        XCTAssertLessThanOrEqual(fit.picture.width + RecordingFit.sideGap + fit.block, size.width + 1, what)
+                        XCTAssertLessThanOrEqual(max(tall, fit.picture.height), size.height + 1, what)
+                    } else {
+                        XCTAssertLessThanOrEqual(tall + fit.picture.height + RecordingFit.above + RecordingFit.spacing,
+                                                 size.height + 1, what)
+                    }
                 }
             }
         }
     }
 
-    func testTheThreeForms() {
-        XCTAssertEqual(RecordingFit.fit(count: 6, in: CGSize(width: 1850, height: 890)).form, .side)
-        XCTAssertEqual(RecordingFit.fit(count: 6, in: CGSize(width: 1400, height: 890)).form, .row)
-        XCTAssertEqual(RecordingFit.fit(count: 6, in: CGSize(width: 688, height: 890)).form, .tall)
-        let low = RecordingFit.fit(count: 6, in: CGSize(width: 308, height: 300))
+    func testTheForms() {
+        let needs = Array(repeating: CGFloat(150), count: 9)
+        XCTAssertEqual(RecordingFit.fit(needs: needs, in: CGSize(width: 1850, height: 890)).form, .side)
+        XCTAssertEqual(RecordingFit.fit(needs: needs, in: CGSize(width: 688, height: 890)).form, .under)
+        let low = RecordingFit.fit(needs: needs, in: CGSize(width: 308, height: 300))
         XCTAssertTrue(low.scrolls)
         XCTAssertEqual(low.picture.width, 308, "it scrolls; the picture is not shrunk")
     }

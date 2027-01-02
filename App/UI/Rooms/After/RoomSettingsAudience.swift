@@ -38,22 +38,33 @@ struct RoomAudienceLayoutChoices: View {
     let actions: RoomActions
     /// The open room\u{2019}s Displays: a press is on the room, not only kept.
     let openRoom: Bool
-    var columns: Int? = nil
     var resets = true
+    /// The open room\u{2019}s Displays: what is got ready while the screen is up.
+    var next = RoomAudienceNextShown()
+    var pageShape: CGFloat = 16.0 / 9
     @State private var renaming: String?
 
     private var setup: RoomSetup { page.setup }
     private var chosen: RoomAudienceLayout { setup.audience.layout }
     private var own: RoomOwnActions { openRoom ? actions.own : actions.setup.own }
 
+    private var staged: Bool { openRoom && next.live }
+
     var body: some View {
-        RoomLayoutChoices(tiles: tiles, columns: columns, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
+        if staged {
+            RoomAudienceTop(next: next, pageShape: pageShape, returnTakes: renaming == nil,
+                            take: actions.audience.takeNext) { AudiencePanel.livePreview?() }
+            RoomAudienceSection(next: next, goBack: actions.audience.goBack)
+        }
+        RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
         RoomLayoutFoot(tiles: tiles, make: { ask(copyOfChosen) },
                        reset: actions.layoutReset(setup, kept: !openRoom), resets: resets)
     }
 
     private func choose(_ layout: RoomAudienceLayout) {
-        if openRoom { actions.audience.choose(layout) } else { actions.setup.audienceLayout(layout) }
+        if staged { actions.audience.pressLayout(layout) }
+        else if openRoom { actions.audience.choose(layout) }
+        else { actions.setup.audienceLayout(layout) }
     }
 
     private var tiles: [RoomsTile] {
@@ -65,6 +76,10 @@ struct RoomAudienceLayoutChoices: View {
             picture: RoomPictureRules.forScreen(setup, page.pictures))
         return cards.map { card in
             var tile = RoomLayoutTiles.tile(card, chosen: card.layout == chosen) { choose(card.layout) }
+            if staged {
+                tile.next = next.ready?.layout == card.layout
+                tile.state = card.layout == chosen ? "On now" : tile.next ? RoomRecordingNext.nextTitle : nil
+            }
             tile.context = {
                 RoomLayoutTiles.menu(card, lit: RoomSetupRules.wanted(setup), own: setup.ownLayouts, actions: own,
                                      editing: actions.editedLayout(), ask: ask, rename: { renaming = $0 })

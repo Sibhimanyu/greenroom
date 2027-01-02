@@ -30,11 +30,14 @@ struct RoomSettingsDisplayList: View {
 
     /// The open room\u{2019}s: the windows of your screens (`RoomAudience.mineWindows`).
     private let windows: [String: Bool]
+    /// The open room\u{2019}s: its audience screen, for what is got ready for it.
+    private let audience: RoomAudience?
 
     /// `known`: the pictures hand in their own; else the room\u{2019}s.
     init(page: RoomSetupPage, actions: RoomActions, known: [DisplayKnown]? = nil, changing: String? = nil,
          renaming: String? = nil, opened: RoomScreenRole? = nil, screensOnly: Bool = false,
-         recorded: [RoomRecordingViewRules.Tile]? = nil, windows: [String: Bool] = [:]) {
+         recorded: [RoomRecordingViewRules.Tile]? = nil, windows: [String: Bool] = [:], audience: RoomAudience? = nil) {
+        self.audience = audience
         self.windows = windows
         self.page = page
         self.actions = actions
@@ -166,15 +169,17 @@ struct RoomSettingsDisplayList: View {
     @ViewBuilder private func layouts(_ role: RoomScreenRole) -> some View {
         switch role {
         case .audience:
-            RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: screensOnly, columns: 3,
-                                      resets: screensOnly)
+            let next = audience?.next ?? RoomAudienceNextShown()
+            RoomAudienceLayoutChoices(page: page, actions: actions, openRoom: screensOnly,
+                                      resets: screensOnly, next: next, pageShape: audience?.pageShape ?? 16.0 / 9)
             RoomPictureShelf(pictures: page.pictures, chosen: RoomPictureRules.forScreen(setup, page.pictures),
-                             place: .audience, note: $pictureNote, actions: actions)
+                             place: next.live ? .audienceNext : .audience, ready: next.ready?.picture, note: $pictureNote,
+                             actions: next.live ? actions.stagingPictures : actions)
         case .mine(let id):
             if let screen = setup.myScreens.first(where: { $0.id == id }) {
                 let here = known.first { $0.given == role && $0.isHere }
                 RoomMineLayoutChoices(screen: screen, page: page, actions: actions, openRoom: screensOnly,
-                                      shape: here.flatMap { RoomDisplayShape.of($0.id) } ?? 16.0 / 9, columns: 3,
+                                      shape: here.flatMap { RoomDisplayShape.of($0.id) } ?? 16.0 / 9,
                                       resets: screensOnly)
             }
         case .nothing:

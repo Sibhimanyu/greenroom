@@ -2,7 +2,7 @@
 //  RoomPanelMark.swift
 //  Greenroom Rooms
 //
-//  The small mark that stands for the Recording panel in a tile (day 28).
+//  The small mark that stands for the Recording panel in a drawing (day 28).
 //
 
 import SwiftUI
@@ -25,6 +25,8 @@ struct RoomPanelMark: View {
                         HStack(spacing: gap) {
                             ForEach(0..<2, id: \.self) { _ in RoundedRectangle(cornerRadius: 1.5).fill(Brand.quietDeep) }
                         }
+                        // Flat, as the layouts\u{2019} buttons are.
+                        .frame(maxHeight: max(2, h * 0.1))
                     }
                     Capsule().fill(Brand.quietDeep).frame(height: max(2, gap))
                 }

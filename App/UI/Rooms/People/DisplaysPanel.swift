@@ -54,6 +54,7 @@ struct DisplaysPanel: View {
             }
         default:
             panel(RoomDisplaysRules.title, back: nil) { overview }
+                .modifier(RoomAudienceEscape(next: audience.next, on: model.countdown == nil, clear: actions.audience.clearNext))
         }
     }
 
@@ -76,7 +77,7 @@ struct DisplaysPanel: View {
             .padding(.horizontal, RoomsSpace.x3)
         } else {
             RoomSidePanel(title: title, onBack: back, popOut: RoomPanelPopOut { actions.popOut(.audience) },
-                          escapes: model.countdown == nil,
+                          escapes: model.countdown == nil && audience.next.ready == nil,
                           onClose: actions.audience.closeCard) { content }
         }
     }
@@ -93,7 +94,7 @@ struct DisplaysPanel: View {
         // By what they are for, as in Room settings: each with its layout, whichever display it is on or none.
         RoomSettingsDisplayList(page: model.settingsPage, actions: actions, known: audience.known, opened: opened, screensOnly: true,
                                 recorded: recorded,
-                                windows: audience.mineWindows)
+                                windows: audience.mineWindows, audience: audience)
         Text(RoomDisplaysRules.displaysHeading).font(.rooms(.small, .semibold)).foregroundStyle(Brand.muted)
             .padding(.horizontal, RoomsSpace.x1).accessibilityAddTraits(.isHeader)
         if here.isEmpty && away.isEmpty && laptops.isEmpty && audience.ask == nil && !audience.isMirrored {
@@ -195,7 +196,7 @@ struct RoomMinePresets: View {
     let pick: ([SecondPiece]) -> Void
 
     var body: some View {
-        RoomsTileGrid(tiles: RoomMinePreset.offered(questions: questions, pieces: pieces).map { preset in
+        RoomsLayoutButtons(tiles: RoomMinePreset.offered(questions: questions, pieces: pieces).map { preset in
             RoomsTile(id: preset.rawValue, title: preset.title, chosen: RoomMinePreset.matching(pieces) == preset,
                       drawing: AnyView(RoomScreenDrawing(second: preset.pieces))) { pick(preset.pieces) }
         })
@@ -209,7 +210,6 @@ struct RoomMineLayoutChoices: View {
     let actions: RoomActions
     let openRoom: Bool
     var shape: CGFloat = 16.0 / 9
-    var columns: Int? = nil
     var resets = true
     @State private var renaming: String?
 
@@ -217,7 +217,7 @@ struct RoomMineLayoutChoices: View {
     private var own: RoomOwnActions { openRoom ? actions.own : actions.setup.own }
 
     var body: some View {
-        RoomLayoutChoices(tiles: tiles, columns: columns, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
+        RoomLayoutChoices(tiles: tiles, own: setup.ownLayouts, renaming: $renaming, save: own.rename)
         RoomLayoutFoot(tiles: tiles, make: { ask(nil) }, reset: actions.layoutReset(setup, kept: !openRoom),
                        resets: resets)
     }
@@ -226,13 +226,13 @@ struct RoomMineLayoutChoices: View {
         RoomMineLayouts.cards(screen, own: setup.ownLayouts, questions: page.room.questionsOn).map { card in
             let kept = setup.ownLayouts.first { $0.id == card.own }
             let drawing = kept.map {
-                AnyView(RoomsLayoutDrawing(tiles: RoomRecordingViewRules.card($0, mine: true).tiles)
-                    .overlay(alignment: .bottomTrailing) { RoomOwnMark() })
+                AnyView(RoomsLayoutDrawing(tiles: RoomRecordingViewRules.card($0, mine: true).tiles))
             } ?? AnyView(RoomScreenDrawing(second: card.pieces))
             var tile = RoomsTile(id: card.id, title: card.title, chosen: card.chosen,
                                  spoken: kept == nil ? nil : "\(card.title), your own layout", drawing: drawing) {
                 actions.audience.editScreen(.layout(screen.id, card.pieces, own: card.own))
             }
+            tile.own = kept != nil
             tile.context = {
                 if let id = card.own {
                     return RoomLayoutTiles.ownMenu(id, own: setup.ownLayouts, actions: own,

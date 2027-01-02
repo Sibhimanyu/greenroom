@@ -4,7 +4,8 @@
 //
 //  Next (plans/rooms/briefs/day-28-recording-next.md): while recording, a press on a layout gets it ready, and it
 //  is taken by a second press or "Switch to this". Pure: the state, its rules and what the panel is given. Never
-//  saved with the room.
+//  saved with the room. The audience screen gets layouts ready the same way (`RoomAudienceNext`): one state
+//  machine, general over what is chosen.
 //
 
 import Foundation
@@ -33,18 +34,46 @@ struct RoomRecordingNextShown: Equatable {
     var gone: String?
     /// How many layouts appear when someone else joins.
     var more = 0
-    /// Talking first, then by name.
+    /// By name.
     var people: [Person] = []
 }
 
-struct RoomRecordingNext: Equatable {
-    /// What is recorded now, or was.
+/// What can be got ready.
+protocol RoomNextChoice: Equatable {
+    /// With this on the screen, a press on `asked` would change nothing.
+    func shows(_ asked: Self) -> Bool
+    /// Why it can not be shown any more, in the words `title` was got ready under.
+    func why(_ title: String) -> String
+}
+
+extension RoomNextChoice {
+    func shows(_ asked: Self) -> Bool { self == asked }
+}
+
+typealias RoomRecordingNext = RoomNext<RoomRecordingMode>
+
+struct RoomNext<Choice: RoomNextChoice>: Equatable {
+    /// What is on now, or was. `myView`: the recording with no layout of its own.
     enum On: Equatable {
         case myView
-        case layout(RoomRecordingMode)
+        case layout(Choice)
+
+        func shows(_ asked: Choice) -> Bool {
+            if case .layout(let now) = self { return now.shows(asked) }
+            return false
+        }
+
+        /// The same on the screen, however it was asked for.
+        func same(_ other: On) -> Bool {
+            switch (self, other) {
+            case (.myView, .myView): return true
+            case (.layout(let a), .layout(let b)): return b.shows(a)
+            default: return false
+            }
+        }
     }
 
-    private(set) var ready: RoomRecordingMode?
+    private(set) var ready: Choice?
     /// The name it was got ready under: whoever left is no longer listed to be asked.
     private(set) var readyTitle = ""
     private(set) var back: On?
@@ -54,21 +83,34 @@ struct RoomRecordingNext: Equatable {
     private var lostAt: TimeInterval?
     /// What is in Next dropped a moment ago.
     var waiting: Bool { lostAt != nil }
-    var blocked: String? { waiting ? ready.map { Self.why($0, title: readyTitle) + ". Waiting a moment." } : nil }
+    var blocked: String? { waiting ? ready.map { $0.why(readyTitle) + ". Waiting a moment." } : nil }
     private(set) var gone: String?
     /// What was on when last looked at, while recording: a change from it is a switch.
     private var seen: On?
 
-    /// A press on a layout or a person. Returns what to record from now; nil: the recording is not touched.
-    mutating func press(_ mode: RoomRecordingMode, title: String, on: On, recording: Bool) -> On? {
+    /// A press on a layout or a person. Returns what to show from now; nil: the screen is not touched.
+    mutating func press(_ mode: Choice, title: String, on: On, recording: Bool) -> On? {
         gone = nil
         guard recording else { ready = nil; lostAt = nil; return .layout(mode) }
-        if on == .layout(mode) { ready = nil; lostAt = nil; return nil }
-        if ready == mode { return take(on: on) }
+        if on.shows(mode) { ready = nil; lostAt = nil; return nil }
+        // A second press on what is ready takes it.
+        if let ready, ready.shows(mode) { return take(on: on) }
+        hold(mode, title: title)
+        return nil
+    }
+
+    /// Got ready and never taken by this: a layout saved in the editor.
+    mutating func stage(_ mode: Choice, title: String, on: On, live: Bool) -> On? {
+        gone = nil
+        guard live else { ready = nil; lostAt = nil; return .layout(mode) }
+        if on.shows(mode) { ready = nil; lostAt = nil } else { hold(mode, title: title) }
+        return nil
+    }
+
+    private mutating func hold(_ mode: Choice, title: String) {
         lostAt = nil
         ready = mode
         readyTitle = title
-        return nil
     }
 
     /// "Switch to this".
@@ -81,6 +123,9 @@ struct RoomRecordingNext: Equatable {
         seen = .layout(mode)
         return seen
     }
+
+    /// What is on is now called this, and nothing was switched: the screen kept a layout\u{2019}s old self.
+    mutating func renamed(_ on: On) { seen = on }
 
     /// "Go back to the last one": once.
     mutating func goBack() -> On? {
@@ -102,18 +147,18 @@ struct RoomRecordingNext: Equatable {
     }
 
     /// How long a person or a share may be gone before Next lets go of it.
-    static let wait: TimeInterval = 2
+    static var wait: TimeInterval { 2 }
 
     /// The room as it is now. `can`: whether a layout can still be shown.
-    mutating func update(recording: Bool, on: On, now: TimeInterval, can: (RoomRecordingMode) -> Bool) {
-        guard recording else { self = RoomRecordingNext(); return }
+    mutating func update(recording: Bool, on: On, now: TimeInterval, can: (Choice) -> Bool) {
+        guard recording else { self = RoomNext(); return }
         // A helper, a key or Auto\u{2019}s own choice changed it: Next stays.
-        if let seen, seen != on { back = seen }
+        if let seen, !on.same(seen) { back = seen }
         seen = on
-        if back == on { back = nil }
+        if let back, back.same(on) { self.back = nil }
         if case .layout(let mode)? = back { canGoBack = can(mode) } else { canGoBack = back != nil }
         guard let mode = ready else { lostAt = nil; return }
-        if on == .layout(mode) {
+        if on.shows(mode) {
             ready = nil
             lostAt = nil
         } else if can(mode) {
@@ -127,27 +172,12 @@ struct RoomRecordingNext: Equatable {
         }
     }
 
-    // MARK: Words
+    static func goneLine(_ mode: Choice, title: String) -> String { mode.why(title) + ", so nothing is next" }
+}
 
-    static let startsOn = "Recording starts on"
-    static let nextTitle = "Next"
-    static let switchTo = "Switch to this"
-    static let goBack = "Go back to the last one"
-    static let onePerson = "One person"
-    static let onRecording = "On the recording"
-    static let find = "Find by name"
-    static let noMatch = "No one by that name"
-    static let talking = "Talking"
-    static let cameraOff = "Camera off"
-    /// A search field only with more people than this.
-    static let searchOver = 6
-
-    static func goneLine(_ mode: RoomRecordingMode, title: String) -> String {
-        why(mode, title: title) + ", so nothing is next"
-    }
-
-    private static func why(_ mode: RoomRecordingMode, title: String) -> String {
-        switch mode {
+extension RoomRecordingMode: RoomNextChoice {
+    func why(_ title: String) -> String {
+        switch self {
         case .person: return "\(title) left"
         case .screenOnly, .screenAndSpeaker: return "The screen share ended"
         case .own: return "That layout was deleted"
@@ -155,6 +185,23 @@ struct RoomRecordingNext: Equatable {
         default: return "Too few people for \(title) now"
         }
     }
+}
+
+extension RoomNext where Choice == RoomRecordingMode {
+    // MARK: Words
+
+    static var startsOn: String { "Recording starts on" }
+    static var nextTitle: String { "Next" }
+    static var switchTo: String { "Switch to this" }
+    static var goBack: String { "Go back to the last one" }
+    static var onePerson: String { "Pick a person" }
+    static var onRecording: String { "On the recording" }
+    static var find: String { "Find by name" }
+    static var noMatch: String { "No one by that name" }
+    static var talking: String { "Talking" }
+    static var cameraOff: String { "Camera off" }
+    /// A search field only with more people than this.
+    static var searchOver: Int { 6 }
 
     static func moreLine(_ count: Int) -> String? {
         count > 0 ? "\(count) more when someone else joins" : nil
@@ -180,11 +227,11 @@ struct RoomRecordingNext: Equatable {
         return RoomRecordingViewRules.offer(joined, chosen: chosen, own: own).cards.filter { !now.contains($0.mode) }.count
     }
 
-    // MARK: One person
+    // MARK: Pick a person
 
     static func ordered(_ people: [RoomRecordingNextShown.Person]) -> [RoomRecordingNextShown.Person] {
+        // By name as a person sorts them, and nobody is moved by talking.
         people.sorted {
-            if $0.talking != $1.talking { return $0.talking }
             let by = $0.name.localizedStandardCompare($1.name)
             return by == .orderedSame ? $0.id < $1.id : by == .orderedAscending
         }

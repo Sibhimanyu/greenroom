@@ -437,6 +437,7 @@ import SwiftUI
         laptops.wire(&a)
         panelWindows.wire(&a)
         setup.wire(&a)
+        audience.wireNext(&a, setup)
         shelf.fill(&a)
         panels.wire(&a)
         reacting.wire(&a, saying)

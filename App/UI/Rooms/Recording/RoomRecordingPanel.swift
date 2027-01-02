@@ -3,7 +3,7 @@
 //  Greenroom Rooms
 //
 //  The recording\u{2019}s own layout, beside the picture or in its own window (day 28, with Next): what is recorded now,
-//  what is got ready and the one press that takes it, the layouts, and "One person" on a page of its own. Plain
+//  what is got ready and the one press that takes it, the layouts, and "Pick a person" on a page of its own. Plain
 //  values in; what a press does is the store\u{2019}s (`pressRecordingLayout`).
 //
 
@@ -14,7 +14,7 @@ struct RoomRecordingPanel<Live: View>: View {
     let actions: RoomActions
     /// In its own window.
     var floating = false
-    /// For pictures: the "One person" page from the start, with this typed.
+    /// For pictures: the "Pick a person" page from the start, with this typed.
     var opensPeople = false
     var typed = ""
     /// Drawn as a picture of itself (`RoomRecordingPanelExample`): no key is its own.
@@ -30,9 +30,9 @@ struct RoomRecordingPanel<Live: View>: View {
 
     /// The facts the layouts are offered on. A camera or a guest that drops for under two seconds moves nothing.
     @State private var held: RoomRecordingViewRules.Facts?
-    /// The own layout being renamed under the tiles.
+    /// The own layout being renamed under the layouts.
     @State private var renaming: String?
-    /// The "One person" page is up; nil until a press.
+    /// The "Pick a person" page is up; nil until a press.
     @State private var page: Bool?
 
     private var onPeople: Bool { (page ?? opensPeople) && !next.people.isEmpty }
@@ -102,10 +102,8 @@ struct RoomRecordingPanel<Live: View>: View {
 
     private var layouts: some View {
         let offer = offer
-        // "One person" is a row of its own, not a tile (rule 11).
-        let cells = offer.cards.count + offer.own.count
         // While recording, the room kept under the picture in a wide window is the same with Next and without.
-        return RoomLayoutChooser(cells: cells, longer: true, reserve: next.recording ? 130 : 0) { width in
+        return RoomLayoutChooser(needs: RoomsLayoutButtons.needs(tiles(offer)), longer: true, reserve: next.recording ? 130 : 0) { width in
             VStack(alignment: .leading, spacing: RecordingFit.spacing) {
                 top(offer)
                 // Two lines, said or not: a switch changes the words and nothing under them may move.
@@ -115,8 +113,8 @@ struct RoomRecordingPanel<Live: View>: View {
                 }
             }
             .frame(width: width)
-        } under: { columns in
-            under(offer, columns: columns)
+        } under: {
+            under(offer)
         } foot: {
             VStack(spacing: RoomsSpace.x2) {
                 RoomLayoutFoot(tiles: tiles(offer), make: { ask(copyOfNow) },
@@ -152,20 +150,19 @@ struct RoomRecordingPanel<Live: View>: View {
         }
     }
 
-    /// Next, the tiles, "One person", and what is put on the recording.
-    @ViewBuilder private func under(_ offer: RoomRecordingViewRules.Offer, columns: Int) -> some View {
-        if !offer.cards.isEmpty || !offer.own.isEmpty {
+    /// The layouts and what is put on the recording.
+    @ViewBuilder private func under(_ offer: RoomRecordingViewRules.Offer) -> some View {
+        if !tiles(offer).isEmpty {
             VStack(alignment: .leading, spacing: RoomsSpace.x2) {
                 section("Layouts", next.recording ? "Press one to get it ready. Press twice to switch at once."
                             : "Press one to start on it.")
-                RoomLayoutChoices(tiles: tiles(offer), columns: max(columns, 1), own: own, renaming: $renaming,
+                RoomLayoutChoices(tiles: tiles(offer), own: own, renaming: $renaming,
                                   save: actions.own.rename)
             }
         }
         if let line = RoomRecordingNext.moreLine(next.more) {
             Text(line).font(.rooms(.small)).roomsQuietWords().frame(maxWidth: .infinity, alignment: .leading)
         }
-        if !next.people.isEmpty { onePersonRow }
         onRecording
     }
 
@@ -181,12 +178,11 @@ struct RoomRecordingPanel<Live: View>: View {
         return (offer.cards + offer.own).first { $0.mode == mode }?.tiles ?? []
     }
 
-    /// Auto, the room\u{2019}s own, then the other ready-made ones. On now is deep green; got ready has the yellow edge.
+    /// The ready-made ones, "Pick a person" last of them, then the room\u{2019}s own. On now is deep green; got ready has the yellow edge.
     private func tiles(_ offer: RoomRecordingViewRules.Offer) -> [RoomsTile] {
-        RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).map { card in
+        var made = RoomRecordingViewRules.inOrder(offer.cards, own: offer.own).map { card in
             let on = separate && card.mode == view.mode
             var made = RoomLayoutTiles.tile(card, chosen: on) { actions.pressRecordingLayout(card.mode) }
-            made.card = true
             made.next = next.ready == card.mode
             made.state = on ? (next.recording ? "On now" : "The recording starts on this")
                 : made.next ? RoomRecordingNext.nextTitle : nil
@@ -194,16 +190,23 @@ struct RoomRecordingPanel<Live: View>: View {
                                                   rename: { renaming = $0 }) }
             return made
         }
+        if !next.people.isEmpty { made.insert(pickAPerson, at: made.count - offer.own.count) }
+        return made
     }
 
-    private var onePersonRow: some View {
+    /// While one person is recorded, or is next, it has their name.
+    private var pickAPerson: RoomsTile {
         var on: String?
         if separate, case .person = view.mode {
             on = RoomRecordingViewRules.title(view.mode, people: view.people, own: own)
         }
         var ready: String?
         if case .person = next.ready { ready = next.readyTitle }
-        return RoomOnePersonRow(on: on, ready: ready) { page = true }
+        let word = RoomRecordingNext.onePerson
+        return RoomsTile(id: word, title: ready ?? on ?? word, chosen: on != nil && ready == nil, spoken: word,
+                         drawing: AnyView(RoomsPersonDrawing()), press: { page = true }, opens: word, next: ready != nil,
+                         state: ready.map { "\(RoomRecordingNext.nextTitle): \($0)" }
+                             ?? on.map { "\(next.recording ? "On now" : "The recording starts on"): \($0)" })
     }
 
     @ViewBuilder private var onRecording: some View {
@@ -234,7 +237,7 @@ struct RoomRecordingPanel<Live: View>: View {
             .background(Brand.surface, in: RoundedRectangle(cornerRadius: RoomsCorner.control, style: .continuous))
     }
 
-    // MARK: One person
+    // MARK: Pick a person
 
     private var people: some View {
         let offer = offer
@@ -259,11 +262,10 @@ struct RoomRecordingPanel<Live: View>: View {
     private func ask(_ ask: RoomLayoutAsk) {
         let now = facts
         if case .edit(let layout) = ask, layout.id == renaming { renaming = nil }
-        var request = RoomLayoutEditRequest.make(ask, room: model.room.id, own: own, screen: now.screen,
+        let request = RoomLayoutEditRequest.make(ask, room: model.room.id, own: own, screen: now.screen,
                                                  others: now.others, place: .recording,
                                                  secondCamera: model.secondCamera.isThere,
                                                  pictures: model.settingsPage.pictures, picture: screenPicture)
-        if case .edit(let layout) = ask, next.recording, !(separate && view.mode == layout.mode) { request.staysOff = true }
         actions.editLayout(request)
     }
 }

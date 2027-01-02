@@ -22,8 +22,8 @@ struct RoomPictureBrought: Equatable {
     var words: String? = nil
 }
 
-/// Where a picture was asked for.
-enum RoomPicturePlace: Equatable { case behindMe, audience, card }
+/// Where a picture was asked for. `audienceNext`: the audience panel\u{2019}s shelf, which gets it ready while the screen is up.
+enum RoomPicturePlace: Equatable { case behindMe, audience, audienceNext, card }
 
 enum RoomPictureRules {
     /// What a room's picture is called, by its place (the first is 0).

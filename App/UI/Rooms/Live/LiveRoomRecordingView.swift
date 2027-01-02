@@ -84,6 +84,8 @@ extension LiveRoomStore {
         // Pressing a layout is what turns it on.
         actions.chooseRecordingMode = { [weak self] mode in
             guard let self else { return }
+            // A switch: whatever was kept as it was is not on any more.
+            self.coordinator.roomHeldLayout = nil
             if case .own = mode, let id = self.roomID { self.coordinator.roomOwnLayouts = self.setup(id).ownLayouts }
             self.coordinator.roomRecordingMode = mode
             var kept: String?
@@ -104,6 +106,23 @@ extension LiveRoomStore {
                                                      own: self.roomID.map { self.setup($0).ownLayouts } ?? [])
             let on = self.on
             self.apply(self.next.press(mode, title: title, on: on, recording: self.recording), switchTo, same)
+        }
+        actions.stageRecordingLayout = { [weak self, switchTo = actions.chooseRecordingMode,
+                                          same = actions.recordSeparately] mode in
+            guard let self else { return }
+            let own = self.roomID.map { self.setup($0).ownLayouts } ?? []
+            let title = RoomRecordingViewRules.title(mode, people: [], own: own)
+            let on = self.on
+            self.apply(self.next.stage(mode, title: title, on: on, live: self.recording), switchTo, same)
+        }
+        actions.keepRecordingLayout = { [weak self] old in
+            guard let self, self.recording, self.panel.on, self.coordinator.roomRecordingMode == .own(old.id) else { return }
+            // Saved over twice before it was taken: the recording still has the first.
+            if self.coordinator.roomHeldLayout?.id != old.id { self.coordinator.roomHeldLayout = old }
+            let on = self.on
+            self.next.renamed(on)
+            _ = self.next.stage(.own(old.id), title: old.name, on: on, live: true)
+            self.changed()
         }
         actions.takeNextLayout = { [weak self, switchTo = actions.chooseRecordingMode, same = actions.recordSeparately] in
             guard let self else { return }
@@ -175,7 +194,13 @@ extension LiveRoomStore {
     }
 
     /// What is recorded now.
-    private var on: RoomRecordingNext.On { panel.on ? .layout(coordinator.roomRecordingMode) : .myView }
+    private var on: RoomRecordingNext.On {
+        guard panel.on else { return .myView }
+        let mode = coordinator.roomRecordingMode
+        // The recording has it as it was: the saved one is another layout, which Next may hold.
+        if let held = coordinator.roomHeldLayout, mode == .own(held.id) { return .layout(.own(RoomViewChoice.saved(held.id))) }
+        return .layout(mode)
+    }
 
     /// A switch, or nothing: the recording is only touched for a switch.
     private func apply(_ to: RoomRecordingNext.On?, _ switchTo: (RoomRecordingMode) -> Void, _ same: (Bool) -> Void) {
@@ -284,6 +309,11 @@ extension LiveRoomStore {
         let removed = m.audience?.chatRemoved ?? []
         coordinator.setRoomPanels(chat: removed.isEmpty ? m.chat : m.chat.filter { !removed.contains($0.id) }, question: m.questionOnScreen, colours: RoomPersonColours.shared,
                                   people: RoomNamesRules.people(m) { RoomPeopleScreenContent.pictureID($0, direct: coordinator.oneLinkID) })
+        // Kept as it was only while it is what is recorded.
+        if let held = coordinator.roomHeldLayout,
+           !recording || coordinator.roomRecordingMode != .own(held.id) || m.room.setup?.ownLayouts.contains(where: { $0.id == held.id }) != true {
+            coordinator.roomHeldLayout = nil
+        }
         // Asked for only while there is a panel to show it in.
         coordinator.roomRecordingNext = panel.isUp ? next.ready : nil
         guard panel.exists else { return }

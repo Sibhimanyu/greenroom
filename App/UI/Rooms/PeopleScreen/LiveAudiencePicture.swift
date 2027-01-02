@@ -12,6 +12,14 @@ import SwiftUI
 
 @MainActor final class LiveAudiencePicture {
     let coordinator: CoordinatorController
+    /// Set on the second one, which draws the picture of Next: the same decisions and the same page, handed here and
+    /// to nothing of the screen, the recording or a laptop (`LiveAudienceNext`).
+    var next: ((RoomAudienceFeed.Content) -> Void)?
+    var isNext: Bool { next != nil }
+    /// For Next: its layout has people in it.
+    var ownPeople = false
+    /// An own layout the screen keeps as it was until Next is taken.
+    var held: RoomOwnLayout?
     private var roomID: UUID?
     private(set) var show = RoomAudienceShow()
     /// Blank, and a share that went up by itself: never kept.
@@ -33,18 +41,18 @@ import SwiftUI
     /// The page says the shown question itself, so the overlay adds none (`RoomOverlayRules`).
     private(set) var layoutShowsQuestion = false
     private(set) var pageGround: String?
-    private var drawn: AudienceScreenContent?
-    private var under: CIImage?
-    private var over: CIImage?
+    var drawn: AudienceScreenContent?
+    var under: CIImage?
+    var over: CIImage?
     /// Everything on its way from where it was: the page under it fades across as it goes.
-    private var glide: (from: AudienceScreenContent, under: CIImage, started: Date, time: TimeInterval)?
-    private var glideClock: Timer?, chatArrives = LiveAudienceChat()
+    var glide: (from: AudienceScreenContent, under: CIImage, started: Date, time: TimeInterval)?
+    var glideClock: Timer?, chatArrives = LiveAudienceChat()
     /// Reactions rising over the page; empty while the screen\u{2019}s Reactions switch is off.
     private var floats = RoomFloats()
     private var floatsGone: Timer?
     private let painter = RoomFloatPainter()
-    private var wantsPeople = false
-    private let laptopOut: RoomLaptopOut
+    var wantsPeople = false
+    let laptopOut: RoomLaptopOut
 
     init(coordinator: CoordinatorController) {
         self.coordinator = coordinator
@@ -58,6 +66,17 @@ import SwiftUI
         now.blank = false
     }
 
+    /// Next\u{2019}s picture starts from where the screen is: what has been said and heard, and what is held.
+    func adopt(_ screen: LiveAudiencePicture, show got: RoomAudienceShow, first: Bool) {
+        roomID = screen.roomID
+        show = got
+        now = RoomAudienceNow()
+        (chat, chatRemoved, faces) = (screen.chat, screen.chatRemoved, screen.faces)
+        (shareHold, recordingHold, peopleHold) = (screen.shareHold, screen.recordingHold, screen.peopleHold)
+        if first { auto = screen.auto }
+        if hall == nil { hall = screen.hall }
+    }
+
     func open(_ id: UUID, show kept: RoomAudienceShow) {
         roomID = id
         show = kept
@@ -68,11 +87,14 @@ import SwiftUI
         stopGlide(); chatArrives.clear()
         tapRecording(false)
         tapRoom(false)
-        RoomPeopleScreenDemand.askers.remove("audience screen")
-        wantsPeople = false
-        RoomAudienceFeed.shared.content = nil
-        coordinator.setAudienceLayout(nil)
-        laptopOut.end()
+        askForPeople(false)
+        if isNext {
+            coordinator.setRoomAudienceNext(nil)
+        } else {
+            RoomAudienceFeed.shared.content = nil
+            coordinator.setAudienceLayout(nil)
+            laptopOut.end()
+        }
         auto = RoomAudienceAuto(); up = []
         roomID = nil; drawn = nil; under = nil; over = nil
         floats = RoomFloats(); ownContent = nil; floatsGone?.invalidate(); floatsGone = nil
@@ -107,10 +129,10 @@ import SwiftUI
     }
 
     /// An own layout\u{2019}s page, kept so reactions can be put over it between the room\u{2019}s draws.
-    private var ownContent: (content: RoomAudienceFeed.Content, parts: RoomFloatParts)?
+    var ownContent: (content: RoomAudienceFeed.Content, parts: RoomFloatParts)?
 
     /// `content` with them over it while any is up, and one timer to take them off again.
-    private func withFloats(_ content: RoomAudienceFeed.Content, _ parts: RoomFloatParts) -> RoomAudienceFeed.Content {
+    func withFloats(_ content: RoomAudienceFeed.Content, _ parts: RoomFloatParts) -> RoomAudienceFeed.Content {
         var out = content
         floatsGone?.invalidate()
         floatsGone = nil
@@ -151,7 +173,8 @@ import SwiftUI
         // A share goes up by itself only where the choice is a set of parts.
         if show.pick != nil { now.brought = false }
         let layout = show.layout
-        let layouts = m.room.setup?.ownLayouts ?? []
+        var layouts = m.room.setup?.ownLayouts ?? []
+        if let held, let at = layouts.firstIndex(where: { $0.id == held.id }) { layouts[at] = held }
         var own: RoomOwnLayout?
         /// What is chosen and there, Blank aside: what a recording that follows this screen records.
         var chosen = RoomAudienceRules.shown(show.wanted, there, RoomAudienceNow(brought: now.brought))
@@ -176,7 +199,7 @@ import SwiftUI
         audience.facts = facts
         audience.sentence = RoomAudienceLayouts.sentence(layout, lit: lit, own: layouts, separate: m.separate != nil,
                                                          talker: m.onStage.first { $0.id == auto.person }?.name)
-        follow(layout, chosen, layouts, facts, m)
+        if !isNext { follow(layout, chosen, layouts, facts, m) }
         audience.show = show
         audience.lit = lit
         (audience.offered, audience.waiting) = RoomAudienceRules.tiles(show.wanted, there, now, separate: m.separate != nil)
@@ -201,7 +224,11 @@ import SwiftUI
         roomTap.hold(facts.board && now.boardHeld)
 
         // Every time: the program drops what it has when the layout goes.
-        coordinator.setAudienceLayout(live ? own : nil, chat: lines, code: facts.askReason == nil, roomName: m.room.name)
+        if isNext {
+            coordinator.setRoomAudienceNext(own, chat: lines, code: facts.askReason == nil, roomName: m.room.name, page: size)
+        } else {
+            coordinator.setAudienceLayout(live ? own : nil, chat: lines, code: facts.askReason == nil, roomName: m.room.name)
+        }
 
         guard live else {
             askForPeople(false)
@@ -221,7 +248,7 @@ import SwiftUI
         page.page = size
         if let own {
             put(own, page: page)
-            laptopOut.show(nil, parts: RoomFloatParts(), page: page.page, onlyScreen: false, preview: !on)
+            if !isNext { laptopOut.show(nil, parts: RoomFloatParts(), page: page.page, onlyScreen: false, preview: !on) }
             return
         }
         if facts.askReason == nil {
@@ -274,43 +301,16 @@ import SwiftUI
         audience.chatLines = places.page == .chat || places.chat != nil ? lines.filter { chatArrives.inView.contains($0.id) } : lines
         // The room\u{2019}s picture wants its people too, with the room\u{2019}s own window out of sight.
         askForPeople(!page.people.isEmpty || parts.contains(.room))
-        tellLaptop(preview: !on)
+        if !isNext { tellLaptop(preview: !on) }
     }
 
     /// The page of parts as it was last put up, and for the laptop that has it.
-    private var made: RoomAudienceFeed.Content?
+    var made: RoomAudienceFeed.Content?
 
     private func tellLaptop(preview: Bool) {
         guard let drawn, let made else { return }
         laptopOut.show(made, parts: RoomAudienceRising.parts(drawn, program: coordinator.program), page: drawn.page,
                        onlyScreen: drawn.parts == [.sharedScreen], preview: preview)
-    }
-
-    /// A layout of the room\u{2019}s own: the program draws it, over the whole page.
-    private func put(_ layout: RoomOwnLayout, page: AudienceScreenContent) {
-        stopGlide(); chatArrives.clear()
-        drawn = nil; under = nil; over = nil
-        let whole = CGRect(origin: .zero, size: page.page)
-        let edge = NSColor(page.edge).cgColor
-        RoomScreen.setEdge(edge)
-        askForPeople(layout.parts.contains { [.talking, .next, .everyone].contains($0.known) })
-        let made = RoomAudienceFeed.Content(
-            key: "own:\(layout.id)", under: CIImage(color: CIColor(cgColor: edge)).cropped(to: whole),
-            slots: [.init(rect: whole, source: .own, square: true)], size: page.page)
-        var parts = RoomFloatParts()
-        for part in layout.parts {
-            let r = CGRect(x: part.rect.x * page.page.width, y: part.rect.y * page.page.height,
-                           width: part.rect.w * page.page.width, height: part.rect.h * page.page.height)
-            switch part.known {
-            case .list, .chat, .question, .code: parts.words.append(r)
-            case .screen, .picture: parts.content.append(r)
-            case .me, .second, .talking, .next, .everyone: parts.cameras.append(r)
-            case nil: continue
-            }
-        }
-        ownContent = (made, parts)
-        RoomAudienceFeed.shared.content = withFloats(made, parts)
-        laptopOut.ownParts = parts
     }
 
     /// The recording that follows this screen is given its layout; with none, your view.
@@ -373,7 +373,7 @@ import SwiftUI
     /// With Reduce Motion the feed cross-fades instead.
     private func startGlide(from old: AudienceScreenContent?, under: CIImage?, to new: AudienceScreenContent) {
         stopGlide()
-        guard let old, let under, old.page == new.page,
+        guard !isNext, let old, let under, old.page == new.page,
               old.places != new.places || old.parts != new.parts || old.empty != new.empty
                 || old.questionTakesPage != new.questionTakesPage,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -384,7 +384,7 @@ import SwiftUI
         }
     }
 
-    private let recordingTap = RoomRecordingTap()
+    let recordingTap = RoomRecordingTap()
     /// The program the tap is on: a room that reopens as a call has another.
     private weak var tapped: ProgramCompositor?
 
@@ -398,7 +398,7 @@ import SwiftUI
         tapped = program
     }
 
-    private let roomTap = RoomViewTap()
+    let roomTap = RoomViewTap()
     private weak var roomTapped: ProgramCompositor?
 
     /// The room\u{2019}s own picture, the same way.
@@ -411,7 +411,7 @@ import SwiftUI
         roomTapped = program
     }
 
-    private func stopGlide() {
+    func stopGlide() {
         glideClock?.invalidate()
         glideClock = nil
         glide = nil
@@ -422,77 +422,12 @@ import SwiftUI
     }
 
     /// People up: their pictures are asked of the meeting. The projector takes each newest one as it draws.
-    private func askForPeople(_ wanted: Bool) {
-        guard wanted != wantsPeople else { return }
+    func askForPeople(_ wanted: Bool) {
+        // Next asks for its people itself, behind everyone on air.
+        guard !isNext, wanted != wantsPeople else { return }
         wantsPeople = wanted
         if wanted { RoomPeopleScreenDemand.askers.insert("audience screen") }
         else { RoomPeopleScreenDemand.askers.remove("audience screen") }
         coordinator.syncDirectorFeed()
-    }
-
-    /// The page and its live places, as it is now.
-    private func put() {
-        guard let page = drawn, var under else { return }
-        let places = page.places
-        var over = over
-        var e: CGFloat = 1
-        if let glide {
-            let t = min(1, Date().timeIntervalSince(glide.started) / glide.time)
-            e = t * t * (3 - 2 * t)   // eases in and out, no bounce
-            under = glide.under.applyingFilter("CIDissolveTransition", parameters: [
-                kCIInputTargetImageKey: under, kCIInputTimeKey: e]).cropped(to: under.extent)
-            over = over?.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: e)])
-            if t >= 1 { stopGlide() }
-        }
-        let from = glide?.from
-        under = chatArrives.over(under, page: page, alpha: from.map { $0.places.chat == places.chat ? 1 : e } ?? 1)
-        let before = from?.places
-        var slots: [RoomAudienceFeed.Slot] = []
-        // A place, on its way from where it was; a new one fades in. The page is laid out from the top; the
-        // picture's pixels count from the bottom.
-        func slot(_ to: CGRect, from old: CGRect?, _ source: RoomAudienceFeed.Slot.Source, square: Bool = false) {
-            var r = to
-            if let old, e < 1 {
-                r = CGRect(x: old.minX + (to.minX - old.minX) * e, y: old.minY + (to.minY - old.minY) * e,
-                           width: old.width + (to.width - old.width) * e, height: old.height + (to.height - old.height) * e)
-            }
-            slots.append(RoomAudienceFeed.Slot(rect: CGRect(x: r.minX, y: page.page.height - r.maxY, width: r.width, height: r.height),
-                                               source: source, square: square, alpha: old == nil && from != nil ? e : 1))
-        }
-        if let rect = places.screen, !page.empty.contains(.sharedScreen) {
-            // One source for a whole picture: the recording\u{2019}s, or the room\u{2019}s own.
-            if !page.parts.isDisjoint(with: [.recording, .room]) {
-                slot(rect, from: before?.screen, .recording, square: page.parts == [.recording] || page.parts == [.room])
-            } else if page.parts.contains(.sharedScreen) {
-                // Over its placeholder: it fades in.
-                slot(rect, from: from?.empty.contains(.sharedScreen) == true ? nil : before?.screen, .screen)
-            }
-        }
-        // Night 6, 5: call and direct guests alike.
-        let number = { [coordinator] (id: String) in RoomPeopleScreenContent.pictureID(id, direct: coordinator.oneLinkID) }
-        for (person, rect) in zip(page.people, places.people) where person.hasCamera {
-            let old = from.flatMap { was in zip(was.people, was.places.people).first { $0.0.id == person.id }?.1 }
-            if person.id == "you" { slot(rect, from: old, .me) }
-            else if let id = number(person.id) { slot(rect, from: old, .person(id)) }
-        }
-        // A move is glided here; with Reduce Motion it is part of the key, so the feed cross-fades it.
-        var key = "room"
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            key += "|\(page.parts.map(\.rawValue).sorted())|\(page.questionTakesPage)|\(places)"
-        }
-        let whole: () -> CVPixelBuffer? = page.parts.contains(.room)
-            ? { [weak tap = roomTap] in tap?.newest } : { [weak tap = recordingTap] in tap?.newest }
-        RoomScreen.setEdge(NSColor(page.edge).cgColor)
-        ownContent = nil
-        var made = RoomAudienceFeed.Content(key: key, under: under, slots: slots, over: over,
-                                                                  size: page.page, glides: glide != nil,
-                                                                  ownCamera: { [weak stage = coordinator.stage] in
-                                                                      stage?.latestCamera(slot: 0)
-                                                                  },
-                                                                  recording: whole)
-        made.screenStandIn = standIn(page, places.screen)
-        self.made = made
-        RoomAudienceFeed.shared.content = withFloats(made, RoomAudienceRising.parts(page, program: coordinator.program))
-        laptopOut.update(made, onlyScreen: page.parts == [.sharedScreen])
     }
 }

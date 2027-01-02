@@ -134,10 +134,11 @@ enum RoomRecordingViewRules {
     static let noLayouts = "Layouts differ once a screen or another person is there."
     static let differentNow = "Recording a different layout"
     static let differentNext = "Will record a different layout"
-    static let windowSize = CGSize(width: 320, height: 680)
+    /// As wide as the docked panel: narrower, two layouts\u{2019} names do not stand in a row.
+    static let windowSize = CGSize(width: 368, height: 680)
     static let windowSmallest = CGSize(width: 300, height: 520)
 
-    static let onePerson = "One person"
+    static let onePerson = RoomRecordingNext.onePerson
     static let editCopy = "Edit a copy"
 
     /// Not the one the editor has up: its Save would bring a deleted one back, or put the old name back.
@@ -148,7 +149,7 @@ enum RoomRecordingViewRules {
         return alone && !waits
     }
 
-    /// One drawn choice. "One person" is a button of its own.
+    /// One drawn choice. "Pick a person" is a button of its own.
     struct Card: Identifiable, Equatable {
         var mode: RoomRecordingMode
         var title: String
@@ -275,7 +276,7 @@ enum RoomRecordingViewRules {
 
     struct Offer: Equatable {
         var cards: [Card] = []
-        /// The "One person" tile, which opens the people to pick from.
+        /// The "Pick a person" button, which opens the people to pick from.
         var person = false
         /// The room\u{2019}s own, after the ready-made ones.
         var own: [Card] = []
@@ -331,7 +332,7 @@ enum RoomRecordingViewRules {
         case .everyone: return "Gallery"
         case .screenOnly: return "Screen only"
         case .justMe: return "Just me"
-        case .person(let id): return people.first { $0.id == id }?.name ?? "One person"
+        case .person(let id): return people.first { $0.id == id }?.name ?? onePerson
         }
     }
 }

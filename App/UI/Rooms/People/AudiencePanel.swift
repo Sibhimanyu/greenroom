@@ -17,6 +17,8 @@ struct AudiencePanel: View {
     var onBack: (() -> Void)? = nil
     /// The live view, set by the app's room; the sample has none.
     @MainActor static var livePreview: (() -> AnyView)?
+    /// Next\u{2019}s live picture, the same way.
+    @MainActor static var nextPicture: (() -> AnyView)?
     @State private var pictureNote: String?
     /// The own layout being renamed under the tiles.
     @State private var renaming: String?
@@ -26,6 +28,7 @@ struct AudiencePanel: View {
     private var audience: RoomAudience { model.audience ?? RoomAudience() }
     private var own: [RoomOwnLayout] { model.room.setup?.ownLayouts ?? [] }
     private var layout: RoomAudienceLayout { audience.show.layout }
+    private var next: RoomAudienceNextShown { audience.next }
     /// The displays that are here, and the one the audience sees.
     private var here: [DisplayKnown] { audience.known.filter(\.isHere) }
     private var onDisplay: DisplayKnown? { here.first { $0.show.use == .audience } }
@@ -33,7 +36,9 @@ struct AudiencePanel: View {
     private var mirrored: Bool { audience.isMirrored && here.isEmpty }
 
     var body: some View {
-        content.task(id: audience.facts) {
+        content.modifier(RoomAudienceEscape(next: next, on: renaming == nil && model.countdown == nil,
+                                            clear: actions.audience.clearNext))
+        .task(id: audience.facts) {
             if held != nil { try? await Task.sleep(for: .seconds(RoomAudienceHold.seconds)) }
             if !Task.isCancelled { held = audience.facts }
         }
@@ -49,7 +54,8 @@ struct AudiencePanel: View {
         } else {
             RoomSidePanel(title: RoomDisplaysRules.audience, onBack: onBack,
                           popOut: RoomPanelPopOut { actions.popOut(.audience) },
-                          escapes: model.countdown == nil && renaming == nil, onClose: actions.audience.closeCard) {
+                          escapes: model.countdown == nil && renaming == nil && next.ready == nil,
+                          onClose: actions.audience.closeCard) {
                 page.padding([.horizontal, .bottom], RoomsSpace.x1)
             }
         }
@@ -84,10 +90,12 @@ struct AudiencePanel: View {
     private func chooser<Shown: View, Extras: View>(_ cards: [RoomAudienceLayouts.Card],
                                                     @ViewBuilder shown: @escaping (CGFloat) -> Shown,
                                                     @ViewBuilder extras: @escaping () -> Extras) -> some View {
-        RoomLayoutChooser(cells: cards.count, longer: true, fitsWindow: inWindow) { width in
+        RoomLayoutChooser(needs: RoomsLayoutButtons.needs(cards.map(tile)), longer: true, fitsWindow: inWindow,
+                          reserve: next.live ? 130 : 0) { width in
             shown(width)
-        } under: { columns in
-            RoomLayoutChoices(tiles: cards.map(tile), columns: columns, own: own, renaming: $renaming,
+        } under: {
+            if next.live { RoomAudienceSection(next: next, goBack: actions.audience.goBack) }
+            RoomLayoutChoices(tiles: cards.map(tile), own: own, renaming: $renaming,
                               save: actions.own.rename)
             extras()
         } foot: {
@@ -96,8 +104,12 @@ struct AudiencePanel: View {
     }
 
     private func tile(_ card: RoomAudienceLayouts.Card) -> RoomsTile {
-        var made = RoomLayoutTiles.tile(card, chosen: card.layout == layout) { actions.audience.choose(card.layout) }
-        made.card = true
+        let on = card.layout == layout
+        var made = RoomLayoutTiles.tile(card, chosen: on) {
+            if next.live { actions.audience.pressLayout(card.layout) } else { actions.audience.choose(card.layout) }
+        }
+        made.next = next.ready?.layout == card.layout
+        if next.live { made.state = on ? "On now" : made.next ? RoomRecordingNext.nextTitle : nil }
         made.context = {
             RoomLayoutTiles.menu(card, lit: audience.lit, own: own, actions: actions.own,
                                  editing: actions.editedLayout(), ask: ask, rename: { renaming = $0 })
@@ -150,7 +162,10 @@ struct AudiencePanel: View {
 
     private func preview(_ width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: RecordingFit.spacing) {
-            if let preview = Self.livePreview {
+            if next.live {
+                RoomAudienceTop(next: next, pageShape: audience.pageShape, returnTakes: renaming == nil,
+                                take: actions.audience.takeNext) { Self.livePreview?() }
+            } else if let preview = Self.livePreview {
                 // The page\u{2019}s own shape, inside the recorded picture\u{2019}s place. The picture takes the size it is given.
                 Color.clear
                     .aspectRatio(audience.pageShape, contentMode: .fit)
@@ -176,8 +191,9 @@ struct AudiencePanel: View {
 
     /// The room\u{2019}s pictures, and "Add a picture": the one way to bring the first.
     private var pictures: some View {
-        RoomPictureShelf(pictures: audience.pictures, chosen: audience.picture, place: .audience, noScreen: noScreen,
-                         note: $pictureNote, actions: actions)
+        RoomPictureShelf(pictures: audience.pictures, chosen: audience.picture, place: next.live ? .audienceNext : .audience,
+                         ready: next.ready?.picture, noScreen: noScreen, note: $pictureNote,
+                         actions: next.live ? actions.stagingPictures : actions)
     }
 
     @ViewBuilder private var onExtras: some View {

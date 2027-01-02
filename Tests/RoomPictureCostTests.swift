@@ -38,6 +38,8 @@ final class RoomPictureCostTests: XCTestCase {
         var recording = false
         var separate = false
         var audience = false
+        /// A layout of its own in the audience screen\u{2019}s Next, looked at.
+        var audienceNext = false
         var cutout = false
         var laptop = false
         /// People on the call, and how many of them have video arriving.
@@ -63,6 +65,8 @@ final class RoomPictureCostTests: XCTestCase {
                      Case(name: "my view + separate recording", recording: true, separate: true),
                      Case(name: "separate, not recording yet", separate: true),
                      Case(name: "+ audience screen", recording: true, separate: true, audience: true),
+                     Case(name: "+ audience screen, a layout in Next", recording: true, separate: true, audience: true,
+                          audienceNext: true),
                      Case(name: "+ cutout", recording: true, separate: true, audience: true, cutout: true),
                      Case(name: "+ a laptop's screen", recording: true, separate: true, audience: true, cutout: true,
                           laptop: true)]
@@ -384,6 +388,16 @@ final class RoomPictureCostTests: XCTestCase {
             projector.onFrame = { _, _ in audience += 1 }
             projector.start()
         }
+        let next = Taken()
+        if one.audienceNext {
+            let layout = RoomOwnLayout(id: "next", name: "Next", parts: [
+                RoomLayoutPart(id: "screen", role: .screen, rect: UnitRect(x: 0, y: 0, w: 0.7, h: 1), shape: .rectangle),
+                RoomLayoutPart(id: "me", role: .me, rect: UnitRect(x: 0.7, y: 0, w: 0.3, h: 0.5), shape: .rectangle),
+                RoomLayoutPart(id: "next", role: .next, rect: UnitRect(x: 0.7, y: 0.5, w: 0.3, h: 0.5), shape: .rectangle)])
+            program.audienceNext.set(.init(layout: layout, chat: nil, join: nil, roomName: "Room",
+                                           page: CGSize(width: 1920, height: 1080)))
+            program.addAudienceNextSink(next)
+        }
         defer {
             projector?.stop()
             RoomAudienceFeed.shared.content = nil
@@ -473,6 +487,28 @@ final class RoomPictureCostTests: XCTestCase {
                           Date().timeIntervalSince(began) * 1000 / Double(times))
         }
         var out = [""]
+        // A layout of parts in the audience screen\u{2019}s Next: one page put together and drawn small, 10 times a second.
+        do {
+            let size = CGSize(width: 1920, height: 1080), small = RoomAudienceNextDraw.size(of: size)
+            let page = CGRect(origin: .zero, size: size)
+            var content = RoomAudienceFeed.Content(key: "room", under: CIImage(color: .gray).cropped(to: page))
+            content.slots = [RoomAudienceFeed.Slot(rect: CGRect(x: 0, y: 0, width: 1300, height: 1080), source: .screen, square: true),
+                             RoomAudienceFeed.Slot(rect: CGRect(x: 1320, y: 560, width: 580, height: 500), source: .me),
+                             RoomAudienceFeed.Slot(rect: CGRect(x: 1320, y: 20, width: 580, height: 500), source: .person(1))]
+            let screen = CIImage(cvPixelBuffer: bgra(1920, 1080, seed: 5)), me = bgra(1920, 1080, seed: 1)
+            let face = planar(1280, 720, seed: 2)
+            var held: [UInt32: (time: Int64, picture: CIImage)] = [:]
+            let pool = StageBufferPool(size: small)!, context = CIContext(options: [.cacheIntermediates: false])
+            out.append(time("one audience Next picture of parts, \(Int(small.width))x\(Int(small.height))") {
+                let filled = ProjectorRenderer.withGuests(content, frames: [1: PeopleFrame(userID: 1, isShare: false, pixelBuffer: face,
+                                                          hostTime: CMClockGetTime(CMClockGetHostTimeClock()), width: 1280, height: 720)],
+                                                          held: &held) { nil }
+                let image = RoomAudienceFeed.compose(filled, screen: screen, me: .plain(me))
+                context.render(image.transformed(by: CGAffineTransform(scaleX: small.width / size.width, y: small.width / size.width)),
+                               to: pool.make()!, bounds: CGRect(origin: .zero, size: small),
+                               colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            })
+        }
         for (w, h) in [(1280, 720), (1920, 1080)] {
             let frame = planar(w, h, seed: 1)
             out.append(time("one call picture to BGRA, \(h)p") { _ = I420Conversion.bgra(from: frame) })

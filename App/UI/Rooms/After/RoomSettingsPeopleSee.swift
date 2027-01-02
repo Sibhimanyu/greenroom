@@ -53,10 +53,10 @@ extension RoomSettingsView {
     private func pictureTiles(_ see: RoomPeopleSeeShown) -> [RoomsTile] {
         func tile(_ word: String?, _ title: String) -> RoomsTile {
             RoomsTile(id: "picture-\(word ?? RoomPictureLayout.sameWord)", title: title, chosen: see.chosen == word,
-                      // What follows the recording says so, as the audience screen\u{2019}s tile does.
-                      drawing: AnyView(RoomsLayoutDrawing(tiles: RoomPictureDrawings.tiles(word, see: see))
-                        .overlay(alignment: .bottomTrailing) { if word == nil { RoomOwnMark(icon: "link") } }),
-                      press: { actions.setup.pictureLayout(word) })
+                      drawing: AnyView(RoomsLayoutDrawing(tiles: RoomPictureDrawings.tiles(word, see: see))),
+                      press: { actions.setup.pictureLayout(word) },
+                      // What follows the recording says so, as the audience screen\u{2019}s does.
+                      follows: word == nil)
         }
         var tiles = [tile(nil, RoomPictureLayout.same)]
         tiles += RoomPictureLayout.Preset.listed(chosen: see.chosen).map { preset in
@@ -69,6 +69,7 @@ extension RoomSettingsView {
         }
         tiles += see.made.map { layout in
             var made = tile(RoomPictureLayout.word(own: layout.id), layout.name)
+            made.own = true
             made.context = {
                 RoomLayoutTiles.menu(RoomRecordingViewRules.card(layout), own: see.own, actions: actions.setup.own,
                                      editing: actions.editedLayout(), ask: { askPicture($0, see) },

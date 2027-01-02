@@ -14,6 +14,8 @@ struct RoomScreenDrawing: View {
     private let image: CGImage?
     private let places: [(rect: CGRect, kind: Kind)]
     private static let screen = CGSize(width: 1920, height: 1080)
+    /// At a button\u{2019}s size: plain blocks a point apart.
+    @Environment(\.roomsSmallDrawing) private var small
 
     /// The audience screen with everything wanted there. With Picture on, it is what is up until a share takes its
     /// place, so it is what is drawn.
@@ -62,18 +64,19 @@ struct RoomScreenDrawing: View {
             ForEach(places.indices, id: \.self) { i in
                 let place = places[i]
                 block(place.kind)
-                    .frame(width: place.rect.width * scale, height: place.rect.height * scale)
+                    .frame(width: max(1, place.rect.width * scale - (small ? 1 : 0)),
+                           height: max(1, place.rect.height * scale - (small ? 1 : 0)))
                     .position(x: place.rect.midX * scale, y: place.rect.midY * scale)
             }
         }
         .aspectRatio(Self.screen.width / Self.screen.height, contentMode: .fit)
-        .padding(RoomsSpace.x1)
-        .background(Brand.surface, in: RoundedRectangle(cornerRadius: RoomsCorner.tile, style: .continuous))
+        .padding(small ? 0.5 : RoomsSpace.x1)
+        .background(Brand.surface, in: RoundedRectangle(cornerRadius: small ? 4 : RoomsCorner.tile, style: .continuous))
         .accessibilityHidden(true)
     }
 
     @ViewBuilder private func block(_ kind: Kind) -> some View {
-        let shape = RoundedRectangle(cornerRadius: RoomsSpace.x2, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: small ? 1.5 : RoomsSpace.x2, style: .continuous)
         switch kind {
         case .picture:
             if let image {
@@ -85,6 +88,7 @@ struct RoomScreenDrawing: View {
         case .face: shape.fill(RoomTint.terracotta.color)
         case .code: shape.fill(Brand.quietDeep)
         case .panel: RoomPanelMark().clipShape(shape).overlay(shape.strokeBorder(Brand.quietDeep, lineWidth: 1))
+        case .words where small: shape.fill(Brand.quietDeep)
         case .words:
             shape.fill(Brand.quiet).overlay(alignment: .bottom) {
                 VStack(spacing: 3) {

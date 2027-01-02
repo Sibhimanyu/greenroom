@@ -75,6 +75,10 @@ extension RoomSetupPresses {
             changer.make([.picture(RoomArtRules.key(picture))], in: id)
         case .behindMe: changer.make([.background(RoomPictureRules.key(picture))], in: id)
         case .audience: changer.make([.audiencePicture(picture)], in: id, noScreen: noScreen)
+        case .audienceNext:
+            guard stagePicture(picture) else { return choosePicture(picture, in: id, for: .audience, noScreen: noScreen) }
+            publishList()
+            redraw()
         }
     }
 

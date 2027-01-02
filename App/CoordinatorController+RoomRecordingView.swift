@@ -50,6 +50,25 @@ extension CoordinatorController {
         program?.setRoomAudience(layout, chat: chat, join: join, roomName: roomName)
     }
 
+    /// The own layout in the audience screen\u{2019}s Next, drawn for its picture alone. Nil: nothing is wanted.
+    func setRoomAudienceNext(_ layout: RoomOwnLayout?, chat: [RoomChatLine]? = nil, code: Bool = false,
+                             roomName: String = "", page: CGSize = .zero) {
+        guard let layout, RoomsSurface.isOn, roomIsOpen else { program?.audienceNext.set(nil); return }
+        var join: StageCards.Join?
+        let service = QuestionsService.shared
+        if code, layout.audienceOnly, let id = service.code, let link = service.joinLink, let address = service.joinAddress {
+            let had = program?.audienceNext.wanted?.join ?? program?.roomAudienceJoin
+            join = .init(address: address, code: id, qrPNG: had?.code == id ? had?.qrPNG : QRCodeImage.pngData(link))
+        }
+        program?.audienceNext.set(.init(layout: layout, chat: chat, join: join, roomName: roomName, page: page))
+    }
+
+    /// An own layout the recording keeps as it was until Next is taken; nil: as saved.
+    var roomHeldLayout: RoomOwnLayout? {
+        get { roomViewChoice.held }
+        set { setRoomView { $0.held = newValue } }
+    }
+
     /// The open room\u{2019}s own layouts, which `.own` picks among. Set them before picking one.
     var roomOwnLayouts: [RoomOwnLayout] {
         get { roomViewChoice.layouts }

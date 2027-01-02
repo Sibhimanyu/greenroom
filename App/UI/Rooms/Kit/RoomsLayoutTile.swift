@@ -2,8 +2,9 @@
 //  RoomsLayoutTile.swift
 //  Greenroom Rooms
 //
-//  The one tile of a choice that is a picture of something: a drawing over its name, the chosen one marked. The
-//  Recording panel's layouts, Room settings' layouts, what each screen shows and the backgrounds all use it.
+//  The one tile of a choice that is a picture of something: a drawing over its name, the chosen one marked. What a
+//  display shows and the backgrounds use it; the layouts are small buttons (`RoomsLayoutButtons`), with the same
+//  drawings.
 //
 
 import SwiftUI
@@ -13,10 +14,6 @@ struct RoomsTileFace<Drawing: View>: View {
     let title: String
     let chosen: Bool
     var width: CGFloat? = nil
-    /// A white tile of its own, deep green when chosen: the Recording panel\u{2019}s (day 28).
-    var card = false
-    /// The yellow edge: got ready, not yet on.
-    var next = false
     @ViewBuilder var drawing: () -> Drawing
 
     var body: some View {
@@ -40,11 +37,10 @@ struct RoomsTileFace<Drawing: View>: View {
                 .frame(minHeight: width == nil ? 34 : nil)
                 .frame(maxWidth: width == nil ? .infinity : nil)
         }
-        .padding(card ? RoomsSpace.x2 : RoomsSpace.x1)
-        .foregroundStyle(card && chosen ? Brand.onAct : Brand.ink)
-        .background(chosen ? (card ? Brand.act : Brand.liveSoft) : card ? Brand.surface : Color.clear, in: shape)
-        .overlay { if chosen && !card { shape.strokeBorder(Brand.act, lineWidth: 2) } }
-        .overlay { if next { shape.strokeBorder(Brand.honey, lineWidth: 3) } }
+        .padding(RoomsSpace.x1)
+        .foregroundStyle(Brand.ink)
+        .background(chosen ? Brand.liveSoft : Color.clear, in: shape)
+        .overlay { if chosen { shape.strokeBorder(Brand.act, lineWidth: 2) } }
         .contentShape(shape)
     }
 }
@@ -59,6 +55,8 @@ extension RoomGround {
 /// A recording layout's small drawing.
 struct RoomsLayoutDrawing: View {
     let tiles: [RoomRecordingViewRules.Tile]
+    /// At a button\u{2019}s size: gaps of a point at least, no symbol but Auto\u{2019}s mark.
+    @Environment(\.roomsSmallDrawing) private var small
 
     /// The layout\u{2019}s own colour behind it; nil draws the schematic\u{2019}s dark one.
     private var ground: Color? { RoomGround(word: tiles.first?.ground).color }
@@ -68,7 +66,7 @@ struct RoomsLayoutDrawing: View {
             ZStack(alignment: .topLeading) {
                 if tiles.first?.isAuto == true {
                     Brand.honey
-                    Image(systemName: "a.circle").font(.system(size: space.size.height * 0.46, weight: .medium))
+                    Image(systemName: "a.circle").font(.system(size: space.size.height * (small ? 0.72 : 0.46), weight: .medium))
                         .foregroundStyle(Brand.act)
                         .frame(width: space.size.width, height: space.size.height)
                 } else {
@@ -84,15 +82,18 @@ struct RoomsLayoutDrawing: View {
                     }
                         // A screen is as white as a white ground: its edge is drawn.
                         .overlay { if ground != nil && tile.isScreen { shape(tile).stroke(Brand.ink.opacity(0.25), lineWidth: 1) } }
-                        .frame(width: tile.rect.width * space.size.width, height: tile.rect.height * space.size.height)
-                        .offset(x: tile.rect.minX * space.size.width, y: tile.rect.minY * space.size.height)
+                        .frame(width: max(1, tile.rect.width * space.size.width - (small ? 1 : 0)),
+                               height: max(1, tile.rect.height * space.size.height - (small ? 1 : 0)))
+                        .offset(x: tile.rect.minX * space.size.width + (small ? 0.5 : 0),
+                                y: tile.rect.minY * space.size.height + (small ? 0.5 : 0))
                 }
             }
         }
         // And a white drawing has an edge on a white card.
         .overlay {
             if ground != nil {
-                RoundedRectangle(cornerRadius: RoomsCorner.tag, style: .continuous).strokeBorder(Brand.ink.opacity(0.2), lineWidth: 1)
+                RoundedRectangle(cornerRadius: small ? 4 : RoomsCorner.tag, style: .continuous)
+                    .strokeBorder(Brand.ink.opacity(0.2), lineWidth: 1)
             }
         }
         .accessibilityHidden(true)
@@ -104,7 +105,7 @@ struct RoomsLayoutDrawing: View {
         // A head and shoulders.
         case .cutout: return AnyShape(UnevenRoundedRectangle(topLeadingRadius: 40, topTrailingRadius: 40))
         case .rectangle: return AnyShape(Rectangle())
-        case .rounded: return AnyShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        case .rounded: return AnyShape(RoundedRectangle(cornerRadius: small ? 1.5 : 3, style: .continuous))
         }
     }
 }
@@ -126,6 +127,7 @@ struct RoomsSymbolDrawing: View {
 struct RoomsPartPicture: View {
     let url: URL?
     var whole = false
+    @Environment(\.roomsSmallDrawing) private var small
 
     var body: some View {
         if let url, let image = RoomPictureThumbnails.image(url) {
@@ -137,7 +139,7 @@ struct RoomsPartPicture: View {
         } else {
             ZStack {
                 Brand.quietDeep
-                Image(systemName: "photo").font(.system(size: 13)).foregroundStyle(Brand.muted)
+                if !small { Image(systemName: "photo").font(.system(size: 13)).foregroundStyle(Brand.muted) }
             }
         }
     }
@@ -187,7 +189,14 @@ struct RoomsTile: Identifiable {
     var menu: (() -> [RoomsMenuRow])? = nil
     /// What a right click offers.
     var context: (() -> [RoomsMenuRow])? = nil
-    var card = false
+    // What only a layout\u{2019}s button reads (`RoomsLayoutButtons`).
+    /// The room\u{2019}s own: its name may be cut, and a pencil edits it.
+    var own = false
+    /// It is the other side\u{2019}s layout: a link says so.
+    var follows = false
+    /// It opens a page of its own; this is the name its room is measured by, whatever it is called now.
+    var opens: String? = nil
+    /// The yellow edge: got ready, not yet on.
     var next = false
     /// What VoiceOver says it is now, such as "Next": never by its colour alone.
     var state: String? = nil
@@ -252,18 +261,18 @@ struct RoomsTileGrid: View {
     @ViewBuilder private func pressed(_ tile: RoomsTile) -> some View {
         if let menu = tile.menu {
             RoomsMenuButton(name: tile.spoken ?? tile.title, header: [tile.title], rows: menu) {
-                RoomsTileFace(title: tile.title, chosen: tile.chosen, card: tile.card, next: tile.next) { tile.drawing }
+                RoomsTileFace(title: tile.title, chosen: tile.chosen) { tile.drawing }
             }
         } else {
             Button(action: tile.press) {
-                RoomsTileFace(title: tile.title, chosen: tile.chosen, card: tile.card, next: tile.next) { tile.drawing }
+                RoomsTileFace(title: tile.title, chosen: tile.chosen) { tile.drawing }
             }
             .buttonStyle(.plain)
         }
     }
 }
 
-private struct RoomsTileContext: ViewModifier {
+struct RoomsTileContext: ViewModifier {
     let name: String
     let rows: (() -> [RoomsMenuRow])?
 

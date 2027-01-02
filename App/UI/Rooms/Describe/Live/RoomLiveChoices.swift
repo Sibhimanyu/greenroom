@@ -62,12 +62,12 @@ struct RoomLiveChoices: View {
     private var recording: some View {
         let own = setup.ownLayouts
         let cards = RoomRecordingViewRules.cards(screen: true) + RoomRecordingViewRules.soloCards() + own.map { RoomRecordingViewRules.card($0) }
-        return RoomsTileGrid(tiles: cards.map { card in
+        return RoomsLayoutButtons(tiles: cards.map { card in
             RoomLayoutTiles.tile(card, chosen: setup.separateRecording && setup.recordingLayout == card.mode) {
                 model.press(changes: [.separateRecording(true), .recordingLayout(card.mode)])
                 close()
             }
-        }, columns: 4)
+        })
     }
 
     private func parts(_ roles: [RoomLayoutRole]) -> some View {

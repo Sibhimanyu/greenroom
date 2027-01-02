@@ -375,8 +375,10 @@ struct RoomLayoutEditorPage: View {
             close()
             return
         }
+        let settings = live == nil && editor.request.fromSettings
+        editor.request.holdScreens(actions, settings: settings)
         own.save(made)
-        editor.request.put(made, actions, settings: live == nil && editor.request.fromSettings)
+        editor.request.put(made, actions, settings: settings)
         close()
     }
 

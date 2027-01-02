@@ -23,7 +23,11 @@ enum RoomPeopleScreenDemand {
             else { all.append(tile) }
         }
     }
-    static var wantsFeed: Bool { isUp || !faces.isEmpty || !gallery.isEmpty }
+    /// The people in the audience screen\u{2019}s Next (`LiveAudienceNext`): asked for behind everyone on air.
+    nonisolated(unsafe) static var next: [PeopleFeedRules.Drawn] = []
+    /// That Next is a layout with people in it: the program knows who, so the video only has to be coming.
+    nonisolated(unsafe) static var nextOwn = false
+    static var wantsFeed: Bool { isUp || !faces.isEmpty || !gallery.isEmpty || !next.isEmpty || nextOwn }
 
     static func tier(faceLines: CGFloat) -> PeopleTier { faceLines >= 400 ? .p360 : .p180 }
 

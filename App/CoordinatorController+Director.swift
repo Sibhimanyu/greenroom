@@ -341,7 +341,8 @@ extension CoordinatorController {
             directorFeedToken = feed.addListener(mine)
             peopleFeedPlanner = PeopleFeedPlanner()
         }
-        var plan = peopleFeedPlanner.plan(withoutDirectGuests(program.peopleDemand(next: director.state.switcher.next)),
+        let drawn = PeopleFeedRules.adding(RoomPeopleScreenDemand.next, to: program.peopleDemand(next: director.state.switcher.next))
+        var plan = peopleFeedPlanner.plan(withoutDirectGuests(drawn),
                                           now: ProcessInfo.processInfo.systemUptime)
         // The rooms people screen draws from the same feed: each person once, at the larger of the two sizes.
         if RoomPeopleScreenDemand.isUp { plan = RoomPeopleScreenDemand.adding(to: plan, cameraOn: room.others.filter { $0.cameraOn && !GuestLinkRules.isDirect($0.id) }.map(\.id)) }

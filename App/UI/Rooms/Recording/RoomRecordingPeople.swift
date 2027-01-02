@@ -2,8 +2,8 @@
 //  RoomRecordingPeople.swift
 //  Greenroom Rooms
 //
-//  "One person" (day 28): what is recorded and what is next on top, then the participants, talking first. A search
-//  field only with more than six, with the keyboard at once. A press gets that person ready.
+//  "Pick a person" (day 28): what is recorded and what is next on top, then the participants by name, whoever talks. A
+//  search field only with more than six, with the keyboard at once. A press gets that person ready.
 //
 
 import SwiftUI

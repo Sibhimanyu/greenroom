@@ -105,8 +105,8 @@ import XCTest
         XCTAssertEqual(ticks, at, "stopped")
     }
 
-    /// The screen the audience looks at is never stopped: only these four, the people\u{2019}s own windows and the small
-    /// copy on its card, ask whether they are seen. (That the projector draws with no window of ours at all is
+    /// The screen the audience looks at is never stopped: only these, the people\u{2019}s own windows, the small
+    /// copy on its card and the small picture of Next, ask whether they are seen. (That the projector draws with no window of ours at all is
     /// `RoomAudienceRedrawTests`.)
     func testNothingThatDrawsTheAudienceScreenRests() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App")
@@ -118,12 +118,17 @@ import XCTest
             if count > 0 { asking[file.lastPathComponent] = count }
         }
         XCTAssertEqual(Set(asking.keys), ["LiveRoomPeopleScreen.swift", "RoomAudienceCopies.swift",
-                                          "LiveRoomFaces.swift", "LiveRoomGallery.swift"])
+                                          "LiveRoomFaces.swift", "LiveRoomGallery.swift", "LiveAudienceNext.swift"])
         // In the audience windows\u{2019} own file it is the card\u{2019}s small copy alone.
         XCTAssertEqual(asking["RoomAudienceCopies.swift"], 1)
         let audience = try String(contentsOf: app.appendingPathComponent("UI/Rooms/Live/RoomAudienceCopies.swift"), encoding: .utf8)
         let preview = try XCTUnwrap(audience.range(of: "final class AudiencePreviewView"))
         XCTAssertTrue(audience[preview.upperBound...].contains("RoomsSeenTicks.isSeen("))
+        // And Next\u{2019}s alone, never the screen\u{2019}s.
+        XCTAssertEqual(asking["LiveAudienceNext.swift"], 1)
+        let next = try String(contentsOf: app.appendingPathComponent("UI/Rooms/Live/LiveAudienceNext.swift"), encoding: .utf8)
+        let small = try XCTUnwrap(next.range(of: "struct LiveAudienceNextPicture"))
+        XCTAssertTrue(next[small.upperBound...].contains("RoomsSeenTicks.isSeen("))
     }
 
     /// Night 3, D2: unseen, the Faces window still works out who is talking, their order and who is asked for (a take

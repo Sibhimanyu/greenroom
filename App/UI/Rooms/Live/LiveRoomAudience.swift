@@ -28,6 +28,12 @@ import SwiftUI
         return made
     }()
     private let picture: LiveAudiencePicture
+    /// What is got ready for the screen, and its picture.
+    private lazy var next: LiveAudienceNext = {
+        let made = LiveAudienceNext(coordinator: coordinator, screen: picture)
+        made.changed = { [weak self] in self?.changed() }
+        return made
+    }()
     private let reactions: RoomReactionsOut
     /// The screens in use for the audience or people: the bar never goes on one.
     var usedScreens: [String] { screens.usedScreens }
@@ -68,6 +74,9 @@ import SwiftUI
         RoomScreen.planned = { [weak self] in self?.screens.applied.projector }
         people.talking = { [weak self] in self?.talking() ?? [] }; people.changed = { [weak self] in self?.changed() }
         AudiencePanel.livePreview = { AnyView(AudiencePreview()) }
+        AudiencePanel.nextPicture = { [weak self] in
+            AnyView(Group { if let next = self?.next { LiveAudienceNextPicture(owner: next) } })
+        }
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 MainActor.assumeIsolated {
@@ -293,6 +302,7 @@ import SwiftUI
         screens.close(); people.roomGone()
         RoomScreen.placedByRoom = false
         reactions.end()
+        next.close()
         picture.close()
         cards.clear()
         RoomOverlay.pictures.clear()
@@ -392,6 +402,8 @@ import SwiftUI
         picture.write(into: &audience, from: m, facts: facts, on: on != nil, talking: talking(),
                       laptopChat: laptopShowsChat, display: NSScreen.screens.first { Self.uuid($0) == on }?.frame.size,
                       laptop: laptopPicture)
+        next.write(into: &audience, from: m, facts: facts, live: on != nil || laptopPicture != nil, talking: talking(),
+                   shape: NSScreen.screens.first { Self.uuid($0) == on }?.frame.size ?? laptopPicture?.shape)
         screens.follow(layout: picture.show.layout.word)
         // The picture is up to date: a window made for this revision may be seen.
         RoomAudienceFeed.shared.stamp(screens.pictureRevision)
@@ -440,5 +452,14 @@ import SwiftUI
     }
 
     /// The second display draws the room as it is now, with the room's own presses.
-    func present(_ m: RoomModel, actions: RoomActions) { people.update(m, actions: actions) }
+    func present(_ m: RoomModel, actions: RoomActions) {
+        people.update(m, actions: actions)
+        next.present(shown: m.card == .audience || m.isOut(.audience))
+    }
+
+    /// Next\u{2019}s presses, over what `put` is wired to, and the pictures added in the panel.
+    func wireNext(_ actions: inout RoomActions, _ setup: RoomSetupPresses) {
+        next.wire(&actions)
+        setup.stagePicture = { [weak self] in self?.next.take(picture: $0) == true }
+    }
 }

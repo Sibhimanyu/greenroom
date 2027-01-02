@@ -86,10 +86,11 @@ final class RoomDirectTests: XCTestCase {
     /// The three places that draw a person's picture read the number one way.
     func testNoScreenReadsADirectGuestAsACallGuest() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        for file in ["LiveRoomPeopleScreen", "LiveAudiencePicture"] {
+        // The audience screen's page is put together in `+Put`; neither of its files may read the number itself.
+        for (file, draws) in [("LiveRoomPeopleScreen", true), ("LiveAudiencePicture", false), ("LiveAudiencePicture+Put", true)] {
             let text = try String(contentsOf: root.appendingPathComponent("App/UI/Rooms/PeopleScreen/\(file).swift"), encoding: .utf8)
             XCTAssertFalse(text.contains("dropFirst(\"zoom:\""), file)
-            XCTAssertTrue(text.contains("pictureID("), file)
+            if draws { XCTAssertTrue(text.contains("pictureID("), file) }
         }
     }
 

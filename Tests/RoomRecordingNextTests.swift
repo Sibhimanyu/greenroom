@@ -160,12 +160,12 @@ final class RoomRecordingNextTests: XCTestCase {
         XCTAssertEqual(RoomRecordingNext.moreLine(3), "3 more when someone else joins")
     }
 
-    func testPeopleTalkingFirstThenByNameAndSearchedOnlyWhenMany() {
+    func testPeopleByNameAndSearchedOnlyWhenMany() {
         func person(_ id: UInt32, _ name: String, talking: Bool = false) -> RoomRecordingNextShown.Person {
             .init(id: id, name: name, talking: talking)
         }
         let few = RoomRecordingNext.ordered([person(1, "Zed"), person(2, "Ana"), person(3, "Li", talking: true)])
-        XCTAssertEqual(few.map(\.name), ["Li", "Ana", "Zed"])
+        XCTAssertEqual(few.map(\.name), ["Ana", "Li", "Zed"])
         XCTAssertFalse(RoomRecordingNext.searches(few))
         XCTAssertEqual(RoomRecordingNext.matching(few, "zz").count, 3, "no field, no filter")
         let many = few + (4...7).map { person($0, "P\($0)") }

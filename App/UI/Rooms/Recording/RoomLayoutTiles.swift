@@ -2,7 +2,7 @@
 //  RoomLayoutTiles.swift
 //  Greenroom Rooms
 //
-//  The layouts as tiles, for the Recording panel and Room settings: ready-made ones, then the room's own, what a
+//  The layouts as choices (`RoomsLayoutButtons` draws them), for the Recording panel and Room settings: ready-made ones, then the room's own, what a
 //  right click offers on each, and the name field of Rename.
 //
 
@@ -67,9 +67,7 @@ enum RoomLayoutTiles {
     private static func tile(id: String, title: String, tiles: [RoomRecordingViewRules.Tile], own: Bool, follows: Bool,
                              chosen: Bool, press: @escaping () -> Void) -> RoomsTile {
         RoomsTile(id: id, title: title, chosen: chosen, spoken: own ? "\(title), your own layout" : nil,
-                  drawing: AnyView(RoomsLayoutDrawing(tiles: tiles).overlay(alignment: .bottomTrailing) {
-                      if own { RoomOwnMark() } else if follows { RoomOwnMark(icon: "link") }
-                  }), press: press)
+                  drawing: AnyView(RoomsLayoutDrawing(tiles: tiles)), press: press, own: own, follows: follows)
     }
 
     /// The drawing of what is recorded, for "Same as recording". Nil: your view, or nothing drawn for it.
@@ -80,28 +78,14 @@ enum RoomLayoutTiles {
     }
 }
 
-/// On a layout the user made: a small pencil at the drawing\u{2019}s corner.
-struct RoomOwnMark: View {
-    var icon = "pencil"
-
-    var body: some View {
-        Image(systemName: icon).font(.system(size: 10, weight: .bold)).foregroundStyle(Brand.onAct)
-            .frame(width: 20, height: 20)
-            .background(Brand.act, in: Circle())
-            .overlay { Circle().strokeBorder(Brand.surface, lineWidth: 1.5) }
-            .padding(RoomsSpace.x1)
-            .accessibilityHidden(true)
-    }
-}
-
-/// Under the tiles, and plainly a button: as bare words it read as the name of the tile above it.
+/// Under the layouts, and plainly a button: as bare words it read as the name of the tile above it.
 struct RoomMakeYourOwn: View {
     let press: () -> Void
 
     var body: some View { QuietButton(RoomOwnRules.make, icon: "plus", size: .small, action: press) }
 }
 
-/// Rename, in place under the tiles: Return or leaving keeps it, Escape leaves it as it was.
+/// Rename, in place under the layouts: Return or leaving keeps it, Escape leaves it as it was.
 struct RoomLayoutNameField: View {
     let layout: RoomOwnLayout
     let save: (String) -> Void

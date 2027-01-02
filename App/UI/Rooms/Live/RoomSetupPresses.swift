@@ -86,6 +86,8 @@ extension RoomSetupEngine {
     /// The open room's screens and recording layout take the new setup.
     var apply: (RoomSetup, _ swapped: Bool) -> Void = { _, _ in }
     var takeQuestions: (Bool) -> Void = { _ in }
+    /// A picture added in the audience panel goes to Next while that screen is up. True: it was taken there.
+    var stagePicture: (String) -> Bool = { _ in false }
     /// A short message with one button.
     var offer: (_ words: String, _ button: String, _ run: @escaping () -> Void) -> Void = { _, _, _ in }
     /// The open room\u{2019}s recording layout, only when what is kept of it was changed.
@@ -317,6 +319,12 @@ extension RoomSetupEngine {
         a.audience.choose = { [weak self] layout in
             guard let self, let id = self.visit.openID else { return }
             self.changer.make([.audienceLayout(layout)], in: id)
+        }
+        // What Next got ready, put up in one go (`RoomAudienceNext`).
+        a.audience.put = { [weak self] choice in
+            guard let self, let id = self.visit.openID else { return }
+            let picture = choice.picture.map { [RoomChange.audiencePicture($0)] } ?? []
+            self.changer.make(picture + [.audienceLayout(choice.layout)], in: id)
         }
         // The web\u{2019}s "Same as recording" goes the same way as the tile, so the two never follow each other.
         let press = a.audience.press

@@ -446,6 +446,9 @@ struct RoomActions {
     var takeNextLayout: () -> Void = {}
     var goBackLayout: () -> Void = {}
     var clearNextLayout: () -> Void = {}
+    /// The editor\u{2019}s Save while recording: ready in Next. `keep` before it: the layout on now stays as it was.
+    var stageRecordingLayout: (RoomRecordingMode) -> Void = { _ in }
+    var keepRecordingLayout: (RoomOwnLayout) -> Void = { _ in }
     var toggleAlwaysIncludeMe: () -> Void = {}
     var recordingPanelPopOut: () -> Void = {}
     var recordingPanelBringBack: () -> Void = {}

@@ -226,51 +226,10 @@ struct RoomAudience: Equatable {
     var note: String?
     /// Somebody presents from a laptop: which machine the screen is plugged into.
     var laptop: RoomLaptopPanel? = nil
+    /// What is got ready for this screen (`RoomAudienceNext`).
+    var next = RoomAudienceNextShown()
 
     var displayName: String { displays.first { $0.id == displayID }?.name ?? displays.first?.name ?? "" }
-}
-
-struct RoomAudienceActions {
-    /// System Settings, at Displays.
-    var openDisplaySettings: () -> Void = {}
-    /// A tile: on, or off again.
-    var press: (RoomAudiencePart) -> Void = { _ in }
-    /// A layout tile, "Use the room", or "Use on the audience screen too".
-    var choose: (RoomAudienceLayout) -> Void = { _ in }
-    /// The editor saved one, or one was made: "Saved: …" with the button for the other side.
-    var savedLayout: (RoomOwnLayout, _ fromAudience: Bool) -> Void = { _, _ in }
-    var blank: () -> Void = {}
-    /// The join card over whatever the audience screen shows, and off it again.
-    var setJoinCard: (Bool) -> Void = { _ in }
-    var takeOffChat: (String) -> Void = { _ in }
-    var showChat: (String) -> Void = { _ in }
-    var turnOn: (String) -> Void = { _ in }
-    var turnOff: () -> Void = {}
-    var pieces: ([SecondPiece], String?) -> Void = { _, _ in }
-    var openCard: () -> Void = {}
-    var closeCard: () -> Void = {}
-    /// The question closed by hand without an answer: it waits behind the pill.
-    var dismissQuestion: () -> Void = {}
-    /// A display shows this, and the room remembers it. For one that is not here it changes what is remembered.
-    var showOn: (String, DisplayShow) -> Void = { _, _ in }
-    /// Not this visit; what is remembered stays.
-    var displayNotNow: (String) -> Void = { _ in }
-    /// Ask me later: the pill stays.
-    var displayLater: () -> Void = {}
-    var pickDisplay: (String?) -> Void = { _ in }
-    var forgetDisplay: (String) -> Void = { _ in }
-    var mineWindow: (String, RoomMineWindowPress) -> Void = { _, _ in }
-    /// A display is this screen, and the room remembers it. A screen of yours is on one display at a time.
-    var give: (String, RoomScreenRole) -> Void = { _, _ in }
-    /// One of your screens is named, laid out, added or removed.
-    var editScreen: (RoomScreenEdit) -> Void = { _ in }
-    /// Day 13. A presenter\u{2019}s laptop for the audience screen; nil is My Mac, and Cancel.
-    var useLaptop: (Int?) -> Void = { _ in }
-    var remindLaptop: () -> Void = {}
-    /// "Turn it off" while a laptop is showing it.
-    var turnOffLaptop: () -> Void = {}
-    var cableYes: () -> Void = {}
-    var cableNotNow: () -> Void = {}
 }
 
 enum RoomAudienceRules {

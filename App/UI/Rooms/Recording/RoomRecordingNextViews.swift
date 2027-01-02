@@ -2,14 +2,31 @@
 //  RoomRecordingNextViews.swift
 //  Greenroom Rooms
 //
-//  The Recording panel\u{2019}s heading over the picture, the picture and Next, a section\u{2019}s heading and the
-//  "One person" row (day 28). Red is what is recorded, yellow what is next, deep green what is on; each is also said.
+//  The Recording panel\u{2019}s heading over the picture, the picture and Next, a section\u{2019}s heading
+//  (day 28). Red is what is recorded, yellow what is next, deep green what is on; each is also said.
+//  The audience screen has the same heading, picture and Next (`RoomAudienceTop`), in its own words.
 //
 
 import SwiftUI
 
+/// What the heading and the picture say.
+struct RoomNextWords {
+    let idle: String
+    let live: String
+    let paused: String
+    let idlePicture: String
+    let livePicture: String
+
+    static let recording = RoomNextWords(idle: RoomRecordingNext.startsOn, live: "Being recorded now", paused: "Recording paused",
+                                         idlePicture: "The recorded picture", livePicture: "Being recorded")
+    static let audience = RoomNextWords(idle: RoomAudienceNextWords.live, live: RoomAudienceNextWords.live,
+                                        paused: RoomAudienceNextWords.live, idlePicture: RoomAudienceNextWords.picture,
+                                        livePicture: RoomAudienceNextWords.picture)
+}
+
 /// "Recording starts on", or "Being recorded now" with how long.
 struct RoomNowHeading: View {
+    var words = RoomNextWords.recording
     let recording: Bool
     let paused: Bool
     var time: String? = nil
@@ -22,7 +39,7 @@ struct RoomNowHeading: View {
                 Circle().fill(paused ? Brand.muted : Brand.red).frame(width: 9, height: 9).accessibilityHidden(true)
             }
             Text(short ? (paused ? "Paused" : "Now")
-                 : !recording ? RoomRecordingNext.startsOn : paused ? "Recording paused" : "Being recorded now")
+                 : !recording ? words.idle : paused ? words.paused : words.live)
                 .font(.rooms(.body, .semibold))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -32,15 +49,44 @@ struct RoomNowHeading: View {
     }
 }
 
-/// The top of the page, always one height, so nothing under the pointer moves (day 28): the recorded picture, and
-/// with something ready that picture and Next side by side with "Switch to this" under them. In a wide window, with
-/// the choices beside the picture, Next stands under it instead.
+/// The recording\u{2019}s `RoomNextTop`.
 struct RoomRecordingTop<Live: View>: View {
     let next: RoomRecordingNextShown
     let paused: Bool
     var time: String? = nil
-    /// Drawn where there is no live picture of what is next.
     let drawing: [RoomRecordingViewRules.Tile]
+    var returnTakes = true
+    let take: () -> Void
+    @ViewBuilder let live: () -> Live
+
+    @Environment(\.roomsNextPicture) private var picture
+
+    var body: some View {
+        RoomNextTop(next: .init(live: next.recording, ready: next.ready != nil, title: next.readyTitle, blocked: next.blocked),
+                    paused: paused, time: time, drawing: drawing, picture: picture, returnTakes: returnTakes, take: take,
+                    live: live)
+    }
+}
+
+/// The top of the page, always one height, so nothing under the pointer moves (day 28): the picture that is on, and
+/// with something ready that picture and Next side by side with "Switch to this" under them. In a wide window, with
+/// the choices beside the picture, Next stands under it instead.
+struct RoomNextTop<Live: View>: View {
+    struct Shown: Equatable {
+        /// It is on air: red, and a press gets a thing ready.
+        var live = false
+        var ready = false
+        var title = ""
+        var blocked: String?
+    }
+
+    var words = RoomNextWords.recording
+    let next: Shown
+    let paused: Bool
+    var time: String? = nil
+    /// Drawn where there is no live picture of what is next.
+    var drawing: [RoomRecordingViewRules.Tile] = []
+    var picture: RoomsNextPicture?
     /// Return switches; not while a name is being typed.
     var returnTakes = true
     let take: () -> Void
@@ -48,9 +94,8 @@ struct RoomRecordingTop<Live: View>: View {
 
     @Environment(\.roomsNextBelow) private var below
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.roomsNextPicture) private var picture
 
-    private var isReady: Bool { next.recording && next.ready != nil }
+    private var isReady: Bool { next.live && next.ready }
     private var split: Bool { isReady && !below }
 
     var body: some View {
@@ -67,11 +112,11 @@ struct RoomRecordingTop<Live: View>: View {
     @ViewBuilder private var heading: some View {
         if split {
             HStack(spacing: RoomsSpace.x3) {
-                RoomNowHeading(recording: true, paused: paused, time: time, short: true).frame(maxWidth: .infinity)
+                RoomNowHeading(words: words, recording: true, paused: paused, time: time, short: true).frame(maxWidth: .infinity)
                 nextTitle.frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            RoomNowHeading(recording: next.recording, paused: paused, time: time)
+            RoomNowHeading(words: words, recording: next.live, paused: paused, time: time)
         }
     }
 
@@ -85,9 +130,9 @@ struct RoomRecordingTop<Live: View>: View {
         return ZStack(alignment: .topLeading) {
             live()
                 .frame(width: width, height: width * 9 / 16)
-                .roomsLayoutPicture(red: next.recording)
+                .roomsLayoutPicture(red: next.live)
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel(next.recording ? "Being recorded" : "The recorded picture")
+                .accessibilityLabel(next.live ? words.livePicture : words.idlePicture)
                 // With Reduce Motion the one fades into the other and nothing travels.
                 .id(reduceMotion && split)
                 .transition(.opacity)
@@ -119,7 +164,7 @@ struct RoomRecordingTop<Live: View>: View {
             .clipShape(shape)
             .overlay { shape.strokeBorder(Brand.honey, lineWidth: 3) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Next: \(next.readyTitle)")
+            .accessibilityLabel("Next: \(next.title)")
     }
 
     /// Who or what on one line, shortened in the middle if it must be, and that it waits on the next: a long name
@@ -158,7 +203,7 @@ struct RoomRecordingTop<Live: View>: View {
             .buttonStyle(RoomsPillStyle(filled: true, fillsWidth: true))
             .keyboardShortcut(returnTakes ? .defaultAction : nil)
             .roomsFrameProbe("switch")
-            .accessibilityLabel("\(RoomRecordingNext.switchTo): \(next.readyTitle)")
+            .accessibilityLabel("\(RoomRecordingNext.switchTo): \(next.title)")
         }
     }
 }
@@ -199,37 +244,5 @@ struct RoomPanelSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Under the tiles, a row to its own page. Deep green while one person is what is recorded, the yellow edge while
-/// one is got ready; their name says which.
-struct RoomOnePersonRow: View {
-    var on: String? = nil
-    var ready: String? = nil
-    let open: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: RoomsCorner.control, style: .continuous)
-        Button(action: open) {
-            HStack(spacing: RoomsSpace.x2) {
-                Text(RoomRecordingNext.onePerson).font(.rooms(.body, .semibold)).fixedSize()
-                Spacer(minLength: RoomsSpace.x2)
-                if let name = ready ?? on {
-                    Text(name).font(.rooms(.small)).lineLimit(1).truncationMode(.middle).opacity(0.8)
-                }
-                Image(systemName: RoomsSymbol.chevronRight).imageScale(.small).accessibilityHidden(true)
-            }
-            .foregroundStyle(on != nil && ready == nil ? Brand.onAct : Brand.ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 46)
-            .background(on != nil && ready == nil ? Brand.act : Brand.surface, in: shape)
-            .overlay { if ready != nil { shape.strokeBorder(Brand.honey, lineWidth: 3) } }
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .roomsFrameProbe(RoomRecordingNext.onePerson)
-        .accessibilityLabel(RoomRecordingNext.onePerson)
-        .accessibilityValue(ready.map { "\(RoomRecordingNext.nextTitle): \($0)" } ?? on.map { "On now: \($0)" } ?? "")
     }
 }

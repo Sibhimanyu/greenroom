@@ -41,8 +41,6 @@ struct RoomLayoutEditRequest: Equatable {
     var shape: CGFloat = 16.0 / 9
     var secondCamera = false
     var pictures: [RoomPictureItem] = []
-    /// A layout that was not on, changed while the recording runs: Save keeps it and leaves the recording as it is.
-    var staysOff = false
     /// Set by `forBuilder`: Save hands the layout here, and no room is written.
     var keep: RoomLayoutKeep? = nil
 

@@ -94,10 +94,16 @@ enum RoomLayoutFootPress: CaseIterable {
 }
 
 extension RoomLayoutEditRequest {
+    /// Before Save keeps the changes: a live screen that shows the layout now keeps it as it was until it is taken.
+    func holdScreens(_ actions: RoomActions, settings: Bool) {
+        guard !isNew, !settings else { return }
+        actions.audience.keepLayout(layout)
+        actions.keepRecordingLayout(layout)
+    }
+
     /// Save: the layout goes on the screen the editor was opened for, new or changed. `settings`: Room settings of a
     /// room that is not the open one.
     func put(_ made: RoomOwnLayout, _ actions: RoomActions, settings: Bool) {
-        if staysOff { return }
         switch place {
         case .participants:
             (settings ? actions.setup.pictureLayout : actions.choosePictureLayout)(RoomPictureLayout.word(own: made.id))
@@ -106,9 +112,10 @@ extension RoomLayoutEditRequest {
             if let screen { actions.audience.editScreen(.layout(screen, pieces, own: made.id)) }
             else { (fromSettings ? actions.setup.pieces : actions.audience.pieces)(pieces, made.id) }
         case .audience:
-            if settings { actions.setup.audienceLayout(.own(made.id)) } else { actions.audience.choose(.own(made.id)) }
+            // A screen that is live gets it in Next; any other takes it at once.
+            if settings { actions.setup.audienceLayout(.own(made.id)) } else { actions.audience.stage(.own(made.id)) }
         case .recording:
-            if settings { actions.setup.layout(made.mode) } else { actions.chooseRecordingMode(made.mode) }
+            if settings { actions.setup.layout(made.mode) } else { actions.stageRecordingLayout(made.mode) }
         }
         // "Saved: \u{2026}" with its one button for the other side, over the room it is about.
         if isNew && !settings && (place == .recording || place == .audience) {

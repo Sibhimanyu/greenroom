@@ -46,7 +46,7 @@ final class RoomPressTests: XCTestCase {
 
     func testEveryButtonThatShowsIsConnected() throws {
         let declared = try matches(#"^    var (\w+): [^=\n]*-> Void"#, in: text("App/UI/Rooms/Store/RoomActions.swift")
-            + text("App/UI/Rooms/Store/RoomAudienceRules.swift"))
+            + text("App/UI/Rooms/Store/RoomAudienceNext.swift"))
         XCTAssertGreaterThan(declared.count, 60)
         let views = try swift(under: "App/UI/Rooms", without: ["/Store/", "/Live/"])
         let live = try swift(under: "App/UI/Rooms/Live") + text("App/UI/Rooms/RoomsScreen.swift")
@@ -76,7 +76,7 @@ final class RoomPressTests: XCTestCase {
         let main = try XCTUnwrap(store.range(of: "struct RoomActions {"))
         let faces = try XCTUnwrap(store.range(of: "struct RoomFacesActions"))
         let gallery = try XCTUnwrap(store.range(of: "struct RoomGalleryActions"))
-        let audience = try text("App/UI/Rooms/Store/RoomAudienceRules.swift")
+        let audience = try text("App/UI/Rooms/Store/RoomAudienceNext.swift")
         let other = try XCTUnwrap(audience.range(of: "struct RoomAudienceActions"))
         let after = try text("App/UI/Rooms/Store/RoomAfterValues.swift")
         let afterPresses = try XCTUnwrap(after.range(of: "struct RoomAfterActions"))

@@ -333,6 +333,7 @@ targets:
       - path: App/UI/Rooms/Store/RoomAfterValues.swift
       - path: App/UI/Rooms/Store/RoomRecordingViewRules.swift
       - path: App/UI/Rooms/Store/RoomRecordingNext.swift
+      - path: App/UI/Rooms/Store/RoomAudienceNext.swift
       - path: App/UI/Rooms/Store/RoomLayoutEditRules.swift
       - path: App/UI/Rooms/Store/RoomLayoutShape.swift
       - path: App/UI/Rooms/Store/RoomPartShape.swift
@@ -751,6 +752,7 @@ targets:
       - path: App/Stage/RoomPanelFeed.swift
       - path: App/Stage/RoomExamples.swift
       - path: App/Stage/RoomAudienceView.swift
+      - path: App/Stage/RoomAudienceNextDraw.swift
       - path: App/Stage/RoomAudienceStill.swift
       - path: App/Stage/RoomPlaceholderRules.swift
       - path: App/Stage/RoomPlaceholderArt.swift

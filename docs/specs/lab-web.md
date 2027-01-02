@@ -125,3 +125,17 @@ Nothing is prepared and nothing is switched on: a host adds a section while reco
   - People without access see the lab's laptops: names, and free or in use. Never who is using them.
   - Two laptops in one session share one window, switched at the top.
   - Joining or leaving a lab from the laptop's own set-up window asks for an administrator's password.
+
+## LW12. The player and the way of a recording after the session (drawings approved by the owner, 2027-01-02)
+Drawings: `.context/player-look/1-notes.png` to `6-recordings.png`. It changes LW8 where they differ. The Mac app gets the same after the website (CR41, LA14).
+
+- **The picture.** No dark frame: the video has its own shape and lies on the page, with a thin line around it. Nothing of the page looks like part of the video.
+- **The camera** is over the video's corner, can be dragged, and "Hide camera" / "Show camera" works at all times, with a heatmap too. Without a camera video there is no button.
+- **Heatmap.** The tab lists Clicks, Pointer and Gaze (Experimental), always all three. One with nothing in it cannot be chosen and says why: "No clicks were recorded", "The pointer was not recorded", "Eyes were not calibrated", or "Gaze is not worked out for recordings made on the web yet" when there is a calibration and no gaze file.
+  The map lies over the video while it plays, never over a still. Two choices: **Live** (builds up to the playhead) and **Whole recording**. "Turn off" takes the map away; opening a recording never turns one on by itself. Save picture saves the frame on screen. The pages of a website test stay as in LW8.
+- **Notes** is always the first tab. Empty: "No notes yet. Notes written during the session show here, and you can add more now." (view-only: "No notes yet.").
+  The owner and people with Can edit add a note at the current time; each may delete their own, the owner any, after a question. View-only people read. Notes are on the timeline.
+  Notes written later are kept in the recording's `notes.jsonl` in WorkDrive, in the same format, written by the server, one writer at a time, and never lose the ones already there.
+- **After End session** every recording is a row with its state, and the page renews itself: "Getting ready on Lab-01. The upload starts by itself.", "Uploading 64%" with a bar (time left only when it can be said honestly), "Lab-03 is offline. Last heard at 15:58. Wake it and it carries on from 31%.", what the host must do (connect WorkDrive, allow uploads), "In WorkDrive" with Watch. "You can leave this page. The laptops keep uploading, and Recordings shows how far they are."
+- **Recordings** shows the same rows with the same words from the moment a recording stops, before its first byte is sent, and renews itself while one is on its way and the page is looked at. A row turns into a playable one by itself.
+- Offline is the laptop's own last check-in (CR42, 30 s in a session; outside one it checks in every minute, so offline is said after 3 minutes, or at once when it said it was going to sleep, LA12). Who has no right to see the laptop's state sees only "Waiting to upload".

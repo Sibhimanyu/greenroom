@@ -91,10 +91,6 @@ struct LabLabsClient: Sendable {
 
     func labs() async throws -> LabOrgs { try await get(Self.route) }
 
-    func create(name: String) async throws -> LabOrgName {
-        try await send(Self.route, method: "POST", body: ["name": name])
-    }
-
     func rename(_ place: String, to name: String) async throws -> LabOrgName {
         try await send(path(place), method: "PATCH", body: ["name": name])
     }
@@ -147,7 +143,7 @@ struct LabLabsClient: Sendable {
         return try await get(path(place, "requests"), as: List.self).requests.count
     }
 
-    // MARK: Setting a new lab up (admins; Admin uses these too)
+    // MARK: Adding a laptop or an admin
 
     func claim(_ place: String, code: String) async throws -> LabJoin {
         try await send(path(place, "laptops", "claim"), method: "POST", body: ["code": code])

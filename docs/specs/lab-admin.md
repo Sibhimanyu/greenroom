@@ -169,3 +169,28 @@ The owner: creating a lab "should be hard to find. i dont want too many people c
 - It ends with the session, and also if the agent stops or crashes. Nothing in the laptop's own energy settings is changed.
 - A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 went to sleep" and not only that it is silent.
 - Mac and Windows alike.
+
+## LA13. Hosts book, admins use directly (owner, 2027-01-02)
+
+The owner: "Admins should not be able to book their own devices. They should just be able to use it directly. That would fix most of our confusions." Takes the place of an earlier LA13 of the same day ("No booking, no session", with an admin's Use now as a booking), and of what LA3 and LA9 say about admins booking for themselves. Drawings 2 and 3 in `.context/one-rule-look/` hold for hosts; 4 holds with Start session in the place of Use now; 5 is dropped.
+
+- **The owner and admins have no bookings.** Nothing offers them one: no Book a laptop, no My bookings. The server refuses a booking for an owner or admin, asked for, scheduled or given: "Ada is an admin and can use any free laptop." One they still hold from before, or from before they became an admin, stays until it is over.
+- **They start directly, in one place: Admin, Laptops, "Start session"** on a laptop that is free and ready. It opens the start step with that laptop chosen. No time to choose, and nothing that looks like a booking: while it runs the laptop is "In use by Ada", to others "In use", and it is free again when the session ends. A session left alone ends as it does now.
+- If somebody has booked the laptop for later today, the admin reads so before starting ("Lin has it from 16:00"), and in the session before that time. Then CR14 holds.
+- **Today, for an owner or admin**: sessions running now that are theirs (Open), then "Booked today" in the lab (who, which laptop, when; "Nobody has booked a laptop today."), then their recordings. No Start there and no laptop that looks as if it waits for them; one quiet button, "Open laptops", goes to Admin, Laptops.
+- **Today, for everybody else**: their own bookings. None today: "Nothing booked today", "Ask for a laptop", and when the next one is. Later today: the laptop, the hours, "You can start at 15:00", Cancel booking, no Start. Running: "Yours until 16:00" and Start session. Not ready: what it needs in place of Ready.
+- Admins still schedule for other people, and answer requests.
+- Laptops paired with a Mac by code, and This Mac, are as before.
+- Web and Mac alike (CR41, LA14).
+
+## LA14. The Mac app and the website are the same pages (owner, 2027-01-02)
+
+"What I see in the Mac app and what I see in the web app right now has too much of a difference. Make sure it's the same at least."
+
+- The same three tabs, **Today, Recordings, Admin**, with the same content in the same order, the same words, states and buttons. What is on a page: the website is right. **How it looks: the Mac app is right** (owner, same day: "I like how the Mac app is visually"), and the website takes its look. The app's Laptops tab becomes Today.
+- **Today** holds one's own bookings and recordings and nothing else: no list of the lab's laptops, no This Mac, no paired laptops, no network state of a laptop one has not booked. The laptops to choose from are in the booking dialog. One's bookings are listed on the page as on the web, not behind a link.
+- A booking later the same day is "today": the card shows the laptop and its hours, never "Nothing booked today".
+- **Admin** has the same five pages in both, in the Mac app's sidebar; the website gets that sidebar too on a wide window, and keeps tabs on a narrow one. Rename and Delete are in "Lab settings" at the sidebar's foot (narrow: after the tabs).
+- What only the app can do is kept out of these pages: **This Mac** and laptops paired with this Mac by code are in the account menu, as "Test on this Mac" and, only if there are any, "Paired laptops".
+- That a laptop is not on this Mac's network is said only on one's own running booking, in the place of Ready: "Not on this network", with "Join the same Wi-Fi as Lab-01 to start."
+- A difference that has to stay is written here, with why: the app's window controls, the session's extra controls (CR44), and recordings kept on this Mac.

@@ -53,7 +53,6 @@ struct LabLaptopsActions {
     var book: (String?) -> Void = { _ in }
     var myBookings: () -> Void = {}
     var cancelRequest: (String) -> Void = { _ in }
-    var createLab: () -> Void = {}
     var openAdmin: () -> Void = {}
     /// The laptop to have chosen, or none.
     var start: (String?) -> Void = { _ in }
@@ -132,9 +131,7 @@ struct LabLaptopsPage: View {
             heading(compact: compact, book: false)
             waitingCard(height: height) {
                 circle("laptopcomputer")
-                Text("No lab yet").labHeading(.sheet)
-                Text("Labs appear here once somebody makes one for your company.").foregroundStyle(LabColor.muted)
-                createLink
+                Text("There is no lab yet.").labHeading(.sheet)
             }
             also(compact: compact)
         case .noAccess:
@@ -143,8 +140,7 @@ struct LabLaptopsPage: View {
             list(book: false)
             HStack(spacing: 12) {
                 minis
-                Spacer(minLength: 8)
-                createLink
+                Spacer(minLength: 0)
             }
             .padding(.top, 24)
         case .waiting(let span):
@@ -197,14 +193,6 @@ struct LabLaptopsPage: View {
     /// The owner and admins book at once; everybody else asks (LA9).
     private var bookTitle: String { values.isAdmin ? "Book a laptop" : "Ask for a laptop" }
     private var bookWord: String { values.isAdmin ? "Book" : "Ask" }
-
-    private var createLink: some View {
-        HStack(spacing: 4) {
-            Text("Have your own test laptops?").foregroundStyle(LabColor.muted)
-            Button("Create a lab", action: actions.createLab).buttonStyle(.plain).labLink()
-        }
-        .font(.lab(.small))
-    }
 
     private func circle(_ symbol: String, size: CGFloat = 120) -> some View {
         Image(systemName: symbol).labIcon(size * 0.4, .light)

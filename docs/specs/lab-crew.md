@@ -79,7 +79,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   Still to try on two real machines before release: Safari, Wi-Fi, the firewall, Windows, an Intel Mac, a guest network, several viewers, more than ten minutes.
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
-- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac it comes later (see Later, below); until then that records on the host's Mac. It uploads to the WorkDrive of whoever is
+- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac too (CR46); until that is built it records on the host's Mac. It uploads to the WorkDrive of whoever is
   the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
 - **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
@@ -118,7 +118,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Missing on the web: the other laptop switches, live eye tracking.
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
-- **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
+- **CR46. From the Mac app too (owner, 2027-01-02: "It should always record on the tester's laptop").** This ends the delay agreed earlier the same day. It is built next, together with CR39 step 2, because both need the Mac's session to be a session on the server.
+  - A lab laptop's session started in the Mac app records on the tester's laptop exactly as one started on the website: same files, same limits (CR33), same upload by itself to the WorkDrive of the host at the start, same deletion on the laptop once the server confirms it. Nothing of it is written to the host's Mac, and the Mac's free space plays no part.
+  - The Mac app shows the laptop's recording state, its free space by name ("Lab-01 has 8 GB left") and the upload's progress, and plays the recording from Recordings like the website.
+  - If the laptop cannot record, Record says why. It never quietly records on the Mac instead.
+  - Exceptions, said before Record is pressed ("This one is saved on your Mac"): a laptop paired by code that is in no lab, This Mac, an agent too old for it, and Windows until it can record itself.
+  - Recordings already on the host's Mac stay there and keep working.
+  - The website shows the laptop's low disk warning at 10 GB, by name.
 - **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
   - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
   - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).
@@ -143,3 +149,45 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 3. At the same time, apart from each other: (a) the WebRTC trial; (b) recording to the laptop's disk; (c) sessions, crew, chat and notes on the server.
 4. The laptop's upload, the live pages, watching, talking and control from the web, on top of 3.
 5. A new agent release and Production, each with the owner's own yes.
+
+## CR44. One layout for a session (owner, 2027-01-02; drawn and approved)
+
+The owner did not like having to press a card to get to the big picture. Drawings: `.context/one-rule-look/6` to `8`.
+
+- A session opens in the big picture of its first laptop. There is no page of checks before it and no way back to one.
+- Checks are not listed. Only what is wrong is said, beside the laptop's name on the picture ("Camera is not ready"), with Ask where there is one. "Test website is not open" is said only when the session has a website.
+- One laptop: no column on the left. Several: a narrow one (132 px on the web; the same feel in the Mac app), each with a small picture, its name, a dot (lime ready, red recording, grey lost) and the recording's time or "Lost". The whole name on hover and to a screen reader.
+- The controls are one row: Take control, draw, volume and brightness; Hold to talk in the middle; the tester's name, Record and "…" at the right. While recording: Add section and Stop. Next tester and Calibrate eyes (Experimental) are in "…". Buttons with only a picture have a name on hover and for a screen reader.
+- A phone keeps every control; the row may become two there, and the laptops a strip above the picture.
+- Nothing that could be done before is lost.
+
+## CR45. The same controls on the website and in the Mac app (owner, 2027-01-02)
+The owner: the controls under the picture "should be the same in both the web and the Mac". This replaces the row of controls in CR44; the rest of CR44 stands. The Mac app's row is the model.
+
+- **One row, same order, words, pictures and states:** Hold to talk, Listen, Draw, Point, "…"; at the right the tester's name and Record (while recording: Add section and Stop recording). Volume, brightness, Next tester, Calibrate eyes (Experimental) and the rest are in "…", in the same order in both.
+- **View | Control** is a switch at the top right in both. There is no Take control button in the row. Who has control is said on the picture.
+- **Listen** is a real button and starts off. Pressed: "Listening". Off means no sound from the laptop is played; the recording has it all the same. It is off again for the next session, and stays as it was when another laptop is opened.
+- **Point** shows the laptop's person where you point, as the Mac app does, while viewing. For host and operator. It is not recorded as the tester's pointer and not in a heatmap.
+- **Control opens full screen**, in both, at the press itself. In full screen: the picture alone on black, a small bar at the top with Point, Draw, Listen, Exit full screen and End control. Ending control goes back to View and leaves full screen. Leaving full screen by hand keeps control, in the window.
+  Ways out are the Mac's: holding Esc (1.5 s), Ctrl+Option, or the bar. In browsers that let a page hold the keys (Chrome, Edge) Esc and the system shortcuts go to the laptop; in Safari and Firefox a short Esc leaves full screen, and the bar says so. If control is refused, full screen closes again with the reason. A phone has no Control.
+- **The same keys:** M Listen, L Point, Space held to talk while viewing, the Draw keys, Ctrl+Cmd+F or F for full screen.
+- **Dragging works:** press, move and let go on the laptop does what it does by hand: move a window, select text, drag a file, move a slider. So do double click and triple click, and a drag that leaves the picture's edge ends where it was let go.
+- Roles are as before: a moderator has Hold to talk, Listen and the picture.
+
+
+## CR47. The session's side panel: Crew, Test, Heatmap, Laptop (owner, 2027-01-02; drawn and shown)
+
+Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at once (lab-same.md). It replaces the "…" menu and the tester's name in the row of CR45; the rest of CR45 stands.
+
+- **Under the picture:** Hold to talk, Listen, Draw, Point; at the right Record, with an arrow for camera and microphone in the recording (while recording: Add section and Stop recording). **On the picture:** the laptop's name and Full screen. **At the top:** View | Control, End session.
+- **The side panel has four segments**, always in this order, one open at a time; Crew is open at the start, and the choice stays while the session lasts.
+  - **Crew:** people and roles, Invite, Notes | Chat. Unread chat is counted on the segment.
+  - **Test:** the tester's name, Rename, Next tester; before: Prepare the laptop, Calibrate gaze (Experimental); after: Put the laptop back.
+  - **Heatmap:** switches for Clicks, Pointer and Gaze (Experimental), in any mix, each with its own colour and a key on the picture; Last 30 seconds | Since the start. Only the crew sees it. What the crew does while controlling is left out. Gaze says why it cannot be turned on: not calibrated, or, on the website, not available yet.
+  - **Laptop:** Sound (volume, microphone, play through), Screen (brightness, dark mode, Night Shift), Connections (Bluetooth, which asks before off; Do Not Disturb; Wi-Fi name), Battery with power mode, Open a website or app, Details and permissions (also: show which laptop this is, picture quality), Lock, Sleep, Restart (Sleep and Restart ask first).
+- Only what that laptop can do is shown. Power mode is Low, Automatic, High; High only on Macs that have it. The laptop's own setting comes back after the session.
+- Roles: a moderator has Crew and Heatmap; Test and Laptop are for the host and operators.
+- With several laptops the panel is about the one in the big picture, and says its name.
+- In full screen control, Laptop in the bar opens the same segment over the picture.
+- Shortcuts are listed in the Help menu (Mac) and under "?" (website).
+- **Newbie** (owner, 2027-01-02: "Don't do any major changes because of Newbie. We can build Newbie later"): Beta, Mac only. It keeps working as it is and is one row at the end of Test in the Mac app. Nothing else is designed, changed or held up for it.

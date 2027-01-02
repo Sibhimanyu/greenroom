@@ -354,3 +354,6 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
   .lv-bar.lv-row { flex-wrap: wrap; }
   .lv-row .lv-ends { flex-wrap: wrap; }
 }
+/* The four tags on one line. */
+.lv-tags { flex-wrap: nowrap; gap: 4px; }
+.lb-page .lv-tags .btn { flex: 1 1 auto; min-width: 0; padding: 0 4px; justify-content: center; }

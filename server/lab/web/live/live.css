@@ -330,6 +330,7 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-layer { display: flex; align-items: center; gap: 10px; }
 .lv-layer > div { margin-right: auto; min-width: 0; }
 .lv-layer .lv-switchname { display: none; }
+.lv-layer.off > :not(div) { opacity: .4; }   /* the switch and its dot: it cannot be used */
 .lv-layer .lb-tag { margin-left: 6px; font-size: 12px; }
 .lv-swatch { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
 .lb-page .btn.lv-line { display: flex; width: 100%; justify-content: flex-start; gap: 8px; padding: 0; border: 0; background: none; font-weight: 400; text-align: left; white-space: normal; }

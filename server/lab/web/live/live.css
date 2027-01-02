@@ -357,3 +357,7 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 /* The four tags on one line. */
 .lv-tags { flex-wrap: nowrap; gap: 4px; }
 .lb-page .lv-tags .btn { flex: 1 1 auto; min-width: 0; padding: 0 4px; justify-content: center; }
+/* Record and its arrow are one split button (controls-look 5). */
+.lv-row .lv-rec:has(.lv-recmenu) { gap: 0; }
+.lv-rec:has(.lv-recmenu) .btn.lv-ctl { border-radius: 99px 0 0 99px; }
+.lv-rec:has(.lv-recmenu) .lv-recmenu .choicebtn { border-radius: 0 99px 99px 0; box-shadow: inset 1px 0 0 var(--control); }

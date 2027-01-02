@@ -610,7 +610,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
   async function askReach({ v, place, who, now }, laptop, verb) {
     const health = C.readHealth(laptop.health), there = !L.asleep(laptop) && L.online(laptop, now);
     if (verb === 'screen_on') {
-      if (!there) return err(409, 'The laptop is not connected.', 'offline');
+      if (!there) return err(409, 'The laptop has not been heard. Check that it is awake and has internet.', 'offline');
       if (!health || health.screen !== 'off') return err(409, 'Its screen is on already.', 'screen_on');
       return careAnswer(...await reached({ place: place.place, runner: laptop, verb, who, now }, v));
     }

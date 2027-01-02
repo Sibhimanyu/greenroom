@@ -86,7 +86,7 @@
       }
       // Already in my own session: that is opened from "Live now".
       const busy = live.some((s) => s.role === "host" && s.lab === lab.name && (s.laptops || []).includes(p.name));
-      const wrong = needs || (p.state === "not_ready" ? "Not connected" : "");
+      const wrong = needs || (p.state === "not_ready" ? "Not heard" : "");
       const tag = busy ? U.tag("In a session", "r") : wrong ? U.tag(p.asleep ? "Asleep" : wrong, "off", "amber") : U.tag("Ready", "g");
       const start = !busy && !wrong && p.allowed ? [U.link("Start session", "/live/?place=" + U.enc(lab.place) + "&laptop=" + U.enc(p.laptop), "primary")] : [];
       const mineNow = (mine[lab.place] || []).find((x) => x.request === r.request);

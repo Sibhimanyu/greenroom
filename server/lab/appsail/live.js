@@ -410,7 +410,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const denied = wanted.value.filter((id) => !may(id).may);
     if (denied.length) return err(409, 'You may not use every one of those laptops now.', 'no_access', { laptops: denied });
     await v.freshen(chosen.filter((l) => !L.online(l, now)));          // never refused as offline from what was held
-    const NOT_READY = { asleep: 'A laptop is asleep. Open its lid or press a key.', offline: 'A laptop is not connected.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
+    const NOT_READY = { asleep: 'A laptop is asleep. Open its lid or press a key.', offline: 'A laptop has not been heard. Check that it is awake and has internet.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
     for (const why of Object.keys(NOT_READY)) {
       const list = chosen.filter((l) => unready(l, now) === why).map((l) => l.laptop);
       if (list.length) return err(409, NOT_READY[why], why, { laptops: list });
@@ -599,9 +599,10 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     },
     record: (ctx, id) => {
       const wanted = L.parseLaptops(ctx.body.laptops, F.MAX_LAPTOPS);
-      const on = ctx.body.on, camera = ctx.body.camera;
+      const on = ctx.body.on, camera = ctx.body.camera, microphone = ctx.body.microphone;
       if (wanted.error || !wanted.value.length || typeof on !== 'boolean') return bad('Which laptops, and on or off?');
       if (camera !== undefined && typeof camera !== 'boolean') return bad('With the camera or without?');
+      if (microphone !== undefined && typeof microphone !== 'boolean') return bad('With the microphone or without?');
       if (on && !permits.ready) return notReady();
       // The bookings are looked at again first, so that one that has just run out starts nothing.
       return answerOf(act(ctx, id, async (s, role, now) => {
@@ -615,7 +616,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (l.finishing) return { answer: finishing() };
           if (l.rec.state === 'stopping') return { answer: err(409, 'The last recording is still being saved.', 'stopping') };
           if (F.recording(l)) continue;
-          if (isAsleep(log.entry(id, now).missing, laptop) || now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
+          if (isAsleep(log.entry(id, now).missing, laptop) || now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop has not been heard. Check that it is awake and has internet.', 'offline', { laptops: [laptop] }) };
           change.push(laptop);
         }
         if (!change.length) return done();
@@ -628,7 +629,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         if (!await hasWorkDrive(ctx.v, host.user)) return { answer: noWorkDrive() };
         // And they are uploaded with the host's create-only permission (CR40).
         if (!await mayUpload(host.user, ctx.req)) return { answer: noUpload() };
-        return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name }, ...(camera === false ? { camera } : {}) } };
+        return { event: 'rec', about: { laptops: change, on, owner: { email: s.host, user: host.user, name: host.name }, ...(camera === false ? { camera } : {}), ...(microphone === false ? { microphone } : {}) } };
       }, { sweep: on }));
     },
     control: (ctx, id) => {
@@ -848,8 +849,9 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     // Nobody reaches a laptop being taken back: with no crew its agent closes what is open, drawing and levels too.
     const crew = l.finishing === 'freed' ? [] : [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
     const record = l.rec.state === 'starting' || l.rec.state === 'on';
-    const noCamera = record && l.rec.camera === false ? { camera: false } : {};   // said only when it was asked (CR37)
-    const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site, ...noCamera }, now);
+    // Said only when it was asked (CR37).
+    const without = { ...(record && l.rec.camera === false ? { camera: false } : {}), ...(record && l.rec.microphone === false ? { microphone: false } : {}) };
+    const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site, ...without }, now);
 
     const got = new Set(Array.isArray(body.got) ? body.got.slice(0, 100).filter(L.isId) : []);
     const mine = (await log.signals(v, id)).filter((x) => x.direction === 'laptop' && x.laptop === laptop.laptop);
@@ -861,7 +863,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return {
       every: 1000,
       session: {
-        id, ...(order ? { order } : {}), record, ...noCamera, take: l.rec.take, tester: l.tester, crew,
+        id, ...(order ? { order } : {}), record, ...without, take: l.rec.take, tester: l.tester, crew,
         control: userOf(F.controlOf(l, now)), talk: userOf(F.talkOf(l, now)), signals,
       },
     };

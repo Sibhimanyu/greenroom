@@ -152,7 +152,7 @@
     // ---- control: keys and the pointer go to the laptop only while it is mine and the picture has the focus
     const input = { last: 0, sent: 0, wheel: { x: 0, y: 0 }, moveTo: null, frame: 0, down: false, esc: 0 };
     // The draw bar: the chosen tool ("" while paused, and the pointer is the laptop's again) and ink.
-    let tool = "arrow", ink = I.COLORS[0].hex, camera = true;
+    let tool = "arrow", ink = I.COLORS[0].hex, camera = true, recSound = true;
     // CR45: Listen starts off in every session; Point shows where I point; full screen is the whole page with only the picture on it.
     let overPicture = false;
     let listening = false, pointing = false, fullWhy = "", keysHeld = false, hadControl = false;
@@ -615,6 +615,32 @@
     }
 
     // ---- recording, next tester, ending
+    // The card of switches above the arrow. It stays open while they are pressed; a press elsewhere or Escape closes it.
+    function recordMenu(hasMic) {
+      const host = el("div", { class: "lv-recmenu" });
+      const card = el("div", { class: "lv-recpop", role: "group", "aria-label": "Record", hidden: true }, el("p", { class: "lb-sub" }, "Record"));
+      const add = (k, label, on, set) => {
+        const s = U.check("lb-line switch lv-switch", on, label, el("span", { class: "lv-switchname" }, label));
+        s.input.setAttribute("data-k", k);
+        s.input.addEventListener("change", () => set(s.input.checked));
+        card.append(s.node);
+      };
+      add("reccamera", "Camera", camera, (v) => { camera = v; });
+      if (hasMic) add("recmic", "Microphone", recSound, (v) => { recSound = v; });
+      const arrow = el("button", { class: "btn lv-arrow", type: "button", "data-k": "recmore", "aria-label": "What goes into the recording", "aria-expanded": "false" }, Sh.icon("down"));
+      const show = (open) => {
+        card.hidden = !open;
+        arrow.setAttribute("aria-expanded", String(open));
+        const way = open ? "addEventListener" : "removeEventListener";
+        document[way]("pointerdown", outside, true);
+        document[way]("keydown", escape, true);
+      };
+      const outside = (e) => { if (!host.isConnected || !host.contains(e.target)) show(false); };
+      const escape = (e) => { if (e.key === "Escape") { show(false); if (host.isConnected) arrow.focus(); } };
+      arrow.addEventListener("click", () => show(card.hidden));
+      host.append(arrow, card);
+      return host;
+    }
     function record(l, button) {
       const r = R.recordButton(l, serverNow());
       if (!r.stop) return press(button, "/record", { laptops: [l.laptop], on: r.on });
@@ -749,7 +775,7 @@
       ]);
     }
 
-    // ---- the laptops in a narrow column, when there are several: a small picture, the name, a dot and the recording's time or "Lost"
+    // ---- the laptops in a narrow column, when there are several: a small picture, the name, a dot and the recording's time or "Not heard"
     function drawRail() {
       const want = snap.laptops.map((l) => {
         if (!tiles.has(l.laptop)) {
@@ -800,7 +826,7 @@
       const askable = on && link.caps.includes("ask") && may("operate");
       P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable, waker, canFull() && on, l.ask && l.ask.email === you]), () => [
         el("span", { class: "lb-tag lv-lapname" }, l.name),
-        !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
+        !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not heard") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
         ...wrong.map((w) => el("span", { class: "lv-wrong" }, el("span", { class: "lb-tag amber" }, P.icon("warn"), w.text),
           askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null,
           waker && w.wake ? P.btn("Wake screen", "white small", "wakescreen", (b) => press(b, "/screen-on", { laptop: l.laptop })) : null)),
@@ -921,20 +947,19 @@
       const blind = R.noCamera(l, st) && !rec.cancel;
       // Also for a laptop that is not there: its order to record can be cancelled.
       const recorder = operate || (!!rec.cancel && may("operate"));
-      // Before it records, the arrow beside Record says what goes into the recording (controls-look 5).
+      // Before it records, the arrow beside Record says what goes into the recording (controls-look 5). The microphone is offered
+      // only for a laptop that says it can leave it out.
       const withMenu = !!recorder && !blind && !rec.stop && !rec.cancel && rec.words === "Record" && !R.noCamera(l, st);
-      P.patch(view.recbox, JSON.stringify([recorder, rec, blind, narrow(), withMenu, camera]), () => {
+      const hasMic = on && link.caps.includes("microphone");
+      P.patch(view.recbox, JSON.stringify([recorder, rec, blind, narrow(), withMenu, hasMic]), () => {
         if (!recorder) return null;
         if (blind) return P.btn("Record without camera", "lv-ctl", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled });
         const main = P.btn(rec.stop ? (narrow() ? "Stop" : "Stop recording") : rec.words === "Record" ? [el("span", { class: "lv-recdot", "aria-hidden": "true" }), "Record"] : rec.words,
-          "lv-ctl" + (rec.stop ? " stop" : ""), "rec", (b) => (withMenu && !camera ? press(b, "/record", { laptops: [l.laptop], on: true, camera: false }) : record(lap(l.laptop), b)), { disabled: rec.disabled, "aria-label": rec.words });
-        if (!withMenu) return main;
-        const menu = Sh.choiceMenu({ label: "What goes into the recording", current: camera ? "on" : "off", alignRight: true,
-          items: [{ value: "on", label: "Camera on", hint: "The tester’s camera is recorded" }, { value: "off", label: "Camera off", hint: "Screen and voices only" }],
-          onPick: (it) => { camera = it.value === "on"; render(); } });
-        menu.host.classList.add("lv-recmenu");
-        menu.host.querySelector("button").setAttribute("data-k", "recmore");
-        return [main, menu.host];
+          "lv-ctl" + (rec.stop ? " stop" : ""), "rec", (b) => {
+            const without = withMenu ? { ...(camera ? {} : { camera: false }), ...(hasMic && !recSound ? { microphone: false } : {}) } : {};
+            return Object.keys(without).length ? press(b, "/record", { laptops: [l.laptop], on: true, ...without }) : record(lap(l.laptop), b);
+          }, { disabled: rec.disabled, "aria-label": rec.words });
+        return withMenu ? [main, recordMenu(hasMic)] : main;
       });
       const section = sections.draw(l);
       view.ends.hidden = !recorder && !section;

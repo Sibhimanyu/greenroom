@@ -1337,7 +1337,7 @@ the agent sends no `here`.
 
 For the server: keep the signed time (`x-lab-time`) of the last `asleep` on the laptop. The laptop **is asleep** while
 no `here` signed later than that has arrived (a `here` signed earlier can arrive after it, and changes nothing;
-`live` polls change nothing). The crew then reads "<name> went to sleep" instead of only that it is silent. The call
+`live` polls change nothing). The crew then reads "<name> is asleep. Open its lid or press a key."; a laptop that only stopped answering "has not been heard" (docs/specs/lab-words.md). The call
 changes nothing else: no health, no `seen`, no `do`. An older server answers 404, which changes nothing.
 
 ### A lab laptop stays reachable (LA15)

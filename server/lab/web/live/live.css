@@ -343,9 +343,12 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-row.tight { gap: 6px; }
 .lv-row.tight .lv-controls { gap: 6px; }
 .lv-rec { gap: 4px; }
-.lv-recmenu .choicebtn { width: 44px; min-height: 52px; padding: 0; justify-content: center; border: 0; border-radius: 99px; background: var(--sand); }
-.lv-recmenu .choicebtn > :not(.icon:last-child) { display: none; }
-
+.lv-recmenu { position: relative; display: flex; }
+.lv-recmenu .lv-arrow { width: 44px; min-height: 52px; padding: 0; justify-content: center; border: 0; border-radius: 99px; background: var(--sand); }
+.lv-recpop { position: absolute; z-index: 30; right: 0; bottom: calc(100% + 10px); width: 240px; max-width: calc(100vw - 32px); padding: 14px 20px; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
+.lv-recpop[hidden] { display: none; }
+.lv-recpop .lv-switch { min-height: 44px; }
+.lv-recpop .lv-switchname { font-weight: 600; }
 /* In full screen the Laptop part lies over the picture. */
 .lv-side.over { position: absolute; top: 60px; right: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); z-index: 3; color: var(--ink); }
 .lv-side.over .lv-seg4:not(.on) { display: none; }
@@ -357,3 +360,7 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 /* The four tags on one line. */
 .lv-tags { flex-wrap: nowrap; gap: 4px; }
 .lb-page .lv-tags .btn { flex: 1 1 auto; min-width: 0; padding: 0 4px; justify-content: center; }
+/* Record and its arrow are one split button (controls-look 5). */
+.lv-row .lv-rec:has(.lv-recmenu) { gap: 0; }
+.lv-rec:has(.lv-recmenu) .btn.lv-ctl { border-radius: 99px 0 0 99px; }
+.lv-rec:has(.lv-recmenu) .lv-arrow { border-radius: 0 99px 99px 0; box-shadow: inset 1px 0 0 var(--control); }

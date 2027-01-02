@@ -63,7 +63,7 @@ test('only what is wrong is said on the picture, with Ask where the laptop takes
 test('a laptop in the narrow column: ready, recording, lost', () => {
   assert.deepStrictEqual(R.tile(lap(), 0), { dot: 'g', since: 0, word: '', said: 'Not recording' });
   assert.deepStrictEqual(R.tile(lap({ rec: { state: 'on', since: 5 } }), 10), { dot: 'r', since: 5, word: '', said: 'Recording' });
-  assert.strictEqual(R.tile(lap({ connected: false }), 0).word, 'Lost');
+  assert.strictEqual(R.tile(lap({ connected: false }), 0).word, 'Not heard');
   assert.strictEqual(R.tile(lap({ rec: { state: 'starting', asked: 0 } }), 30000).word, 'No answer');
 });
 
@@ -129,6 +129,9 @@ test('the start page says what is missing', () => {
   assert.match(R.startProblem({ laptops: ['a'], name: 'x', website: 'https://u:p@shop.example.com' }), /http/);
   assert.strictEqual(R.startProblem({ laptops: ['a'], name: 'x', website: 'https://shop.example.com' }), '');
   assert.strictEqual(R.startError({ code: 'old_agent', laptops: ['a'] }, [{ laptop: 'a', name: 'Lab-01' }]), 'Lab-01 needs a newer agent for live sessions. An admin can update it under Laptops.');
+  const both = [{ laptop: 'a', name: 'Lab-01' }, { laptop: 'b', name: 'Lab-02' }];
+  assert.strictEqual(R.startError({ code: 'asleep', laptops: ['a', 'b'] }, both), 'Lab-01 and Lab-02 are asleep. Open their lids or press a key on each.');
+  assert.strictEqual(R.startError({ code: 'offline', laptops: ['a', 'b'] }, both), 'Lab-01 and Lab-02 have not been heard. Check that they are awake and have internet.');
 });
 
 test('polling: as often as the server says, 15 s when hidden, slower after errors', () => {

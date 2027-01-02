@@ -25,7 +25,7 @@
       if (m.type === "device.levels") { c.levels = m; c.levelsConn = c.link.conn; } else if (m.type === "device.info") { c.info = m; c.infoConn = c.link.conn; }
       else if (m.type === "test.progress") c.progress = (m.app ? m.app + ": " : "") + (m.reason || String(m.step || "").replace(/_/g, " ")) + (m.total ? " (" + m.index + " of " + m.total + ")" : "");
       else if (m.type === "command.result") { const done = (c.pending || {})[m.request_id]; if (done) { delete c.pending[m.request_id]; done(m); } }
-      else if (m.type.startsWith("heat.")) { if (H.take(c.heat || (c.heat = H.state()), m, performance.now())) { if (m.type === "heat.state") o.redraw(); else later(); } return true; }
+      else if (m.type.startsWith("heat.")) { if (H.take(c.heat || (c.heat = H.state()), m, performance.now())) { later(); if (!/^heat\.(point|sum)$/.test(m.type)) o.redraw(); } return true; }
       else return false;
       o.redraw();
       return true;

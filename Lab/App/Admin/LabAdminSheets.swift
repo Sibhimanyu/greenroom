@@ -350,7 +350,7 @@ struct LabAdminAddAdminSheet: View {
     @State private var said = ""
 
     var body: some View {
-        LabDialog(title: "Add admin", message: "Admins manage the lab. They are asked by email and have to accept.") {
+        LabDialog(title: "Add admin", message: "An admin can manage the lab\u{2019}s laptops, people and bookings. They have to accept.") {
             LabAdminField(label: "Email", text: $email, focus: true)
             LabAdminSaid(words: said)
         } buttons: {

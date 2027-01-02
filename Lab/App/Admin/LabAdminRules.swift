@@ -519,9 +519,9 @@ enum LabAdminRules {
         let laps = p.laptops.compactMap { names[$0] }
         return laps.isEmpty ? "A laptop" : list(laps)
     }
-    /// "Now, until 13:00", else "Next: Mon 4 Jan, 10:00 to 13:00".
+    /// "Booked now, until 13:00", else "Next: Mon 4 Jan, 10:00 to 13:00".
     static func hostWhen(_ next: LabHostNext, now: LabMs) -> String {
-        if next.running { return "Now, until \(time(next.ends))" }
+        if next.running { return "Booked now, until " + (dayStart(next.ends) == dayStart(now) ? "" : day(next.ends, now: now) + ", ") + time(next.ends) }
         return "Next: \(day(next.starts, now: now)), \(time(next.starts)) to \(time(next.ends))"
     }
     /// A host's booking as the calendar's dialogs take it.

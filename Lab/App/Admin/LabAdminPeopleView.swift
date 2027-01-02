@@ -26,7 +26,11 @@ struct LabAdminPeopleView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         section("Owner and admins")
                         ForEach(members) { member($0, wide: wide) }
-                        section("Hosts").padding(.top, 10)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            section("Hosts")
+                            Text("Everybody with a booking that has not ended").font(.lab(.caption)).foregroundStyle(LabColor.muted)
+                        }
+                        .padding(.top, 10)
                         if hosts.isEmpty { noHosts }
                         ForEach(hosts) { host($0, wide: wide) }
                     }
@@ -43,10 +47,15 @@ struct LabAdminPeopleView: View {
     private var noHosts: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("No hosts").font(.lab(.body, .semibold))
-            Text("A host is anybody with a booking. Schedule a time for somebody, or they ask for one.")
+            Text(model.laptops.isEmpty ? "A booking makes somebody a host. Add a laptop first, then schedule a time."
+                 : "A booking makes somebody a host. Schedule a time for them, or they ask for one.")
                 .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
-            Button { model.sheet = .schedule } label: { LabIconLabel(title: "Schedule a time", symbol: "calendar", iconSize: 13) }
-                .buttonStyle(.labPill(.white, .medium))
+            if model.laptops.isEmpty {
+                Button("Add a laptop") { model.tab = .laptops; model.sheet = .addLaptop }.buttonStyle(.labPill(.white, .medium))
+            } else {
+                Button { model.sheet = .schedule } label: { LabIconLabel(title: "Schedule for somebody", symbol: "calendar", iconSize: 13) }
+                    .buttonStyle(.labPill(.white, .medium))
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,9 +66,13 @@ struct LabAdminPeopleView: View {
         let offered = p.offered == .owner ? "Asked to be owner" : p.offered == .admin ? "Asked to be admin" : ""
         let actions = LabAdminRules.personActions(p, iAmOwner: model.lab.isOwner, me: model.lab.myEmail)
         return row(p, wide: wide, empty: actions.isEmpty) {
-            HStack(spacing: 8) {
-                LabTagChip(text: LabAdminRules.roleName(p.role))
-                if !offered.isEmpty { Text(offered).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.amber).fixedSize() }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    LabTagChip(text: LabAdminRules.roleName(p.role))
+                    if !offered.isEmpty { Text(offered).font(.lab(.caption, .semibold)).foregroundStyle(LabColor.amber).fixedSize() }
+                }
+                Text(p.offered == .admin ? "Manages the lab once they accept." : "Manages the lab and can use any free laptop.")
+                    .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             }
         } buttons: {
             ForEach(Array(actions.enumerated()), id: \.offset) { button($0.element, p) }

@@ -134,7 +134,7 @@ struct LabAdminAddLaptopSheet: View {
         LabDialog(title: "Add laptop", message: "Do this with the laptop next to you. Its administrator password is needed.", width: 660) {
             Text("On the laptop, run").font(.lab(.body, .semibold))
             LabAdminCommandRow(command: LabAdminInstall.mac, fill: LabColor.quiet)
-            Text("A set-up window then opens on the laptop and shows a code.")
+            Text("A set-up window then opens on the laptop. Allow what it asks for, then press Get a code.")
                 .font(.lab(.small)).foregroundStyle(LabColor.muted).padding(.leading, 92).padding(.top, -8)
             LabAdminCommandRow(command: LabAdminInstall.windows, fill: LabColor.quiet)
             Text("Mac: in Terminal. Windows: in PowerShell, as administrator.").font(.lab(.small)).foregroundStyle(LabColor.muted)

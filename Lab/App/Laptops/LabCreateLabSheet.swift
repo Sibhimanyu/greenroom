@@ -106,7 +106,7 @@ struct LabCreateLabSheet: View {
         heading("Add your first laptop", "Do this with the laptop next to you. Its administrator password is needed.")
         numbered(1, "On the laptop, run")
         command("Mac", LabInstallSystem.macLinux.command)
-        Text("A set-up window then opens on the laptop and shows a code.").font(.lab(.small)).foregroundStyle(LabColor.muted).padding(.leading, 90)
+        Text("A set-up window then opens on the laptop. Allow what it asks for, then press Get a code.").font(.lab(.small)).foregroundStyle(LabColor.muted).padding(.leading, 90)
         command("Windows", LabInstallSystem.windows.command + "\ngrlab join")
         numbered(2, "Type the code the laptop shows")
         HStack {
@@ -145,7 +145,7 @@ struct LabCreateLabSheet: View {
     // MARK: 3
 
     @ViewBuilder private var adding: some View {
-        heading("Add admins", "Admins manage the lab. Hosts are people with a booking.")
+        heading("Add admins", "An admin can manage the lab\u{2019}s laptops, people and bookings, and use any free laptop.\nPeople who want to use the laptops ask for a time, or an admin schedules one for them.")
         if !people.isEmpty {
             ScrollView { VStack(spacing: 8) { ForEach(people) { row($0) } } }
                 .frame(height: min(4, CGFloat(people.count)) * 60 - 8)
@@ -155,9 +155,12 @@ struct LabCreateLabSheet: View {
             Button("Add", action: queue).buttonStyle(.labPill()).unavailable(because: email.contains("@") ? nil : "Type an email.")
         }
         foot {
-            Button("Skip", action: close).buttonStyle(.labPill(.plain)).keyboardShortcut(.cancelAction)
-            Button(busy ? "Adding\u{2026}" : "Finish", action: finish).buttonStyle(.labPill(.main))
-                .unavailable(because: busy ? "Adding." : nil)
+            if people.isEmpty {
+                Button("Skip", action: close).buttonStyle(.labPill(.plain)).keyboardShortcut(.cancelAction)
+            } else {
+                Button(busy ? "Adding\u{2026}" : "Finish", action: finish).buttonStyle(.labPill(.main))
+                    .unavailable(because: busy ? "Adding." : nil)
+            }
         }
     }
 

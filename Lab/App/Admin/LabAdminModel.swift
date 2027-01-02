@@ -473,7 +473,7 @@ final class LabAdminModel: ObservableObject {
                 await loadPeople()
                 return nil
             } catch let f as LabLabsError {
-                return f.code == "already" ? "\(email) is already an admin, or asked to be one." : f.words("Couldn’t add them.")
+                return f.code == "already" ? "\(email) is already an admin, or has been asked." : f.words("Couldn’t add them.")
             } catch {
                 return "Couldn’t add them."
             }
@@ -502,7 +502,7 @@ final class LabAdminModel: ObservableObject {
     }
 
     func askRemoveAdmin(_ p: LabPerson) {
-        sheet = .question(LabAdminQuestion(ask: .init(title: "Remove \(p.who) as an admin?", words: "They can no longer manage the lab. Bookings they have stay.", yes: "Remove admin", destructive: true)) { [weak self] in
+        sheet = .question(LabAdminQuestion(ask: .init(title: "Remove \(p.who) as admin?", words: "They can no longer manage the lab. Bookings they hold stay.", yes: "Remove as admin", destructive: true)) { [weak self] in
             await self?.change(p, role: "host", done: "\(p.who) is no longer an admin.")
         })
     }

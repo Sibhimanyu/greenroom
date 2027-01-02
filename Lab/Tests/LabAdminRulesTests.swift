@@ -154,7 +154,7 @@ final class LabAdminRulesTests: XCTestCase {
 
     func testWhenAHostsBookingIs() {
         XCTAssertEqual(R.hostWhen(next(starts: at(1, 4, 10), ends: at(1, 4, 13)), now: now), "Next: \(R.day(at(1, 4, 10), now: now)), 10:00 to 13:00")
-        XCTAssertEqual(R.hostWhen(next(starts: at(1, 2, 10), ends: at(1, 2, 13), running: true), now: now), "Now, until 13:00")
+        XCTAssertEqual(R.hostWhen(next(starts: now - 1000, ends: now + 60_000, running: true), now: now), "Booked now, until \(R.time(now + 60_000))")
         XCTAssertEqual(R.hostLaptops(person(.host, laptops: ["a", "b"]), names: ["a": "Lab-01", "b": "Lab-02"]), "Lab-01 and Lab-02")
     }
 

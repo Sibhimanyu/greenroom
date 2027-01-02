@@ -80,4 +80,10 @@ final class LabMachineNoticeRulesTests: XCTestCase {
     func testNoPermissionLineWithoutALink() {
         XCTAssertEqual(resolve { $0.missing = [.camera]; $0.linkLost = true }.notices, [])
     }
+
+    func testGetClipboardIsThereOnlyWhenTheLaptopOffersIt() {
+        XCTAssertTrue(LabPlatformCopy.hides(.getClipboard, .mac, LabCapabilities(["clipboard.set"])))
+        XCTAssertFalse(LabPlatformCopy.hides(.getClipboard, .mac, LabCapabilities(["clipboard.get"])))
+        XCTAssertFalse(LabPlatformCopy.hides(.setClipboard(""), .mac, LabCapabilities(["clipboard.set"])))
+    }
 }

@@ -18,8 +18,14 @@ struct LabAccountPanelValues: Equatable {
     var problem: String?
     var workdriveLine = ""
     var workdrive: WorkDriveButton = .none
-    var youtubeLine = ""
-    var zoomLine = ""
+    /// What `ConnectionsRules.shown` has besides WorkDrive, with its state.
+    var others: [Other] = []
+
+    struct Other: Identifiable, Equatable {
+        var title: String
+        var line: String
+        var id: String { title }
+    }
 
     @MainActor static func of(_ cloud: LabCloud) -> LabAccountPanelValues {
         var v = LabAccountPanelValues()
@@ -44,8 +50,9 @@ struct LabAccountPanelValues: Equatable {
         case (_, false?): v.workdriveLine = "Not connected"
         default: v.workdriveLine = connections.unreachable ? ConnectionsRules.cannotCheck : "Checking\u{2026}"
         }
-        v.youtubeLine = ConnectionsRules.stateLine(.youtube, row: connections.listing?.row(.youtube), unreachable: connections.unreachable)
-        v.zoomLine = ConnectionsRules.stateLine(.zoom, row: connections.listing?.row(.zoom), unreachable: connections.unreachable)
+        v.others = ConnectionsRules.shown.filter { $0 != .workdrive }.map {
+            Other(title: $0.title, line: ConnectionsRules.stateLine($0, row: connections.listing?.row($0), unreachable: connections.unreachable))
+        }
         return v
     }
 }
@@ -202,14 +209,9 @@ struct LabAccountPanel: View {
                     Text("Waiting for your browser").font(.lab(.small))
                 }
             }
-            row("YouTube", values.youtubeLine) { note }
-            row("Zoom", values.zoomLine) { note }
+            ForEach(values.others) { other in row(other.title, other.line) { EmptyView() } }
         }
         Button("Sign out\u{2026}", action: actions.signOut).buttonStyle(.labPill(.quiet, .medium, fullWidth: true))
-    }
-
-    private var note: some View {
-        Text(ConnectionsRules.notUsed).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize()
     }
 
     private func row<Trailing: View>(_ title: String, _ line: String, @ViewBuilder trailing: () -> Trailing) -> some View {

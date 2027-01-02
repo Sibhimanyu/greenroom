@@ -433,6 +433,13 @@ final class LabCloudTests: XCTestCase {
         XCTAssertEqual(ConnectionsRules.stateLine(.zoom, row: nil, unreachable: true), "Can\u{2019}t check right now")
     }
 
+    func testOnlyWorkDriveIsListed() async throws {
+        XCTAssertEqual(ConnectionsRules.shown, [.workdrive])
+        let cloud = makeCloud()
+        await cloud.connections.refresh()
+        XCTAssertNotNil(cloud.connections.listing?.row(.youtube), "still read, to bring back")
+    }
+
     func testAServerThatDoesNotKnowLabSaysSo() async throws {
         tokens.remove()
         service.refuse["/api/account/link"] = (426, #"{"error":"update_required"}"#)

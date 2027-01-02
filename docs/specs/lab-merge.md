@@ -71,3 +71,5 @@ Open, for the owner: may somebody use a laptop only during their booked hours (t
 - Unused code: pairing by code in the app, old menus, about a fifth of Lab/Shared.
 
 **For the owner:** where the chat file goes (CR42); whether a laptop that is in a lab and also paired by code must always go through the lab.
+
+**Installer files.** `docs/lab/install.sh` and `install.ps1` on this branch say that the set-up window joins a lab. They go to main together with the first agent release that has that window (0.1.15), never before it: the address people use serves main's copy.

@@ -410,6 +410,21 @@ An offline laptop is accepted: the request waits for it.
 Then read `GET …/laptops` every few seconds: a laptop with this `join` = added; `joining` shows it `refused` = said no on the laptop;
 in neither = ran out. 404 `not_found` for a code that is not waiting (counts as a wrong try; 429 `slow_down` after too many).
 
+## A lab laptop stays reachable (LA15)
+
+**Columns (make by hand):** `LabLaptop.stay_off` (BigInt), `LabLaptop.wake_mac` (Varchar 17), `LabLaptop.net` (Varchar 32), `LabCare.target`
+(Varchar 32), all optional. Without them the switch cannot be saved (`503 not_ready`) and waking works only through the server that heard the laptops.
+
+- Every laptop object has, while the laptop is there and only when true: `screenOff`, `locked`, `onBattery`.
+- For the owner and admins also `stayOnline` (true unless switched off) and, for one that is asleep or offline, `canWake` (another laptop of the
+  lab, there, plugged in and on the same network, can send the wake signal). One laptop's page also `waking`: `trying` or `failed` (30 s after the
+  signal was sent and nothing heard).
+- `PATCH …/laptops/:laptop` `{"stayOnline": false}`.
+- `POST …/laptops/:laptop/care` `{"verb": "screen_on"}` (409 `offline`, `screen_on`: it is on) and `{"verb": "wake"}` (409 `awake`,
+  `no_helper_laptop`). Both go also during a session, and are not in `requests`. History says "asked".
+- The wake address the laptop reports is kept on the server, handed only to the laptop that sends the signal, and never shown or logged.
+- A PC (Windows) stays on while plugged in, but cannot turn its screen on from here or wake itself before a booking.
+
 ## `PATCH /api/labs/:place/laptops/:laptop` (admin)
 
 `{"name": "Window desk"}` → `{"laptop": "1a…", "name": "Window desk"}`

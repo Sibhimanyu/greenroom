@@ -45,7 +45,7 @@ const notReady = () => err(503, 'Live sessions are not available yet.', 'not_rea
 
 const { num } = L;
 
-function makeLive({ auth, store, log, permits, env = process.env, clock = Date.now, deliver = null, mayUpload = async () => true, statuses = async () => new Map() }) {
+function makeLive({ auth, store, log, permits, env = process.env, clock = Date.now, deliver = null, mayUpload = async () => true, statuses = async () => new Map(), care = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const link = (req, id) => (String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req)) + '/live/?id=' + id;
   const hits = new Map();          // name -> [ms]
@@ -148,7 +148,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       else {
         const linked = await linkedLaptops(v, s.place);
         c.next ||= new Map();
-        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now) }]));
+        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now), reach: L.reachField(x, now) }]));
         for (const x of linked) if ('asleep' in x) sleeps.delete(x.laptop);   // the row is newer than what this process was told
         const may = await rights(v, place, s.starter);
         for (const l of [...s.laptops.values()]) {
@@ -239,7 +239,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const last = seen.get(l.laptop) || 0, asleep = isAsleep(missing, l.laptop), connected = !asleep && now - last < F.LAPTOP_AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
-        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? permissionsOf(missing, l.laptop) : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
+        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? { ...permissionsOf(missing, l.laptop), ...((missing && missing.get(l.laptop) && missing.get(l.laptop).reach) || {}) } : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem, ...(l.rec.state === 'starting' ? { asked: l.rec.at } : {}) },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
@@ -441,12 +441,27 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       throw e;
     }
     await log.touch(v, id, me.userId);
+    // LA15: starting a session turns a dark screen on by itself.
+    for (const l of chosen) if (L.reachField(l, now).screenOff) await screenOn(v, place.place, l, who, now);
     let all = true;
     for (const [email, role] of invited) {
       await log.append(v, id, me.userId, () => ({ event: 'invite', about: { email, role } }));
       if (!await mail({ req, me, to: email, kind: 'invited', lab: place.name, id, tz: body.tz })) all = false;
     }
     return ok(invited.size ? { session: id, mail: all ? 'sent' : 'not_sent' } : { session: id });
+  }
+
+  // LA15. The session goes on whether or not it can be asked.
+  const screenOn = async (v, place, laptop, who, now) => { try { if (care) await care.reach(v, { place, runner: laptop, verb: 'screen_on', who, now }); } catch (_) { /* asked again by hand */ } };
+  async function wakeScreen(ctx, id) {
+    let place = '';
+    const r = await act(ctx, id, (s, role) => (role !== 'host' ? { answer: notYours() } : onLaptop(s, ctx.body.laptop, () => { place = s.place; return done(); })));
+    if (!place) return r.answer;
+    const laptop = (await linkedLaptops(ctx.v, place)).find((l) => l.laptop === ctx.body.laptop);
+    if (!laptop) return gone();
+    if (!L.reachField(laptop, clock()).screenOff) return err(409, 'Its screen is on already.', 'screen_on');
+    await screenOn(ctx.v, place, laptop, ctx.who, clock());
+    return ok();
   }
 
   // ---- everything a crew member does: checked against the log as it is at that moment. `then(s, role, now)` answers {event, about} or {answer}.
@@ -673,6 +688,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     signal: (ctx, id) => signal(ctx, id),
     permit: (ctx, id) => permit(ctx, id),
     'mac-permit': (ctx, id) => macPermit(ctx, id),
+    'screen-on': (ctx, id) => wakeScreen(ctx, id),
   };
 
   async function invite(ctx, id) {

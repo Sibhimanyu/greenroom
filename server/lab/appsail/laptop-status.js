@@ -16,7 +16,7 @@ const RECENT_MS = 30000;
 const GONE_MS = 120000;
 const RECENT_SEEN = 10 * 60000;
 const ROW_EVERY = 6 * 3600 * 1000;
-const VOLATILE = ['battery', 'charging', 'disk_free'];
+const VOLATILE = ['battery', 'charging', 'disk_free', 'screen', 'locked', 'on_battery'];
 const MEMO_MAX = 5000;
 
 const { num } = L;

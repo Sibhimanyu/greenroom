@@ -106,7 +106,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   // CR40: the host's second permission, and the uploads of recordings that use it.
   const grant = makeUploadGrant({ libFor: (req) => makeLabLib(libFor(req)), workdrive, env, clock, send: uploadSend });
   const permission = makeUploadPermission({ auth, libFor, env, clock, send: uploadSend, keep: grant.keep, trial: env.LAB_UPLOAD_TRIAL === '1' });
-  const live = makeLive({
+  const live = makeLive({ care,
     auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o),
     mayUpload: grant.has, statuses: (req, session, takes) => uploads.statuses(req, session, takes),
   });

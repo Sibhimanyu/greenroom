@@ -143,3 +143,14 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 3. At the same time, apart from each other: (a) the WebRTC trial; (b) recording to the laptop's disk; (c) sessions, crew, chat and notes on the server.
 4. The laptop's upload, the live pages, watching, talking and control from the web, on top of 3.
 5. A new agent release and Production, each with the owner's own yes.
+
+## CR44. One layout for a session (owner, 2027-01-02; drawn and approved)
+
+The owner did not like having to press a card to get to the big picture. Drawings: `.context/one-rule-look/6` to `8`.
+
+- A session opens in the big picture of its first laptop. There is no page of checks before it and no way back to one.
+- Checks are not listed. Only what is wrong is said, beside the laptop's name on the picture ("Camera is not ready"), with Ask where there is one. "Test website is not open" is said only when the session has a website.
+- One laptop: no column on the left. Several: a narrow one (132 px on the web; the same feel in the Mac app), each with a small picture, its name, a dot (lime ready, red recording, grey lost) and the recording's time or "Lost". The whole name on hover and to a screen reader.
+- The controls are one row: Take control, draw, volume and brightness; Hold to talk in the middle; the tester's name, Record and "…" at the right. While recording: Add section and Stop. Next tester and Calibrate eyes (Experimental) are in "…". Buttons with only a picture have a name on hover and for a screen reader.
+- A phone keeps every control; the row may become two there, and the laptops a strip above the picture.
+- Nothing that could be done before is lost.

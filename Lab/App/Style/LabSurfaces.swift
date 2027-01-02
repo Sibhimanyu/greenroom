@@ -69,13 +69,22 @@ struct LabDialog<Content: View, Buttons: View>: View {
     var title: String? = nil
     var message: String? = nil
     var width: CGFloat = 430
+    /// A \u{2715} beside the heading, for the dialogs that have one on the website.
+    var close: (() -> Void)? = nil
     @ViewBuilder var content: Content
     @ViewBuilder var buttons: Buttons
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let title {
-                Text(title).labHeading(.sheet).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(title).labHeading(.sheet).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    if let close {
+                        Spacer(minLength: 0)
+                        Button(action: close) { Image(systemName: "xmark").labIcon(11, .semibold) }
+                            .buttonStyle(.labPill(.quiet, .mini, round: true)).accessibilityLabel("Close")
+                    }
+                }
             }
             if let message {
                 Text(message).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)

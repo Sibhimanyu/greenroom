@@ -92,7 +92,8 @@ struct LabSessionControls: View {
     var listen: () -> Void = {}
     var draw: () -> Void = {}
     var point: () -> Void = {}
-    var addSection: AnyView = AnyView(EmptyView())
+    /// `true`: there is no room for its words, so only its picture.
+    var addSection: (Bool) -> AnyView = { _ in AnyView(EmptyView()) }
     var recordOptions: AnyView = AnyView(EmptyView())
     var showOptions: Binding<Bool> = .constant(false)
     var record: () -> Void = {}
@@ -128,7 +129,7 @@ struct LabSessionControls: View {
                     .buttonStyle(.labPill(.quiet, .medium, round: true))
                     .help("Camera and microphone in the recording").accessibilityLabel("Recording options")
                     .labCardPopover(isPresented: showOptions, name: "Record", above: true) { recordOptions }
-                addSection
+                addSection(compact)
                 Button(action: stop) {
                     LabSessionControl(title: compact ? nil : "Stop recording", symbol: compact ? "stop.fill" : nil, look: .stop, round: compact)
                 }

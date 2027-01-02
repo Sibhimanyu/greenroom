@@ -13,6 +13,7 @@ struct LabLiveSectionsBar: View {
     let part: Part
     /// The tester has this Mac's keyboard: then every key is theirs.
     var captured = false
+    var compact = false
 
     private struct Naming: Equatable { var take: Int; var id: Int; var n: Int }
     @State private var naming: Naming?
@@ -36,13 +37,18 @@ struct LabLiveSectionsBar: View {
                 naming = Naming(take: made.take, id: made.id, n: made.n)
             }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus").labIcon(12, .semibold)
-                Text("Add section")
+            if compact {
+                LabSessionControl(title: nil, symbol: "plus", round: true)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").labIcon(12, .semibold)
+                    Text("Add section")
+                }
+                .fixedSize()
             }
-            .fixedSize()
         }
-        .buttonStyle(.labPill(.quiet, .large))
+        .modifier(LabAddSectionLook(compact: compact))
+        .accessibilityLabel("Add section")
         .help("Add section: begins one now, and you name it. Your tester does not see it.")
         .labCardPopover(isPresented: showing, name: "Section name", above: true) { card }
         if captured { button } else { button.keyboardShortcut(LabShortcuts.section.keyboard) }
@@ -129,5 +135,15 @@ struct LabLiveFullScreenBar: View {
             }
         }
         .labBase()
+    }
+}
+
+/// Add section as a word, or as a round picture in a narrow window.
+struct LabAddSectionLook: ViewModifier {
+    let compact: Bool
+    var size: LabPillStyle.Size = .large
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if compact { content.buttonStyle(.plain) } else { content.buttonStyle(.labPill(.quiet, size)) }
     }
 }

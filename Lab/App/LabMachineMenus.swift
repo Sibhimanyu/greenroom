@@ -63,8 +63,7 @@ struct LabSoundPopover: View {
                     if focus {
                         LabPopoverHeading(title: "Focus").padding(.top, 4)
                         let focusWhy = target.blocked(.doNotDisturb(true))
-                        Toggle("Do Not Disturb", isOn: Binding(get: { controls.doNotDisturb }, set: { target.send(.doNotDisturb($0)) }))
-                            .toggleStyle(.labSwitch).font(.lab(.small)).disabled(focusWhy != nil)
+                        LabFocusButtons(target: target)
                         if let focusWhy {
                             quietLine(tile.isConnected ? "Needs two Shortcuts on \(tile.label): Greenroom Lab Focus On / Off" : focusWhy)
                         }

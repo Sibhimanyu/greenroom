@@ -73,7 +73,11 @@ enum LabAdminRules {
     }
     static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
     /// "28 Dec to 3 Jan"; with years when the week crosses one and is not the one we are in.
-    static func weekLabel(_ from: LabMs) -> String { shortDate(from) + " to " + shortDate(addDays(from, 6)) }
+    static func weekLabel(_ from: LabMs, now: LabMs = Date().timeIntervalSince1970 * 1000) -> String {
+        let last = addDays(from, 6), first = parts(from).year, second = parts(last).year
+        if first != second { return "\(shortDate(from)) \(first) to \(shortDate(last)) \(second)" }
+        return shortDate(from) + " to " + shortDate(last) + (first == parts(now).year ? "" : " \(first)")
+    }
     /// A day's heading in History: "Today", "Tue 29 December".
     static func historyDay(_ t: LabMs, now: LabMs) -> String {
         let diff = daysBetween(t, now)

@@ -220,7 +220,9 @@ final class LabModel: ObservableObject {
 
     // MARK: The session (drawings 11 to 17)
 
-    func startSession(name: String, website: String, ids: [String]) { live.start(name: name, website: website, ids: ids) }
+    func startSession(name: String, website: String, ids: [String], crew: [LabCrewInvite] = []) {
+        live.start(name: name, website: website, ids: ids, crew: crew)
+    }
 
     /// "Design lab · hosted by Ada", under the session's name.
     func sessionHost() -> String {

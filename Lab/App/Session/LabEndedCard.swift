@@ -64,7 +64,7 @@ struct LabEndDialog: View {
     let end: () -> Void
 
     var body: some View {
-        LabDialog(title: "End the session?", message: words, width: 480) {
+        LabDialog(title: "End the session?", message: words, width: 480, close: cancel) {
             if !takes.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {

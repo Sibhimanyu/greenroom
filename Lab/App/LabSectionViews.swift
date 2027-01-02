@@ -16,6 +16,8 @@ struct LabSectionsBar: View {
     var floating = false
     /// Inside a container that draws its own surface (the session window's row).
     var bare = false
+    /// Add section as its picture only.
+    var compact = false
     /// The session window has Add section in its controls and the current section on the picture (CR44).
     enum Part { case all, add, current }
     var part: Part = .all
@@ -74,14 +76,19 @@ struct LabSectionsBar: View {
     @ViewBuilder private var addButton: some View {
         let why = fleet.addSectionBlockReason(on: tile)
         let button = Button { fleet.addSection(on: tile, surface: surface) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus").labIcon(12, .semibold)
-                Text("Add section")
-                if !tile.captured, part != .add { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
+            if compact {
+                LabSessionControl(title: nil, symbol: "plus", round: true)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").labIcon(12, .semibold)
+                    Text("Add section")
+                    if !tile.captured, part != .add { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
+                }
+                .fixedSize()
             }
-            .fixedSize()
         }
-        .buttonStyle(.labPill(.quiet, part == .add ? .large : floating ? .medium : .large))
+        .modifier(LabAddSectionLook(compact: compact, size: part == .add ? .large : floating ? .medium : .large))
+        .accessibilityLabel("Add section")
         .unavailable(because: why)
         .help(why ?? "Add section: begins one now, and you name it. Your tester does not see it.")
         if tile.captured || why != nil { button } else { button.keyboardShortcut(LabShortcuts.section.keyboard) }

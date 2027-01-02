@@ -206,7 +206,8 @@ extension LabModel {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
             return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why,
-                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first)
+                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first,
+                                  tag: lab?.asleep == true ? "Asleep" : row.lab?.online == false ? "Not heard" : "Online")
         }
     }
 
@@ -380,9 +381,10 @@ struct LabStartContainer: View {
     var body: some View {
         let list = model.startable(first: first)
         LabStartSheet(laptops: list, needs: laptops.needs(rows: list.map(\.id)),
-                      heading: [.owner, .admin].contains(model.labs.current?.role) ? "Laptops you can use now" : "Laptops booked now", start: { name, website, ids in
+                      heading: [.owner, .admin].contains(model.labs.current?.role) ? "Laptops you can use now" : "Laptops booked now",
+                      me: laptops.myEmail, start: { name, website, ids, crew in
             done()
-            model.startSession(name: name, website: website, ids: ids)
+            model.startSession(name: name, website: website, ids: ids, crew: crew)
             if let first = ids.first { openWindow.machine(first, model: model) }
         }, cancel: done, lookAgain: laptops.rows.contains { $0.problem == .notOnThisNetwork && list.map(\.id).contains($0.id) }
             ? { hub.lookAgain() } : nil)

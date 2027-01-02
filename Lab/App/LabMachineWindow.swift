@@ -51,8 +51,7 @@ private struct LabSessionRoot: View {
         .background(Color.clear.sheet(isPresented: $ending) {
             let leaving = laptops.snapshot?.you.role.isHost == false
             let takes = leaving ? [] : laptops.snapshot?.recordings ?? []
-            let words = laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: " ") })
-                .flatMap({ laptops.isRecording || !takes.isEmpty ? $0 : nil })
+            let words = laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: "\n\n") })
                 ?? (fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
                                          : "The recording is stopped and saved first.")
             if leaving {
@@ -644,8 +643,10 @@ private struct LabMachineContent: View {
             listen: { fleet.setMuted(!tile.muted, on: tile) },
             draw: { fleet.setDrawing(!tile.drawing, on: tile) },
             point: { fleet.setPointing(!tile.pointing, on: tile) },
-            addSection: server.map { AnyView(LabLiveSectionsBar(sessions: laptops, laptop: $0, part: .add, captured: tile.captured)) }
-                ?? AnyView(LabSectionsBar(fleet: fleet, tile: tile, part: .add)),
+            addSection: { compact in
+                server.map { AnyView(LabLiveSectionsBar(sessions: laptops, laptop: $0, part: .add, captured: tile.captured, compact: compact)) }
+                    ?? AnyView(LabSectionsBar(fleet: fleet, tile: tile, compact: compact, part: .add))
+            },
             recordOptions: AnyView(recordOptions),
             showOptions: $showRecordOptions,
             record: {

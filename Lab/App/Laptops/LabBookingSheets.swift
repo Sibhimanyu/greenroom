@@ -53,7 +53,7 @@ struct LabBookingSheet: View {
         Binding(get: { LabAdminRules.ms(date.wrappedValue) }, set: { date.wrappedValue = calendar.startOfDay(for: LabAdminRules.date($0)) })
     }
     private var why: String? {
-        if chosen.isEmpty { return "Choose a laptop." }
+        if chosen.isEmpty { return "Choose at least one laptop." }
         if chosen.count > 20 { return "Ask for 20 laptops at most." }
         if case .problem(let words) = slots { return words }
         return sending ? "Sending\u{2026}" : nil
@@ -94,14 +94,16 @@ struct LabBookingSheet: View {
             Spacer()
             Button("Cancel", action: done).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)
             Button(asking ? "Ask" : "Book", action: submit).buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
-                .unavailable(because: why).help(why ?? "")
+                .disabled(sending)
         }
         .onChange(of: from) { _, new in if to < new { to = new } }
+        .onChange(of: why) { _, _ in if !sending { problem = nil } }
         .onChange(of: start) { _, new in if end <= new { end = min(24 * 60, new + 60) } }
     }
 
     private func submit() {
-        guard why == nil, case .ok(let days) = slots else { return }
+        if let why { problem = why; return }
+        guard case .ok(let days) = slots else { return }
         let ask = LabLabsClient.Ask(laptops: laptops.map(\.id).filter(chosen.contains), days: days,
                                     about: about.trimmingCharacters(in: .whitespacesAndNewlines), tz: calendar.timeZone.identifier)
         sending = true; problem = nil

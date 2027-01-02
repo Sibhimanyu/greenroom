@@ -282,6 +282,23 @@ final class LabFullScreenExitTests: XCTestCase {
         XCTAssertEqual(sent(), [true, false], "the hold is not forwarded")
     }
 
+    func testControlAndOptionLetGoAloneSaySo() throws {
+        let (view, _, _) = capture()
+        var chords = 0
+        view.onKeysChord = { chords += 1 }
+        func flags(_ mods: NSEvent.ModifierFlags) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: mods, timestamp: 1, windowNumber: 0,
+                                           context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 59))
+        }
+        view.flagsChanged(with: try flags([.control, .option]))
+        XCTAssertEqual(chords, 0, "still held")
+        view.flagsChanged(with: try flags([]))
+        XCTAssertEqual(chords, 1)
+        view.startCapture()
+        view.releaseCapture()
+        XCTAssertEqual(chords, 1, "losing the keyboard another way is not the chord")
+    }
+
     func testAnotherKeyDuringEscSendsTheEscFirst() throws {
         let (view, sent, exits) = capture()
         view.keyDown(with: try key(.keyDown, code: 53, at: 1))

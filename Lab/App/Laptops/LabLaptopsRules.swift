@@ -87,6 +87,13 @@ struct LabMyBooking: Equatable, Identifiable {
     var canCancel: Bool { held || asked }
 }
 
+/// Somebody invited as a session starts.
+struct LabCrewInvite: Equatable, Identifiable {
+    var email: String
+    var role: LabLiveRole
+    var id: String { email }
+}
+
 enum LabLaptopsRules {
     static func spans(_ mine: [LabRequestOfMine]) -> [LabSpan] {
         var out: [LabSpan] = []
@@ -406,6 +413,23 @@ enum LabLaptopsRules {
         let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
         if !websiteOK(site) { return badWebsite }
         return nil
+    }
+
+    // MARK: The crew a session starts with
+
+    struct CrewProblem: Error, Equatable { var words: String }
+
+    static let mostCrew = 12
+
+    /// The website's rules and words for "Add": an empty field adds nothing and is fine.
+    static func addCrew(_ typed: String, me: String, to crew: [LabCrewInvite]) -> Result<[LabCrewInvite], CrewProblem> {
+        let email = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if email.isEmpty { return .success(crew) }
+        if email.range(of: #"^[^\s@,]+@[^\s@,]+\.[^\s@,]+$"#, options: .regularExpression) == nil { return .failure(CrewProblem(words: "Type one email address.")) }
+        if email == me.lowercased() { return .failure(CrewProblem(words: "You are the host already.")) }
+        if crew.count >= mostCrew { return .failure(CrewProblem(words: "At most 12 people.")) }
+        if crew.contains(where: { $0.email == email }) { return .success(crew) }
+        return .success(crew + [LabCrewInvite(email: email, role: .moderator)])
     }
 
     // MARK: The booking form

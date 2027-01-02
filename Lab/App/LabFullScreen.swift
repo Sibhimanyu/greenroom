@@ -146,6 +146,7 @@ final class LabFullScreenView: NSView {
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
     private let notice = NSHostingView(rootView: LabFullScreenNotice(text: LabEscapeHold.hint))
+    private let keysHint = LabPassThroughHost(rootView: AnyView(LabFullScreenNotice(text: LabEscapeHold.controlHint)))
     /// The height of the notch's strip on this screen, 0 without one.
     private let safeTop: CGFloat
     /// Newbie: the ring over their picture and the strip with Pause and Stop.
@@ -153,7 +154,6 @@ final class LabFullScreenView: NSView {
     private let strip = NSHostingView(rootView: AnyView(EmptyView()))
     private var newbie = LabNewbieViewState()
     private var stripCorner = LabNewbieLayout.Corner.topRight
-    private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
     private let laptopState: LabFullScreenLaptopState
@@ -221,6 +221,9 @@ final class LabFullScreenView: NSView {
         addSubview(sections)     // over the capture view, so its buttons are pressed and nothing is sent
         addSubview(drawBar)
         addSubview(paused)
+        keysHint.safeAreaRegions = []
+        keysHint.isHidden = true
+        addSubview(keysHint)
         camera.safeAreaRegions = []
         ending.safeAreaRegions = []
         ending.isHidden = true
@@ -302,13 +305,21 @@ final class LabFullScreenView: NSView {
         }
         bar.isHidden = true
         notice.isHidden = true
-        capture.onEscapeExit = exit
+        // As on the website: a held Esc, or Control and Option, ends control, which leaves full screen.
+        let letGo: () -> Void = { [weak self, weak model, weak tile] in
+            MainActor.assumeIsolated {
+                if self?.mode == .control, let model, let tile { model.setControl(false, on: tile) }
+                exit()
+            }
+        }
+        capture.onEscapeExit = letGo
+        capture.onKeysChord = { [weak self] in if self?.mode == .control { letGo() } }
         capture.onEscapeTap = { [weak model, weak tile] in
             MainActor.assumeIsolated { if let model, let tile, tile.drawing { model.closeDrawing(on: tile) } }
         }
         capture.onEscapeHint = { [weak self] shown in
             guard let self else { return }
-            MainActor.assumeIsolated { self.say(shown ? LabEscapeHold.hint : nil) }
+            MainActor.assumeIsolated { self.say(shown ? (self.mode == .control ? LabEscapeHold.endingHint : LabEscapeHold.hint) : nil) }
         }
         capture.pictureRect = { [weak self] in self?.pictureRect() ?? .zero }
         capture.onInput = { [weak model, weak tile] input in
@@ -317,7 +328,7 @@ final class LabFullScreenView: NSView {
         capture.onFullScreen = exit
         capture.connectDrawing(tile: tile, model: model)
         capture.paused = tile.drawing
-        // ⌃⌥ has nowhere to give the keyboard back to in full screen: it leaves it (control stays on, in the window).
+        // Losing the keyboard any other way (another app) leaves full screen with control still on, in the window.
         // Only in control: control ending releases the keyboard too, and that stays in full screen.
         capture.onCaptureChange = { [weak self, weak tile] captured in
             MainActor.assumeIsolated {
@@ -447,11 +458,6 @@ final class LabFullScreenView: NSView {
             say(nil)
             capture.startCapture()
             var words = [tile?.controlHint].compactMap { $0 }
-            // The keyboard's first-time words wait until it is really theirs.
-            if !capture.paused, !UserDefaults.standard.bool(forKey: Self.hintShownKey) {
-                UserDefaults.standard.set(true, forKey: Self.hintShownKey)
-                words.append(LabEscapeHold.firstTimeHint)
-            }
             if capture.paused { words = [] }
             if !words.isEmpty { sayBriefly(words.joined(separator: ". ")) }
         case false?:
@@ -495,7 +501,11 @@ final class LabFullScreenView: NSView {
         needsLayout = true
     }
 
-    private func showPaused() { paused.isHidden = !(mode == .control && !pen.isHidden) }
+    private func showPaused() {
+        paused.isHidden = !(mode == .control && !pen.isHidden)
+        keysHint.isHidden = !(mode == .control && pen.isHidden)
+        needsLayout = true
+    }
 
     /// The keys while only viewing (`LabFullScreenRules.viewKey`). False: not taken.
     func viewKey(_ event: NSEvent) -> Bool {
@@ -577,8 +587,13 @@ final class LabFullScreenView: NSView {
         sections.frame = LabFullScreenRules.sectionsFrame(size: CGSize(width: sections.fittingSize.width, height: LabSectionsBar.floatingHeight), in: bounds.size)
         picture.frame = pictureRect()
         layoutCamera()
+        let keys = keysHint.fittingSize
+        let keysTop = bounds.height - keys.height - 12 - (sections.isHidden ? 0 : LabSectionsBar.floatingHeight + 6)
+        keysHint.frame = CGRect(x: (bounds.width - keys.width) / 2, y: keysTop, width: keys.width, height: keys.height)
         let soon = ending.fittingSize
-        ending.frame = CGRect(x: (bounds.width - soon.width) / 2, y: bounds.height - soon.height - 60, width: soon.width, height: soon.height)
+        ending.frame = CGRect(x: (bounds.width - soon.width) / 2,
+                              y: min(bounds.height - soon.height - 60, keysHint.isHidden ? bounds.height : keysTop - soon.height - 8),
+                              width: soon.width, height: soon.height)
         pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
         pen.frame = pictureRect()
         capture.frame = bounds
@@ -700,7 +715,7 @@ struct LabFullScreenBar: View {
             }
             LabBarDivider()
             Button(action: exit) { LabBarLabel("Exit full screen", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
-                .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
+                .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
             if !model.offers(.control, on: tile.id) {
                 EmptyView()
             } else if tile.inControl {

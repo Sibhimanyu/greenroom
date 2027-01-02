@@ -57,6 +57,18 @@ pub enum Action {
     Join { device: String, ssid: String },
 }
 
+impl Action {
+    /// What the log says of it: never the network's name.
+    pub fn word(&self) -> &'static str {
+        match self {
+            Action::EnableService(_) => "enable the service",
+            Action::PowerOn(_) => "Wi-Fi on",
+            Action::PowerOff(_) => "Wi-Fi off",
+            Action::Join { .. } => "join",
+        }
+    }
+}
+
 #[cfg(windows)]
 impl Action {
     /// The `netsh` call that carries it out. No password is ever passed: the saved profile holds it.

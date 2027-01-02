@@ -255,6 +255,13 @@ async fn helper_hears(s: &mut tokio::net::UnixStream, want: &str) -> String {
     }
 }
 
+/// What `grlab status` is told.
+async fn status(dir: &std::path::Path) -> Value {
+    let reply = agent::admin_ask(&StateDir::new(dir).admin_socket(), json!({"cmd": "status"})).await.unwrap();
+    assert!(reply.ok, "{:?}", reply.error);
+    reply.data.unwrap_or_default()
+}
+
 fn start_session(id: &str) -> Message {
     Message::SessionStart { session_id: id.into(), screen: true, camera: false, mic: true, fps: None, max_dimension: None, preview: false, sound: false }
 }
@@ -299,6 +306,26 @@ async fn nothing_without_a_session_or_with_a_permit_that_is_wrong_in_any_way() {
     // Never in the trust store.
     let trust = TrustStore::load(&StateDir::new(lab.dir.path()).trust_file()).unwrap();
     assert!(!trust.contains(&fp));
+    lab.agent.shutdown().await;
+}
+
+/// No helper, so nothing is captured: the lab's session still holds the laptop (recordings wait to be uploaded for as
+/// long as a browser's session is on), and a Mac is a member of it all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_capture_the_session_still_holds_the_laptop_and_takes_a_mac() {
+    let lab = Lab::start().await;
+    lab.say(Some(Said::new("s1"))).await;
+    let s = status(lab.dir.path()).await;
+    assert_eq!((&s["live"]["on"], &s["in_use"], &s["helper_connected"]), (&json!(true), &json!(true), &json!(false)), "{s}");
+    let mac = host("mac");
+    let mut c = lab.member(&mac, &lab.server.permit("s1", &mac.identity.fingerprint, 120_000)).await;
+    send(&mut c, json!({"type": "clock.ping", "id": 1, "t1": 1})).await;
+    said(&mut c, "clock.pong").await;
+    assert_eq!(status(lab.dir.path()).await["live"]["on"], true);
+    lab.say(None).await;
+    closed(&mut c).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(status(lab.dir.path()).await["live"]["on"], false);
     lab.agent.shutdown().await;
 }
 

@@ -343,6 +343,7 @@ pub(super) fn update_reason(at: Option<update::Phase>, why: &str) -> Reason {
     match at {
         Some(update::Phase::Downloading) => Reason::Download,
         Some(update::Phase::Checking) if why == update::MISMATCH => Reason::Checksum,
+        Some(update::Phase::Checking) if why == update::UNSIGNED => Reason::Signature,
         Some(update::Phase::Restarting) => Reason::Start,
         _ => Reason::Other,
     }

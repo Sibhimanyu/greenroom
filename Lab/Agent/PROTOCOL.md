@@ -408,6 +408,14 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 * An agent from before this message answers `error{code:"unknown_type"}`: it needs the install command once.
 * **Windows** agents use only `version`: the host sends the Mac package's `url` and `sha256` to every device, so they are ignored, the address of `grlab-windows-<arch>-<version>.zip` is built by the agent and the checksum read from its `.sha256` asset. The version checks and the refusals are the same.
 
+**Signed releases** (LA16). Beside each archive is `<archive>.sig`: base64 of an Ed25519 signature over the UTF-8 text
+`greenroom-lab-release-v1\ngreenroom-lab-agent\n<platform>\n<version>\n<sha256 of the archive, lower-case hex>`,
+`platform` one of `macos`, `windows-x86_64`, `windows-arm64`. The agent holds two public keys (`src/release_sig.rs`: the
+one in use and a spare) and checks this after the checksum and before anything is unpacked or run, whoever asked: a
+paired host, the lab or `grlab update`. Missing or wrong: `agent.update.failed` with "This update is not signed by
+Greenroom Lab, so it was not installed.", the lab's `did` with reason `signature`, and the agent in use goes on. An
+update never installs an older or the same version.
+
 ### 6.12 Set-up window on request
 
 ```json
@@ -1399,7 +1407,7 @@ address, version, path or text from the server is ever used.
 
 Any other name is answered `failed` / `unknown` and nothing is done.
 
-**`state`** is `started`, `done`, `failed` or `busy`. **`reason`**, with `failed`: `download`, `checksum`, `start`
+**`state`** is `started`, `done`, `failed` or `busy`. **`reason`**, with `failed`: `download`, `checksum`, `signature` (LA16), `start`
 (did not start, went back), `newest` (nothing newer), `not_installed`, `no_helper`, `unknown`, `other`.
 `left_open` (only after `reset`) is at most 5 app names of 60 characters, cleaned like the lab's name; it is held in
 memory only, never written to disk or logged, so a `did` sent again after a restart goes without it.

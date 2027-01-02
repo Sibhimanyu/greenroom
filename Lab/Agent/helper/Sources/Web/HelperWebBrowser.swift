@@ -120,13 +120,18 @@ final class HelperWebBrowser: WebBrowsing {
     private var starting: Set<String> = []
     private let pidLock = NSLock()
     private var publishedPID: Int32?
+    /// Profiles that would not go and are waiting to be tried again.
+    private var retrying: Set<String> = []
+    private let log: (String) -> Void
 
     static var defaultRoot: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Greenroom Lab Helper/web", isDirectory: true)
     }
 
     init(root: URL = HelperWebBrowser.defaultRoot, find: @escaping () -> BrowserInstall? = ChromeFinder.installed, spawner: BrowserSpawning = LaunchServicesSpawner(),
-         extraArguments: [String] = [], launchSeconds: Double = WebRules.launchSeconds, quitSeconds: Double = WebRules.quitSeconds) {
+         extraArguments: [String] = [], launchSeconds: Double = WebRules.launchSeconds, quitSeconds: Double = WebRules.quitSeconds,
+         log: @escaping (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
+        self.log = log
         // Resolved, so the path in Chrome's arguments is the path that is compared later.
         self.root = root.resolvingSymlinksInPath()
         self.find = find
@@ -266,13 +271,44 @@ final class HelperWebBrowser: WebBrowsing {
         return profile
     }
 
-    /// Only a folder `WebRules.leftOver` calls ours. Chrome's children may still be writing as it goes, so it tries again.
+    /// Only a folder `WebRules.leftOver` calls ours. Chrome's children may still be writing as it goes, so it is tried
+    /// until it is gone: at once for a moment, then ever less often, and again at the next start (`sweep`).
     private func delete(_ profile: URL) {
         guard state(of: profile) == .delete else { return }
         for _ in 0..<20 {
-            if (try? FileManager.default.removeItem(at: profile)) != nil || !FileManager.default.fileExists(atPath: profile.path) { return }
+            if remove(profile) { return }
             Thread.sleep(forTimeInterval: 0.1)
         }
+        // The path stays out of the log: it holds the person's name.
+        log("web: a test profile could not be removed yet; trying again")
+        retry(profile, after: 1)
+    }
+
+    private func retry(_ profile: URL, after seconds: Double) {
+        guard retrying.insert(profile.path).inserted else { return }
+        q.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self else { return }
+            self.retrying.remove(profile.path)
+            guard self.state(of: profile) == .delete else { return }
+            if self.remove(profile) { self.log("web: the test profile is removed now") } else { self.retry(profile, after: min(seconds * 2, 60)) }
+        }
+    }
+
+    /// One pass; true when nothing is left. The marker goes last, so what a pass leaves behind is still known to be ours.
+    private func remove(_ profile: URL) -> Bool {
+        let fm = FileManager.default
+        var emptied = true
+        for name in (try? fm.contentsOfDirectory(atPath: profile.path)) ?? [] where name != WebRules.markerName {
+            if (try? fm.removeItem(at: profile.appendingPathComponent(name))) == nil { emptied = false }
+        }
+        if emptied {
+            let marker = profile.appendingPathComponent(WebRules.markerName)
+            let text = try? String(contentsOf: marker, encoding: .utf8)
+            try? fm.removeItem(at: marker)
+            // Something was written meanwhile: it is marked again, and the next pass takes it.
+            if rmdir(profile.path) != 0, let text { try? text.write(to: marker, atomically: true, encoding: .utf8) }
+        }
+        return !fm.fileExists(atPath: profile.path)
     }
 
     private func state(of folder: URL) -> WebRules.LeftOver {

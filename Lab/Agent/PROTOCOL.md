@@ -891,6 +891,32 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
   them back when no session runs any more (ended, link or server lost), and when it starts, so a crash or a restart cannot
   leave it changed. Nothing else in the energy settings is touched.
 
+### 6.29 The crew's voices in a recording (CR48)
+
+While a take records, what a crew member says to the tester is recorded from what arrives on the laptop to be played: a web
+page's talk (PROTOCOL-live.md mid 3) from the one whose turn it is, and the session Mac's `talk` stream. Nothing else, and
+nothing while paused. Each person gets one AAC track, as long as the take, silent where they did not talk, on the take's
+clock; at most 16 people a take. The laptop's own sound track does not hold them.
+
+In the take's package (nothing is added when nobody talked):
+
+| what | content |
+|---|---|
+| `Take N voices/Crew voice 1.m4a`, `2`, … | one per person of the crew, in the order they first talked |
+| `Take N voices/Control room.m4a` | the session Mac's talk stream |
+| `Take N voices/voices.json` | one entry per track, after the microphone's: `{"name": "Crew voice 1", "userID": 0, "file": "Crew voice 1.m4a", "firstHeardMs": 5200, "secondsHeard": 3.4, "person": "<id>"}` |
+| the take's entry of `lab-web.json` | `"voices": [{"person": "<id>", "name": "Crew", "path": "Take 1 voices/Crew voice 1.m4a", "offset": 0.0}]` (`"name": "Control room"` and no `person` for the Mac) |
+
+**For the server (`upload` `file`, `finish`; `server/lab/API-live.md`).** The files are in `Take N voices/`, so the file
+list takes them as it is; they count toward the 40 files. At `finish` the server keeps `voices` in the `lab-web.json` it
+writes (only entries whose `path` is among the files), puts the name the person had in the session in place of `name`, and
+drops `person` (a person it does not know stays "Crew"). The laptop is never told a name (CR16). The page is given a signed
+address for each path like `mic`'s, and the player lays them on the same clock with their own switches.
+
+**An older server** accepts and keeps the files but writes a `lab-web.json` without `voices`, so its web player does not
+play them; the folder in WorkDrive has them, named "Crew voice N". A server that passes `voices` on without naming them
+shows "Crew".
+
 ## 7. Safety: a host that goes quiet
 
 **Coming back (0.1.6+).** When the same host opens a new control connection, or its control connection goes silent, the agent

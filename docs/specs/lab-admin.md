@@ -149,16 +149,14 @@ Takes the place of what LA2, LA3 and LA8 say about host rows.
 - A session never brings up a question or a card on the tester's screen by itself. What is missing is said to the crew in words, with an Ask button they press themselves.
 - A laptop that misses one, also one set up before this or after macOS took one away, opens its set-up window again when no session is on. Admin and the start screen say which are missing, and that it is not ready.
 
-## LA11. A lab can be private (owner, 2027-01-02)
+## LA11. A lab is created from a link only (owner, 2027-01-02)
 
-The owner asked for "an option to keep the lab private only for personal use".
+The owner: creating a lab "should be hard to find. i dont want too many people creating their own"; for the one person "we can send a link to create it". And "I don't want the optionally private lab. It should always be public". An earlier LA11, private labs, was dropped the same day before it was built.
 
-- **Who can see this lab**: "Everyone in the company" (as until now, and what every lab made before this is) or "Only you and people you add" (private).
-- A private lab is shown only to its owner, its admins, somebody asked to be an admin, and somebody with a booking or a waiting request there that is not over. With nobody added it is the owner's alone.
-- To everybody else it does not exist: it is in no list, and every route of it answers as for a lab that is not there (404), asking for a time too. Nothing tells them that it is private.
-- Chosen in **Create a lab**, step 1, under the name; "Everyone in the company" is chosen at first. Changed by the owner alone, beside Rename (web: Admin, People, "This lab"; Mac: Lab settings). Both ways are possible at any time, with a question first that says what changes.
-- Making it private cancels nothing: bookings, requests and running sessions stay, and those people go on seeing it until theirs are over.
-- Admins can still schedule somebody, who then sees the lab for as long as they hold the booking. Crew invited to a session join it as before.
-- A private lab says "Private" beside its name, to those who see it. Both changes are in History.
-- Stored as `LabPlace.seen`, Varchar 12: `all` or `members`. Empty is `all`.
-- Web and Mac alike (CR41).
+- Every lab is seen by everyone in the company who signs in. There is no private lab.
+- Nothing in the web app or the Mac app offers, links to or mentions creating a lab: no button, no small link, no empty state. Where there is no lab: "There is no lab yet."
+- A lab is created only from a **create link**. It is made for one email address, works once, and ends after 7 days. Whoever runs the server makes it, with `server/lab/create-link.sh <email>`; there is no page for it.
+- The link opens the three steps (name it, add a laptop, add admins), on the web only. The person signs in with that address. Any other address, a used, ended or changed link, and the page without a link all say the same: "This link does not work. Ask for a new one."
+- The server holds to it: `POST /api/labs` without a good link is refused, whatever the page shows.
+- Closed half-way, the lab exists from step 1. What is left is done in Admin.
+- Labs made before this stay as they are. Takes the place of what LA1, LA9 and lab-web.md say about where a lab is created.

@@ -390,3 +390,5 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-row.tight .btn[data-k="rec"].stop .lv-stopmark { display: block; }
 .lv-endtakes { list-style: none; margin: 0 0 12px; padding: 0; max-height: 220px; overflow: auto; }
 .lv-endtakes li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 4px 0; }
+/* A crew role that can be changed: its name and a small arrow (lab-same.md). */
+.lv-crew .choicebtn { min-height: 32px; border: 0; background: none; padding: 0 0 0 6px; font-size: 14.5px; font-weight: 450; color: var(--faint); }

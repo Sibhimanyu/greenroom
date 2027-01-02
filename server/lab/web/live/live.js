@@ -518,6 +518,18 @@
 
     // ---- crew: invite, change, remove (9f)
     const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // The Operator / Moderator / Remove choice of one crew member, for who may change it; the rest read the role as words.
+    const fixedRole = (c) => c.role === "host" || !!c.starter || c.email === snap.you.email;
+    function roleMenu(c) {
+      const menu = Sh.choiceMenu({ label: "Role of " + R.first(c), current: c.role, alignRight: true,
+        items: [{ value: "operator", label: "Operator", hint: "Control, record, next tester" }, { value: "moderator", label: "Moderator", hint: "Watch, talk, write" }, { sep: true }, { value: "remove", label: "Remove from session", danger: true }],
+        onPick: (it) => {
+          if (it.value === "remove") return U.confirm({ title: "Remove " + R.first(c) + " from the session?", words: R.first(c) + " is disconnected at once.", yes: "Remove", run: () => send("/crew/remove", { email: c.email }) });
+          if (it.value !== c.role) press(null, "/crew/change", { email: c.email, role: it.value });
+        } });
+      menu.host.querySelector("button").setAttribute("data-k", "role:" + c.email);
+      return menu.host;
+    }
     function crewDialog(opener) {
       const d = U.dialog("Crew", (body) => {
         const domain = String(me.email || "").split("@")[1] || "";
@@ -543,17 +555,10 @@
         dialogRefresh = () => {
           if (!list.isConnected && list.childElementCount) return;
           P.patch(list, JSON.stringify(snap.crew.map((c) => [c.email, c.role, c.name])), () => snap.crew.map((c) => {
-            const fixed = c.role === "host" || !!c.starter || c.email === snap.you.email;
+            const fixed = fixedRole(c);
             const li = el("li", null, U.avatar(c.name, c.email, true), U.named(R.first(c), c.email));
             if (fixed) return li.appendChild(el("span", { class: "lb-sub" }, R.roleName(c.role))), li;
-            const menu = Sh.choiceMenu({ label: "Role of " + R.first(c), current: c.role, alignRight: true,
-              items: [{ value: "operator", label: "Operator", hint: "Control, record, next tester" }, { value: "moderator", label: "Moderator", hint: "Watch, talk, write" }, { sep: true }, { value: "remove", label: "Remove from session", danger: true }],
-              onPick: (it) => {
-                if (it.value === "remove") return U.confirm({ title: "Remove " + R.first(c) + " from the session?", words: R.first(c) + " is disconnected at once.", yes: "Remove", run: () => send("/crew/remove", { email: c.email }) });
-                if (it.value !== c.role) press(null, "/crew/change", { email: c.email, role: it.value });
-              } });
-            menu.host.querySelector("button").setAttribute("data-k", "role:" + c.email);
-            li.append(menu.host);
+            li.append(roleMenu(c));
             return li;
           }));
         };
@@ -891,8 +896,11 @@
         el("h2", null, "Crew"),
         may("crew") ? P.btn([P.icon("person"), "Invite"], "white small", "invite", crewDialog) : null,
       ]);
-      P.patch(view.crew, JSON.stringify([snap.host.away, snap.crew.map((c) => [c.email, c.name, c.role, c.here])]), () => snap.crew.map((c) =>
-        el("li", null, U.avatar(c.name, c.email, true), el("span", { class: "n" }, R.first(c) + (c.email === snap.you.email ? " (you)" : "")), el("span", { class: "lb-sub" }, R.crewLine(c, snap)))));
+      P.patch(view.crew, JSON.stringify([may("crew"), snap.host.away, snap.crew.map((c) => [c.email, c.name, c.role, c.here])]), () => snap.crew.map((c) => {
+        const mine = may("crew") && !fixedRole(c);
+        return el("li", null, U.avatar(c.name, c.email, true), el("span", { class: "n" }, R.first(c) + (c.email === snap.you.email ? " (you)" : "")),
+          mine && !c.here ? el("span", { class: "lb-sub" }, "not here") : null, mine ? roleMenu(c) : el("span", { class: "lb-sub" }, R.crewLine(c, snap)));
+      }));
       P.patch(view.leave, String(R.mayLeave(snap.you)), () => (R.mayLeave(snap.you) ? P.btn("Leave this session", "ghost small", "leave", (b) =>
         U.confirm({ title: "Leave the session?", words: "You stop watching. The host can invite you again.", yes: "Leave", opener: b, run: async () => { leaving = true; const said = await send("/leave", {}); if (said) leaving = false; return said; } })) : null));
       P.patch(view.tabs, tab + unread, () => {

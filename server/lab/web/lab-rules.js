@@ -32,11 +32,12 @@
     return (diff === 0 ? "today" : diff === 1 ? "yesterday" : L.shortDate(ms)) + ", " + L.time(ms);
   };
   L.cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
-  // "28 Dec 2026 to 3 Jan 2027"
-  L.weekLabel = (from) => {
+  // "4 Jan to 10 Jan"; "28 Dec 2026 to 3 Jan 2027". The year only for a week of another year, or one that runs over New Year.
+  L.weekLabel = (from, now = Date.now()) => {
     const a = new Date(from), b = new Date(L.addDays(from, 6));
     const one = (d, year) => d.getDate() + " " + MO[d.getMonth()] + (year ? " " + d.getFullYear() : "");
-    return one(a, a.getFullYear() !== b.getFullYear()) + " to " + one(b, true);
+    const crosses = a.getFullYear() !== b.getFullYear();
+    return one(a, crosses) + " to " + one(b, crosses || b.getFullYear() !== new Date(now).getFullYear());
   };
 
   // ---- a request's days: one {starts, ends} for each day from..to, at the same hours.
@@ -459,6 +460,19 @@
 
   // Under a recording on Today: "Lab-01 \u00b7 Thu 31 Dec \u00b7 3 sections", as on the Mac.
   L.recLine = (s, now) => [s.device, L.day(s.started, now), s.sections ? s.sections + (s.sections === 1 ? " section" : " sections") : ""].filter(Boolean).join(" \u00b7 ");
+
+  // Recordings' All / Mine / Shared with me and its search, as the Mac app's: every typed word, in the name, the laptop, who shared it,
+  // or the notes (which the server sends for one's own only). It only narrows what the server listed.
+  L.recMatches = (x, scope, query) => {
+    const mine = x.mine !== false;
+    if (scope === "mine" && !mine) return false;
+    if (scope === "shared" && mine) return false;
+    const hay = [x.title, x.device, mine ? "" : x.owner && x.owner.name, x.notes].filter(Boolean).join("\n").toLowerCase();
+    return String(query || "").toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  };
+  L.recNone = (scope, query) => (String(query || "").trim()
+    ? ["No recording matches \u201c" + String(query).trim() + "\u201d.", "Search looks in names, laptops, people and the notes written during your sessions."]
+    : ["Nothing here yet", scope === "shared" ? "What people share with you shows up here." : "Your recordings show up here."]);
 
   if (typeof module !== "undefined" && module.exports) module.exports = L;
   else root.LabRules = L;

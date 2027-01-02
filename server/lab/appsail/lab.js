@@ -105,7 +105,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const length = num(v.cloud && v.cloud.lengthSeconds) || Math.max(0, Math.round((base.ended - base.started) / 1000)) || 0;
     const upload = v.hasPackage ? null : await recordings.upload(req, pkg);
     return {
-      ...base, ...(length ? { length } : {}), ...await recordings.about(req, pkg), ...(upload ? { upload } : {}), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
+      ...base, ...(length ? { length } : {}), ...await recordings.about(req, pkg, { search: mine }), ...(upload ? { upload } : {}), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
       ...(v.cloud ? { cloud: v.cloud } : {}), ...(mine ? { sharedCount: await access.sharedCount(row.id, me) } : {}),
     };
   }

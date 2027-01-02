@@ -4,6 +4,7 @@
 //  Start a session (drawing 11): its name, the website to test and which of my booked laptops. The crew of the drawing
 //  is not here: a Mac cannot host a crew yet (docs/specs/lab-crew.md CR39 step 2).
 //
+import AppKit
 import SwiftUI
 
 struct LabStartLaptop: Identifiable, Equatable {
@@ -23,6 +24,8 @@ struct LabStartSheet: View {
     let cancel: () -> Void
     /// Given when a laptop was not found.
     var lookAgain: (() -> Void)? = nil
+    /// WorkDrive is not connected or uploads not allowed: said before the session starts, put right on the website.
+    var needs: String? = nil
 
     @State private var name: String
     @State private var website: String
@@ -30,9 +33,10 @@ struct LabStartSheet: View {
 
     static let nameLimit = 80
 
-    init(laptops: [LabStartLaptop], name: String = "", website: String = "",
+    init(laptops: [LabStartLaptop], name: String = "", website: String = "", needs: String? = nil,
          start: @escaping (String, String, [String]) -> Void, cancel: @escaping () -> Void, lookAgain: (() -> Void)? = nil) {
         self.lookAgain = lookAgain
+        self.needs = needs
         self.laptops = laptops; self.start = start; self.cancel = cancel
         _name = State(initialValue: name)
         _website = State(initialValue: website)
@@ -50,6 +54,14 @@ struct LabStartSheet: View {
     var body: some View {
         LabDialog(title: "Start a session", width: 520) {
             VStack(alignment: .leading, spacing: 14) {
+                if let needs {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(needs).font(.lab(.small)).foregroundStyle(LabColor.amber).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Open website") { if let url = LabLaptopSessions.websiteLive { NSWorkspace.shared.open(url) } }
+                            .buttonStyle(.labPill(.quiet, .small))
+                    }
+                }
                 labelled("Name") {
                     TextField("Checkout test", text: $name).textFieldStyle(.lab)
                         .onChange(of: name) { _, new in if new.count > Self.nameLimit { name = String(new.prefix(Self.nameLimit)) } }

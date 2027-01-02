@@ -47,16 +47,32 @@ private struct LabSessionRoot: View {
         .navigationTitle(title)
         .background(LabWindowReader(window: $window, willClose: { close() }))
         .labStopQuestion(fleet, in: .session)
+        .background(Color.clear.sheet(isPresented: $model.stopAsked) { stopQuestion })
         .background(Color.clear.sheet(isPresented: $ending) {
             let leaving = laptops.snapshot?.you.role.isHost == false
             LabAskDialog(title: leaving ? "Leave the session?" : "End the session?",
                          message: leaving ? "It goes on without you."
-                                : fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
-                                                       : "The recording is stopped and saved first.",
+                                : laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: " ") })
+                                    .flatMap({ laptops.isRecording ? $0 : nil })
+                                    ?? (fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
+                                                             : "The recording is stopped and saved first."),
                          confirm: leaving ? "Leave" : "End session", destructive: true, cancel: { ending = false }) { ending = false; end() }
         })
         .onAppear { hold(shown) }
         .onChange(of: shown) { _, new in hold(new) }
+    }
+
+    @ViewBuilder private var stopQuestion: some View {
+        if let laptop = shown.flatMap(laptops.laptop(row:)), laptop.rec?.state == "on" {
+            LabAskDialog(title: LabLiveRecordRules.stopTitle(laptop.name), message: LabLiveRecordRules.stopWords(tester: laptop.tester),
+                         confirm: "Stop recording", destructive: true, cancel: { model.stopAsked = false }) {
+                model.stopAsked = false
+                Task { await laptops.record([laptop.laptop], on: false) }
+            }
+        } else {
+            // It stopped while the question was coming up.
+            Color.clear.onAppear { model.stopAsked = false }
+        }
     }
 
     private var title: String { shown.map(name) ?? "Session" }
@@ -127,7 +143,7 @@ private struct LabSessionRoot: View {
                              }))
             LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
-                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, chosen: chosen) }
+                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, lab: { laptops.columnWord($0) }, chosen: chosen) }
                 VStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous).fill(LabColor.stageDark)
@@ -228,7 +244,7 @@ private struct LabMachineContent: View {
             header
             LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
-                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, chosen: chosen) }
+                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, lab: { laptops.columnWord($0) }, chosen: chosen) }
                 VStack(spacing: 10) {
                     stageCard
                     sessionControls
@@ -324,8 +340,15 @@ private struct LabMachineContent: View {
         guard let window else { return }
         let id = tile.id, ids = hub.offers(.talk, on: id) ? [id] : []
         LabTalkKey.shared.register(window) { ids }
+        let sessions = laptops, tagNames = self.tagNames
         LabMarkKeys.shared.register(window, fleet: fleet, captured: { [weak tile] in
             MainActor.assumeIsolated { tile?.captured == true }
+        }, lab: { [weak sessions] tag, check in
+            MainActor.assumeIsolated {
+                guard let sessions, sessions.records(id), let laptop = sessions.laptopID(id) else { return false }
+                if !check { Task { await sessions.say("say", ["laptop": .text(laptop), "kind": .text("note"), "text": .text(tagNames.name(tag))]) } }
+                return true
+            }
         }) { .machine(id) }
     }
 
@@ -405,6 +428,7 @@ private struct LabMachineContent: View {
             }
         }, trailing: AnyView(HStack(spacing: 10) {
             if hub.offers(.control, on: tile.id), drives { modeSwitcher }
+            recordBoth
             Button(action: endSession) { Text(laptops.snapshot?.you.role.isHost == false ? "Leave" : "End session").foregroundStyle(LabColor.red) }
                 .buttonStyle(.labPill(.quiet, .medium))
             Button { showPanel.toggle() } label: { Image(systemName: "sidebar.right").labIcon(14) }
@@ -413,6 +437,24 @@ private struct LabMachineContent: View {
                 .accessibilityLabel(showPanel ? "Hide the side panel" : "Show the side panel")
             LabAccountButton(cloud: model.cloud)
         }))
+    }
+
+    /// "Record both": the laptops of this session that are not recording, together.
+    @ViewBuilder private var recordBoth: some View {
+        if !switches.isEmpty {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                if server != nil, let all = LabLiveRecordRules.recordAll(laptops.snapshot?.laptops ?? [], now: laptops.serverNow), drives {
+                    Button(all.words) { Task { await laptops.record(all.ids, on: true, camera: recordCamera) } }
+                        .buttonStyle(.labPill(.quiet, .medium))
+                } else if server == nil {
+                    let ids = switches.map(\.id).filter { fleet.recordBlockReason([$0]) == nil }
+                    if ids.count > 1 {
+                        Button(ids.count == 2 ? "Record both" : "Record all \(ids.count)") { model.record(ids) }.buttonStyle(.labPill(.quiet, .medium))
+                    }
+                }
+            }
+            .fixedSize()
+        }
     }
 
     private var modeSwitcher: some View {
@@ -444,14 +486,46 @@ private struct LabMachineContent: View {
                     if hub.offers(.control, on: tile.id) {
                         LabStageChip(text: LabSessionRailRules.control(inControl: tile.inControl, pending: tile.controlPending, other: facts.controlledBy))
                     }
+                    recordNotice
                     problems
                 }
             }
             Spacer(minLength: 0)
             if let laptop = model.labLaptopID(tile.id), let next = model.takenLater(laptop) { LabStageChip(text: next, look: .warn) }
-            LabSectionsBar(fleet: fleet, tile: tile, part: .current)
-            if fleet.state != .idle { recordingChip }
+            if let server {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    HStack(spacing: 8) {
+                        LabLiveSectionsBar(sessions: laptops, laptop: server, part: .current, captured: tile.captured)
+                        if let chip = LabLiveRecordRules.chip(server, now: laptops.serverNow) { LabStageChip(text: chip, look: .red) }
+                    }
+                }
+            } else {
+                LabSectionsBar(fleet: fleet, tile: tile, part: .current)
+                if fleet.state != .idle { recordingChip }
+            }
             fullScreenButton
+        }
+    }
+
+    /// This laptop, when it records itself (CR46).
+    private var server: LabLiveLaptop? { laptops.records(tile.id) ? inSession : nil }
+
+    /// What is wrong with recording, or where this recording goes, said before Record is pressed.
+    @ViewBuilder private var recordNotice: some View {
+        if let refused = laptops.refused, laptops.refusedCode == "host_workdrive" || laptops.refusedCode == "host_upload" {
+            LabStageChip(text: refused, look: .warn, button: "Open website") {
+                laptops.forgetRefusal()
+                if let url = LabLaptopSessions.websiteLive { NSWorkspace.shared.open(url) }
+            }
+        } else if let refused = laptops.refused, server != nil {
+            LabStageChip(text: refused, look: .warn, button: "OK") { laptops.forgetRefusal() }
+        }
+        if let server {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                if let words = LabLiveRecordRules.notice(server, now: laptops.serverNow) { LabStageChip(text: words, look: .warn) }
+            }
+        } else if model.cloud.account.signedIn, fleet.state == .idle, drives {
+            LabStageChip(text: LabLiveRecordRules.savedOnMac)
         }
     }
 
@@ -531,28 +605,37 @@ private struct LabMachineContent: View {
     }
 
     private var sessionControls: some View {
-        LabSessionControls(values: LabSessionControlValues(
+        TimelineView(.periodic(from: .now, by: 1)) { _ in controlRow }.frame(height: 52)
+    }
+
+    private var controlRow: some View {
+        let button = server.map { LabLiveRecordRules.button($0, now: laptops.serverNow) }
+        return LabSessionControls(values: LabSessionControlValues(
             talk: hub.offers(.talk, on: tile.id), listen: hub.offers(.listen, on: tile.id), draw: hub.offers(.draw, on: tile.id) && drives,
             point: hub.offers(.pointer, on: tile.id) && drives, listening: !tile.muted, drawing: tile.drawing, pointing: tile.pointing,
             listenWhy: away, drawWhy: away ?? (tile.hasScreen ? nil : "There is no picture to draw on yet."),
             pointWhy: tile.pointing ? nil : fleet.pointerBlockReason(for: tile),
-            recorded: tile.recorded, recordWhy: away ?? fleet.recordBlockReason([tile.id]), faded: away != nil && !tile.recorded),
+            recorded: button?.stop ?? tile.recorded, recordWhy: button == nil ? away ?? fleet.recordBlockReason([tile.id]) : nil,
+            record: drives, server: button, faded: away != nil && !tile.recorded),
             talk: { compact in AnyView(talk(compact)) },
             listen: { fleet.setMuted(!tile.muted, on: tile) },
             draw: { fleet.setDrawing(!tile.drawing, on: tile) },
             point: { fleet.setPointing(!tile.pointing, on: tile) },
-            addSection: AnyView(LabSectionsBar(fleet: fleet, tile: tile, part: .add)),
+            addSection: server.map { AnyView(LabLiveSectionsBar(sessions: laptops, laptop: $0, part: .add, captured: tile.captured)) }
+                ?? AnyView(LabSectionsBar(fleet: fleet, tile: tile, part: .add)),
             recordOptions: AnyView(recordOptions),
             showOptions: $showRecordOptions,
-            record: { model.record(recordable) },
-            stop: { fleet.askToStop(in: .session) })
+            record: {
+                guard let server, let button else { return model.record(recordable) }
+                Task { await laptops.record([server.laptop], on: button.on, camera: recordCamera) }
+            },
+            stop: {
+                if server == nil { fleet.askToStop(in: .session) } else { model.stopAsked = true }
+            })
     }
 
-    /// Record takes every laptop of this session that can be recorded now.
-    private var recordable: [String] {
-        let all = switches.isEmpty ? [tile.id] : switches.map(\.id).filter { fleet.recordBlockReason([$0]) == nil }
-        return all.contains(tile.id) ? all : [tile.id]
-    }
+    /// Record takes the open laptop (lab-same.md, "Settled differences"); "Record both" at the top starts the rest.
+    private var recordable: [String] { [tile.id] }
 
     /// Not a `Button`: it needs the mouse going down and up.
     private func talk(_ compact: Bool) -> some View {
@@ -564,11 +647,11 @@ private struct LabMachineContent: View {
 
     /// Camera and microphone in the recording, behind the arrow beside Record.
     private var recordOptions: some View {
-        let why = fleet.session == nil ? nil : "Chosen before the first recording."
+        let why = server != nil || fleet.session == nil ? nil : "Chosen before the first recording."
         return VStack(alignment: .leading, spacing: 14) {
             Text("Record").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
             Toggle("Camera", isOn: $recordCamera).toggleStyle(.labSwitch)
-            Toggle("Microphone", isOn: $recordMic).toggleStyle(.labSwitch)
+            if server == nil { Toggle("Microphone", isOn: $recordMic).toggleStyle(.labSwitch) }
             if let why { Text(why).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
         }
         .font(.lab(.small, .semibold))

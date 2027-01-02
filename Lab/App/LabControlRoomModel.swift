@@ -719,6 +719,8 @@ final class LabControlRoomModel: ObservableObject {
     }
     /// The Laptop segment as full screen shows it: the app's views are handed in (`LabModel`).
     var laptopCard: (LabTile, LabFullScreenLaptopState) -> AnyView = { _, _ in AnyView(EmptyView()) }
+    /// For a laptop that records itself: its clock and sections in full screen, and whether it records now.
+    var labSections: (LabTile) -> (view: AnyView, recording: AnyPublisher<Bool, Never>)? = { _ in nil }
     func dropDiskNotice() { noticeBoard.drop(.disk) }
 
     // MARK: Website tests
@@ -1210,6 +1212,8 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Why these machines cannot be recorded now, nil when they can.
     func recordBlockReason(_ ids: [String]) -> String? {
+        // A lab laptop records itself: this Mac never records it instead (CR46).
+        if let id = ids.first(where: savedOnLaptop) { return LabLiveRecordRules.onLaptop(tile(id)?.label ?? "This laptop") }
         let picked = ids.compactMap(tile)
         let live = picked.filter(isAnswering), away = picked.filter { $0.silentSeconds != nil }
         // One laptop that is lost is said as on Lab's pages, and is not recorded.
@@ -1233,6 +1237,9 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Record all: every connected machine.
     var recordAllBlockReason: String? { recordBlockReason(recordAllIDs) }
+
+    /// The laptop in this tile records itself, by the lab's order; set by `LabModel`.
+    var savedOnLaptop: (String) -> Bool = { _ in false }
 
     /// What Record all records: This Mac only when it is picked itself (R54).
     var recordAllIDs: [String] { LabThisMac.forAll(tiles.map(\.id)) }

@@ -5,6 +5,7 @@
 //  each laptop (`LabLaptopSessions`) and the recordings, hands `LabLaptopsPage` its values and does what is pressed.
 //  Also the sheets that need the model: asking for a laptop, cancelling, starting, and the paired laptops.
 //
+import AppKit
 import SwiftUI
 
 struct LabLaptopsView: View {
@@ -18,8 +19,22 @@ struct LabLaptopsView: View {
 
     var body: some View {
         // Bookings begin and end while the page is on show.
-        TimelineView(.periodic(from: .now, by: 20)) { time in
-            LabLaptopsPage(values: values(date: time.date), actions: actions)
+        VStack(spacing: 0) {
+            if let ended = laptops.ended, ended.takes?.isEmpty == false {
+                LabEndedCard(ended: ended, me: laptops.myEmail, openWebsite: { LabLaptopSessions.websiteLive.map { _ = NSWorkspace.shared.open($0) } },
+                             openRecordings: actions.allRecordings, close: { laptops.dismissEnded() })
+                    .padding(.horizontal, 20).padding(.top, 12)
+                    // Asked again while something is still going up.
+                    .task {
+                        while !Task.isCancelled, laptops.ended?.takes?.contains(where: LabLiveRecordRules.moving) == true {
+                            try? await Task.sleep(nanoseconds: 5_000_000_000)
+                            await laptops.refreshEnded()
+                        }
+                    }
+            }
+            TimelineView(.periodic(from: .now, by: 20)) { time in
+                LabLaptopsPage(values: values(date: time.date), actions: actions)
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -326,7 +341,7 @@ struct LabStartContainer: View {
 
     var body: some View {
         let list = model.startable(first: first)
-        LabStartSheet(laptops: list, start: { name, website, ids in
+        LabStartSheet(laptops: list, needs: laptops.needs(rows: list.map(\.id)), start: { name, website, ids in
             done()
             model.startSession(name: name, website: website, ids: ids)
             if let first = ids.first { openWindow.machine(first, model: model) }

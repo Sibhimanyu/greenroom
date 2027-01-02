@@ -49,6 +49,14 @@ final class LabLaptopSessions: ObservableObject {
     @Published var refused: String?
     /// The server has not been heard for a while.
     @Published private(set) var serverLost = false
+    /// The code of that refusal: "host_workdrive" and "host_upload" are put right on the website.
+    @Published private(set) var refusedCode: String?
+    /// By place: what is missing before a session of mine there can record.
+    @Published private(set) var recordingNeeds: [String: String] = [:]
+    /// The session `ended` is of, while its recordings are still going up.
+    private var endedFrom: String?
+    /// Server time minus this Mac's, ms.
+    private var skew: Double = 0
 
     private struct Link {
         var row: String
@@ -99,6 +107,88 @@ final class LabLaptopSessions: ObservableObject {
 
     var sessionID: String? { joined?.id }
 
+    // MARK: Recording (CR46): the laptop records, by the server's order
+
+    /// The laptop in this row records itself: nothing of it is written on this Mac.
+    func records(_ row: String) -> Bool { links.values.contains { $0.row == row } }
+
+    /// The time by the server's clock, ms.
+    var serverNow: Double { clock() * 1000 + skew }
+
+    var mayRecord: Bool { snapshot?.you.role.mayDrive == true }
+
+    /// Something of this session records, or is about to.
+    var isRecording: Bool { snapshot?.laptops.contains { ($0.rec?.state ?? "off") != "off" } == true }
+
+    /// The rows that could start recording now.
+    var startableRows: [String] {
+        guard mayRecord, let snapshot else { return [] }
+        return snapshot.laptops.filter { ($0.rec?.state ?? "off") == "off" && !LabLiveRecordRules.button($0, now: serverNow).disabled }
+            .compactMap { links[$0.laptop]?.row }
+    }
+
+    /// Record or stop, all together or none (`/record`).
+    @discardableResult
+    func record(_ laptops: [String], on: Bool, camera: Bool = true) async -> Bool {
+        var body: [String: LabJSON] = ["laptops": .list(laptops), "on": .flag(on)]
+        if on && !camera { body["camera"] = .flag(false) }
+        return await say("record", body)
+    }
+
+    struct SectionMade: Decodable, Equatable { var laptop: String; var take: Int; var id: Int; var n: Int }
+
+    /// A section begins now on this laptop; it is named afterwards. Nil with `refused` saying why not.
+    func addSection(_ laptop: String) async -> SectionMade? {
+        guard let session = joined?.id else { return nil }
+        struct Body: Encodable { var `do` = "add"; var laptop: String }
+        struct Added: Decodable { var sections: [SectionMade] }
+        do {
+            let added: Added = try await client.send(Self.liveRoute + "/" + session + "/section", method: "POST", body: Body(laptop: laptop))
+            await look()
+            return added.sections.first
+        } catch {
+            refused = (error as? LabLabsError)?.errorDescription
+            return nil
+        }
+    }
+
+    /// Renames a section, or removes it (`name` nil).
+    func changeSection(_ laptop: String, take: Int, id: Int, name: String?) async {
+        let section: [String: LabJSON] = ["laptop": .text(laptop), "take": .number(Double(take)), "id": .number(Double(id))]
+        var body: [String: LabJSON] = ["do": .text(name == nil ? "remove" : "rename"), "sections": .rows([section])]
+        if let name { body["name"] = .text(name) }
+        await say("section", body)
+    }
+
+    /// What is missing before a session on these rows can record.
+    func needs(rows ids: [String]) -> String? {
+        rows.filter { ids.contains($0.id) }.compactMap { $0.lab.flatMap { recordingNeeds[$0.place] } }.first
+    }
+
+    /// "4:12" or "Starting…" under a laptop that records itself, in the narrow column.
+    func columnWord(_ row: String) -> String? {
+        guard records(row), let l = laptop(row: row), let chip = LabLiveRecordRules.chip(l, now: serverNow) else { return nil }
+        let clock = LabLiveRecordRules.clock(l.rec, now: serverNow)
+        return clock.isEmpty ? chip : clock
+    }
+
+    func forgetRefusal() { refused = nil; refusedCode = nil }
+
+    /// The website's live pages, where WorkDrive is connected and uploads allowed.
+    static var websiteLive: URL? { URL(string: LabService.labOrigin + "/live/") }
+
+    /// The ended session's uploads, asked again.
+    func refreshEnded() async {
+        guard let id = endedFrom, joined == nil else { return }
+        guard let answer = try? await client.get(Self.liveRoute + "/" + id, as: LabLiveAnswer.self), endedFrom == id, let now = answer.ended,
+              now.takes != nil else { return }
+        ended = now
+    }
+
+    func dismissEnded() { ended = nil; endedFrom = nil }
+
+    var myEmail: String { account.profile?.email ?? "" }
+
     // MARK: The list
 
     /// The lab's laptops and the paired ones, each once.
@@ -138,14 +228,17 @@ final class LabLaptopSessions: ObservableObject {
         do {
             let orgs = try await client.labs()
             var found: [LabServerLaptop] = []
+            var needs: [String: String] = [:]
             for org in orgs.labs {
                 let choices: LabLiveChoices = try await client.get(Self.liveRoute + "/laptops?place=" + org.place)
                 found += LabLiveRules.laptops(choices.laptops, place: org.place, lab: org.name)
+                needs[org.place] = LabLiveRecordRules.needs(workdrive: choices.workdrive, uploads: choices.uploads)
             }
             struct Open: Decodable { var sessions: [LabLiveSummary] }
             let open: Open = try await client.get(Self.liveRoute)
             others = open.sessions
             laptops = found
+            recordingNeeds = needs
             // What a try failed on is the new list's to say.
             left = left.filter { $0.value == .bookingOver || $0.value == .accessTaken }
             list = .loaded
@@ -219,6 +312,7 @@ final class LabLaptopSessions: ObservableObject {
         joined = (session, 0, "")
         messages = []
         ended = nil
+        endedFrom = nil
         away = []
         serverLost = false
         pollTask?.cancel()
@@ -243,6 +337,7 @@ final class LabLaptopSessions: ObservableObject {
             let answer: LabLiveAnswer = try await client.get(path)
             guard joined?.id == session.id else { return 1 }
             serverLost = false
+            if let now = answer.now { skew = now - clock() * 1000 }
             if let over = answer.ended { finish(over); return 1 }
             // Not crew (any more): nothing of it is ours.
             if answer.you != nil { close(.accessTaken); return 1 }
@@ -361,13 +456,18 @@ final class LabLaptopSessions: ObservableObject {
         close(.byPerson)
         struct Done: Decodable {}
         _ = try? await client.send(Self.liveRoute + "/" + session + (host ? "/end" : "/leave"), method: "POST", as: Done.self)
-        if host, let answer = try? await client.get(Self.liveRoute + "/" + session, as: LabLiveAnswer.self), joined == nil { ended = answer.ended }
+        if host, let answer = try? await client.get(Self.liveRoute + "/" + session, as: LabLiveAnswer.self), joined == nil {
+            ended = answer.ended
+            endedFrom = session
+        }
         await refresh()
     }
 
     private func finish(_ over: LabLiveEnded) {
+        let id = joined?.id
         close(.sessionEnded)
         ended = over
+        endedFrom = id
         Task { await refresh() }
     }
 
@@ -392,9 +492,11 @@ final class LabLaptopSessions: ObservableObject {
         do {
             _ = try await client.send(Self.liveRoute + "/" + session + "/" + what, method: "POST", body: body, as: Done.self)
             refused = nil
+            refusedCode = nil
             await look()
             return true
         } catch {
+            if case .refused(_, let code, _, _) = error as? LabLabsError { refusedCode = code }
             refused = (error as? LabLabsError)?.errorDescription
             return false
         }
@@ -427,6 +529,7 @@ final class LabLaptopSessions: ObservableObject {
         list = .signedOut
         laptops = []
         others = []
+        recordingNeeds = [:]
         messages = []
         ended = nil
         left = [:]

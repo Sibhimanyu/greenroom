@@ -194,6 +194,9 @@ struct LabLiveChoices: Decodable, Equatable {
         var mac: Bool?
     }
     var laptops: [Choice]
+    /// False: as host I could start a session and no recording.
+    var workdrive: Bool?
+    var uploads: Bool?
 }
 
 /// `POST /:session/mac-permit`.

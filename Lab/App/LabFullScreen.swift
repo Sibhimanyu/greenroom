@@ -165,6 +165,8 @@ final class LabFullScreenView: NSView {
     private var silenceWatch: AnyCancellable?
     /// This laptop's sections control, under the picture while it is recorded (LW9).
     private let sections: NSHostingView<AnyView>
+    /// Nil for a laptop this Mac records; else whether it records itself now.
+    private var labRecording: Bool?
     /// The side panel's Laptop segment over the picture, opened from the bar (CR47).
     private let laptop = NSHostingView(rootView: AnyView(EmptyView()))
 
@@ -182,7 +184,9 @@ final class LabFullScreenView: NSView {
         laptopState = shown
         bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, laptop: shown, exit: exit))
         marked = NSHostingView(rootView: LabMarkPill(fleet: model))
-        sections = NSHostingView(rootView: AnyView(LabSectionsBar(fleet: model, tile: tile, floating: true).labBase()))
+        let lab = model.labSections(tile)
+        sections = NSHostingView(rootView: lab?.view ?? AnyView(LabSectionsBar(fleet: model, tile: tile, floating: true).labBase()))
+        labRecording = lab == nil ? nil : false
         talking = NSHostingView(rootView: LabTalkPill(fleet: model))
         super.init(frame: frame)
         laptop.rootView = model.laptopCard(tile, shown)
@@ -217,6 +221,9 @@ final class LabFullScreenView: NSView {
         addSubview(talking)
         aim.safeAreaRegions = []
         strip.safeAreaRegions = []
+        lab?.recording.sink { [weak self] on in
+            MainActor.assumeIsolated { self?.labRecording = on; self?.needsLayout = true }
+        }.store(in: &watches)
         let id = tile.id
         // After the value is set, but at once for what is already running.
         LabNewbie.shared.$states.map { $0[id] ?? LabNewbieViewState() }.removeDuplicates()
@@ -485,7 +492,7 @@ final class LabFullScreenView: NSView {
 
     @MainActor private var showsSections: Bool {
         guard let model, let tile else { return false }
-        return model.showsSections(for: tile)
+        return labRecording ?? model.showsSections(for: tile)
     }
 
     private func say(_ text: String?) {

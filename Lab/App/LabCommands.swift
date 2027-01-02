@@ -11,6 +11,7 @@ struct LabCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
+    @ObservedObject var laptops: LabLaptopSessions
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -18,9 +19,9 @@ struct LabCommands: Commands {
                 .disabled(model.labs.current == nil || model.labs.current?.role.isAdmin == true)
         }
         CommandMenu("Recording") {
-            Button("Record All") { model.record(fleet.recordAllIDs) }
-                .keyboardShortcut(LabShortcuts.recordAll.keyboard).disabled(fleet.recordAllBlockReason != nil)
-            Button("Stop") { stop() }.keyboardShortcut(LabShortcuts.stop.keyboard).disabled(!fleet.state.canStop)
+            Button("Record All") { model.record(model.recordAllIDs) }
+                .keyboardShortcut(LabShortcuts.recordAll.keyboard).disabled(model.recordAllBlockReason != nil)
+            Button("Stop") { stop() }.keyboardShortcut(LabShortcuts.stop.keyboard).disabled(!fleet.state.canStop && !laptops.isRecording)
             Divider()
             Button("Mark Moment (\(LabShortcuts.mark.keys))") { mark(.moment) }.disabled(!fleet.state.isRunning)
             Menu("Tag Moment") {
@@ -42,7 +43,7 @@ struct LabCommands: Commands {
     private func stop() {
         if NSApp.currentEvent?.type == .keyDown, NSApp.keyWindow?.sheetParent != nil { NSSound.beep(); return }
         // Asked in the window in front; with neither on screen, the main window is opened to ask in.
-        if NSApp.keyWindow?.identifier?.rawValue.contains(LabModel.machineWindowID) == true { fleet.askToStop(in: .session) }
+        if NSApp.keyWindow?.identifier?.rawValue.contains(LabModel.machineWindowID) == true { model.askToStop(in: .session) }
         else { openWindow(id: LabModel.mainWindowID); fleet.askToStop(in: .main) }
     }
 

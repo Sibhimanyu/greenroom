@@ -143,9 +143,19 @@ final class LabModel: ObservableObject {
         self.live = LabLiveSession(connections: laptops)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         laptops.onLeaving = { [weak fleet] id, why in fleet?.laptopLeaving(id, why) }
+        fleet.savedOnLaptop = { [weak laptops] id in laptops.map { l in MainActor.assumeIsolated { l.records(id) } } ?? false }
         fleet.laptopCard = { [weak fleet] tile, state in
             guard let fleet else { return AnyView(EmptyView()) }
             return AnyView(LabFullScreenLaptop(model: fleet, tile: tile, state: state).labBase())
+        }
+        fleet.labSections = { [weak laptops] tile in
+            MainActor.assumeIsolated {
+                let row = tile.id
+                guard let laptops, laptops.records(row), let laptop = laptops.laptopID(row) else { return nil }
+                let recording = laptops.$snapshot.map { s in s?.laptops.contains { $0.laptop == laptop && ($0.rec?.state ?? "off") != "off" } == true }
+                    .removeDuplicates().eraseToAnyPublisher()
+                return (AnyView(LabLiveFullScreenBar(sessions: laptops, row: row)), recording)
+            }
         }
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
@@ -249,9 +259,33 @@ final class LabModel: ObservableObject {
 
     func noteUsed(_ id: String) { arrangement.lastUsed[id] = Date().timeIntervalSince1970 }
 
+    /// Records here what this Mac records, and orders the lab's laptops to record themselves (CR46).
     func record(_ ids: [String]) {
         ids.forEach(noteUsed)
-        fleet.record(ids)
+        let theirs = ids.filter(laptops.records), mine = ids.filter { !laptops.records($0) }
+        if !mine.isEmpty { fleet.record(mine) }
+        let server = theirs.compactMap(laptops.laptopID)
+        if !server.isEmpty {
+            let camera = LabRecordingPrefs.options().recordCamera
+            Task { await laptops.record(server, on: true, camera: camera) }
+        }
+    }
+
+    /// Record all: what this Mac records, and the laptops that could start.
+    var recordAllIDs: [String] { fleet.recordAllIDs.filter { !laptops.records($0) } + laptops.startableRows }
+
+    var recordAllBlockReason: String? {
+        if !laptops.startableRows.isEmpty { return nil }
+        let mine = fleet.recordAllIDs.filter { !laptops.records($0) }
+        return mine.isEmpty && laptops.sessionID != nil ? "Nothing can start recording now." : fleet.recordBlockReason(mine)
+    }
+
+    /// ⌘. in a session whose laptop records itself: the window asks about the shown one.
+    @Published var stopAsked = false
+
+    func askToStop(in place: LabStopPlace) {
+        if fleet.state.canStop { return fleet.askToStop(in: place) }
+        if laptops.mayRecord, shownMachine.flatMap(laptops.laptop(row:))?.rec?.state == "on" { stopAsked = true }
     }
 
     func sessionFile(_ session: LabSessionSummary) -> LabSessionFile? { sessionStore.file(in: session.folderName) }

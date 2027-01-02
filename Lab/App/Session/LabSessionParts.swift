@@ -2,8 +2,8 @@
 //  LabSessionParts.swift
 //
 //  The session window as drawn (drawings 12 to 17): the top bar, the controls under the screen, the side panel with the
-//  tester's camera and the notes, and the covers while it connects or could not. Crew, chat, roles and "Next tester"
-//  are not here: a Mac cannot host a crew yet (docs/specs/lab-crew.md CR39 step 2), so nothing pretends to.
+//  tester's camera and the notes, and the covers while it connects or could not. Crew and chat are in
+//  `LabCrewPanel`.
 //
 import SwiftUI
 
@@ -75,6 +75,10 @@ struct LabSessionControlValues {
     var pointWhy: String?
     var recorded = false
     var recordWhy: String?
+    /// A moderator cannot record.
+    var record = true
+    /// The button of a laptop that records itself, by the server's order.
+    var server: LabLiveRecordButton?
     /// While connecting: everything faded.
     var faded = false
 }
@@ -125,32 +129,37 @@ struct LabSessionControls: View {
                     LabSessionControl(title: compact ? nil : "Stop recording", symbol: compact ? "stop.fill" : nil, look: .stop, round: compact)
                 }
                 .buttonStyle(.plain).help("Stop the recording (\u{2318}.)").accessibilityLabel("Stop recording")
-            } else {
+            } else if values.record {
                 HStack(spacing: 0) {
                     Button(action: record) {
                         HStack(spacing: 8) {
-                            Circle().fill(LabColor.red).frame(width: 12, height: 12)
-                            if !compact { Text("Record").font(.lab(.body, .semibold)).fixedSize() }
+                            if values.server?.cancel != true { Circle().fill(LabColor.red).frame(width: 12, height: 12) }
+                            if !compact || values.server?.cancel == true { Text(values.server?.words ?? "Record").font(.lab(.body, .semibold)).fixedSize() }
                         }
                         .padding(.leading, 20).padding(.trailing, 14).frame(height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
+                    .disabled(values.server?.disabled == true && values.server?.why == nil)
+                    .unavailable(because: recordWhy).help(recordWhy ?? "Record this laptop").accessibilityLabel(values.server?.words ?? "Record")
                     Rectangle().fill(LabColor.quietDeep).frame(width: 1, height: 24)
                     Button { showOptions.wrappedValue.toggle() } label: {
                         Image(systemName: "chevron.down").labIcon(11, .bold).frame(width: 44, height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(values.faded)
+                    .disabled(faded)
                     .help("Camera and microphone in the recording").accessibilityLabel("Recording options")
                     .labCardPopover(isPresented: showOptions, name: "Record", above: true) { recordOptions }
                 }
                 .background(LabColor.quiet, in: Capsule())
-                .opacity(values.faded ? 0.45 : 1)
-                .disabled(values.faded)
+                .opacity(faded ? 0.45 : 1)
+                .disabled(faded)
             }
         }
     }
+
+    /// A laptop that records itself goes on whether or not this Mac can reach it.
+    private var faded: Bool { values.server == nil && values.faded }
+    private var recordWhy: String? { values.server.map(\.why) ?? values.recordWhy }
 
     private func button(_ title: String, _ symbol: String, _ look: LabSessionControl.Look, _ why: String?, help: String,
                         compact: Bool, action: @escaping () -> Void) -> some View {

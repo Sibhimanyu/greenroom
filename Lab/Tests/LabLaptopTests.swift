@@ -257,6 +257,32 @@ final class LabLaptopSessionsTests: XCTestCase {
         XCTAssertNil(model.sessionID)
     }
 
+    func testRecordingIsTheServersOrderAndNeverThisMacs() async throws {
+        try await started()
+        XCTAssertTrue(sessions.records(id))
+        XCTAssertEqual(sessions.startableRows, [id])
+        answer(route + "/s1/record", ["ok": true])
+        let sent = await sessions.record(["lp_1"], on: true, camera: false)
+        XCTAssertTrue(sent)
+        let json = try XCTUnwrap(service.calls(route + "/s1/record").last?.body)
+        XCTAssertEqual(json["laptops"] as? [String], ["lp_1"])
+        XCTAssertEqual(json["on"] as? Bool, true)
+        XCTAssertEqual(json["camera"] as? Bool, false)
+        await sessions.endSession()
+        XCTAssertFalse(sessions.records(id))
+    }
+
+    func testARefusedRecordingSaysWhereItIsPutRight() async throws {
+        try await started()
+        answer(route + "/s1/record", ["code": "host_upload", "error": "Allow uploads before you record."], status: 409)
+        await sessions.record(["lp_1"], on: true)
+        XCTAssertEqual(sessions.refusedCode, "host_upload")
+        XCTAssertEqual(sessions.refused, "Allow uploads before you record.")
+        XCTAssertFalse(sessions.isRecording)
+        sessions.forgetRefusal()
+        XCTAssertNil(sessions.refused)
+    }
+
     func testSigningOutEndsEverything() async throws {
         try await started()
         account.signOut()

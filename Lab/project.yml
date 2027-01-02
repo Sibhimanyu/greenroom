@@ -358,6 +358,7 @@ targets:
       - path: App/Session/LabLiveSession.swift
       - path: App/Session/LabPanelRules.swift
       - path: App/Session/LabLiveModels.swift
+      - path: App/Session/LabLiveRecordRules.swift
       - path: App/Net/LabMemberWire.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift

@@ -626,7 +626,7 @@ behind one **Continue**. A laptop joined from Terminal with one of the five miss
 | Bluetooth (6.13) | Asked at set-up. Until allowed the helper neither reads nor sets it, and offers no `bluetooth`. |
 | Downloads folder (`test.prepare`) | Asked at set-up (the folder is read once). Before that the step fails with `permission`. |
 | Log out (Apple Events to loginwindow) | Asked at set-up. The helper first reads macOS's answer without asking; if it would ask, or said no, `permission`. Whether macOS asks at all for loginwindow only a real Mac can settle. |
-| Reading the clipboard (`clipboard.get`, macOS 15.4+) | macOS asks at each reading and has no way to ask ahead, so the helper reads only when the tester has set **Paste from Other Apps** to Allow for it; else `permission`. |
+| Reading the clipboard (`clipboard.get`, macOS 15.4+) | macOS asks at each reading and there is no asking ahead, so **Lab does not do it**: `clipboard.get` is left out of `capabilities` and answered `permission` (unless the Mac already lets the helper read, as before macOS 15.4). |
 | Sharing "screen and audio" asked again (macOS 15+) | The first is raised at set-up (one picture is taken and thrown away). **It cannot be avoided**: macOS repeats it from time to time, possibly during a session. A management profile can stop it (`forceBypassScreenCaptureAlert`, macOS 15.1+); so would Apple's Persistent Content Capture entitlement, given on request to remote-desktop apps. The set-up window says to click Allow. |
 | Local network | No question: Bonjour and the connections are the root service's, and macOS does not ask daemons (TN3179). The helper talks to it over a local socket. |
 | Location (the Wi-Fi's name) | Not asked for: `ssid` is left out without it (6.16). |

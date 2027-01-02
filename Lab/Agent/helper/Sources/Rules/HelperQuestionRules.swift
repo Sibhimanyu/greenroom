@@ -12,7 +12,7 @@ enum QuestionRules {
     enum Pasteboard { case asks, alwaysAllow, alwaysDeny }
 
     static func readClipboard(_ pasteboard: Pasteboard) -> ControlFailure? {
-        pasteboard == .alwaysAllow ? nil : ControlFailure("permission", "macOS would ask the tester first. On that Mac, set Greenroom Lab Helper to Allow under System Settings \u{2192} Privacy & Security \u{2192} Paste from Other Apps.")
+        pasteboard == .alwaysAllow ? nil : ControlFailure("permission", "This Mac would ask the tester each time, so Greenroom Lab does not read its clipboard.")
     }
 
     /// `AEDeterminePermissionToAutomateTarget` without asking: -1744 it would ask, -1743 the person said no.

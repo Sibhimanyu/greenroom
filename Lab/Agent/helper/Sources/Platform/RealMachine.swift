@@ -24,13 +24,15 @@ final class RealMachine: MachineControls {
 
     func supportedCommands() -> [String] {
         var out = ["power.display_sleep", "power.log_out", "power.keep_awake", "apps.list", "apps.open", "apps.open_url", "apps.quit", "apps.force_quit",
-                   "apps.hide_others", "display.select", "audio.list_outputs", "audio.set_output", "input.type_text", "clipboard.set", "clipboard.get",
+                   "apps.hide_others", "display.select", "audio.list_outputs", "audio.set_output", "input.type_text", "clipboard.set",
                    "test.prepare", "test.finish"]
         if LockScreen.call != nil { out.append("power.lock") }
         if NightShift.shared != nil { out.append("display.night_shift") }
         if Appearance.calls != nil { out.append("display.appearance") }
         if inputVolume() != nil { out.append("audio.set_input_volume") }
         if Self.hasFocusShortcuts() { out.append("focus.dnd") }
+        // Where macOS would ask the tester at each reading it is not offered at all (6.19).
+        if QuestionRules.readClipboard(HelperQuestions.pasteboard) == nil { out.append("clipboard.get") }
         return out
     }
 

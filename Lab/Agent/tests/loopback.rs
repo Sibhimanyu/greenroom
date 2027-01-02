@@ -914,6 +914,23 @@ async fn a_preview_is_screen_only_logs_nothing_and_gives_way_to_a_real_session()
 }
 
 #[tokio::test]
+async fn a_helper_that_comes_back_captures_at_the_rate_and_size_the_host_asked_for() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: Some(12), max_dimension: Some(800), preview: false, sound: false }).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+
+    let mut again = FakeHelper::connect(&l).await;
+    let capture: serde_json::Value = serde_json::from_str(&again.next_text_matching("capture.start").await).unwrap();
+    assert_eq!((capture["fps"].as_u64(), capture["max_dimension"].as_u64()), (Some(12), Some(800)));
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_preview_ends_as_soon_as_its_host_leaves() {
     let l = lab().await;
     let mut helper = FakeHelper::connect(&l).await;

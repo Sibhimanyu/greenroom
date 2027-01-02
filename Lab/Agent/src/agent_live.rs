@@ -827,6 +827,13 @@ impl Live {
         self.talk_state();
     }
 
+    /// A helper that has just connected was told nothing: what holds now is said again.
+    fn helper_back(&mut self) {
+        (self.controlling, self.talking, self.told) = (false, false, (0, 0));
+        self.control_state();
+        self.talk_state();
+    }
+
     /// The helper takes input only between `control.start` and `control.end`.
     fn control_state(&mut self) {
         let on = self.session.as_ref().is_some_and(|s| decide::controlling(&s.control, self.conns.values().map(|c| (c.person.as_str(), c.role.as_str()))));
@@ -1266,6 +1273,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
                 }
                 LiveSays::Answer(m) => live.answer(&m),
                 LiveSays::Member(m) => live.member(m),
+                LiveSays::HelperBack => live.helper_back(),
                 LiveSays::Input { x, y, click } => live.input(x, y, click),
                 LiveSays::Voice(speaking) => {
                     live.speaking = speaking;

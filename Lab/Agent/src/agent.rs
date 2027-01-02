@@ -298,6 +298,8 @@ struct Session {
     streams: Vec<StreamKind>,
     /// Screen only, nothing logged, nothing shown to the tester.
     preview: bool,
+    /// The frame rate and size the host asked for: a helper that comes back is asked for the same.
+    asked: (Option<u32>, Option<u32>),
     /// The control connection that started or last resumed it.
     conn: u64,
     /// The recording's own capture: no host's session, and no host is told of it.
@@ -344,6 +346,8 @@ enum LiveSays {
     Input { x: f64, y: f64, click: bool },
     Gaze(serde_json::Value),
     Voice(bool),
+    /// A helper has connected: it knows nothing it was told before.
+    HelperBack,
     /// The Mac app in the session (`agent_mac.rs`).
     Member(mac_run::MemberSays),
 }
@@ -2535,7 +2539,7 @@ fn start_session(
     }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false, host_records: None, _awake: (!preview).then(|| Arc::new(crate::awake::hold())) });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, asked: (fps, max_dimension), conn, local: false, host_records: None, _awake: (!preview).then(|| Arc::new(crate::awake::hold())) });
     if taking_over {
         shared.last_text.lock().unwrap().clear();
     }
@@ -2734,8 +2738,10 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     } else if let Some(s) = held {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
         let sound = s.streams.contains(&StreamKind::Sound);
-        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false, sound));
+        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, s.asked.0, s.asked.1, false, sound));
     }
+    // After the capture: control, talk and the video rate of a web session are said again.
+    let _ = shared.live_says.send(LiveSays::HelperBack);
     shared.send_device_state();
 
     let reading = async {

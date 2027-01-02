@@ -203,6 +203,8 @@ private struct LabMachineContent: View {
     @State private var window: NSWindow?
     @State private var showInspector = false
     @AppStorage("labSessionPanelShown") private var showPanel = true
+    /// The picture's width, for the words beside it.
+    @State private var stageWidth: CGFloat = 1000
     @State private var showRecordOptions = false
     @ObservedObject private var live: LabLiveSession
     @State private var sheet: LabMachineSheet?
@@ -479,6 +481,11 @@ private struct LabMachineContent: View {
             stage
         }
         .background(LabColor.stageDark)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onAppear { stageWidth = geo.size.width }.onChange(of: geo.size.width) { _, new in stageWidth = new }
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
     }
 
@@ -552,13 +559,20 @@ private struct LabMachineContent: View {
         return LabStageChip(text: fleet.state == .starting ? words : "\(words) \(LabConsoleRules.clock(ms: fleet.clockMs))", look: .red)
     }
 
+    /// With its words, as on the website; its picture alone when the row has no room for them.
     private var fullScreenButton: some View {
         let why = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen,
                                                      inControl: tile.inControl)
+        let compact = stageWidth < ((server.map { $0.rec?.state == "on" } ?? (fleet.state != .idle)) ? 700 : 560)
         return Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: {
-            Image(systemName: "viewfinder").labIcon(13, .semibold)
+            if compact {
+                Image(systemName: "viewfinder").labIcon(13, .semibold)
+            } else {
+                LabIconLabel(title: "Full screen", symbol: "viewfinder", iconSize: 13)
+            }
         }
-        .buttonStyle(.labPill(.white, .small, round: true))
+        .buttonStyle(.labPill(.white, .small, round: compact))
+        .fixedSize()
         .accessibilityLabel("Full screen")
         .unavailable(because: why).help(why ?? "Full screen (\(LabShortcuts.fullScreen.keys))")
     }

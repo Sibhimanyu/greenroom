@@ -194,16 +194,86 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
 | `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
 | `/section` | host, operator | `{"do": "add", "laptop" \| "all": true, "name"?, "ago"?}` → `{"ok": true, "sections": [{"laptop", "take", "id", "n"}]}`; `{"do": "rename", "sections": [{"laptop", "take", "id"}], "name"}`; `{"do": "remove", "sections": […]}` |
-| `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text"}` (1 to 1000) |
+| `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text", "to"?}` (1 to 1000; `to`: "Private messages") |
 | `/end` | host | `{}` (twice is fine) |
 | `/signal` | crew | `{"laptop", "conn", "kind": "offer"\|"answer"\|"address", "data"}` (data at most 8000) |
-| `/permit` | crew | `{"laptop", "fingerprint"}` → `{"permit": "…", "expires": …}` |
+| `/permit` | crew | `{"laptop", "fingerprint"}` → `{"permit": "…", "expires": …}` (a browser's) |
+| `/mac-permit` | crew, from a linked Mac | `{"laptop", "fingerprint"}`: "The Lab Mac app" |
 
 **Control (CR12, CR26).** `take`: the host always; an operator only when nobody has it. `ask`: while somebody else has it; they answer `yes` or `no`
 (the request lapses after 2 minutes). It is free again 2 minutes after the last `take` or `use`: the controller's page sends `use` about every 30
 seconds while they are really using it. **Talk.** One at a time per laptop; talking on one laptop ends your talk on another.
 
-## The Lab Mac app (`/api/labs/live/mac`, CR39)
+## The Lab Mac app: one session with the web (CR39 step 2)
+
+A linked Mac (`Authorization: Bearer <device token>`) is one more page of an ordinary session. It calls the page routes above as they are
+written, with the same roles, bodies, answers and errors. No `x-greenroom` header is needed. A bad token is 401 (never answered by a cookie).
+
+| It calls | For |
+|---|---|
+| `GET /api/labs/live`, `GET /api/labs/live/laptops?place=` | open sessions it is crew of; what it may start on |
+| `POST /api/labs/live` | start, on one or several laptops |
+| `GET /:session`, `GET /:session/changes` (without `signals`), `GET /:session/log` | state, messages, ended. It polls as a page does (`every`; at least every 20 s when hidden): that is how it counts as here |
+| `/ask` `/answer` `/crew` `/crew/change` `/crew/remove` `/leave` `/host` | knocks, invites, roles, take-over and take-back |
+| `/tester` `/next` `/record` `/section` `/say` `/end` | tester's name, next tester, record and stop, sections, notes and chat, end |
+| `/control` `/talk` | who may send input and voice. The laptop obeys these, not the Mac |
+| `/mac-permit` (instead of `/permit` and `/signal`) | being let in to each laptop |
+
+In `GET laptops?place=` a linked Mac also gets, on each laptop, `"bonjour"` and `"mac": true|false` (`false`: the laptop's agent is too old to
+take a Mac; it still works for browsers). `409 host_upload` and `host_workdrive` are put right on the website (`<LAB_ORIGIN>/live/`), which the
+Mac opens in the browser. Recordings and their upload are the website's (`GET /api/lab/sessions`, `ended.takes`, `recordings`).
+
+### `POST /api/labs/live/:session/mac-permit`
+
+`{"laptop": "1a…", "fingerprint": "<SHA-256 of this Mac's TLS certificate, 64 hex; colons and capitals allowed>"}` →
+
+```json
+{"permit": "<signed>", "expires": 1798700120000, "person": "17000000001", "role": "operator",
+ "laptop": {"laptop": "1a…", "name": "Lab-01", "fingerprint": "<the laptop's TLS certificate, 64 hex>", "bonjour": "<id in its TXT record>"}}
+```
+
+- **Who:** anybody in the crew, any role. The permit carries the role they have at that moment.
+- **Errors:** `404` (no such session, or not crew), `409` `ended`, `gone`, `finishing`, `old_agent`; `400`; `503 not_ready`.
+- **Renewal:** the same call about every minute per laptop (`exp - iat` is 120000); send the new one on the control stream as
+  `{"type":"permit","permit":"…"}`. A changed `role` in the answer: the laptop has closed the connection; connect again with this permit.
+- **Taken back:** the call stops answering 200 (`404`, `ended`, `gone`, `finishing`): close that connection. The laptop closes it by itself too.
+
+**Connecting** (`Lab/Agent/PROTOCOL.md` 18): find the laptop by its Bonjour id, pin `laptop.fingerprint`, and send `permit` in every `open`.
+Not found: "not on this network", never another laptop. The laptop learns the crew with its poll, so a first `not_paired` is tried again every
+second for 20 seconds.
+
+### What the laptop does with it
+
+- `here` says `"mac": 2`. Without it the server answers `/mac-permit` with `old_agent`.
+- **Nothing is added to the order, and no `macorder` is used.** The ordinary `session` in the `live` answer is all it needs: its signed `order`
+  (kind `order`, naming the session) and its `crew`. While a good, current order for session S is held, whoever started S and from where, a
+  connection whose certificate never paired is served only if its `open` carries a `mac` permit with: a good signature by the pinned key,
+  `kind` `"mac"`, `laptop` itself, `session` S, `exp` not passed (server time, 30 s allowance), `fp` the certificate of this connection, and
+  `person` in `crew` with exactly `role` (`host`, `operator`, `moderator`).
+  The payload: `{"kind": "mac", "kid", "laptop", "session", "person", "role", "fp", "iat", "exp"}`.
+- Browsers and Macs are members alike, in any number and mix; one person may be in from both.
+- **Who may do what** is as for browsers (`PROTOCOL-live.md` 4): input only from the connection whose `person` is `control`; voice only from
+  `talk`; drawing, pointing, laptop controls and commands, identify, calibrate and asking for a permission only from `host` and `operator`;
+  a moderator watches, listens, talks, asks for the live heatmap and renews. Recording is started and stopped only by the order; the Mac's own
+  recording and control requests outside it are refused (`not_allowed`).
+- **Closed** (`error` `access_ended`): at once when the answer has `"session": null`, the person is gone from `crew` or has another role, or the
+  laptop is being handed back (`crew: []`); and 30 s after the last permit of that connection ran out.
+- A Mac paired by code is answered `busy` while a session is on, as now. Outside a lab nothing changes.
+
+## Private messages (CR49)
+
+`/say` with `"to": "<email of somebody else in the crew>"` and `"kind": "chat"` is private. `laptop` is accepted and ignored. Errors beside
+those of `/say`: `400` (a note, or to yourself), `409 not_crew` ("They are not in the session.").
+
+- Its Message has `"private": true` and `"to": {"email", "name"}`, with `n`, `email`, `name`, `text`, `at`; `laptop`, `laptopName` and `tester`
+  are `""`, `take` 0 and `t` -1. It is in `items` (the first answer and `changes`) **for its sender and its recipient only**. A reply is a
+  private message back to `email`.
+- Never in `GET /:session/log`, the ended view, `notes.jsonl`, `chat.jsonl`, `lab-web.json` or a server's log, and never sent to a laptop.
+- The words are deleted when the session ends, however it ends, for both; a purge finishes that if a server stopped in between.
+
+## Old: the Mac's own sessions (`/api/labs/live/mac`, CR39 step 1), to be removed
+
+**Kept only until the Mac app has moved to "The Lab Mac app" above. Build nothing new on these.**
 
 A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, admin rights, removal, freeing up, CR14 and
 "one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of

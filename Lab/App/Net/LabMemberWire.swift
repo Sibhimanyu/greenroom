@@ -68,6 +68,8 @@ enum LabMemberRules {
         names.append("system_audio")
         if caps.contains("point") { names.append("pointer") }
         if caps.contains("ask") { names.append("permissions.ask") }
+        // It can leave the microphone out of a recording.
+        if caps.contains("microphone") { names.append("microphone") }
         return names
     }
 

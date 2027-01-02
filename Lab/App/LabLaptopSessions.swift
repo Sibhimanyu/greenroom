@@ -129,10 +129,16 @@ final class LabLaptopSessions: ObservableObject {
 
     /// Record or stop, all together or none (`/record`).
     @discardableResult
-    func record(_ laptops: [String], on: Bool, camera: Bool = true) async -> Bool {
+    func record(_ laptops: [String], on: Bool, camera: Bool = true, microphone: Bool = true) async -> Bool {
         var body: [String: LabJSON] = ["laptops": .list(laptops), "on": .flag(on)]
         if on && !camera { body["camera"] = .flag(false) }
+        // Only a laptop that says it can record without the microphone is asked to.
+        if on && !microphone && laptops.allSatisfy(offersMicrophone) { body["microphone"] = .flag(false) }
         return await say("record", body)
+    }
+
+    func offersMicrophone(_ laptop: String) -> Bool {
+        links[laptop].map { hub.capabilities(for: $0.row).names.contains("microphone") } ?? false
     }
 
     struct SectionMade: Decodable, Equatable { var laptop: String; var take: Int; var id: Int; var n: Int }

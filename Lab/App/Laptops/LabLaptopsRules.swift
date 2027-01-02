@@ -288,12 +288,12 @@ enum LabLaptopsRules {
 
     static func words(_ problem: LabLaptopProblem) -> String {
         switch problem {
-        case .offline: return "Switched off or asleep"
+        case .offline: return "Not heard"
         case .notOnThisNetwork: return "This Mac can\u{2019}t find it on this network. Check both are on the same Wi-Fi and the laptop is awake."
         case .looking: return "Looking for it on this network\u{2026}"
         case .localNetworkOff: return "Local Network is off for Greenroom Lab in System Settings."
-        case .busy: return "Somebody else is using it"
-        case .oldAgent: return "Its Lab agent needs an update"
+        case .busy: return "In another session"
+        case .oldAgent: return "Needs a newer agent"
         case .bookingOver: return "Your booking is over"
         case .accessTaken: return "Your access to it was taken away"
         case .serverUnreachable: return "The server could not be reached"
@@ -348,6 +348,21 @@ enum LabLaptopsRules {
     static func endingSoon(ends: Double?, now: Double) -> Int? {
         guard let ends, ends > now, ends - now <= 10 * 60_000 else { return nil }
         return ends - now <= 2 * 60_000 ? 2 : 10
+    }
+
+    // MARK: Starting a session
+
+    static let badWebsite = "The website must start with http:// or https:// and have no user name or password in it."
+    static let mostLaptops = 10
+
+    /// What stops Start, in the website's order and words. A bare address is given https:// rather than refused.
+    static func startProblem(chosen: Int, name: String, website: String) -> String? {
+        if chosen == 0 { return "Choose at least one laptop." }
+        if chosen > mostLaptops { return "At most 10 laptops." }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give the session a name." }
+        let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !site.isEmpty, LabWebLink.check(site).url == nil { return badWebsite }
+        return nil
     }
 
     // MARK: The booking form

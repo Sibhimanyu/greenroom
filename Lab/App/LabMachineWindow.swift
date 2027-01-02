@@ -445,7 +445,7 @@ private struct LabMachineContent: View {
         if !switches.isEmpty {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 if server != nil, let all = LabLiveRecordRules.recordAll(laptops.snapshot?.laptops ?? [], now: laptops.serverNow), drives {
-                    Button(all.words) { Task { await laptops.record(all.ids, on: true, camera: recordCamera) } }
+                    Button(all.words) { Task { await laptops.record(all.ids, on: true, camera: recordCamera, microphone: recordMic) } }
                         .buttonStyle(.labPill(.quiet, .medium))
                 } else if server == nil {
                     let ids = switches.map(\.id).filter { fleet.recordBlockReason([$0]) == nil }
@@ -648,7 +648,7 @@ private struct LabMachineContent: View {
             showOptions: $showRecordOptions,
             record: {
                 guard let server, let button else { return model.record(recordable) }
-                Task { await laptops.record([server.laptop], on: button.on, camera: recordCamera) }
+                Task { await laptops.record([server.laptop], on: button.on, camera: recordCamera, microphone: recordMic) }
             },
             stop: {
                 if server == nil { fleet.askToStop(in: .session) } else { model.stopAsked = true }
@@ -672,7 +672,7 @@ private struct LabMachineContent: View {
         return VStack(alignment: .leading, spacing: 14) {
             Text("Record").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
             Toggle("Camera", isOn: $recordCamera).toggleStyle(.labSwitch)
-            if server == nil { Toggle("Microphone", isOn: $recordMic).toggleStyle(.labSwitch) }
+            if server.map({ laptops.offersMicrophone($0.laptop) }) ?? true { Toggle("Microphone", isOn: $recordMic).toggleStyle(.labSwitch) }
             if let why { Text(why).font(.lab(.caption)).foregroundStyle(LabColor.muted) }
         }
         .font(.lab(.small, .semibold))

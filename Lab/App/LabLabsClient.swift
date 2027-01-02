@@ -94,12 +94,21 @@ struct LabLabsClient: Sendable {
         }
     }
 
+    /// docs/specs/lab-words.md, "Starting a session": our sentence for the refusals it lists, else the server's.
     static func startRefusal(status: Int, data: Data, names: [String: String]) -> LabLabsError {
-        struct Body: Decodable { var code: String?; var laptops: [String]? }
+        struct Body: Decodable { var error: String?; var code: String?; var laptops: [String]? }
         let body = try? JSONDecoder().decode(Body.self, from: data)
         let about = (body?.laptops ?? []).map { names[$0] ?? "A laptop" }
-        guard let code = body?.code, let words = startWords(code: code, names: about) else { return refusal(status: status, data: data) }
-        return .refused(status: status, code: code, message: words, taken: [])
+        let code = body?.code ?? ""
+        let said = body?.error ?? ""
+        var words = startWords(code: code, names: about)
+        if words == nil {
+            let bare = said.isEmpty || said == "forbidden" || said == "method not allowed"
+            words = bare ? "Couldn\u{2019}t start the session." : said
+        }
+        // A code the generic words would rewrite is left out, so the sentence here is the one shown.
+        let kept = ["not_found", "labs_domain", "not_ready", "unavailable"].contains(code) ? "" : code
+        return .refused(status: status, code: kept, message: words ?? "", taken: [])
     }
 
     /// `live-rules.js`, startError.
@@ -109,8 +118,10 @@ struct LabLabsClient: Sendable {
         let one = names.count == 1
         switch code {
         case "busy": return "\(who) \(one ? "is" : "are") in another session."
-        case "asleep": return LabWords.asleep(who) + "."
-        case "offline": return "\(who) \(one ? "is" : "are") not connected."
+        case "asleep": return one ? LabWords.asleep(who) + "." : "\(who) are asleep. Open their lids or press a key on each."
+        case "offline":
+            return one ? "\(who) has not been heard. Check that it is awake and has internet."
+                : "\(who) have not been heard. Check that they are awake and have internet."
         case "old_agent": return "\(who) \(one ? "needs" : "need") a newer agent for live sessions. An admin can update it under Laptops."
         case "permissions": return "\(who) \(one ? "is" : "are") missing a permission. See what under Laptops."
         case "no_access": return "You may not use \(who) now."

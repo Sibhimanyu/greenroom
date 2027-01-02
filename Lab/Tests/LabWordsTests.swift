@@ -45,13 +45,31 @@ final class LabWordsTests: XCTestCase {
 
     func testAStartThatIsRefusedNamesTheLaptopsAsTheWebsiteDoes() {
         XCTAssertEqual(LabLabsClient.startWords(code: "busy", names: ["Lab-01"]), "Lab-01 is in another session.")
-        XCTAssertEqual(LabLabsClient.startWords(code: "offline", names: ["A", "B", "C"]), "A, B and C are not connected.")
+        XCTAssertEqual(LabLabsClient.startWords(code: "busy", names: ["A", "B"]), "A and B are in another session.")
         XCTAssertEqual(LabLabsClient.startWords(code: "asleep", names: ["Lab-01"]), "Lab-01 is asleep. Open its lid or press a key.")
-        XCTAssertNil(LabLabsClient.startWords(code: "host_workdrive", names: ["Lab-01"]))
+        XCTAssertEqual(LabLabsClient.startWords(code: "asleep", names: ["A", "B"]), "A and B are asleep. Open their lids or press a key on each.")
+        XCTAssertEqual(LabLabsClient.startWords(code: "offline", names: ["Lab-01"]), "Lab-01 has not been heard. Check that it is awake and has internet.")
+        XCTAssertEqual(LabLabsClient.startWords(code: "offline", names: ["A", "B", "C"]), "A, B and C have not been heard. Check that they are awake and have internet.")
         XCTAssertNil(LabLabsClient.startWords(code: "busy", names: []))
-        let body = Data(#"{"error":"A laptop is in another session.","code":"busy","laptops":["b"]}"#.utf8)
-        XCTAssertEqual(LabLabsClient.startRefusal(status: 409, data: body, names: ["b": "Lab-02"]).errorDescription,
-                       "Lab-02 is in another session.")
+        func said(_ json: String) -> String? {
+            LabLabsClient.startRefusal(status: 409, data: Data(json.utf8), names: ["b": "Lab-02"]).errorDescription
+        }
+        XCTAssertEqual(said(#"{"error":"A laptop is in another session.","code":"busy","laptops":["b"]}"#), "Lab-02 is in another session.")
+        XCTAssertEqual(said(#"{"error":"No such lab.","code":"not_found"}"#), "No such lab.")
+        XCTAssertEqual(said(#"{"error":"Labs need a company account.","code":"labs_domain"}"#), "Labs need a company account.")
+        XCTAssertEqual(said(#"{"error":"At most 10 laptops."}"#), "At most 10 laptops.")
+        XCTAssertEqual(said(#"{}"#), "Couldn\u{2019}t start the session.")
+    }
+
+    func testWhatStopsStart() {
+        let why = { LabLaptopsRules.startProblem(chosen: $0, name: $1, website: $2) }
+        XCTAssertEqual(why(0, "", ""), "Choose at least one laptop.")
+        XCTAssertEqual(why(11, "", ""), "At most 10 laptops.")
+        XCTAssertEqual(why(1, " ", ""), "Give the session a name.")
+        XCTAssertEqual(why(1, "a", "ftp://x.org"), LabLaptopsRules.badWebsite)
+        XCTAssertEqual(why(1, "a", "http://me:pw@x.org"), LabLaptopsRules.badWebsite)
+        XCTAssertNil(why(1, "a", "shop.example.com"))
+        XCTAssertNil(why(1, "a", ""))
     }
 
     func testALaptopsPageSaysHowItCanBeReached() throws {

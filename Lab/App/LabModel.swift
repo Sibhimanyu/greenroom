@@ -266,8 +266,8 @@ final class LabModel: ObservableObject {
         if !mine.isEmpty { fleet.record(mine) }
         let server = theirs.compactMap(laptops.laptopID)
         if !server.isEmpty {
-            let camera = LabRecordingPrefs.options().recordCamera
-            Task { await laptops.record(server, on: true, camera: camera) }
+            let options = LabRecordingPrefs.options()
+            Task { await laptops.record(server, on: true, camera: options.recordCamera, microphone: options.recordMic) }
         }
     }
 

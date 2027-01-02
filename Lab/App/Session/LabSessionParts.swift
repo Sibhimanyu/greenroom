@@ -301,7 +301,7 @@ struct LabSessionFailed: View {
         case .notOnThisNetwork: return "This Mac can\u{2019}t find \(laptop) on this network"
         case .looking: return "Looking for \(laptop) on this network\u{2026}"
         case .localNetworkOff: return "Greenroom Lab may not look for \(laptop)"
-        case .offline: return "\(laptop) is switched off or asleep"
+        case .offline: return "\(laptop) has not been heard"
         case .busy: return "Somebody else is using \(laptop)"
         case .oldAgent: return "\(laptop) needs an update"
         case .bookingOver: return "Your booking of \(laptop) is over"
@@ -317,7 +317,7 @@ struct LabSessionFailed: View {
         switch problem {
         case .notOnThisNetwork: return ["Check that both are on the same Wi-Fi.", "Check that the laptop is open and awake."]
         case .localNetworkOff: return ["Allow Greenroom Lab under Local Network in System Settings."]
-        case .offline: return ["Check that the laptop is open, awake and charged.", "Check that it is on the Wi-Fi."]
+        case .offline: return ["Check that it is awake and has internet."]
         case .oldAgent: return ["Ask a lab admin to update it, in Admin."]
         case .serverUnreachable: return ["Check this Mac\u{2019}s internet connection."]
         case .permissions(let missing):

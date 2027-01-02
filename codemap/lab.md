@@ -78,6 +78,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabSoundDelayRules.swift`, `LabSoundOutput.swift` | CR50: the live queue (silence left out first, then shortened), the delay numbers logged, Bluetooth and output latency from CoreAudio |
 | `LabTime.swift` | every time of day a person reads: 12-hour, "midnight" for a day's end |
 | `LabNoticeRules.swift` | how long a one-line notice stays; late network notices; a laptop low on disk |
+| `../scripts/joint.sh` | the joint test, by hand only: `Tests/LabJointSessionTests.swift` runs a whole session with the app’s own code, `server/lab` in memory (`server/lab/test/mac-session-server.js`), the real agent and helper, and a headless browser crew member. `bash Lab/scripts/joint.sh` |
 | `LabWords.swift` | the words both apps use (`docs/specs/lab-words.md`); `LabWordsTests` holds the Mac to every row |
 | `LabTalk.swift` | `LabTalkSender`: a press sends `talk.on`, encodes the mic and sends the packets, a release sends `talk.off` |
 | `LabTalkControl.swift` | the one talk control (card hover bar, selection bar, window toolbar; an `NSView` press) and the "Talking to …" pill |

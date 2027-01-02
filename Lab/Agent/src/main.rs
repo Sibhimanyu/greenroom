@@ -543,6 +543,11 @@ async fn real_main() -> Result<()> {
                 c.device_name = name.clone();
                 c.lab = Some(std::sync::Arc::new(LabClient::system()));
                 c.record_tool = std::env::var_os("GRLAB_MEDIA_TOOL").map(PathBuf::from).or_else(media_tool);
+                // Debug builds on loopback only: a stand-in for Zoho's upload hosts (`Lab/scripts/joint.sh`).
+                #[cfg(debug_assertions)]
+                if let Ok(zoho) = std::env::var("GRLAB_TEST_ZOHO") {
+                    let _ = c.record_faults.zoho.set(zoho);
+                }
                 c
             } else {
                 bail!("choose --service (installed daemon) or --loopback (development)");

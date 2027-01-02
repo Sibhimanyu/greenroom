@@ -214,10 +214,10 @@ final class LabFullScreenView: NSView {
         model.$talkIDs.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$muted.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         // The sections control comes with the recording, the picture makes room for it, and its width follows its words.
-        model.$sectionRuns.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
-        model.$clockMs.map { $0 / 1000 }.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        model.take.$sectionRuns.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        model.take.$clockMs.map { $0 / 1000 }.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$captured.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
-        model.$state.map(\.isRunning).removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
+        model.take.$state.map(\.isRunning).removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$recorded.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         pen.isHidden = true
         drawBar.isHidden = true
@@ -243,7 +243,7 @@ final class LabFullScreenView: NSView {
         addSubview(silence)
         addSubview(marked)
         marked.isHidden = true
-        markWatch = model.$lastMark.map(\.?.id).removeDuplicates().sink { [weak self] id in
+        markWatch = model.take.$lastMark.map(\.?.id).removeDuplicates().sink { [weak self] id in
             // After the value is set, so the pill measures what it now says.
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.marked.isHidden = id == nil; self?.needsLayout = true } }
         }

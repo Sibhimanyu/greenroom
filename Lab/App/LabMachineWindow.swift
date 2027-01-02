@@ -61,12 +61,7 @@ private struct LabSessionRoot: View {
 
     private func name(_ id: String) -> String { fleet.tile(id)?.label ?? laptops.rows.first { $0.id == id }?.name ?? "the laptop" }
 
-    /// The laptops of this session: the lab's that are running, and the one shown.
-    private var ids: [String] {
-        var ids = laptops.rows.filter { $0.lab != nil && $0.phase != .idle }.map(\.id)
-        if let shown, !ids.contains(shown) { ids.append(shown) }
-        return ids
-    }
+    private var ids: [String] { model.live.laptopIDs }
 
     private var switches: [LabSessionSwitch] {
         ids.count < 2 ? [] : ids.map { LabSessionSwitch(id: $0, name: name($0), live: fleet.tile($0)?.isConnected == true) }
@@ -105,10 +100,8 @@ private struct LabSessionRoot: View {
     private func end() {
         if fleet.state.canStop { fleet.stopWithoutAsking() }
         ids.forEach { fleet.forgetNotices(of: $0) }
-        let lab = laptops.rows.filter { ids.contains($0.id) && $0.lab != nil && $0.phase != .idle }.map(\.id)
         window?.close()
-        model.sessionEnded()
-        Task { for id in lab { await laptops.end(id) } }
+        model.live.end()
     }
 
     // MARK: Before there is a screen (drawings 12 and 13)
@@ -124,7 +117,7 @@ private struct LabSessionRoot: View {
                                  // Others may still be recording while this one is gone.
                                  LabRecordingControls(model: model, fleet: fleet, place: .session)
                                  Button(connecting ? "Cancel" : "Close") {
-                                     if connecting { Task { await laptops.end(id) } }
+                                     if connecting { model.live.leave(id) }
                                      window?.close()
                                  }
                                  .buttonStyle(.labPill(.quiet, .medium))
@@ -140,7 +133,7 @@ private struct LabSessionRoot: View {
                         else {
                             LabSessionFailed(laptop: label, problem: problem, openSettings: LabSystemSettings.openLocalNetwork,
                                              retry: problem == .bookingOver || problem == .accessTaken || problem == nil ? nil
-                                                : { laptops.dismiss(id); Task { await laptops.refresh(); await laptops.start(id) } })
+                                                : { model.live.retry(id) })
                         }
                     }
                     LabSessionControls(values: LabSessionControlValues(listenWhy: "Not connected yet.", drawWhy: "Not connected yet.",

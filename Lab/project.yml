@@ -354,6 +354,8 @@ targets:
       - path: App/LabLevelRules.swift
       # The control room's model and what it drives (LabLiveModelTests).
       - path: App/LabControlRoomModel.swift
+      - path: App/LabTake.swift
+      - path: App/Session/LabLiveSession.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift
       - path: App/LabSound.swift

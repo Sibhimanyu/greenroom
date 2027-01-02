@@ -952,6 +952,16 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const c = await settle(v, id);
     return c.state.n && !c.state.ended && c.state.laptops.has(laptop) ? { id, s: c.state } : null;
   }
+  // The same for every laptop of one lab at once, each session settled once. -> Map(laptop -> {id, s})
+  async function holders(v, place) {
+    const settled = new Map(), map = new Map();
+    for (const [laptop, id] of await log.held(v, place)) {
+      if (!settled.has(id)) settled.set(id, await settle(v, id));
+      const s = settled.get(id).state;
+      if (s.n && !s.ended && s.laptops.has(laptop)) map.set(laptop, { id, s });
+    }
+    return map;
+  }
   // CR25: an admin takes a laptop back. -> {session, host} | null
   async function freeUp(v, place, laptop, by) {
     const found = await holds(v, place, laptop, { fresh: true });
@@ -1043,7 +1053,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, watch, laptopSleeps, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, holders, freeUp, watch, laptopSleeps, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

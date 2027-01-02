@@ -95,9 +95,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const booked = held.filter(isMine);
       const admin = L.roleOf(place, member);
       const role = admin || (booked.length ? 'host' : '');
-      const busy = new Map();
-      const linked = await laptopsOf(v, place.place);
-      for (const l of linked) { const found = await live.holds(v, place.place, l.laptop); if (found) busy.set(l.laptop, found); }
+      const linked = await laptopsOf(v, place.place), busy = await live.holders(v, place.place);
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
         return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now, busy.get(l.laptop)), freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
@@ -568,10 +566,11 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const newest = await care.latest(now);
     const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
     const people = await namesByEmail(v, place.place);
+    const busy = await live.holders(v, place.place);
     const list = [];
     for (const l of linked) {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      list.push({ ...(L.asleep(l) || !L.online(l, now) ? { ...(care.helperFor(linked, l, now) ? { canWake: true } : {}) } : {}), ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...batteryOf(l, now), requests: mine.filter((r) => !C.REACH.includes(r.verb)).map((r) => ({ verb: r.verb, state: r.state })) });
+      list.push({ ...(L.asleep(l) || !L.online(l, now) ? { ...(care.helperFor(linked, l, now) ? { canWake: true } : {}) } : {}), ...laptopOut(l, held, newest, who, now, people, busy.get(l.laptop)), ...batteryOf(l, now), requests: mine.filter((r) => !C.REACH.includes(r.verb)).map((r) => ({ verb: r.verb, state: r.state })) });
     }
     list.sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))

@@ -343,13 +343,13 @@ A second AppSail app, `greenroom-lab`, beside Greenroom's (spec `docs/specs/lab-
 `web/`. The labs pages (spec `docs/specs/lab-admin.md` LA6, API `server/lab/API-labs.md`): `index.html` + `today.js` (labs and laptops, or Today), `request/`, `new/` (create a lab, reached by a create link only, LA11: `appsail/labs-links.js` makes and reads it, `create-link.sh <email>` asks `POST /api/internal/lab-create-link` for one; `lab-join.js` adds a laptop by its code, `lab-people.js` asks somebody to be an admin), `admin/` (requests, calendar with cancel, and `schedule.js` for scheduling for somebody, changing a booking's time or laptops and giving it on (LA8), laptops, one laptop's page `laptop.js`, people, history; a side list on a wide window and tabs below 1000 px, Lab settings (rename, leave, delete) after them, LA14: `test/labs-admin-side.test.js`), `/recordings/` (`list.js`: rows with where each upload is, asking again with `?onway=` while one is on its way; `upload-words.js` the words and the 12-hour time of day, `test/upload-words.test.js`; `upload-row.js` + `upload-row.css` the row, shared with the ended page). `frame.js` is the bar, `Sh.boot` (asks `/api/labs` first; 403 `labs_domain` shows the refused page on every page); `lab-net.js` gives every call a limit and says whether a change with no answer left (loaded after the shared sign-in script); `lab-rules.js` is the pure words and sums (`test/pages-rules.test.js`); `lab-ui.js`, `lab.css`. The recording page `session/` (LW8): `session.js` (the page, its states, Share / Rename / Delete), `media.js` (screen, camera and voices on one clock, drift, new signed addresses), `timeline.js` (Time, Sections from the data's `tasks`, Notes, Voices, the slider), `panel.js` (Notes with the box for a new one, Transcript, Heatmap, Activity), `heat.js` (the map over the playing video, the pages' small frames, Save picture), `player-rules.js` (pure words and sums, the data files' formats, the heat grid and colours of `LabHeatmapRules.swift`; `test/player-rules.test.js`), `session.css`. `build.sh` copies Greenroom's modules (`packages.js`, `session-access.js`, `grants.js`, ...) and shared web files (`shell.js`, `share-dialog.js`, `app.css`, sign-in) in; edit
 those in `server/questions/appsail` and `server/short-link/site`, never the copies, and run both test suites.
 
-Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js`): `test/live-record-page.test.js` (the switches beside Record), `test/live-examples-page.test.js` (the laptop's messages from `Agent/protocol-examples/`), `test/buttons-page.test.js` (the side panel, the tester's camera, note tags, and in Admin and Today what wakes a laptop or gives a booking up).
+Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js`): `test/live-record-page.test.js` (the switches beside Record), `test/live-examples-page.test.js` (the laptop's messages from `Agent/protocol-examples/`), `test/live-full-page.test.js` (the full screen's bar: recording clock, Add section, one line), `test/buttons-page.test.js` (the side panel, the tester's camera, note tags, and in Admin and Today what wakes a laptop or gives a booking up).
 
 Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`). It also mails every cancelled booking (LA4, `test/labs-cancel-mail.test.js`).
 
 WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
 
-The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory; a consent under way rides with the browser, encrypted), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+The upload permission (lab-crew.md CR40): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (a consent under way rides with the browser, encrypted; `test/upload-permission.test.js`), `upload-grant.js` keeps it and mints passes, `upload-http.js` is the transport (`test/upload-http.test.js`). Tests run over a pretend Zoho (`helpers-upload.js`).
 
 What the Recordings list says beyond the cloud copy (laptop, sections, upload state, recordings still on a laptop): `server/lab/appsail/recording-list.js`
 (`API-live.md` "The list of recordings"), read from package rows and the live session's log; it adds no column.
@@ -373,7 +373,9 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 
 | File (`server/lab/appsail/`) | Role |
 |---|---|
-| `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, scheduling for somebody and giving a booking on (LA8), calendar, laptops, people, offers, history |
+| `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, laptops, people, offers, history |
+| `labs-bookings.js` | asking, approving, declining, cancelling, scheduling for somebody, changing a booking and giving it on (LA8), the calendar; `holdAll` holds every laptop and time or none |
+| `labs-answers.js` | the answers and the small reads both of those use |
 | `labs-agent.js` | the laptop's calls (join, joined, confirm, here, asleep, did, leave; live, signal, upload), by signature only, for the host in `LAB_ORIGIN` |
 | `labs-care.js`, `labs-care-rules.js` | looking after a laptop (LA7): asking, cancelling, handing out in `here`, `did`, lazy expiry, newest version; the pure limits and health reading |
 | `laptop-status.js` | CR42: a laptop’s seen and health in the Catalyst Cache, when its row is still written, and the merge of the two (every `LabLaptop` row `labs-store.js` reads goes through it) |
@@ -394,6 +396,7 @@ agent code yet. The snapshot carries each laptop's public key (copied into the `
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
+| `live-recordings.js` | what is read of sessions' recordings: for the list of recordings and for a laptop's upload |
 | `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload), limits, the night end |
 | `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |
@@ -407,7 +410,8 @@ Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/
 
 | File (`server/lab/web/live/`) | Role |
 |---|---|
-| `live.js` | the session's screen: polling, one connection per laptop, control and its escape hatch, hold to talk, dialogs, lobby, live, outside, ended |
+| `live.js` | the session's screen: polling, one connection per laptop, hold to talk, the bars, dialogs, lobby, live, outside, ended |
+| `live-stage.js` | the picture as something to act on: mouse and keys while controlling, drawing, pointing, full screen |
 | `live-sections.js` | sections of a recording (LW9): Add section (⌘↩), the name typed in place, the menu; one node kept across redraws so typing survives a poll |
 | `live-start.js` | the start page (9c) |
 | `live-rules.js` | pure: what each role sees, the words, the notice over the picture, polling |

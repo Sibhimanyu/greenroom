@@ -48,6 +48,7 @@ async function world({ env = ENV, missing = [], missingColumns = {}, ordered = t
     made.modules.sessions.deliver = async ({ to, content }) => { mails.push({ to, ...content }); return mails.down ? { mail: 'failed' } : { mail: 'sent' }; };
     const s = http.createServer(made.handler);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));
+    s.unref();   // a test that fails before it closes this must not keep its file running
     servers.push(s);
     const base = 'http://127.0.0.1:' + s.address().port;
     const send = async (method, path, headers, body) => {

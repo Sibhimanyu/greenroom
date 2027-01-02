@@ -79,7 +79,7 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   // Full screen at the press itself, with its own small bar.
   await ada.until('!!document.fullscreenElement && !!document.querySelector(".lv-app.lv-full .lv-fullbar button")');
   await ada.until('!!document.querySelector(".lv-pic.control") && document.activeElement === document.querySelector(".lv-pic")');
-  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-fullbar button")].map((b) => b.getAttribute("aria-label"))'), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'Laptop', 'Exit full screen', 'End control']);
+  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-fullpart button")].map((b) => b.getAttribute("aria-label"))'), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'Laptop', 'Exit full screen', 'End control']);
   await ada.click('Exit full screen');
   await ada.until('!document.fullscreenElement && !document.querySelector(".lv-app.lv-full")');
   assert.equal(await ada.eval('!!document.querySelector(".lv-pic.control")'), true, 'control is kept in the window');

@@ -17,7 +17,7 @@
     const nameText = el("span", { class: "lv-secname" });
     const time = el("span", { class: "lv-sectime" });
     const input = el("input", { class: "field lv-secin", type: "text", maxlength: "200", autocomplete: "off", spellcheck: "false", enterkeyhint: "done" });
-    const add = P.btn([P.icon("plus"), "Add section"], "soft", "secadd", () => addNow(false), { "aria-keyshortcuts": "Meta+Enter Control+Enter", title: "Add a section (⌘↩)" });
+    const add = P.btn([P.icon("plus"), el("span", null, "Add section")], "soft", "secadd", () => addNow(false), { "aria-label": "Add section", "aria-keyshortcuts": "Meta+Enter Control+Enter", title: "Add a section (⌘↩)" });
     const menu = Sh.choiceMenu({ label: "Sections of this recording", items, current: null, onPick: (it) => pick(it) });
     menu.host.classList.add("lv-secmenu");
     const menuButton = menu.host.querySelector("button");

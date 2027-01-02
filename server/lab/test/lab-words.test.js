@@ -20,11 +20,14 @@ const SAYS = {
   not_heard: () => R.CHECK,
   permissions: () => L.needs(['screen', 'mic']) + '.',
   low_disk: () => R.lowDisk({ name: NAME, freeBytes: 8e9 }) + '.',
+  waiting_one: () => L.waitingUpload({ count: 1, bytes: 1.4e9 }),
+  waiting_many: () => L.waitingUpload({ count: 3, bytes: 12e9 }),
   battery_low: () => L.problem('battery'),
   disk_full: () => L.problem('disk'),
   ends_in_10: () => L.endsSoon(NAME, 10),
   ends_in_2: () => L.endsSoon(NAME, 2),
   unsigned_update: () => L.UNSIGNED,
+  ...Object.fromEntries(['screen', 'camera', 'mic', 'accessibility', 'input'].map((k) => ['permission_' + k, () => L.permission(k)])),
 };
 const doc = path.join(__dirname, '../../../docs/specs/lab-words.md');
 const rows = () => fs.readFileSync(doc, 'utf8').split('\n').map((l) => /^\| ([a-z0-9_]+) \| (.*) \|$/.exec(l)).filter((m) => m && m[1] !== 'key');

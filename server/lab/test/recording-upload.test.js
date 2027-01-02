@@ -95,6 +95,27 @@ test('repeats and lost answers make nothing twice', async () => {
   } finally { await s.close(); }
 });
 
+test('the same start or finish asked of two servers at once makes one of everything', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const n = await s.take();
+    const other = await s.w.server(), l = s.laptops[0];
+    const there = (body) => l.post(l.sign('upload', { laptop: s.ids[0], session: s.id, take: n, ...body }), other);
+    const r = recording(n);
+    const [one, two] = await Promise.all([s.up(n, 'start', { bytes: 10 }), there({ do: 'start', bytes: 10 })]);
+    assert.equal(must(one).folder, must(two).folder);
+    assert.equal(folderOf(s.z).length, 1);
+    for (const [path, data] of r.files) await sendFile(s, n, path, data);
+    const done = { entry: r.entry, files: r.list };
+    for (const a of await Promise.all([s.up(n, 'finish', done), there({ do: 'finish', ...done })])) assert.equal(must(a).done, true);
+    const names = live(s.z).filter((f) => !f.folder).map((f) => pathOf(s.z, f));
+    assert.equal(names.length, new Set(names).size, names.join());
+    assert.equal(s.w.data('LabPackage').length, 1);
+    assert.deepEqual(s.w.data('LabLiveSlot').filter((x) => x.live_id === 'lock'), []);
+  } finally { await s.close(); }
+});
+
 test('the recording is the host’s who started it; another laptop, session or take gets nothing', async () => {
   const s = await setup({ laptops: 2 });
   try {
@@ -166,10 +187,10 @@ test('a file of the wrong size is not a recording: trashed, said, and not finish
 });
 
 test('the permission: allowed once, kept encrypted, gone with the connection', async () => {
-  const h = await app({ env: { ...ENV, LAB_UPLOAD_TRIAL: '' } });
+  const h = await app();
   try {
     const rows = () => h.fake.data.LabUploadPermission || [];
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/start', { body: {} })).status, 404, 'the trial’s form, with the trial off');
+    assert.equal((await h.call('POST', '/api/labs/upload-permission/start', { body: {} })).status, 404, 'only the lasting permission can be asked for');
     const r = await h.allow('ada@example.com', {}, { lasting: true, next: '/live/?place=abc' });
     assert.equal(r.status, 200);
     assert.equal(r.back.headers.get('location'), '/live/?place=abc&allow=finish');

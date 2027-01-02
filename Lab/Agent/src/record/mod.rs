@@ -173,6 +173,8 @@ pub struct Faults {
     pub write_delay_ms: AtomicU64,
     /// What the agent is told is free, instead of asking the disk; 0 asks.
     pub free_bytes: AtomicU64,
+    /// How often unfinished takes are tried again; 0 is every minute.
+    pub finish_again_ms: AtomicU64,
     /// Not a disk: a stand-in for Zoho's upload hosts (`upload.rs`). Read only by a debug build.
     pub zoho: std::sync::OnceLock<String>,
 }
@@ -389,6 +391,8 @@ pub struct Recorder {
     /// Takes being finished, by (session, take).
     finishing: Mutex<BTreeSet<(String, u32)>>,
     finish_lock: Mutex<()>,
+    /// Why each take last could not be finished: said once, not at every try.
+    refused: Mutex<BTreeMap<(String, u32), String>>,
     /// How the last take ended.
     last: Mutex<Option<Value>>,
     on_auto_stop: Mutex<Option<OnStop>>,
@@ -400,7 +404,7 @@ fn log(m: impl AsRef<str>) {
 
 impl Recorder {
     pub fn new(options: Options) -> Arc<Recorder> {
-        Arc::new(Recorder { options, active: Mutex::new(None), now_state: Mutex::default(), finishing: Mutex::default(), finish_lock: Mutex::new(()), last: Mutex::new(None), on_auto_stop: Mutex::new(None) })
+        Arc::new(Recorder { options, active: Mutex::new(None), now_state: Mutex::default(), finishing: Mutex::default(), finish_lock: Mutex::new(()), refused: Mutex::default(), last: Mutex::new(None), on_auto_stop: Mutex::new(None) })
     }
 
     /// Called when the recorder stops by itself (the disk).
@@ -410,6 +414,17 @@ impl Recorder {
 
     pub fn is_recording(&self) -> bool {
         self.active.lock().unwrap().is_some()
+    }
+
+    /// Whether anything of this take is on the disk: its number is used, and what is there is kept.
+    pub fn has_take(&self, session: &str, take: u32) -> bool {
+        let (dir, name) = (self.session_dir(session), finish::take_name(take));
+        dir.join("raw").join(&name).exists() || dir.join("takes").join(format!("{name}.json")).exists()
+    }
+
+    /// The session and take being recorded now.
+    pub fn recording_take(&self) -> Option<(String, u32)> {
+        self.active.lock().unwrap().as_ref().map(|a| (a.session.clone(), a.take))
     }
 
     /// What the running take records.
@@ -860,12 +875,15 @@ impl Recorder {
         let _one_at_a_time = self.finish_lock.lock().unwrap();
         match finish::finish(&self.options, &self.session_dir(session), take) {
             Ok(s) => {
+                self.refused.lock().unwrap().remove(&(session.to_string(), take));
                 let kept = if s.kept.is_empty() { "" } else { ", with raw files kept" };
                 log(format!("take {take} is finished{kept}"));
                 Ok(s)
             }
             Err(e) => {
-                log(format!("take {take} could not be finished yet: {e}"));
+                if self.refused.lock().unwrap().insert((session.to_string(), take), e.clone()).as_ref() != Some(&e) {
+                    log(format!("take {take} could not be finished yet: {e}"));
+                }
                 Err(e)
             }
         }

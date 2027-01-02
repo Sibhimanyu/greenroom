@@ -15,16 +15,11 @@
   L.addDays = (ms, n) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes()).getTime(); };
   L.weekStart = (ms) => { const d = new Date(L.dayStart(ms)); return L.addDays(d.getTime(), -((d.getDay() + 6) % 7)); };   // Monday
   L.monthName = (ms) => MONTH[new Date(ms).getMonth()] + " " + new Date(ms).getFullYear();
-  // "Times of day" (docs/specs/lab-same.md): 12-hour with AM or PM, never broken over two lines; 23:59 is the "midnight" the hours list offers.
-  L.clock = (mins) => {
-    const m = mins % 1440;
-    if (mins >= 1439) return "midnight";
-    const h = Math.floor(m / 60);
-    return (h % 12 || 12) + ":" + two(m % 60) + "\u00a0" + (h < 12 ? "AM" : "PM");
-  };
-  L.time = (ms) => { const d = new Date(ms); return L.clock(d.getHours() * 60 + d.getMinutes()); };
-  // The end of something: a day's end is "midnight".
-  L.end = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() === 0 ? "midnight" : L.time(ms); };
+  // "Times of day" (docs/specs/lab-same.md): 12-hour with AM or PM, never broken over two lines. The one function for a time of day.
+  L.time = (ms) => { const d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ":" + two(d.getMinutes()) + "\u00a0" + (h < 12 ? "AM" : "PM"); };
+  // "midnight" is said only of a day's end: of the end of a booking, and in the hours list, whose last choice is 23:59.
+  L.clock = (mins) => (mins >= 1439 ? "midnight" : L.time(new Date(2000, 0, 2, Math.floor(mins / 60), mins % 60)));
+  L.end = (ms) => { const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes(); return m === 0 || m === 1439 ? "midnight" : L.time(ms); };
   L.minutes = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
   // "Mon 4 Jan"; the year is added when it is not this one and `now` is given.
   L.day = (ms, now) => { const d = new Date(ms); return WD[d.getDay()] + " " + d.getDate() + " " + MO[d.getMonth()] + (now && Math.abs(ms - now) > 300 * 864e5 ? " " + d.getFullYear() : ""); };
@@ -93,7 +88,7 @@
   // ---- laptops
   const STATES = { free: { word: "Free now", dot: "g" }, in_use: { word: "In use", dot: "r" }, not_ready: { word: "Not ready", dot: "off" } };
   L.state = (state) => STATES[state] || STATES.not_ready;
-  // LA10: the permissions a laptop does not have, named as macOS names them.
+  // LA10: every permission is named as macOS names it (docs/specs/lab-words.md). This is the one place they are spelt.
   const PERMISSION = { screen: "Screen Recording", camera: "Camera", mic: "Microphone", accessibility: "Accessibility", input: "Input Monitoring" };
   L.permission = (k) => PERMISSION[k] || "";
   L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
@@ -108,14 +103,6 @@
   L.WINDOWS_REACH = "A Windows laptop stays on when plugged in. Its screen cannot be turned on from here, and it sets no wake-up before a booking.";
   // What an online laptop says of itself that somebody should know.
   L.reachLines = (lap) => [lap.locked ? L.locked(lap.name) : "", lap.screenOff ? L.screenOff(lap.name) : "", lap.onBattery ? L.ON_BATTERY : ""].filter(Boolean);
-  // The line under "Free now / In use / Not ready" for somebody asking: never a name.
-  L.freeLine = (lap, now) => {
-    if (lap.asleep) return L.asleep(lap.name) + ". You can still ask for a later day.";
-    if (lap.state === "in_use") return lap.freeAt > now ? "Free from " + until(lap.freeAt, now) + "." : "Being used now.";
-    if (lap.state === "not_ready" && L.needs(lap.missing)) return L.needs(lap.missing) + ". You can still ask for a later day.";
-    if (lap.state === "not_ready") return "Switched off or offline. You can still ask for a later day.";
-    return "Nobody has it right now.";
-  };
   L.ago = (ms, now) => {
     const m = Math.floor((now - ms) / 60000);
     const n = (k, w) => k + " " + w + (k === 1 ? "" : "s") + " ago";
@@ -184,20 +171,27 @@
   L.verb = VERB;
 
   const PROBLEMS = {
-    screen: "Screen recording is off.", camera: "Camera is off.", mic: "Microphone is off.", accessibility: "Accessibility is off.", input: "Input monitoring is off.",
+    ...Object.fromEntries(Object.keys(PERMISSION).map((k) => [k, PERMISSION[k] + " is off."])),
     update: "The last update did not work.", disk: "The disk is almost full.", battery: "The battery is low.",
   };
   L.problem = (code) => PROBLEMS[code] || "";
 
-  const PERMISSIONS = [["screen", "Screen recording"], ["camera", "Camera"], ["mic", "Microphone"], ["accessibility", "Accessibility"], ["input", "Input monitoring"]];
+  // Disk (CR33): little room left from 10 GB free, and the recordings that still wait on the laptop to upload.
+  const gb = (bytes) => (bytes >= 1e9 ? Math.floor(bytes / 1e9) : "under 1") + " GB";
+  L.LOW_DISK = 10e9;
+  L.left = (bytes) => gb(bytes) + " left";
+  L.lowDisk = (name, bytes) => name + " has " + L.left(bytes);
+  L.waitingUpload = (w) => (w && w.count >= 1 ? (w.count === 1 ? "1 recording is" : w.count + " recordings are") + " waiting to upload (" + gb(w.bytes) + ")." : "");
+
   // Only what the laptop reports is shown: a PC has other permissions.
   L.health = (h) => {
     const p = (h && h.permissions) || {};
-    const items = PERMISSIONS.filter(([k]) => typeof p[k] === "boolean").map(([k, label]) => ({ label, on: p[k] }));
+    const items = Object.keys(PERMISSION).filter((k) => typeof p[k] === "boolean").map((k) => ({ label: PERMISSION[k], on: p[k] }));
     const lines = [];
     if (h && typeof h.battery === "number") lines.push(h.battery + "% battery" + (h.charging === true ? ", charging" : h.charging === false ? ", not charging" : "") + ".");
     if (h && typeof h.disk_free === "number") lines.push(Math.floor(h.disk_free / 1e9) + " GB free disk space.");
     if (h && h.session) lines.push("A session is running.");
+    if (h && h.waiting) lines.push(L.waitingUpload(h.waiting));
     return { items, summary: lines.join(" ") };
   };
 
@@ -318,6 +312,8 @@
       behind: lap.behind ? "Update available: " + page.newest : "",
       notes: L.careNotes(page, now),
       health: L.health(page.health),
+      // Only while it is online: an older figure says nothing about now.
+      lowDisk: lap.online && page.health && page.health.disk_free <= L.LOW_DISK ? L.lowDisk(lap.name, page.health.disk_free) + "." : "",
       healthOld: page.health && !lap.online ? "Old: from " + by(page.healthAt, now) : "",
     };
   };

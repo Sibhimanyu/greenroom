@@ -367,6 +367,16 @@ async fn here_says_what_it_can_of_the_laptop() {
     }
     assert_eq!(first, json!({ "laptop": "lp_1", "version": "0.1.0", "care": 1, "live": 1, "microphone": 1, "health": { "session": false } }), "no helper");
 
+    // A recording that waits to be sent (CR33): counted with its bytes. Never sent: it has no summary.
+    let session = StateDir::new(laptop.state.path()).recordings_dir().join("s9");
+    std::fs::create_dir_all(session.join("uploads")).unwrap();
+    std::fs::create_dir_all(session.join("raw/Take 1")).unwrap();
+    std::fs::write(session.join("uploads/Take 1.json"), r#"{"laptop":"lp_1"}"#).unwrap();
+    std::fs::write(session.join("raw/Take 1/screen.rec"), [0; 1234]).unwrap();
+    let example: serde_json::Value = serde_json::from_str(include_str!("../protocol-examples/here.json")).unwrap();
+    until("the waiting recording", || laptop.lab.bodies(lab::HERE_PATH).last().unwrap()["health"]["waiting"] == example["health"]["waiting"]).await;
+    std::fs::remove_dir_all(&session).unwrap();
+
     let mut helper = laptop.helper().await;
     let want = json!({ "session": false, "permissions": { "screen": true, "camera": false, "mic": true, "accessibility": false, "input": true }, "battery": 80, "charging": false, "disk_free": 1234 });
     until("health", || laptop.lab.bodies(lab::HERE_PATH).last().unwrap()["health"] == want).await;

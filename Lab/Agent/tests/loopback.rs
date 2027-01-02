@@ -914,6 +914,43 @@ async fn a_preview_is_screen_only_logs_nothing_and_gives_way_to_a_real_session()
 }
 
 #[tokio::test]
+async fn a_helper_that_comes_back_captures_at_the_rate_and_size_the_host_asked_for() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: Some(12), max_dimension: Some(800), preview: false, sound: false }).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+
+    let mut again = FakeHelper::connect(&l).await;
+    let capture: serde_json::Value = serde_json::from_str(&again.next_text_matching("capture.start").await).unwrap();
+    assert_eq!((capture["fps"].as_u64(), capture["max_dimension"].as_u64()), (Some(12), Some(800)));
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn nobody_new_asks_to_pair_while_the_laptop_is_in_use_and_a_long_first_message_is_not_read() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+    let refused = client::request_pairing(l.addr, &host("stranger")).await;
+    assert!(matches!(&refused, Err(PairError::Refused { reason, .. }) if reason == "busy"), "{refused:?}");
+
+    let mut long = Connection::connect(l.addr, &host("stranger"), None, StreamKind::Pair, None).await.unwrap();
+    let _ = long.send_frame(&Frame::Text("x".repeat(20_000))).await;
+    let read = tokio::time::timeout(Duration::from_secs(5), long.recv_frame()).await.expect("closed at once");
+    assert!(!matches!(read, Ok(Some(_))), "{read:?}");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_preview_ends_as_soon_as_its_host_leaves() {
     let l = lab().await;
     let mut helper = FakeHelper::connect(&l).await;
@@ -1470,6 +1507,23 @@ impl labagent::commands::CommandRunner for Energy {
         };
         Ok(labagent::commands::CommandOutput { success: true, output })
     }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_energy_mode_comes_back_when_the_agent_stops() {
+    let runner = RecordingRunner::default();
+    let ran = runner.log.clone();
+    let l = lab_full(None, None, Some(PowerRunner::new(runner))).await;
+    let said = || ran.lock().unwrap().iter().map(|c| c.display()).collect::<Vec<_>>();
+    // Past the first look, which would put it back itself.
+    while said().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::write(l.state.root.join("power-mode.json"), r#"{"key":"powermode","battery":0,"charger":2}"#).unwrap();
+    l.agent.shutdown().await;
+    assert!(said().contains(&"/usr/bin/pmset -c powermode 2".to_string()), "{:?}", said());
 }
 
 #[cfg(target_os = "macos")]

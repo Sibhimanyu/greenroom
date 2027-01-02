@@ -186,6 +186,7 @@
       const h = m.health;
       const health = card("Health", el("div", { class: "lb-split" }, el("h3", null, "Health"), m.healthOld ? U.tag(m.healthOld, null, "amber") : null),
         h.items.length ? el("ul", { class: "lb-rows lb-health" + (m.healthOld ? " old" : "") }, ...h.items.map((x) => el("li", null, el("span", null, x.label), el("span", { class: x.on ? "on" : "off" }, x.on && !m.healthOld ? U.icon("check") : null, x.on ? "On" : "Off")))) : null,
+        m.lowDisk ? el("p", { class: "lb-err lb-gap2" }, m.lowDisk) : null,
         h.summary ? el("p", { class: "lb-sub lb-gap2" }, h.summary) : null,
         h.items.length || h.summary ? null : el("p", { class: "lb-muted lb-gap" }, m.install ? "This agent does not report its health." : m.unknown ? "Nothing known yet." : "The laptop reports nothing here."));
 

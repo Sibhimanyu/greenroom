@@ -1387,7 +1387,8 @@ sleeping laptop's `here` for 30 seconds. Send `stay_online` from the laptop's se
 ```json
 -> here {"laptop":"lp_1","version":"0.1.0","care":1,
          "health":{"session":false,"permissions":{"screen":true,"camera":false,"mic":true,"accessibility":false,"input":true},
-                   "battery":80,"charging":false,"disk_free":1234,"update_failed":"start"}}
+                   "battery":80,"charging":false,"disk_free":1234,"update_failed":"start",
+                   "waiting":{"count":1,"bytes":1234}}}
 <- {"state":"linked","do":{"id":"c1","name":"reset"}}
 -> did  {"laptop":"lp_1","id":"c1","state":"started"}
 -> did  {"laptop":"lp_1","id":"c1","state":"done","left_open":["Notes"]}
@@ -1395,7 +1396,15 @@ sleeping laptop's `here` for 30 seconds. Send `stay_online` from the laptop's se
 
 `session` is always there. What is not known is left out: `permissions` without a helper (a PC reports `camera` and
 `mic` only), `battery`, `charging` and `disk_free` (bytes) until the helper has said them, `update_failed` unless an
-update failed (it goes once the running version is another one).
+update failed (it goes once the running version is another one). `waiting` (CR33; `protocol-examples/here.json`) is
+the recordings not up yet: how many, and their bytes on disk, raw files included; not the one being recorded. Left out
+when there are none, so an older agent and an empty disk read the same.
+
+**Deleting a waiting recording** needs no message of its own: once its owner has deleted it for good, the laptop's
+upload calls are answered `deleted_for_good` and it removes its copy, whether or not the upload had begun. Never one
+being recorded. How soon: with nothing on, at its next try (5 s after the last, doubling to 10 min while tries fail;
+again at once after a wake or a network change); while a session is on, within 4 min. A long upload of another
+recording is finished first.
 
 **What is read of `do`.** `id` (1 to 64 of `A-Za-z0-9_-`) and `name`. Nothing else in the answer is read: no
 address, version, path or text from the server is ever used.

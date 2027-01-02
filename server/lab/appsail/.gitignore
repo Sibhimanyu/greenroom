@@ -9,6 +9,8 @@
 !lab-rules.js
 !lab-who.js
 !labs.js
+!labs-answers.js
+!labs-bookings.js
 !labs-agent.js
 !labs-care.js
 !labs-care-rules.js
@@ -22,6 +24,7 @@
 !labs-rules.js
 !labs-store.js
 !live.js
+!live-recordings.js
 !live-fold.js
 !laptop-status.js
 !live-log.js
@@ -34,9 +37,6 @@
 !upload-http.js
 !upload-permission.js
 !upload-permission-rules.js
-!upload-trial.js
-!upload-trial-rules.js
-!upload-trial-run.js
 !app-config.json
 !package.json
 !package-lock.json

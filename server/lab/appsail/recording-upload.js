@@ -16,6 +16,7 @@ const U = require('./recording-upload-rules');
 const L = require('./labs-rules');
 const { makeLabLib } = require('./lab-lib');
 const { makeLocks } = require('./labs-store');
+const { makeShared } = require('./lab-shared');
 
 const ROOT = 'Greenroom Lab';            // in My Folders, as the Mac app names it (Lab/App/LabUploadStore.swift)
 const STATUS_MS = 5000;
@@ -28,6 +29,8 @@ const num = (v) => Number(v) || 0;
 
 function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, laptopOf = async () => null, env = process.env, clock = Date.now, send, big = U.BIG }) {
   const lock = makeLocks();
+  const shared = makeShared({ clock });
+  const ONCE = ['start', 'finish'];   // these make folders and files: one server at a time, so that two make one of each
   const seen = new Map();   // session -> {at, map}
   const labLib = (req) => makeLabLib(libFor(req));
 
@@ -226,8 +229,8 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
       const owner = found.take.owner;
       if (found.take.gone) no(409, 'deleted_for_good');   // unlike 'deleted' (Recently deleted) nobody can bring it back
       const key = U.keyOf(body.session, laptop.laptop, body.take);
-      return await lock(key, async () => {
-        const lib = labLib(req);
+      const lib = labLib(req);
+      const run = async () => {
         const { pkg, row } = await packageOf(lib, owner.user, key);
         if (row && LS.isTrashed(row)) no(409, 'deleted');
         const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, nameOf: found.nameOf, notes: found.notes, chat: found.chat, filed: (seconds) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds)), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
@@ -239,7 +242,8 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
         // Asked of the row itself: an access token may still be at hand after the host disconnected.
         if (!(await D.connected(lib, owner.user))) no(409, 'host_workdrive');
         return DO[body.do](x, body);
-      });
+      };
+      return await lock(key, () => (ONCE.includes(body.do) ? shared.holding(lib, 'upload:' + key, run) : run()));
     } catch (e) {
       if (e instanceof Refused) return e.answer;
       console.error('recording upload error', e && (e.code || e.name) ? e.code || e.name : 'unknown');

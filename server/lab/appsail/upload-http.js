@@ -1,5 +1,5 @@
 'use strict';
-// One HTTP call to Zoho for the upload permission and its trial. node:http rather than fetch: the body is made as it is sent, and an answer
+// One HTTP call to Zoho for the upload permission and the uploads it allows. node:http rather than fetch: the body is made as it is sent, and an answer
 // that comes before the body is finished (a refused chunk) is still read: a streamed body starts `headStart` ms after the headers, so that a
 // refusal of the headers arrives first (a server that closes while the body is coming can otherwise lose its own answer). `ms` leaves it out.
 //   send({method, url, headers, body?, signal?, timeout?, sink?}) -> {status, headers, json, bytes, ms}

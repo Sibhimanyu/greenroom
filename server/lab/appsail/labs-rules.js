@@ -77,7 +77,8 @@ const missingOf = (laptop, now) => {
 };
 // PROTOCOL.md 14: the signed time of its last `asleep`, cleared by a `here` signed later. Without the column a laptop is only ever silent.
 const asleep = (laptop) => num(laptop.asleep) > 0;
-const laptopState = (laptop, held, now) => (asleep(laptop) || !online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
+// `session`: what live.holds found, if a session holds it. One with no booking behind it (an admin's, or one running over) is in use all the same.
+const laptopState = (laptop, held, now, session = null) => (asleep(laptop) || !online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) || session ? 'in_use' : 'free');
 // The field every laptop in an answer has when one is missing, and not otherwise.
 // LA15: what else a laptop that is there says of itself, only when it is so.
 const reachField = (laptop, now) => {

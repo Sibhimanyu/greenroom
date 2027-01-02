@@ -141,6 +141,7 @@ web (told apart by its version).
 
 - A connected laptop with its screen off, locked or on battery has `screenOff`, `locked`, `onBattery` (as `API-labs.md`, LA15).
 - A laptop with 10 GB or less free at its last `here` has `freeBytes`: "Lab-01 has 8 GB left".
+- In the list of laptops to start on, an online one with recordings not up yet has `waiting: {count, bytes}` (CR33).
 - A laptop that went to sleep (API-labs.md, `asleep`) is at once `asleep: true` and `connected: false`: "<name> went to sleep".
 - A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
   "Lab-01 has not been heard since 12:11" and "Check that it is awake and has internet." Record is not offered on it (`record` answers 409

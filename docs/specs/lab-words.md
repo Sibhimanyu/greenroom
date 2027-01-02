@@ -34,8 +34,9 @@ A laptop that **said it is going to sleep** is asleep (`asleep` above); one that
 heard: `lost`, with ` since 4:12 PM` after it when known, and `not_heard` the line under it. The short tags are `Asleep`
 and `Not heard`; the server's refusal is "The laptop has not been heard. Check that it is awake and has internet."
 Admin's list of laptops, outside a session, says `Offline` and `Last seen`.
-`permissions` is shown with the two missing ones of the example; the names are macOS's own: Screen Recording, Camera,
-Microphone, Accessibility, Input Monitoring.
+`permissions` is shown with the two missing ones of the example.
+`waiting_one` and `waiting_many` are `health.waiting` (CR33): on a laptop's page in Admin and, without the full stop, beside
+the laptop where a session is started. Sizes are whole GB, rounded down; `under 1 GB` below that. `low_disk` shows from 10 GB free, in both places.
 
 | key | words |
 |---|---|
@@ -43,10 +44,25 @@ Microphone, Accessibility, Input Monitoring.
 | not_heard | Check that it is awake and has internet. |
 | permissions | Needs Screen Recording and Microphone on that laptop. |
 | low_disk | {name} has 8 GB left. |
+| waiting_one | 1 recording is waiting to upload (1 GB). |
+| waiting_many | 3 recordings are waiting to upload (12 GB). |
 | battery_low | The battery is low. |
 | disk_full | The disk is almost full. |
 | ends_in_10 | The booking of {name} ends in 10 minutes. |
 | ends_in_2 | The booking of {name} ends in 2 minutes. |
+
+## Permission names
+
+macOS's own names, spelt this way everywhere a permission is named, in both apps: in Admin, in the session, on the Ask
+button and in sentences ("Screen Recording is off.", "Input Monitoring is not allowed").
+
+| key | words |
+|---|---|
+| permission_screen | Screen Recording |
+| permission_camera | Camera |
+| permission_mic | Microphone |
+| permission_accessibility | Accessibility |
+| permission_input | Input Monitoring |
 
 ## Starting a session (website and Mac)
 

@@ -119,6 +119,8 @@ enum Done {
     Polled(Vec<String>, lab::Live),
     Started(String, u64, Result<(), &'static str>),
     Stopped(String),
+    /// A take asked for that is already on the disk.
+    Ended(String, u64),
     Signalled,
 }
 
@@ -483,6 +485,12 @@ impl Live {
                 // Marked before it starts: whatever happens from here, this take is one to upload (`upload.rs`).
                 let (root, laptop, number) = (shared.cfg.state.recordings_dir(), s.laptop.clone(), request.take);
                 aside(&self.done, move || {
+                    // Recorded before the agent restarted: the number is used. It is not started again, and it keeps
+                    // its mark so that it is uploaded.
+                    if shared.recorder.has_take(&session, number) {
+                        log(format!("live: take {take} was already recorded here"));
+                        return Done::Ended(session, take);
+                    }
                     crate::upload::mark(&root, &session, number, &laptop);
                     let result = shared.record(Record::Start(request)).map(|_| ()).map_err(|why| {
                         crate::upload::unmark(&root, &session, number);
@@ -819,6 +827,13 @@ impl Live {
         self.talk_state();
     }
 
+    /// A helper that has just connected was told nothing: what holds now is said again.
+    fn helper_back(&mut self) {
+        (self.controlling, self.talking, self.told) = (false, false, (0, 0));
+        self.control_state();
+        self.talk_state();
+    }
+
     /// The helper takes input only between `control.start` and `control.end`.
     fn control_state(&mut self) {
         let on = self.session.as_ref().is_some_and(|s| decide::controlling(&s.control, self.conns.values().map(|c| (c.person.as_str(), c.role.as_str()))));
@@ -1104,6 +1119,13 @@ impl Live {
                 }
                 self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
             }
+            Done::Ended(session, take) => {
+                if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
+                    s.recorder_busy = false;
+                    s.takes.ended(take);
+                }
+                self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
+            }
             Done::Stopped(session) => {
                 if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
                     s.recorder_busy = false;
@@ -1251,6 +1273,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
                 }
                 LiveSays::Answer(m) => live.answer(&m),
                 LiveSays::Member(m) => live.member(m),
+                LiveSays::HelperBack => live.helper_back(),
                 LiveSays::Input { x, y, click } => live.input(x, y, click),
                 LiveSays::Voice(speaking) => {
                     live.speaking = speaking;

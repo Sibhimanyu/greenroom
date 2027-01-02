@@ -61,8 +61,6 @@ test('the words', () => {
   assert.equal(L.needs(['accessibility', 'input']), 'Needs Accessibility and Input Monitoring on that laptop');
   assert.equal(L.needs(undefined), '');
   const lap = { laptop: 'a', state: 'not_ready', online: true, seen: 1, missing: ['accessibility'], problem: 'accessibility' };
-  assert.equal(L.freeLine(lap, 0), 'Needs Accessibility on that laptop. You can still ask for a later day.');
-  assert.match(L.freeLine({ state: 'not_ready' }, 0), /^Switched off or offline/);
   const row = L.adminLaptop(lap, [], 5);
   assert.deepEqual([row.tag.word, row.line, row.warn], ['Not ready', 'Needs Accessibility on that laptop.', '']);
 });

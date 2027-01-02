@@ -52,6 +52,9 @@ function parseHealth(body) {
   if (typeof h.charging === 'boolean') out.charging = h.charging;
   if (Number.isSafeInteger(h.disk_free) && h.disk_free >= 0) out.disk_free = h.disk_free;
   if (typeof h.session === 'boolean') out.session = h.session;
+  // CR33: recordings not up yet. Left out when there are none.
+  const w = h.waiting && typeof h.waiting === 'object' ? h.waiting : {};
+  if (Number.isInteger(w.count) && w.count >= 1 && w.count <= 10000 && Number.isSafeInteger(w.bytes) && w.bytes >= 0 && w.bytes <= 1e14) out.waiting = { count: w.count, bytes: w.bytes };
   if (h.screen === 'on' || h.screen === 'off') out.screen = h.screen;   // LA15. Its wake address is not health: nothing shows it
   if (typeof h.locked === 'boolean') out.locked = h.locked;
   if (typeof h.on_battery === 'boolean') out.on_battery = h.on_battery;

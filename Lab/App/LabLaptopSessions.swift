@@ -42,6 +42,8 @@ final class LabLaptopSessions: ObservableObject {
         var task: Task<Void, Never>?
     }
     private var running: [String: Running] = [:]
+    /// Called before a laptop is taken out of `hub.machines`, with why: a recording of it is ended first (M8).
+    var onLeaving: ((String, LabDeparture) -> Void)?
 
     private let account: LabAccountStore
     private let hub: LabDeviceHub
@@ -162,7 +164,7 @@ final class LabLaptopSessions: ObservableObject {
     /// End session.
     func end(_ id: String) async {
         let session = running[id]?.session
-        stop(id)
+        stop(id, .byPerson)
         left[id] = nil
         guard let session else { return }
         await tell(session, "end")
@@ -212,25 +214,31 @@ final class LabLaptopSessions: ObservableObject {
     }
 
     private func over(_ id: String, _ reason: String) {
-        stop(id)
-        left[id] = LabLaptopRules.problem(ended: reason)
+        let problem = LabLaptopRules.problem(ended: reason)
+        stop(id, departure(problem))
+        left[id] = problem
         Task { await refresh() }
     }
 
     private func fail(_ id: String, _ problem: LabLaptopProblem?) {
-        stop(id)
+        stop(id, departure(problem))
         left[id] = problem
     }
 
-    private func stop(_ id: String) {
+    private func departure(_ problem: LabLaptopProblem?) -> LabDeparture {
+        problem == .bookingOver ? .bookingOver : problem == .accessTaken ? .accessTaken : .sessionEnded
+    }
+
+    private func stop(_ id: String, _ why: LabDeparture) {
         running[id]?.task?.cancel()
         running[id] = nil
         phases[id] = nil
+        onLeaving?(id, why)
         hub.removeLab(id)
     }
 
     private func signedOut() {
-        for id in Array(phases.keys) { stop(id) }
+        for id in Array(phases.keys) { stop(id, .signedOut) }
         list = .signedOut
         laptops = []
         left = [:]

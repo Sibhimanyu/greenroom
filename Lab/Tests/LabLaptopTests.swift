@@ -137,6 +137,26 @@ final class LabLaptopSessionsTests: XCTestCase {
         XCTAssertEqual(hub.lab.map(\.id), [id])
     }
 
+    /// M8: a recording of the laptop is ended while it is still a machine here.
+    func testWhoeverTakesTheLaptopAwaySaysSoFirst() async throws {
+        var said: [String] = []
+        sessions.onLeaving = { [hub] id, why in said.append("\(why) \(hub!.lab.map(\.id) == [id])") }
+        try await started()
+        account.signOut()
+        try await until("signed out") { self.hub.lab.isEmpty }
+        XCTAssertEqual(said, ["signedOut true"])
+    }
+
+    func testAnOverBookingSaysWhy() async throws {
+        var said: [LabDeparture] = []
+        sessions.onLeaving = { _, why in said.append(why) }
+        answer(route + "/s1/renew", ["code": "ended", "reason": "time"], status: 409)
+        try await started()
+        answer(route + "/s1", ["state": "ended", "reason": "time"])
+        try await until("over") { self.hub.lab.isEmpty }
+        XCTAssertEqual(said, [.bookingOver])
+    }
+
     func testALabLaptopIsListedAndNotOfferedForPairing() async {
         see()
         XCTAssertEqual(hub.pairable.map(\.id), [id])

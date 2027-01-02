@@ -293,6 +293,18 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var session: LabSessionSummary?
     private(set) var folder: URL?
     private(set) var file: LabSessionFile
+    /// A laptop left during a recording: what the window says, until it is put away or the next Record (M8).
+    @Published var ended: LabTakeEnd?
+    /// The take's own list of what it records: a laptop that leaves is gone from the tiles and still belongs to the take.
+    private struct Taken {
+        let id: String
+        var folderName: String
+        var aspect: Double
+        var fit: LabGazeCalibration?
+        var capture: LabGazeCapture?
+        var left = false
+    }
+    private var takeList: [Taken] = []
     /// The last recording that was saved, for the window to list it.
     @Published private(set) var lastSaved: LabSessionSummary?
     private let hub: LabDeviceHub
@@ -484,6 +496,8 @@ final class LabControlRoomModel: ObservableObject {
             }
         }
         for gone in tiles where !paired.contains(where: { $0.id == gone.id }) {
+            // Said by whoever took it away, with why; this is for one that nobody did.
+            laptopLeaving(gone.id, .removed)
             if talkTarget == gone.id { endTalk() }
             setControl(false, on: gone)
             fullScreen.close(tile: gone.id)
@@ -1161,6 +1175,7 @@ final class LabControlRoomModel: ObservableObject {
         if LabStorageRules.watchdog(freeBytes: freeBytes()) == .stop { notice = LabStorageRules.noSpaceToRecordSentence; return }
         // The ones not responding or reconnecting are in the take too, and join when they are back.
         let recording = ids.compactMap(tile).filter { isAnswering($0) || $0.silentSeconds != nil }
+        ended = nil
         madeSessionForStart = session == nil
         guard createSessionIfNeeded(recording) else { return }
         recordedIDs = Set(recording.map(\.id))
@@ -1216,6 +1231,7 @@ final class LabControlRoomModel: ObservableObject {
         sectionRuns = [:]
         sectionNaming = nil
         takeGaze = [:]
+        takeList = recording.map { Taken(id: $0.id, folderName: $0.folderName, aspect: Double($0.screenAspect)) }
         takeStartHostMs = Int((LabTakeClock.hostNow() * 1000).rounded())
         let away = recording.filter { !isAnswering($0) }
         // The last picture of a silent machine is old: it must not be recorded as if it were live.
@@ -1513,6 +1529,69 @@ final class LabControlRoomModel: ObservableObject {
         sectionRuns = [:]
     }
 
+    // MARK: A laptop leaves (M8)
+
+    /// Called before the laptop's tile goes. Its part of the take is ended and saved; the others go on.
+    func laptopLeaving(_ id: String, _ why: LabDeparture) {
+        guard let tile = tile(id), recordedIDs.contains(id), takeList.first(where: { $0.id == id })?.left != true else { return }
+        let label = tile.label
+        func say(_ outcome: LabTakeEnd.Outcome) { ended = LabTakeEnd(laptop: label, why: why, outcome: outcome) }
+        switch state {
+        case .idle: break
+        case .saving:
+            // The take was copied when Stop was pressed.
+            if why != .byPerson { say(.alreadyStopping) }
+            if let i = takeList.firstIndex(where: { $0.id == id }) { takeList[i].left = true }
+        case .starting:
+            if recordedIDs == [id] {
+                cancelStart()
+                say(.nothingRecorded)
+            } else {
+                recordedIDs.remove(id)
+                tile.recorded = false
+                file.devices.removeAll { $0.id == id }
+                if madeSessionForStart, let session { _ = store.save(file, in: session.folderName) }
+                say(.notInIt)
+            }
+        case .recording, .paused:
+            if recordedIDs == [id] {
+                stop(reason: "laptop left")
+                if let i = takeList.firstIndex(where: { $0.id == id }) { takeList[i].left = true }
+                say(.stopped)
+            } else {
+                leaveTake(tile)
+                say(.partEnded)
+            }
+        }
+    }
+
+    /// What Stop does for one laptop, while the take goes on. Its voice file closes, and its words and gaze are read,
+    /// when the take stops.
+    private func leaveTake(_ tile: LabTile) {
+        guard let recorder, let clock else { return }
+        let id = tile.id
+        if talkTarget != nil, talkIDs.contains(id) { dropFromTalk(tile); notice = nil }
+        if tile.inControl || tile.controlPending { setControl(false, on: tile) }
+        if !tile.linkIsDown { log(LabEventRules.device(connected: false, reason: "left the recording", at: nowMs(), device: id)) }
+        if sectionNaming?.refs.contains(where: { $0.device == id }) == true { finishSectionNaming() }
+        sectionRuns[id]?.end(at: clock.position(at: LabTakeClock.hostNow()))
+        saveSections(of: id)
+        sectionRuns[id] = nil
+        keep(tile)
+        if let i = takeList.firstIndex(where: { $0.id == id }) { takeList[i].left = true }
+        recorder.leave(id)
+        recordedIDs.remove(id)
+        tile.recorded = false
+    }
+
+    /// What only the tile knows, copied into the take's list before it goes.
+    private func keep(_ tile: LabTile) {
+        guard let i = takeList.firstIndex(where: { $0.id == tile.id }) else { return }
+        takeList[i].aspect = Double(tile.screenAspect)
+        takeList[i].fit = gazeFits[tile.id]
+        takeList[i].capture = gazeCaptures[tile.id]
+    }
+
     func stop() { stop(reason: nil) }
 
     private func stop(reason: String?) {
@@ -1530,21 +1609,21 @@ final class LabControlRoomModel: ObservableObject {
         pointerLog = nil
         state = .saving
         let taken = takeName ?? ""
-        let recordedTiles = tiles.filter { recordedIDs.contains($0.id) }
-        let aspects = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, Double($0.screenAspect)) })
-        let folderNames = Dictionary(uniqueKeysWithValues: recordedTiles.map { ($0.id, $0.folderName) })
+        for tile in tiles where recordedIDs.contains(tile.id) { keep(tile) }
+        let aspects = Dictionary(uniqueKeysWithValues: takeList.map { ($0.id, $0.aspect) })
+        let folderNames = Dictionary(uniqueKeysWithValues: takeList.map { ($0.id, $0.folderName) })
+        let fits = Dictionary(uniqueKeysWithValues: takeList.compactMap { t in t.fit.map { (t.id, $0) } })
         let sessionFolder = folder
         // Gaze collected live during this take, for each calibrated machine.
         let gazeFiles = takeGaze.compactMap { id, samples -> (folderName: String, id: String, file: LabGazeRules.File)? in
-            guard let name = folderNames[id], let fit = gazeFits[id], !samples.isEmpty else { return nil }
+            guard let name = folderNames[id], let fit = fits[id], !samples.isEmpty else { return nil }
             let ordered = LabGazeAnalyzer.shifted(samples.sorted { $0.t < $1.t }, byMs: fit.delayMs)
             let model = fit.method == .vision ? nil : LabGazeModelKind.allCases.first { $0.method == fit.method }?.modelName
             return (name, id, LabGazeRules.file(ordered, calibration: fit, model: model))
         }
-        let captures = gazeCaptures.filter { recordedIDs.contains($0.key) }
+        let captures = Dictionary(uniqueKeysWithValues: takeList.compactMap { t in t.capture.map { (t.id, $0) } })
         takeGaze = [:]; takeStartHostMs = nil
-        let micFiles = Dictionary(uniqueKeysWithValues: tiles.filter { recordedIDs.contains($0.id) }
-            .map { ($0.id, LabTakeFiles.micVoiceFile(device: $0.folderName)) })
+        let micFiles = folderNames.mapValues { LabTakeFiles.micVoiceFile(device: $0) }
         Task { [weak self] in
             // The take's pauses stop counting here: later samples belong to no take.
             self?.router.recorder = nil
@@ -1572,7 +1651,9 @@ final class LabControlRoomModel: ObservableObject {
                 guard let self else { return }
                 self.state = .idle
                 self.stayAwake.end()
-                self.clock = nil; self.recorder = nil; self.recordedIDs = []
+                self.clock = nil; self.recorder = nil; self.recordedIDs = []; self.takeList = []
+                self.ended?.saved = true
+                self.ended?.session = self.session
                 let live = Set(gazeFiles.map(\.id))
                 for job in jobs where self.gazeModelAfterTake() || !live.contains(job.device) { self.gazeQueue.enqueue(job) }
                 var line = "\(taken) saved: \(LabConsoleRules.clock(ms: Int(result.seconds * 1000)))"

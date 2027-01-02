@@ -70,6 +70,7 @@ private struct LabRootContent: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
+            LabTakeEndedBanner(model: model, fleet: fleet)
             switch tab {
             case .laptops:
                 LabLaptopsView(model: model, fleet: fleet, hub: model.hub, labs: labs, laptops: model.laptops, account: model.cloud.account)
@@ -161,6 +162,38 @@ struct LabPageSwitcher: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A laptop left during a recording (M8): what happened, that it was saved, and the way to it.
+struct LabTakeEndedBanner: View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var model: LabModel
+    @ObservedObject var fleet: LabControlRoomModel
+
+    var body: some View {
+        if let ended = fleet.ended {
+            HStack(spacing: 12) {
+                Image(systemName: "info.circle.fill").foregroundStyle(LabColor.amber).accessibilityHidden(true)
+                Text(ended.sentence).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if ended.saved, let session = ended.session {
+                    Button("Show recording") {
+                        model.openCloud = nil
+                        model.openSession = session
+                        model.tab = .recordings
+                        openWindow(id: LabModel.mainWindowID)
+                        fleet.ended = nil
+                    }
+                    .buttonStyle(.labPill(.white, .small))
+                }
+                Button { fleet.ended = nil } label: { Image(systemName: "xmark").labIcon(11, .semibold) }
+                    .buttonStyle(.labPill(.plain, .mini, round: true)).accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(LabColor.amberSoft, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+            .padding(.horizontal, 20).padding(.bottom, 10)
         }
     }
 }

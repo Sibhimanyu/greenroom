@@ -45,6 +45,7 @@ private struct LabSessionRoot: View {
             }
         }
         .navigationTitle(title)
+        .overlay(alignment: .top) { LabTakeEndedBanner(model: model, fleet: fleet).padding(.top, LabSpace.topBar) }
         .background(LabWindowReader(window: $window, willClose: { close() }))
         .background(Color.clear.sheet(isPresented: $ending) {
             LabAskDialog(title: "End the session?",
@@ -113,6 +114,8 @@ private struct LabSessionRoot: View {
         return VStack(spacing: 0) {
             LabSessionHeader(title: label, subtitle: model.sessionSubtitle(), laptops: switches, chosen: chosen, mode: { EmptyView() },
                              trailing: AnyView(HStack(spacing: 10) {
+                                 // Others may still be recording while this one is gone.
+                                 LabRecordingControls(model: model, fleet: fleet)
                                  Button(connecting ? "Cancel" : "Close") {
                                      if connecting { Task { await laptops.end(id) } }
                                      window?.close()

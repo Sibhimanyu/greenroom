@@ -140,6 +140,13 @@ enum LabLaptopsRules {
         return card
     }
 
+    /// Under "No booking today". "Start" is only spoken of while a free laptop below has it.
+    static func noBookingLine(isAdmin: Bool, cards: [LabLaptopCard]) -> String {
+        guard isAdmin else { return "Ask for a time. It shows here once an admin says yes." }
+        return cards.contains { $0.action == .start && $0.dot == .free }
+            ? "Start on a free laptop now, or book one for later." : "Book a laptop for later."
+    }
+
     private static func apply(_ problem: LabLaptopProblem, to card: inout LabLaptopCard) {
         card.still = words(problem)
         switch problem {

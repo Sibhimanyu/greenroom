@@ -155,10 +155,12 @@ struct LabCreateLabSheet: View {
             Button("Add", action: queue).buttonStyle(.labPill()).unavailable(because: email.contains("@") ? nil : "Type an email.")
         }
         foot {
+            Button("Back") { problem = nil; step = 1 }.buttonStyle(.labPill(.plain))
+                .unavailable(because: busy ? "Adding." : nil)
             if people.isEmpty {
                 Button("Skip", action: close).buttonStyle(.labPill(.plain)).keyboardShortcut(.cancelAction)
             } else {
-                Button(busy ? "Adding\u{2026}" : "Finish", action: finish).buttonStyle(.labPill(.main))
+                Button(busy ? "Adding\u{2026}" : "Done", action: finish).buttonStyle(.labPill(.main))
                     .unavailable(because: busy ? "Adding." : nil)
             }
         }

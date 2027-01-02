@@ -90,6 +90,21 @@ impl Takes {
         }
     }
 
+    /// `want`, from where the session is: `ours` is whether it has the laptop's capture, `busy` whether a start or stop
+    /// is still with the recorder. A take asked for while somebody else has the capture fails, and says so.
+    pub fn heed(&mut self, record: bool, take: u64, ours: bool, busy: bool) -> Option<Act> {
+        if record && !ours {
+            if self.want(true, take) == Some(Act::Start(take)) {
+                self.started(take, Err("other"));
+            }
+            return None;
+        }
+        if busy {
+            return None;
+        }
+        self.want(record, take)
+    }
+
     pub fn started(&mut self, take: u64, result: Result<(), &'static str>) {
         self.starting = None;
         match result {
@@ -179,6 +194,19 @@ mod tests {
         t.saw(seen(None, false));
         assert_eq!(report(&t), Some((2, "off", Some("disk"))));
         assert_eq!(t.want(true, 2), None);
+    }
+
+    #[test]
+    fn a_take_asked_for_while_somebody_else_has_the_laptop_fails_and_says_so() {
+        let mut t = Takes::default();
+        assert_eq!(t.heed(true, 1, false, false), None);
+        assert_eq!(report(&t), Some((1, "failed", Some("other"))));
+        assert_eq!(t.heed(true, 1, true, false), None, "not started later by itself");
+        assert_eq!(t.heed(true, 2, true, true), None, "the recorder is still at the last one");
+        assert_eq!(t.heed(true, 2, true, false), Some(Act::Start(2)));
+        t.started(2, Ok(()));
+        // Lost the laptop meanwhile: stopping is still obeyed.
+        assert_eq!(t.heed(false, 2, false, false), Some(Act::Stop));
     }
 
     #[test]

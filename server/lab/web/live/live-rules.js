@@ -130,16 +130,32 @@
     return { dot: "r", since: 0, word, said: word };
   };
 
+  // CR49: the head of a private message's card, or null for one everybody sees.
+  R.privateLine = (m, me) => (m.private ? { who: (m.email === me ? "You" : R.first(m)) + " to " + (m.to.email === me ? "you" : R.first(m.to)), rest: R.timeOfDay(m.at) + ", private" } : null);
+  // The line under the message box (controls-look 7 and 8).
+  R.sayNote = (tab, to, l) => (tab === "chat" && to ? "Private. Not saved, gone when the session ends."
+    : tab === "chat" && l && l.rec.state === "on" ? "The crew sees this. Saved with the recording. The tester never sees it."
+    : l && l.rec.state === "on" ? "The tester never sees it."
+    : tab === "note" ? "Notes written now are not saved with a recording. The tester never sees them."
+    : "The crew sees this. Not recording, so it is not saved. The tester never sees it.");
+
   R.roleTag = (you) => (you.role === "moderator" ? "You are a moderator: watch, talk, write" : you.role === "operator" ? "You are an operator" : "");
 
   // The one notice over the picture, most pressing first. open: the laptop on screen.
-  R.banner = (snap, open, hidden) => {
+  R.banner = (snap, open, hidden, now) => {
     const you = snap.you, skip = hidden || new Set();
     if (you.mayTakeOver) return { kind: "takeover", key: "takeover", person: snap.host, title: R.first(snap.host) + " lost the connection", words: "The session" + (snap.laptops.some((l) => l.rec.state !== "off") ? " and the recording go on." : " goes on.") };
     if (you.mayTakeBack) return { kind: "takeback", key: "takeback", person: snap.host, title: R.first(snap.host) + " is host now", words: "You can take hosting back." };
     const knock = (snap.knocks || [])[0];
     if (knock) return { kind: "knock", key: "knock:" + knock.email, person: knock, title: R.first(knock) + " asks to join", words: knock.email };
     if (open && open.ask && R.control(open, you.email) === "mine") return { kind: "ask", key: "ask:" + open.laptop + open.ask.email, person: open.ask, title: R.first(open.ask) + " asks for control of " + open.name, words: "You have it now. Nothing changes until you answer." };
+    // Ending soon: the booking's last 10 and last 2 minutes, once each.
+    for (const l of snap.laptops || []) {
+      const left = l.until ? l.until - (now || Date.now()) : 0;
+      if (left <= 0 || left > 10 * 60000) continue;
+      const mins = left <= 2 * 60000 ? 2 : 10, key = "ends:" + l.laptop + ":" + mins + ":" + l.until;
+      if (!skip.has(key)) return { kind: "note", key, title: (root.LabRules || require("../lab-rules.js")).endsSoon(l.name, mins), words: "" };
+    }
     const words = open ? R.finishing(open) || R.problem(open) : "";
     if (words && !skip.has(words)) return { kind: "note", key: words, title: words, words: "" };
     // A laptop with little room left, whichever is open. Closed once, it stays closed however the figure moves.
@@ -163,7 +179,8 @@
   R.endWords = (snap) => {
     // Only what has begun to record is saved; a laptop not heard from stops and saves when it is back.
     const begun = snap.laptops.filter((l) => l.rec.state !== "off" && l.rec.since), rec = begun.filter((l) => l.connected !== false), out = [];
-    if (rec.length) out.push((rec.length === 1 ? "The recording is" : rec.length === 2 ? "Both recordings are" : "All " + rec.length + " recordings are") + " stopped and saved: " + R.list(rec.map((l) => l.tester + " on " + l.name)) + ".");
+    const going = "Then " + (rec.length === 1 ? "it uploads" : "they upload") + " to the host’s WorkDrive.";
+    if (rec.length) out.push((rec.length === 1 ? "The recording is" : rec.length === 2 ? "Both recordings are" : "All " + rec.length + " recordings are") + " stopped and saved: " + R.list(rec.map((l) => l.tester + " on " + l.name)) + ".", going);
     const never = snap.laptops.filter((l) => l.rec.state !== "off" && !l.rec.since);
     for (const l of begun.filter((x) => x.connected === false)) out.push(R.lost(l) + ". Its recording stops and is saved when it is back.");
     if (never.length) out.push("Nothing was recorded on " + R.list(never.map((l) => l.name)) + ": " + (never.length === 1 ? "it has" : "they have") + " not begun to record.");
@@ -189,6 +206,8 @@
     return fresh.length ? list.concat(fresh).sort((a, b) => a.n - b.n) : list;
   };
   R.notePlaceholder = (kind, l, now) => (kind === "chat" ? "Message the crew" : l && R.recordedFor(l.rec, now) ? "Add a note at " + R.recordedFor(l.rec, now) : "Add a note");
+  R.TAGS = [["confused", "Confused"], ["bug", "Bug"], ["quote", "Quote"], ["delight", "Delight"]];
+  R.tagName = (tag) => (R.TAGS.find((t) => t[0] === tag) || ["", ""])[1];
 
   // ---- the start page
   R.why = (why) => ({ asleep: "Went to sleep", busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";

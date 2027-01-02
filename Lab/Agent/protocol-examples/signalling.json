@@ -1,0 +1,58 @@
+{
+ "about": "PROTOCOL-live.md 1: the data of a signal. <sdp> and the signatures are placeholders.",
+ "offer": {
+  "good": [
+   {
+    "v": 1,
+    "permit": "<payload>.<signature>",
+    "sdp": "v=0\r\n<sdp>"
+   }
+  ],
+  "bad": [
+   "",
+   "{",
+   "[]",
+   "{\"v\":2,\"sdp\":\"v=0\",\"permit\":\"a.b\"}",
+   "{\"sdp\":\"v=0\"}",
+   "{\"v\":1,\"permit\":\"a.b\"}"
+  ]
+ },
+ "answer": {
+  "v": 1,
+  "sdp": "v=0\r\n<sdp>",
+  "sig": "<base64>"
+ },
+ "refused": [
+  {
+   "v": 1,
+   "refused": "permit"
+  },
+  {
+   "v": 1,
+   "refused": "busy"
+  },
+  {
+   "v": 1,
+   "refused": "full"
+  },
+  {
+   "v": 1,
+   "refused": "offer"
+  },
+  {
+   "v": 1,
+   "refused": "network"
+  }
+ ],
+ "permit": {
+  "kind": "permit",
+  "kid": "0123456789abcdef",
+  "laptop": "lp_1",
+  "session": "s1",
+  "person": "1",
+  "role": "host",
+  "fp": "abababababababababababababababababababababababababababababababab",
+  "iat": 1000000,
+  "exp": 1120000
+ }
+}

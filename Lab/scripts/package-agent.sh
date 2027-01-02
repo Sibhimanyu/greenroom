@@ -34,7 +34,7 @@ echo "Packaging grlab $VERSION"
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
   rustup target list --installed | grep -qx "$t" || rustup target add "$t"
   echo "  cargo build --release ($t)"
-  ( cd "$AGENT" && cargo build --release -p labagent --bin grlab --target "$t" --quiet ) >"$LOG" 2>&1 || fail "cargo build $t"
+  ( cd "$AGENT" && cargo build --release -p labagent --features release-build --bin grlab --target "$t" --quiet ) >"$LOG" 2>&1 || fail "cargo build $t"
 done
 STAGE="$OUT/stage/$NAME"
 rm -rf "$OUT/stage"; mkdir -p "$STAGE"

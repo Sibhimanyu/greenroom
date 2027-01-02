@@ -185,8 +185,8 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await ada.click('Stop recording', 'dialog');
     await until('recording off', async () => (await laptop()).rec.state === 'off');
     await ask('CHECK stopped');
-    await ada.click('More');   // "Next tester" is in the "…" menu
-    await ada.eval('[...document.querySelectorAll(".lv-more button")].find((x) => x.innerText.startsWith("Next tester")).click()');
+    await ada.click('Test', '.lv-side');   // "Next tester" is in the side panel's Test part
+    await ada.click('Next tester', '.lv-side');
     await ada.until('!!document.querySelector("dialog[open] input") && document.querySelector("dialog[open] input").value !== ""');
     await ada.click('Next tester', 'dialog');
     await ada.until('!document.querySelector("dialog[open]")');

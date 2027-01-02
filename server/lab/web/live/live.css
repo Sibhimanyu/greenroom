@@ -59,7 +59,21 @@
 .lv-pic.draw, .lv-pic.point { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lv-screen { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
 .lv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lv-cam { position: absolute; right: 14px; bottom: 14px; width: 18%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
+.lv-camwrap { position: absolute; width: 18%; min-width: 72px; }
+.lv-camwrap[hidden] { display: none; }
+.lv-camwrap.br { right: 14px; bottom: 14px; }
+.lv-camwrap.bl { left: 14px; bottom: 52px; }
+.lv-camwrap.tl { left: 14px; top: 14px; }
+.lv-camwrap.tr { right: 14px; top: 14px; }
+.lv-cam { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
+.lv-camacts { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; opacity: 0; }
+.lv-camwrap:hover .lv-camacts, .lv-camwrap:focus-within .lv-camacts { opacity: 1; }
+@media (hover: none) { .lv-camacts { opacity: 1; } }
+.lb-page .lv-camacts .btn { width: 28px; min-height: 28px; padding: 0; justify-content: center; }
+.lb-page .btn.lv-camshow { position: absolute; right: 14px; bottom: 14px; }
+.lb-page .btn.lv-camshow[hidden] { display: none; }
+.lv-tags { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.lv-tags[hidden] { display: none; }
 .lv-over:empty { display: none; }
 .lv-over.big { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; overflow: auto; }
 .lv-over.big > .icon { width: 36px; height: 36px; }
@@ -117,9 +131,9 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lv-mode { margin-right: 4px; }
 .lb-page .btn.lv-on { background: var(--lime-tint); border-color: var(--lime-tint); color: var(--brand-green); }
 .lv-hint { margin: -4px 0 -4px; }
-/* ---- the draw bar, and volume and brightness: rows of their own under the picture, so that nothing covers the laptop's screen */
-.lv-tools[hidden], .lv-levels[hidden] { display: none; }
-.lv-tools, .lv-levels { min-height: 0; justify-content: center; column-gap: 20px; }
+/* ---- the draw bar: a row of their own under the picture, so that nothing covers the laptop's screen */
+.lv-tools[hidden] { display: none; }
+.lv-tools { min-height: 0; justify-content: center; column-gap: 20px; }
 .lv-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lb-page .btn.lv-tool { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
 .lb-page .btn.lv-tool.on { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
@@ -129,7 +143,7 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lv-level { display: flex; flex: 1 1 220px; max-width: 360px; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 600; }
 .lv-level input { flex: 1; min-width: 60px; min-height: 38px; accent-color: var(--brand-deep); }
 .lv-level output { min-width: 44px; text-align: right; color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
-.lb-page .btn.lv-shut { width: 34px; padding: 0; justify-content: center; }
+.lb-page .btn.lv-shut { width: 34px; padding: 0; justify-content: center; flex: none; }
 .lv-tester { display: block; width: 118px; }
 .lv-tester[hidden] { display: none; }
 .lv-tester .field { width: 100%; }
@@ -141,7 +155,7 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lv-fullbar { display: none; }
 .lv-full .lv-mid { position: fixed; inset: 0; z-index: 20; gap: 8px; padding: 0 0 8px; background: #000; }
 .lv-full .lv-stage { border-radius: 0; background: #000; padding: 8px; }
-.lv-full .lv-stagehead, .lv-full .lv-row, .lv-full .lv-hint, .lv-full .lv-levels { display: none; }
+.lv-full .lv-stagehead, .lv-full .lv-row, .lv-full .lv-hint { display: none; }
 .lv-full .lv-fit { container-type: size; }
 .lv-full .lv-frame { width: min(100cqw, 160cqh); }
 .lv-full .lv-fullbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; flex: none; color: #fff; font-size: 13px; }
@@ -279,3 +293,67 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 
 /* A part of the section row that is not there is not drawn (the buttons' own display would show it). */
 .lv-sec > [hidden] { display: none !important; }
+
+/* ---- the side panel's four parts (CR47, controls-look 1 to 4) */
+.lv-segs { display: flex; align-items: flex-start; gap: 4px; flex: none; }
+.lv-segrow { display: flex; flex: 1; min-width: 0; gap: 2px; padding: 4px; border-radius: 20px; background: #fff; }
+.lb-page .btn.lv-seg4 { position: relative; flex: 1 1 0; min-width: 0; min-height: 52px; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px; border: 0; border-radius: 16px; background: none; font-size: 12.5px; font-weight: 600; }
+.lb-page .btn.lv-seg4.on { background: var(--brand-deep); color: #fff; }
+.lv-seg4 .lb-count { position: absolute; top: 2px; right: 6px; }
+.lv-segbody { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow-y: auto; }
+.lv-segbody[hidden] { display: none; }
+.lv-crewbox { overflow: visible; gap: 12px; }
+.lv-card { display: grid; gap: 10px; flex: none; padding: 14px; border-radius: 18px; background: #fff; }
+.lv-app .lv-card h3 { font-size: 13px; font-weight: 600; color: var(--faint); }
+.lv-card .btn { justify-content: center; }
+.lv-card .lb-seg { display: flex; }
+.lv-card .lb-seg > * { flex: 1; padding: 0 6px; }
+.lv-testername { min-width: 0; overflow-wrap: anywhere; }
+.lv-switch { display: flex; align-items: center; gap: 10px; }
+.lv-switchname { margin-right: auto; font-weight: 400; font-size: 15px; }
+.lv-layer { display: flex; align-items: center; gap: 10px; }
+.lv-layer > div { margin-right: auto; min-width: 0; }
+.lv-layer .lv-switchname { display: none; }
+.lv-layer .lb-tag { margin-left: 6px; font-size: 12px; }
+.lv-swatch { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
+.lb-page .btn.lv-line { display: flex; width: 100%; justify-content: flex-start; gap: 8px; padding: 0; border: 0; background: none; font-weight: 400; text-align: left; white-space: normal; }
+.lv-line > span:first-child { margin-right: auto; }
+.lv-pair { display: flex; align-items: center; gap: 6px; }
+.lv-power { display: flex; gap: 8px; flex: none; }
+.lv-power .btn { flex: 1; justify-content: center; padding: 0 6px; }
+.lv-card .lv-level { max-width: none; flex: none; }
+.lv-card .lv-level > span { width: 84px; font-weight: 400; }
+.lv-apps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; }
+.lv-to { display: flex; align-items: center; gap: 8px; flex: none; }
+.lv-to[hidden] { display: none; }
+.lv-feed li.private { background: none; border: 1.5px dashed var(--control); }
+
+/* ---- the heatmap on the picture */
+.lv-heat { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.lv-heat[hidden], .lv-legend[hidden] { display: none; }
+.lv-legend { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 12px; padding: 6px 12px; border-radius: 99px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; pointer-events: none; }
+.lv-legend span { display: flex; align-items: center; gap: 6px; }
+
+/* ---- the row is one line; when it does not fit, pictures only */
+.lv-bar.lv-row { flex-wrap: nowrap; min-width: 0; }
+.lv-row .lv-controls, .lv-row .lv-ends, .lv-row .lv-rec { flex-wrap: nowrap; }
+.lv-row .btn { white-space: nowrap; }
+.lv-row.tight .lv-controls .btn.lv-ctl, .lv-row.tight .lv-talk { width: 52px; padding: 0; justify-content: center; flex: none; }
+.lv-row.tight .lv-controls .btn.lv-ctl span, .lv-row.tight .lv-talk span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lv-row.tight { gap: 6px; }
+.lv-row.tight .lv-controls { gap: 6px; }
+.lv-rec { gap: 4px; }
+.lv-recmenu .choicebtn { width: 44px; min-height: 52px; padding: 0; justify-content: center; border: 0; border-radius: 99px; background: var(--sand); }
+.lv-recmenu .choicebtn > :not(.icon:last-child) { display: none; }
+
+/* In full screen the Laptop part lies over the picture. */
+.lv-side.over { position: absolute; top: 60px; right: 12px; bottom: 12px; width: min(340px, calc(100% - 24px)); z-index: 3; color: var(--ink); }
+.lv-side.over .lv-seg4:not(.on) { display: none; }
+.lv-full .lv-fullbar .btn.lv-talk { background: var(--brand-deep); color: #fff; }
+@media (max-width: 700px) {
+  .lv-bar.lv-row { flex-wrap: wrap; }
+  .lv-row .lv-ends { flex-wrap: wrap; }
+}
+/* The four tags on one line. */
+.lv-tags { flex-wrap: nowrap; gap: 4px; }
+.lb-page .lv-tags .btn { flex: 1 1 auto; min-width: 0; padding: 0 4px; justify-content: center; }

@@ -35,7 +35,9 @@ Windows allows. Nothing about the macOS agent, the host app's Mac behaviour, Gre
   on a real Windows runner by `.github/workflows/lab-agent-windows.yml` (path-filtered to `Lab/Agent/**`).
 * The helper IPC fixture (`tests/fixtures/helper_ipc.json`) is the contract: `win-helper` parses and writes every
   message in it back unchanged, like the Rust service and the Swift helper do.
-* Release: CI builds `grlab-windows-x86_64-<v>.zip` and `grlab-windows-arm64-<v>.zip` (both exes + sha256). Publishing
+* Release: CI, run by hand with "release" ticked, builds `grlab-windows-x86_64-<v>.zip` and
+  `grlab-windows-arm64-<v>.zip` (both exes + sha256; signed afterwards, lab-admin.md LA16). A push builds
+  `grlab-dev-*` zips, which are never a release. Publishing
   stays a manual step with its own go-ahead.
 
 ## The host app

@@ -148,6 +148,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       else {
         const linked = await linkedLaptops(v, s.place);
         c.next ||= new Map();
+        c.until ||= new Map();
         c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now), reach: L.reachField(x, now) }]));
         for (const x of linked) if ('asleep' in x) sleeps.delete(x.laptop);   // the row is newer than what this process was told
         const may = await rights(v, place, s.starter);
@@ -155,6 +156,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (!linked.some((x) => x.laptop === l.laptop)) { await outOf(v, id, l.laptop, 'removed'); continue; }
           const right = may(l.laptop), allowed = right.may;
           if (allowed && !right.until && right.next) c.next.set(l.laptop, right.next); else c.next.delete(l.laptop);
+          if (allowed && right.until) c.until.set(l.laptop, right.until); else c.until.delete(l.laptop);
           if (!allowed && !l.finishing) await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && !y.finishing ? { event: 'finishing', about: { laptop: l.laptop, why: 'time' } } : null; });
           if (allowed && l.finishing === 'time') await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && y.finishing === 'time' ? { event: 'stay', about: { laptop: l.laptop } } : null; });
         }
@@ -230,7 +232,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const sleeps = new Map();
   const laptopSleeps = (laptop, yes) => { sleeps.set(laptop, yes); };
   const isAsleep = (missing, laptop) => (sleeps.has(laptop) ? sleeps.get(laptop) : !!(missing && missing.get(laptop) && missing.get(laptop).asleep));
-  function snapshot(id, s, seen, me, now, missing, next) {
+  function snapshot(id, s, seen, me, now, missing, next, until) {
     const role = F.roleOf(s, me);
     const rank = { host: 0, operator: 1, moderator: 2 };
     const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now), ...(c.email === s.starter.email ? { starter: true } : {}) }))
@@ -239,7 +241,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const last = seen.get(l.laptop) || 0, asleep = isAsleep(missing, l.laptop), connected = !asleep && now - last < F.LAPTOP_AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
-        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? { ...permissionsOf(missing, l.laptop), ...((missing && missing.get(l.laptop) && missing.get(l.laptop).reach) || {}) } : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
+        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? { ...permissionsOf(missing, l.laptop), ...((missing && missing.get(l.laptop) && missing.get(l.laptop).reach) || {}) } : {}), ...(until && until.get(l.laptop) ? { until: until.get(l.laptop) } : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem, ...(l.rec.state === 'starting' ? { asked: l.rec.at } : {}) },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
@@ -293,7 +295,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
   async function answerFull({ v, me, who, now, req }, id, c, since, h) {
     const s = c.state;
-    const state = snapshot(id, s, await log.seen(v, id), who, now, log.entry(id, now).missing, log.entry(id, now).next);
+    const state = snapshot(id, s, await log.seen(v, id), who, now, log.entry(id, now).missing, log.entry(id, now).next, log.entry(id, now).until);
     const finished = takesOf(s).filter((t) => t.ended);
     if (finished.length) state.recordings = await withUploads(req, id, s, finished, who);
     const mine = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
@@ -669,14 +671,17 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (kind !== 'chat' && kind !== 'note') return bad('Chat or note?');
       if (typeof ctx.body.text !== 'string' || ctx.body.text.length > F.TEXT_MAX) return bad(`At most ${F.TEXT_MAX} characters.`);
       const text = L.clean(ctx.body.text, F.TEXT_MAX);
-      if (!text) return bad('Write something.');
+      // The Mac app's quick tags (LabTagRules.swift): a note only, and with a tag it needs no words.
+      const tag = ctx.body.tag === undefined ? '' : String(ctx.body.tag);
+      if (tag && (kind !== 'note' || !Object.hasOwn(F.TAGS, tag))) return bad('A note is marked Confused, Bug, Quote or Delight.');
+      if (!text && !tag) return bad('Write something.');
       const to = ctx.body.to === undefined ? '' : L.lower(ctx.body.to);
       if (to && (kind !== 'chat' || to === ctx.who)) return bad(to === ctx.who ? 'Write to somebody else.' : 'Notes are for everyone.');
       return answerOf(act(ctx, id, (s) => {
         if (!to && !s.laptops.has(laptop) && !s.left.some((x) => x.laptop === laptop)) return { answer: gone() };
         if (to && !s.crew.has(to)) return { answer: err(409, 'They are not in the session.', 'not_crew') };
         if (s.messages.length + s.private.length >= F.MAX_MESSAGES) return { answer: err(409, 'This session has as many messages as it can hold.', 'full') };
-        return to ? { event: 'psay', about: { to, text, email: ctx.who } } : { event: 'say', about: { kind, laptop, text, email: ctx.who } };
+        return to ? { event: 'psay', about: { to, text, email: ctx.who } } : { event: 'say', about: { kind, laptop, text: text || F.TAGS[tag], email: ctx.who, ...(tag ? { tag, ...(text ? {} : { bare: true }) } : {}) } };
       }));
     },
     end: async (ctx, id) => {

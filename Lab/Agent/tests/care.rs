@@ -210,6 +210,8 @@ impl Install {
         assert!(made.success());
         let sum = hex::encode(Sha256::digest(std::fs::read(folder.join(&name)).unwrap()));
         std::fs::write(folder.join(format!("{name}.sha256")), format!("{sum}  {name}\n")).unwrap();
+        let (platform, _) = labagent::release_sig::of_archive(&name).unwrap();
+        std::fs::write(folder.join(format!("{name}.sig")), labagent::release_sig::test_key::sign(&labagent::release_sig::statement(platform, version, &sum))).unwrap();
     }
 
     fn installed(&self) -> String {
@@ -629,6 +631,19 @@ async fn only_the_installed_service_wakes_anything() {
 }
 
 // ---- update ----
+
+#[tokio::test]
+async fn an_unsigned_release_asked_for_by_the_lab_is_not_installed_and_says_signature() {
+    let laptop = Laptop::new();
+    let install = Install::new();
+    install.publish("0.2.0");
+    std::fs::remove_file(install.root.join("releases/lab-agent-v0.2.0/grlab-macos-0.2.0.tar.gz.sig")).unwrap();
+    let agent = laptop.start(install.env("0.1.0", "0.2.0")).await;
+    laptop.lab.ask("sg1", "update");
+    laptop.lab.heard("sg1", &["started", "failed/signature"]).await;
+    assert_eq!(install.installed(), fake_grlab("0.1.0"));
+    agent.shutdown().await;
+}
 
 #[tokio::test]
 async fn update_installs_the_newest_release_and_is_done_once_it_has_confirmed() {

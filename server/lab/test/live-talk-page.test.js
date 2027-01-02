@@ -70,8 +70,9 @@ test('talk goes to the laptop from the press, is taken back when refused, and th
   assert.equal(await ada.eval('window.__mic.voices.at(-1)'), 'none', 'the voice is taken off');
   assert.equal(await ada.eval('window.__mic.track.readyState'), 'ended');
 
-  await ada.click('More');
-  await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem]")].find((x) => x.innerText.startsWith("Connection details")).click()');
+  await ada.eval('document.querySelector(".lv-segs [data-k=\\"seglaptop\\"]").click()');
+  await ada.click('Details and permissions');
+  await ada.click('Connection details', 'dialog');
   await ada.until('!!document.querySelector("dialog.lb dl")');
   assert.match(await ada.text(), /Sound buffer[\s\S]*Round trip/);
 });

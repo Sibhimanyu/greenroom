@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use labagent::commands::{Command, CommandOutput, CommandRunner, SystemRunner};
+use labagent::release_sig;
 use labagent::update::{Layout, Phase, Request, UpdateEnv};
 use sha2::{Digest, Sha256};
 
@@ -94,6 +95,7 @@ impl Fixture {
         assert!(status.success());
         let sha256 = hex::encode(Sha256::digest(std::fs::read(folder.join(&name)).unwrap()));
         std::fs::write(folder.join(format!("{name}.sha256")), format!("{sha256}  {name}\n")).unwrap();
+        std::fs::write(folder.join(format!("{name}.sig")), release_sig::test_key::sign(&release_sig::statement("macos", version, &sha256))).unwrap();
         Request { version: version.into(), url: format!("{}/lab-agent-v{version}/{name}", self.base()), sha256 }
     }
 
@@ -199,6 +201,34 @@ fn refused_requests_change_nothing() {
 
     assert!(f.untouched());
     assert!(f.launchctl.lock().unwrap().is_empty());
+}
+
+/// LA16: a missing signature, one for another version or platform, and one by another key all install nothing, before
+/// anything of the download is unpacked or run.
+#[test]
+fn only_a_signed_release_is_installed() {
+    let f = Fixture::new();
+    let env = f.env();
+    let req = f.publish("0.2.0", "0.2.0");
+    let file = f.root.join("releases/lab-agent-v0.2.0/grlab-macos-0.2.0.tar.gz.sig");
+    let other_version = release_sig::test_key::sign(&release_sig::statement("macos", "0.3.0", &req.sha256));
+    let other_platform = release_sig::test_key::sign(&release_sig::statement("windows-x86_64", "0.2.0", &req.sha256));
+    let another_key = {
+        use ring::signature::Ed25519KeyPair;
+        let der = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+        let key = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, der.as_ref());
+        release_sig::sign(&key, &release_sig::statement("macos", "0.2.0", &req.sha256)).unwrap()
+    };
+    for (what, signature) in [("another version", Some(other_version)), ("another platform", Some(other_platform)), ("another key", Some(another_key)), ("rubbish", Some("x".into())), ("none", None)] {
+        match signature {
+            Some(s) => std::fs::write(&file, s).unwrap(),
+            None => std::fs::remove_file(&file).unwrap(),
+        }
+        let (result, steps) = apply(&env, &req);
+        assert_eq!(result.unwrap_err(), labagent::update::UNSIGNED, "{what}");
+        assert_eq!(steps, [Phase::Downloading, Phase::Checking], "{what}");
+        assert!(f.untouched(), "{what}");
+    }
 }
 
 #[test]

@@ -31,6 +31,7 @@ pub mod pairing;
 pub mod power;
 pub mod power_mode;
 pub mod protocol;
+pub mod release_sig;
 pub mod reach;
 pub mod record;
 #[cfg_attr(windows, path = "win/service.rs")]

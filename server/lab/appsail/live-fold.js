@@ -52,12 +52,14 @@ function sectionTasks(sections, start, end) {
   return list.map((m, i) => ({ name: sectionName(m), n: m.n, from: sec(m.at), to: sec(i + 1 < list.length ? list[i + 1].at : end) })).filter((t) => t.to > t.from);
 }
 
+const TAGS = { confused: 'Confused', bug: 'Bug', quote: 'Quote', delight: 'Delight' };
+
 // ---- a recording's notes (CR17): the crew's notes on that laptop while that recording ran, not chat. `ms` is counted from the recording's start,
 // as a section's time is; `author` is the name shown in the session, never the address.
 function takeNotes(s, take, seconds) {
   const length = Math.max(0, (take.ended || take.started + (Number(seconds) || 0) * 1000) - take.started);
   return s.messages.filter((m) => m.kind === 'note' && m.laptop === take.laptop && m.take === take.take)
-    .map((m) => ({ n: m.n, at: m.at, ms: Math.min(Math.max(0, m.at - take.started), length), text: m.text, author: m.name || '', laptop: m.laptopName || '', tester: m.tester || '' }));
+    .map((m) => ({ n: m.n, at: m.at, ms: Math.min(Math.max(0, m.at - take.started), length), text: m.bare ? '' : m.text, ...(m.tag ? { tag: m.tag, tagName: TAGS[m.tag] } : {}), author: m.name || '', laptop: m.laptopName || '', tester: m.tester || '' }));
 }
 
 // ---- CR42: chat goes with the recording too, and the words then leave the log.
@@ -274,7 +276,7 @@ const APPLY = {
     const l = s.laptops.get(a.laptop) || s.left.find((x) => x.laptop === a.laptop);
     const c = s.crew.get(a.email) || {};
     const m = moment(s, s.laptops.get(a.laptop), e.at);
-    s.messages.push({ n: e.n, kind: a.kind, text: a.text, email: a.email, name: c.name || '', laptop: a.laptop, laptopName: l ? l.name : '', ...m, at: e.at });
+    s.messages.push({ n: e.n, kind: a.kind, text: a.text, ...(a.tag ? { tag: a.tag, ...(a.bare ? { bare: true } : {}) } : {}), email: a.email, name: c.name || '', laptop: a.laptop, laptopName: l ? l.name : '', ...m, at: e.at });
   },
   psay(s, e, a) {                                   // CR49: a private message. Apart from `messages`, so no file, log or export ever holds it
     if (!a.text) return;
@@ -359,7 +361,7 @@ function website(v) {
   } catch (_) { return null; }
 }
 
-module.exports = {
+module.exports = { TAGS,
   CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, LAPTOP_AWAY_MS, ORDER_MS, UNANSWERED_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
   MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
   empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, takeNotes, takeChat, endOf, removable, wordsLeft, WORDS_WAIT, nightAfter, website,

@@ -659,9 +659,9 @@ final class HelperControllerTests: XCTestCase {
         send(c, .pairingShow(code: "111111", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) - 5))
         Thread.sleep(forTimeInterval: 0.15)
         XCTAssertTrue(p.overlay.cards.isEmpty)
-        send(c, .pairingShow(code: "222222", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 1))
+        send(c, .pairingShow(code: "222222", hostName: "A", expiresAt: UInt64(Date().timeIntervalSince1970) + 3))     // whole seconds: at least 2 are left
         wait("shown") { p.overlay.pairingCards.count == 1 }
-        wait("closed when the time is up", timeout: 4) { p.overlay.pairingCards.last?.phase == .closed }
+        wait("closed when the time is up", timeout: 8) { p.overlay.pairingCards.last?.phase == .closed }
         wait("and then gone", timeout: 4) { p.overlay.lastCard == nil }
     }
 

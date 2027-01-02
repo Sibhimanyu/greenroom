@@ -146,10 +146,37 @@ final class HelperWebBrowserTests: XCTestCase {
         let second = try XCTUnwrap(launch(b, "w2")).get()
         XCTAssertNotEqual(first.pid, second.pid)
         waitUntil("first Chrome ended") { !spawner.processes[0].isRunning }
-        XCTAssertEqual(profiles().count, 1)
+        // The old profile goes after its Chrome: on a busy Mac that can take more than one try.
+        waitUntil("the first profile removed") { self.profiles().count == 1 }
         XCTAssertNotEqual(profiles(), folder)
         b.quit(testID: nil, wait: true)
-        XCTAssertEqual(profiles(), [])
+        waitUntil("the second profile removed") { self.profiles().isEmpty }
+    }
+
+    /// A profile that will not go whole stays marked as ours, is tried again until it is gone, and the log says so
+    /// without naming it. (A folder nobody may write to stands in for a Chrome that is still writing.)
+    func testAProfileThatCannotBeRemovedStaysOursAndGoesLater() throws {
+        let fm = FileManager.default
+        let profile = root.appendingPathComponent(WebRules.profilePrefix + "stuck", isDirectory: true)
+        let locked = profile.appendingPathComponent("Default", isDirectory: true)
+        try fm.createDirectory(at: locked, withIntermediateDirectories: true)
+        try WebRules.marker(owner: getpid()).write(to: profile.appendingPathComponent(WebRules.markerName), atomically: true, encoding: .utf8)
+        try Data("x".utf8).write(to: locked.appendingPathComponent("history"))
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+
+        let lock = NSLock()
+        var said: [String] = []
+        let b = HelperWebBrowser(root: root, find: { nil }, spawner: spawner, log: { line in lock.lock(); said.append(line); lock.unlock() })
+        b.sweep()
+        b.settle()
+        XCTAssertTrue(fm.fileExists(atPath: profile.appendingPathComponent(WebRules.markerName).path), "still ours at the next start")
+        lock.lock(); let first = said; lock.unlock()
+        XCTAssertEqual(first.count, 1)
+        XCTAssertFalse(first[0].contains("stuck") || first[0].contains(root.path), first[0])
+
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+        waitUntil("removed by a later try") { self.profiles().isEmpty }
     }
 
     func testAKilledChromeIsReportedAndItsProfileRemoved() throws {

@@ -74,6 +74,8 @@ pub enum State {
 pub enum Reason {
     Download,
     Checksum,
+    /// Not signed by Greenroom Lab (LA16).
+    Signature,
     /// Did not start, and the old version was put back.
     Start,
     /// Nothing newer.

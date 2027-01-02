@@ -1,0 +1,148 @@
+{
+ "about": "PROTOCOL-live.md 3: what the laptop sends a page and a Lab Mac app. A reader ignores every `bad` one and goes on.",
+ "good": [
+  {
+   "type": "ready",
+   "caps": [
+    "draw",
+    "undo",
+    "calibrate",
+    "point",
+    "ask",
+    "identify",
+    "heat"
+   ],
+   "commands": [
+    "power.mode",
+    "apps.list"
+   ]
+  },
+  {
+   "type": "state",
+   "screen": "ok",
+   "camera": "denied",
+   "mic": "missing",
+   "browser": "ok",
+   "speaking": false
+  },
+  {
+   "type": "device.levels",
+   "volume": 0.5,
+   "muted": false,
+   "brightness": 0.8,
+   "bluetooth": true
+  },
+  {
+   "type": "device.info",
+   "model_name": "MacBook Air",
+   "os_version": "27.0",
+   "battery_percent": 80,
+   "charging": false
+  },
+  {
+   "type": "command.result",
+   "request_id": "w1",
+   "name": "power.mode",
+   "ok": true
+  },
+  {
+   "type": "command.result",
+   "request_id": "w2",
+   "name": "apps.open",
+   "ok": false,
+   "code": "unsupported",
+   "reason": "This device cannot do that."
+  },
+  {
+   "type": "test.progress",
+   "request_id": "w3",
+   "phase": "prepare",
+   "step": "quit_apps",
+   "status": "ok",
+   "index": 1,
+   "total": 3
+  },
+  {
+   "type": "heat.state",
+   "input": "ok"
+  },
+  {
+   "type": "heat.sum",
+   "t": 93000,
+   "grid": [
+    48,
+    27
+   ],
+   "pointer": [
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  {
+   "type": "heat.sum.clicks",
+   "t": 93000,
+   "clicks": [
+    [
+     0.5,
+     0.25,
+     81200
+    ]
+   ]
+  },
+  {
+   "type": "heat.point",
+   "t": 81000,
+   "x": 0.0,
+   "y": 0.0
+  },
+  {
+   "type": "heat.click",
+   "t": 81200,
+   "x": 0.5,
+   "y": 0.25
+  },
+  {
+   "type": "heat.reset"
+  },
+  {
+   "type": "alive"
+  },
+  {
+   "type": "denied",
+   "of": "control.key",
+   "reason": "control"
+  },
+  {
+   "type": "bye",
+   "reason": "permit_expired"
+  }
+ ],
+ "bad": [
+  {
+   "name": "not JSON",
+   "text": "{"
+  },
+  {
+   "name": "a list",
+   "text": "[1]"
+  },
+  {
+   "name": "a number",
+   "text": "7"
+  },
+  {
+   "name": "no type",
+   "text": "{\"reason\":\"role\"}"
+  },
+  {
+   "name": "a type that is not a word",
+   "text": "{\"type\":5}"
+  },
+  {
+   "name": "unknown type",
+   "text": "{\"type\":\"laptop.sings\"}"
+  }
+ ]
+}

@@ -173,3 +173,11 @@ test('heat: all three maps are listed, and one with nothing says why (LW12)', ()
   assert.ok(say({ heat: null, error: 'loading' }).every((m) => !m[1] && m[2] === 'Loading\u2026'));
   assert.ok(P.calibrated([{ kind: 'gaze.calibration' }]) && !P.calibrated([{ kind: 'click' }]));
 });
+
+test('the heatmap switches go in any mix, and the saved picture says which', () => {
+  let on = P.heatSwitch([], 'pointer', true);
+  on = P.heatSwitch(on, 'clicks', true);
+  assert.deepEqual([on, P.heatWords(on)], [['clicks', 'pointer'], 'clicks and pointer']);
+  assert.deepEqual(P.heatSwitch(on, 'clicks', false), ['pointer']);
+  assert.match(P.caption('Take 1', 'Lab-01', ['clicks', 'gaze']), /Clicks and Gaze heatmap.*Experimental/);
+});

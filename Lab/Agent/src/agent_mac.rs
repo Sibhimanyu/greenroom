@@ -11,6 +11,39 @@ use crate::live::rules;
 
 /// Connections that have not said who they are yet; more are dropped at once.
 pub(super) const MAX_STRANGERS: usize = 32;
+/// Of those, from one address: a host opens six connections at once.
+const MAX_FROM_ONE: usize = 12;
+
+/// The unknown connections of each address.
+#[derive(Default)]
+pub(super) struct PerAddress(Mutex<HashMap<std::net::IpAddr, usize>>);
+
+/// One of them, until it is dropped.
+pub(super) struct Stranger(Arc<PerAddress>, std::net::IpAddr);
+
+impl PerAddress {
+    pub(super) fn take(self: &Arc<Self>, from: std::net::IpAddr) -> Option<Stranger> {
+        let mut all = self.0.lock().unwrap();
+        let n = all.entry(from).or_insert(0);
+        if *n >= MAX_FROM_ONE {
+            return None;
+        }
+        *n += 1;
+        Some(Stranger(self.clone(), from))
+    }
+}
+
+impl Drop for Stranger {
+    fn drop(&mut self) {
+        let mut all = (self.0).0.lock().unwrap();
+        if let Some(n) = all.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.1);
+            }
+        }
+    }
+}
 /// A member's connection numbers, apart from the browsers'.
 const MEMBER: u64 = 1 << 63;
 

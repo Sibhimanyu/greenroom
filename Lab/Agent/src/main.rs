@@ -563,6 +563,9 @@ async fn real_main() -> Result<()> {
                 }
             }
             labagent::awake::use_system(*service);
+            if *service {
+                config::watch_log(PathBuf::from(config::SERVICE_LOG));
+            }
             // Listened for from before the agent is up: launchd's SIGTERM stops it as Ctrl-C does.
             let stop = stop_signal()?;
             let running = agent::start(cfg.clone()).await?;

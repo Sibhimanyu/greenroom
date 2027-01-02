@@ -467,7 +467,8 @@ async fn only_so_many_connections_may_wait_to_say_who_they_are() {
     use tokio::io::AsyncReadExt;
     let lab = Lab::start().await;
     let mut waiting = Vec::new();
-    for _ in 0..32 {
+    // One address may hold twelve.
+    for _ in 0..12 {
         waiting.push(tokio::net::TcpStream::connect(lab.addr).await.unwrap());
     }
     tokio::time::sleep(Duration::from_millis(500)).await;

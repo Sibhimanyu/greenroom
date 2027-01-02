@@ -931,6 +931,26 @@ async fn a_helper_that_comes_back_captures_at_the_rate_and_size_the_host_asked_f
 }
 
 #[tokio::test]
+async fn nobody_new_asks_to_pair_while_the_laptop_is_in_use_and_a_long_first_message_is_not_read() {
+    let l = lab().await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    assert!(matches!(c.recv().await.unwrap(), Some(Message::Hello { .. })));
+    c.send(&Message::SessionStart { session_id: "s1".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
+    helper.next_text_matching("capture.start").await;
+    let refused = client::request_pairing(l.addr, &host("stranger")).await;
+    assert!(matches!(&refused, Err(PairError::Refused { reason, .. }) if reason == "busy"), "{refused:?}");
+
+    let mut long = Connection::connect(l.addr, &host("stranger"), None, StreamKind::Pair, None).await.unwrap();
+    let _ = long.send_frame(&Frame::Text("x".repeat(20_000))).await;
+    let read = tokio::time::timeout(Duration::from_secs(5), long.recv_frame()).await.expect("closed at once");
+    assert!(!matches!(read, Ok(Some(_))), "{read:?}");
+    l.agent.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_preview_ends_as_soon_as_its_host_leaves() {
     let l = lab().await;
     let mut helper = FakeHelper::connect(&l).await;

@@ -260,6 +260,7 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
     if purge {
         steps.push(Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) });
         steps.push(Step::RemoveFile { path: PathBuf::from(SERVICE_LOG) });
+        steps.push(Step::RemoveFile { path: PathBuf::from(format!("{SERVICE_LOG}.old")) });
     }
     steps
 }

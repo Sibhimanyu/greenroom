@@ -22,7 +22,7 @@ use crate::clock::MonotonicClock;
 use crate::config::{DeviceInfo, Policy, StateDir};
 use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
-use crate::framing::{read_frame, write_frame, Frame};
+use crate::framing::{read_frame, read_frame_max, write_frame, Frame};
 use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
 use crate::indicator::{self, Indicator};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, LocalListener, LocalStream, MediaStream, PairingState, ToHelper};
@@ -419,6 +419,8 @@ struct Shared {
     door: mac_run::Door,
     /// Connections that have not yet said who they are.
     strangers: Arc<tokio::sync::Semaphore>,
+    /// How many of those each address has.
+    strangers_from: Arc<mac_run::PerAddress>,
 }
 
 #[derive(Default)]
@@ -1138,6 +1140,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         said_hello: Notify::new(),
         door: Default::default(),
         strangers: Arc::new(tokio::sync::Semaphore::new(mac_run::MAX_STRANGERS)),
+        strangers_from: Arc::default(),
     });
 
     // TLS: the handshake admits any host certificate (a host asks for a code with `pair.request` before any window is
@@ -1175,6 +1178,10 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                     _ = stop.changed() => break,
                     r = listener.accept() => {
                         let Ok((tcp, peer)) = r else { continue };
+                        let Some(here) = shared.strangers_from.take(peer.ip()) else {
+                            log(format!("connection from {peer} dropped: too many from there are waiting"));
+                            continue;
+                        };
                         let Ok(unknown) = shared.strangers.clone().try_acquire_owned() else {
                             log(format!("connection from {peer} dropped: too many are waiting to say who they are"));
                             continue;
@@ -1185,7 +1192,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                             log(format!("no keepalive for {peer}: {e}"));
                         }
                         tokio::spawn(async move {
-                            if let Err(e) = handle_connection(shared, tls, tcp, peer, unknown).await {
+                            if let Err(e) = handle_connection(shared, tls, tcp, peer, (unknown, here)).await {
                                 log(format!("connection from {peer}: {e}"));
                             }
                         });
@@ -1538,8 +1545,12 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut requests: 
 
 type Tls = tokio_rustls::server::TlsStream<TcpStream>;
 
+/// The most a host that is not yet known may send in one message.
+const FIRST_MAX_BYTES: usize = 16 * 1024;
+
+/// One message from a host that has not yet said who it is, or is pairing.
 async fn recv_timeout<R: AsyncRead + Unpin>(r: &mut R, secs: Duration) -> io::Result<Option<Frame>> {
-    match tokio::time::timeout(secs, read_frame(r)).await {
+    match tokio::time::timeout(secs, read_frame_max(r, FIRST_MAX_BYTES)).await {
         Ok(r) => r,
         Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "timed out waiting for a message")),
     }
@@ -1549,7 +1560,7 @@ async fn send_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> io::Result<(
     write_within(w, &Frame::Text(m.to_json())).await
 }
 
-async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr, unknown: tokio::sync::OwnedSemaphorePermit) -> Result<()> {
+async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr, unknown: (tokio::sync::OwnedSemaphorePermit, mac_run::Stranger)) -> Result<()> {
     tcp.set_nodelay(true).ok();
     let mut stream: Tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(tcp)).await.map_err(|_| anyhow!("TLS handshake timed out"))??;
     let fp = transport::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("no client certificate"))?;
@@ -1557,7 +1568,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
     let peer_ip = peer.ip();
     let first = recv_timeout(&mut stream, FIRST_MESSAGE_TIMEOUT).await?;
     let open = match first {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("first message: {e}"))?,
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable first message"))?,
         _ => return Err(anyhow!("first message must be text")),
     };
     let Message::Open { v, stream: kind, host_id, host_name, session_id, permit } = open else {
@@ -1624,7 +1635,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
 /// SPAKE2 exchange with the code it was shown (`pair.spake`).
 async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, host_id: String, host_name: String) -> Result<()> {
     let first = match recv_timeout(&mut stream, PAIR_STEP_TIMEOUT).await? {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("bad pairing message: {e}"))?,
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable pairing message"))?,
         _ => return Err(anyhow!("connection closed before the first pairing message")),
     };
     match first {
@@ -1657,6 +1668,12 @@ async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
     if claimed_fp != host_fp {
         log("pair request refused: the host claimed a different certificate than it presented");
         refuse_pair(&mut stream, "protocol").await;
+        return Ok(());
+    }
+    // Nobody unknown puts a card over a session or a recording.
+    if shared.usage_now(|u| u.in_use()) {
+        log(format!("pair request from {peer} refused: this computer is in use"));
+        refuse_pair(&mut stream, "busy").await;
         return Ok(());
     }
     let now = shared.now_ms();
@@ -1780,7 +1797,7 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
 
 async fn next_text(stream: &mut Tls) -> Result<Message> {
     match recv_timeout(stream, PAIR_STEP_TIMEOUT).await? {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("bad pairing message: {e}")),
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable pairing message")),
         _ => Err(anyhow!("connection closed during pairing")),
     }
 }

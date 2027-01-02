@@ -157,3 +157,14 @@ async fn a_take_left_unfinished_is_finished_without_a_restart() {
     agent.shutdown().await;
     helper.abort();
 }
+
+#[test]
+fn the_service_log_is_started_again_when_it_is_long() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("agent.log");
+    std::fs::write(&log, [b'a'; 100]).unwrap();
+    labagent::config::keep_log_bounded(&log, 100);
+    assert_eq!(std::fs::metadata(&log).unwrap().len(), 100);
+    labagent::config::keep_log_bounded(&log, 99);
+    assert_eq!((std::fs::metadata(&log).unwrap().len(), std::fs::metadata(dir.path().join("agent.log.old")).unwrap().len()), (0, 100));
+}

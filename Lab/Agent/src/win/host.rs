@@ -46,6 +46,7 @@ fn log_to_file() {
     let state = StateDir::service();
     let _ = std::fs::create_dir_all(&state.root);
     let path = state.log_file();
+    crate::config::watch_log(path.clone());
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT) {
         let _ = std::fs::rename(&path, path.with_extension("log.old"));
     }

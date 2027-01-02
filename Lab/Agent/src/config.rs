@@ -281,3 +281,24 @@ mod tests {
         assert_eq!(StateDir::new("/tmp/x").recordings_dir(), std::path::Path::new("/tmp/x/recordings"));
     }
 }
+
+/// The service's log is not left to grow: past this it is put beside as `.old` and started again.
+pub const LOG_MAX_BYTES: u64 = 5_000_000;
+
+/// Looks at `log` once. It is written by appending (launchd, or the Windows service), so emptying it is safe.
+pub fn keep_log_bounded(log: &std::path::Path, max: u64) {
+    if std::fs::metadata(log).is_ok_and(|m| m.is_file() && m.len() > max) {
+        let mut old = log.as_os_str().to_owned();
+        old.push(".old");
+        let _ = std::fs::copy(log, old);
+        let _ = std::fs::OpenOptions::new().write(true).open(log).and_then(|f| f.set_len(0));
+    }
+}
+
+/// `keep_log_bounded`, now and every minute, for as long as the process runs.
+pub fn watch_log(log: std::path::PathBuf) {
+    std::thread::spawn(move || loop {
+        keep_log_bounded(&log, LOG_MAX_BYTES);
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    });
+}

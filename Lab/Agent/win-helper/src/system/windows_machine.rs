@@ -598,7 +598,7 @@ impl Machine for WindowsMachine {
     fn timestamp(&self) -> String {
         // SAFETY: returns a structure.
         let t = unsafe { GetLocalTime() };
-        format!("{:04}-{:02}-{:02} {:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+        super::commands::stamp([t.wYear, t.wMonth, t.wDay], [t.wHour, t.wMinute, t.wSecond])
     }
 
     fn read_clipboard(&self) -> Result<String, Failure> {

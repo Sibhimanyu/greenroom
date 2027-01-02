@@ -97,7 +97,7 @@ enum DownloadsRules {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = timeZone
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        f.dateFormat = "yyyy-MM-dd h.mm.ss a"        // 12-hour, as every time a person reads
         return prefix + f.string(from: date)
     }
 

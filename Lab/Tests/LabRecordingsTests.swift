@@ -322,6 +322,27 @@ final class LabStreamTests: XCTestCase {
 // MARK: - A WorkDrive recording's take
 
 final class LabCloudTakeTests: XCTestCase {
+    /// LW12: the camera lies in the corner over the screen, and can be dragged.
+    func testTheCameraStartsInTheCornerAndMoves() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lab-camera-move-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let screen = dir.appendingPathComponent("screen.mp4"), camera = dir.appendingPathComponent("camera.mp4")
+        try await movie(at: screen, seconds: 1)
+        try await movie(at: camera, seconds: 1)
+        let device = LabTakeContents.DeviceTracks(folderName: "Lab-01", screenFile: screen, cameraFile: camera, micFile: nil, soundFile: nil)
+        let made = await LabPlayerComposition.build(device: device, control: nil, fromZero: true)
+        let built = try XCTUnwrap(made)
+        let box = try XCTUnwrap(built.camera)
+        XCTAssertGreaterThan(box.midX, 0.5)
+        XCTAssertGreaterThan(box.midY, 0.5)
+        let moved = try XCTUnwrap(built.moved)
+        XCTAssertEqual(moved(CGPoint(x: -1, y: -1)).camera.origin, .zero)
+        XCTAssertEqual(moved(CGPoint(x: 2, y: 2)).camera.maxX, 1, accuracy: 0.001)
+        let hidden = await LabPlayerComposition.build(device: device, control: nil, showCamera: false, fromZero: true)
+        XCTAssertNil(hidden?.camera)
+    }
+
     private let view = #"{"canEdit":false,"notes":{"url":"/api/lab/n"},"takes":[{"no":2,"name":"Take 2","seconds":30,"controlRoom":{"url":"/api/lab/r","offset":1.5},"devices":[{"name":"Lab-01","screen":{"url":"/api/lab/v","type":"video/mp4"},"mic":{"url":"/api/lab/a","offset":-0.5},"data":{"events":{"url":"/api/lab/secret"},"web":{"url":"/api/lab/secret2"}},"tasks":[]}]}]}"#
 
     func testNamesOffsetsAndNothingOfDisk() throws {

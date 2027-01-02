@@ -44,6 +44,19 @@ Nothing makes a member row but being an admin; host rows written before give not
 | `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
 | `POST /api/labs/live/mac` | somebody with no booking now is 409 `no_access` (was 404 for somebody not in the lab) |
 
+## Private labs (LA11): `seen`
+
+`seen` is `"all"` (everyone in the company, the default, and every lab made before this) or `"members"` (private: the owner, admins,
+somebody asked to be an admin, and somebody with a booking or a waiting request there that is not over; one the lab turned down, cancelled
+or ended does not count). Every lab in `GET /api/labs` (also each of `offers`) and the answers to create and `PATCH` carry it.
+
+To everybody else a private lab is **not there**: it is not in `GET /api/labs`, and every route of it answers exactly as for a lab that does
+not exist, 404 `{"error": "not found", "code": "not_found"}`, whatever the method or body: `requests`, `mine`, `accept`, `refuse`, `leave`,
+the admin routes, `GET /api/labs/live/laptops?place=`, `POST /api/labs/live`, `POST /api/labs/live/mac`. Nothing says that it is private.
+
+A session's crew, its recordings and the Mac session routes (`/api/labs/live/mac/:id`) work as before. Somebody who holds a session's link
+and is not crew may still ask to join (CR27): `GET /api/labs/live/:id` then has `"lab": ""` for a private lab they do not see.
+
 ## Bookings an admin made (LA8): `scheduledBy`
 
 Every booking object in an answer may carry `"scheduledBy": "ada@example.com"` and `"scheduledByName": "Ada"`: an owner or admin
@@ -65,12 +78,12 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
 
 ```json
 {"me": {"email": "ada@example.com", "name": "Ada Lovelace"},
- "labs": [{"place": "0f…", "name": "Design lab", "role": "host", "offered": "", "until": 1798800000000,
+ "labs": [{"place": "0f…", "name": "Design lab", "seen": "all", "role": "host", "offered": "", "until": 1798800000000,
            "laptops": [{"laptop": "1a…", "name": "Window desk", "kind": "MacBook Pro", "state": "free", "freeAt": 0, "allowed": true},
                        {"laptop": "2b…", "name": "Corner", "kind": "ThinkPad", "state": "in_use", "freeAt": 1798725600000, "allowed": false}]}],
- "offers": [{"place": "0f…", "name": "Design lab", "role": "admin", "by": "grace@example.com"}]}
+ "offers": [{"place": "0f…", "name": "Design lab", "seen": "all", "role": "admin", "by": "grace@example.com"}]}
 ```
-- Every open lab is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
+- Every open lab I may see (LA11) is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
   last one, else 0.
 - `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes, or, since LA10, a permission is not allowed). `freeAt`: when the bookings running now end, else 0.
 - `allowed`: I may use this laptop now: a booking of mine on it is running, or I am owner or admin and nobody else's is. No names of people and
@@ -86,11 +99,14 @@ another day stays possible. Nothing starts on it: 409 `permissions` (web: `lapto
 
 ## `POST /api/labs` (anyone allowed): create
 
-`{"name": "Design lab"}` (1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`. 429 `too_many` when I already own 3 open labs (`error` says so in words).
+`{"name": "Design lab", "seen"?: "all" | "members"}` (name 1 to 80 characters; `seen` absent is `"all"`, anything else is 400)
+→ `{"place": "0f…", "name": "Design lab", "seen": "all"}`. 429 `too_many` when I already own 3 open labs (`error` says so in words).
 
-## `PATCH /api/labs/:place` (owner): rename
+## `PATCH /api/labs/:place` (owner): rename, who can see it
 
-`{"name": "UX lab"}` → `{"place": "0f…", "name": "UX lab"}`
+`{"name"?: "UX lab", "seen"?: "all" | "members"}`, at least one of the two → `{"place": "0f…", "name": "UX lab", "seen": "members"}`.
+400, and nothing changes, when there is neither, the name is empty, or `seen` is anything else. History: `lab_renamed` for a `name`,
+`lab_seen` when `seen` really changes. Both ways at any time; nothing is cancelled and running sessions go on (LA11).
 
 ## `DELETE /api/labs/:place` (owner): delete
 
@@ -424,6 +440,7 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 |---|---|
 | `lab_created`, `lab_deleted` | `lab` |
 | `lab_renamed` | `lab`, `from` |
+| `lab_seen` (LA11) | `lab`, `seen` (`all` or `members`) |
 | `asked`, `booked` | `request`, `laptops` (names) |
 | `cancelled` | `request`; when an owner or admin cancelled somebody else's booking, also `laptops`, `person`, `name` |
 | `approved`, `declined` | `request`, `laptops`, `person`, `name` |

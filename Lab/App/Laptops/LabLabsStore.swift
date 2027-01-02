@@ -16,11 +16,12 @@ final class LabLabsStore: ObservableObject {
     @Published private(set) var orgs: [LabOrg] = []
     @Published private(set) var offers: [LabOffer] = []
     @Published private(set) var me: LabOrgs.Me?
-    @Published private(set) var mine: [LabRequestOfMine] = []
+    /// My bookings in every lab, by place: a lab with no entry could not be read.
+    @Published private(set) var mineByLab: [String: [LabRequestOfMine]] = [:]
     /// Requests waiting for an answer in the chosen lab: an admin's only.
     @Published private(set) var waiting = 0
-    /// This week's bookings of the chosen lab, for an owner or admin (LA13): nil when they could not be read.
-    @Published private(set) var weekBookings: [LabAdminBooking]? = []
+    /// This week's bookings of each lab I own or admin (LA13): a lab with no entry could not be read.
+    @Published private(set) var weekByLab: [String: [LabAdminBooking]] = [:]
     @Published private(set) var selectedID: String?
 
     /// The chosen lab left the list, and it was not my doing: its name.
@@ -57,13 +58,20 @@ final class LabLabsStore: ObservableObject {
         orgs.first { $0.place == selectedID } ?? orgs.first { $0.role != .none } ?? orgs.first
     }
 
+    /// The chosen lab's.
+    var mine: [LabRequestOfMine] { current.flatMap { mineByLab[$0.place] } ?? [] }
+    var weekBookings: [LabAdminBooking]? {
+        guard let org = current, org.role.isAdmin, loaded else { return [] }
+        return weekByLab[org.place]
+    }
     var spans: [LabSpan] { LabLaptopsRules.spans(mine) }
+    var allSpans: [LabSpan] { LabLaptopsRules.spans(orgs.flatMap { mineByLab[$0.place] ?? [] }) }
 
     func select(_ place: String) {
         guard place != current?.place else { return }
         selectedID = place
         defaults.set(place, forKey: Self.selectedKey)
-        mine = []; waiting = 0; weekBookings = []
+        waiting = 0
         Task { await refresh() }
     }
 
@@ -82,21 +90,20 @@ final class LabLabsStore: ObservableObject {
             if let gone {
                 // Should it come back, it is not jumped to.
                 if selectedID == gone.place { selectedID = nil; defaults.removeObject(forKey: Self.selectedKey) }
-                mine = []; waiting = 0
+                waiting = 0
                 onGone(gone.name)
             }
-            var rows: [LabRequestOfMine] = [], count = 0
-            var week: [LabAdminBooking]? = []
-            if let org = current {
-                rows = try await client.mine(org.place).requests
-                if org.role.isAdmin {
-                    count = (try? await client.waitingCount(org.place)) ?? 0
-                    let from = LabAdminRules.weekStart(LabLaptopsRules.milliseconds(Date()))
-                    if case .success(let calendar) = await client.calendar(org.place, from: from) { week = calendar.bookings } else { week = nil }
-                }
+            var rows: [String: [LabRequestOfMine]] = [:], weeks: [String: [LabAdminBooking]] = [:], count = 0
+            let chosen = current?.place, from = LabAdminRules.weekStart(LabLaptopsRules.milliseconds(Date()))
+            for org in answer.labs {
+                do { rows[org.place] = try await client.mine(org.place).requests }
+                catch { if org.place == chosen { throw error } }
+                guard org.role.isAdmin else { continue }
+                if org.place == chosen { count = (try? await client.waitingCount(org.place)) ?? 0 }
+                if case .success(let calendar) = await client.calendar(org.place, from: from) { weeks[org.place] = calendar.bookings }
             }
             guard read == reading else { return }
-            mine = rows; waiting = count; weekBookings = week
+            mineByLab = rows; waiting = count; weekByLab = weeks
             loaded = true; failure = nil
         } catch {
             guard read == reading else { return }
@@ -110,7 +117,7 @@ final class LabLabsStore: ObservableObject {
 
     private func forget() {
         reading += 1
-        left = []; loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0; weekBookings = []
+        left = []; loaded = false; failure = nil; orgs = []; offers = []; me = nil; mineByLab = [:]; waiting = 0; weekByLab = [:]
     }
 
     // MARK: Writes. Each reads again when done.
@@ -144,9 +151,12 @@ final class LabLabsStore: ObservableObject {
     // MARK: Off-screen renders only
 
     func preview(signedIn: Bool = true, orgs: [LabOrg], mine: [LabRequestOfMine] = [], offers: [LabOffer] = [], waiting: Int = 0,
-                 week: [LabAdminBooking] = [], me: LabOrgs.Me? = nil) {
-        weekBookings = week; self.me = me
-        self.signedIn = signedIn; self.orgs = orgs; self.mine = mine; self.offers = offers; self.waiting = waiting
+                 week: [LabAdminBooking] = [], me: LabOrgs.Me? = nil, others: [String: [LabRequestOfMine]] = [:]) {
+        self.me = me
+        self.signedIn = signedIn; self.orgs = orgs; self.offers = offers; self.waiting = waiting
+        mineByLab = others; weekByLab = [:]
+        for org in orgs where org.role.isAdmin { weekByLab[org.place] = week }
+        if let first = orgs.first?.place { mineByLab[first] = mine }
         loaded = true; selectedID = orgs.first?.place
     }
 }

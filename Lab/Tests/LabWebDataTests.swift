@@ -99,11 +99,28 @@ final class LabWebDataTests: XCTestCase {
         XCTAssertEqual(LabWebLink.check("HTTP://Example.com"), .ok("http://Example.com"))
         XCTAssertEqual(LabWebLink.check("localhost:3000/x"), .ok("https://localhost:3000/x"))
         XCTAssertEqual(LabWebLink.check("example.com:8080"), .ok("https://example.com:8080"))
+        XCTAssertEqual(LabWebLink.check("example.com/?next=https://x.org"), .ok("https://example.com/?next=https://x.org"))
         for bad in ["", "  ", "two words", "ftp://example.com", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.com",
-                    "chrome://settings", "https://", "https://user:pw@example.com"] {
+                    "chrome://settings", "https://", "https://user:pw@example.com",
+                    "https://example.com\\@x.org", "example.com/" + String(repeating: "a", count: 2000)] {
             XCTAssertNil(LabWebLink.check(bad).url, bad)
             XCTAssertNotNil(LabWebLink.check(bad).reason, bad)
         }
+    }
+
+    func testWhichAddressesASessionMayOpen() {
+        XCTAssertTrue(LabLaptopsRules.websiteOK("  "))
+        XCTAssertTrue(LabLaptopsRules.websiteOK("example.com/a"))
+        XCTAssertFalse(LabLaptopsRules.websiteOK("ftp://example.com"))
+        XCTAssertFalse(LabLaptopsRules.websiteOK("example.com/" + String(repeating: "a", count: 500)))
+    }
+
+    func testTheStartStepChoosesTheAskedLaptopElseAllThatCanBe() {
+        let usable = (1...12).map { "d\($0)" }
+        XCTAssertEqual(LabLaptopsRules.initialChosen(usable: usable, asked: "d3"), ["d3"])
+        XCTAssertEqual(LabLaptopsRules.initialChosen(usable: usable, asked: "busy"), Array(usable.prefix(10)))
+        XCTAssertEqual(LabLaptopsRules.initialChosen(usable: ["d1", "d2"], asked: nil), ["d1", "d2"])
+        XCTAssertEqual(LabLaptopsRules.initialChosen(usable: [], asked: "d1"), [])
     }
 
     // MARK: Time

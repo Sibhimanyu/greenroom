@@ -160,6 +160,7 @@ final class LabModel: ObservableObject {
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()
+        fleet.bookingEnds = { [weak self] id in MainActor.assumeIsolated { self?.bookingEnds(id) } }
         live.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         reloadSessions()
         labs.onGone = { [weak self] name in self?.labGone(name) }
@@ -253,7 +254,7 @@ final class LabModel: ObservableObject {
     func bookingEnds(_ id: String) -> Double? {
         guard let row = laptops.rows.first(where: { $0.id == id }), let lab = row.lab else { return nil }
         let now = LabLaptopsRules.milliseconds(Date())
-        if let span = LabLaptopsRules.current(labs.spans, now: now).first(where: { $0.laptops.contains(lab.laptop) }) { return span.ends }
+        if let span = LabLaptopsRules.current(labs.allSpans, now: now).first(where: { $0.laptops.contains(lab.laptop) }) { return span.ends }
         return lab.until > 0 ? lab.until : nil
     }
 

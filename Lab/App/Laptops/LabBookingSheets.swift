@@ -2,7 +2,7 @@
 //  LabBookingSheets.swift
 //
 //  Book a laptop (or ask for access: the same form) and My bookings with Cancel (drawings 09 and 10). Days and hours are
-//  picked from Lab's own menus, never the system's calendar.
+//  picked from Lab's own month and menus, never the system's calendar.
 //
 import SwiftUI
 
@@ -49,16 +49,14 @@ struct LabBookingSheet: View {
         _about = State(initialValue: about)
     }
 
-    private var days: [(value: Date, title: String)] {
-        let today = calendar.startOfDay(for: now)
-        return (0..<90).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-            .map { ($0, LabLaptopsRules.day(LabLaptopsRules.milliseconds($0), calendar)) }
+    private func day(_ date: Binding<Date>) -> Binding<LabMs> {
+        Binding(get: { LabAdminRules.ms(date.wrappedValue) }, set: { date.wrappedValue = calendar.startOfDay(for: LabAdminRules.date($0)) })
     }
     private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, LabLaptopsRules.clockWords(minutes: $0)) } }
 
     private var why: String? {
         if chosen.isEmpty { return "Choose a laptop." }
-        if chosen.count > 20 { return "Choose 20 laptops at most." }
+        if chosen.count > 20 { return "Ask for 20 laptops at most." }
         if case .problem(let words) = slots { return words }
         return sending ? "Sending\u{2026}" : nil
     }
@@ -79,8 +77,8 @@ struct LabBookingSheet: View {
                     .frame(height: min(3, CGFloat((laptops.count + 2) / 3)) * 64 - 8)
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    field("From") { LabPickButton(title: "From", selection: $from, options: days, size: .medium) }
-                    field("To") { LabPickButton(title: "To", selection: $to, options: days.filter { $0.value >= from }, size: .medium) }
+                    LabAdminDateField(label: "From", day: day($from), earliest: LabAdminRules.ms(now)).frame(maxWidth: .infinity)
+                    LabAdminDateField(label: "To", day: day($to), earliest: LabAdminRules.ms(now)).frame(maxWidth: .infinity)
                     field("Hours each day") {
                         HStack(spacing: 6) {
                             LabPickButton(title: "Start", selection: $start, options: times.filter { $0.value < 24 * 60 }, size: .medium)

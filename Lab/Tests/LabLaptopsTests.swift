@@ -41,6 +41,27 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertEqual(screen(org: org(.owner)), .admin)
     }
 
+    func testEveryLabIsOnTheOnePage() {
+        func screen(_ chosen: LabRole, _ all: [LabRole]) -> LabLaptopsScreen {
+            LabLaptopsRules.screen(signedIn: true, loaded: true, failure: nil, org: org(chosen), all: all.map { org($0) }, sessionRunning: false)
+        }
+        XCTAssertEqual(screen(.admin, [.admin, .owner]), .admin)
+        XCTAssertEqual(screen(.admin, [.admin, .host]), .host, "I book in one of them")
+        XCTAssertEqual(screen(.none, [.none]), .noAccess)
+        XCTAssertEqual(screen(.none, [.none, .none]), .host)
+    }
+
+    func testMyBookingsHaveALineForEachBookingHeld() {
+        let mine = [request("r", [("a", now, now + hour, .held), ("b", now + 24 * hour, now + 25 * hour, .held)]),
+                    request("q", [("a", now, now + hour, .asked), ("b", now, now + hour, .asked)])]
+        let lines = LabLaptopsRules.bookingLines(mine, shown: ["r-0"], place: "p", calendar: utc)
+        XCTAssertEqual(lines.map(\.id), ["r-1", "q"])
+        XCTAssertEqual(lines.map(\.booking), ["r-1", nil], "a request that waits is cancelled whole")
+        XCTAssertEqual(lines.map(\.request), ["r", "q"])
+        XCTAssertEqual(lines.map(\.tag), ["Booked", "Waiting"])
+        XCTAssertEqual(lines.map(\.place), ["p", "p"])
+    }
+
     private func calendar(_ zone: String) -> Calendar { var c = utc; c.timeZone = TimeZone(identifier: zone)!; return c }
     private func held(_ from: Double, _ to: Double) -> [LabSpan] { LabLaptopsRules.spans([request("r", [("l0", from, to, .held)])]) }
 

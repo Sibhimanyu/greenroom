@@ -720,6 +720,7 @@ final class LabControlRoomModel: ObservableObject {
     /// The Laptop segment as full screen shows it: the app's views are handed in (`LabModel`).
     var laptopCard: (LabTile, LabFullScreenLaptopState) -> AnyView = { _, _ in AnyView(EmptyView()) }
     /// For a laptop that records itself: its clock and sections in full screen, and whether it records now.
+    var bookingEnds: ((String) -> Double?)?
     var labSections: (LabTile) -> (view: AnyView, recording: AnyPublisher<Bool, Never>)? = { _ in nil }
     func dropDiskNotice() { noticeBoard.drop(.disk) }
 

@@ -162,7 +162,7 @@ struct LabAdminBookingCard: View {
             } else if LabAdminRules.isRunning(booking, now: now) {
                 action("Free up") { model.askFree(booking.laptop, name: laptop, who: booking.who) }
             } else if LabAdminRules.canCancel(booking, now: now) {
-                if booking.whole != nil {
+                if LabAdminRules.canMove(booking, people: model.people, now: now) {
                     action("Change time or laptop") { model.sheet = .change(booking) }
                     action("Give to somebody else") { model.sheet = .give(booking) }
                 }

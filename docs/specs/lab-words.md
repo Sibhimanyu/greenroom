@@ -91,6 +91,3 @@ Everywhere an address is typed (Start a session, Open a website or app), and on 
 
 The same rule is in `server/lab/web/live/live-rules.js` (`R.address`), `server/lab/appsail/live-fold.js` (`website`) and the Mac
 app's `LabWebLink.check`.
-
-For the Mac app: `LabWebLink.check` still looks for "://" anywhere in the text, so it refuses
-"example.com/?next=https://x.org". It needs the rule in the second line above, with that address as a test case.

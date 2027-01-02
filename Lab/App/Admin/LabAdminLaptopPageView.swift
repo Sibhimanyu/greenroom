@@ -119,7 +119,7 @@ struct LabAdminLaptopPageView: View {
     private func stays(_ p: LabAdminLaptopInfo, _ on: Bool) -> some View {
         card("Stays online") {
             Toggle("Stay online when plugged in", isOn: Binding(get: { on }, set: { new in Task { await model.setStayOnline(new, laptop: p.laptop) } }))
-                .toggleStyle(.switch).tint(LabColor.act).font(.lab(.small, .semibold)).disabled(model.busy)
+                .toggleStyle(.labSwitch).font(.lab(.small, .semibold)).disabled(model.busy)
             muted(on ? "Its screen still turns off and locks as its own settings say." : "It may go to sleep when nothing is running.")
         }
     }

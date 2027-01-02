@@ -77,6 +77,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabSoundDelayRules.swift`, `LabSoundOutput.swift` | CR50: the live queue (silence left out first, then shortened), the delay numbers logged, Bluetooth and output latency from CoreAudio |
 | `LabTime.swift` | every time of day a person reads: 12-hour, "midnight" for a day's end |
 | `LabNoticeRules.swift` | how long a one-line notice stays; late network notices; a laptop low on disk |
+| `LabWords.swift` | the words both apps use (`docs/specs/lab-words.md`); `LabWordsTests` holds the Mac to every row |
 | `LabTalk.swift` | `LabTalkSender`: a press sends `talk.on`, encodes the mic and sends the packets, a release sends `talk.off` |
 | `LabTalkControl.swift` | the one talk control (card hover bar, selection bar, window toolbar; an `NSView` press) and the "Talking to …" pill |
 | `LabTalkKey.swift` | the press rules (a click under 0.3 s latches, a hold is push to talk) and the right ⌥ monitor: each window registers whom it talks to; it talks only after being held alone for 400 ms (`LabTalkHold`), never while a text field or a captured tester has the keyboard, any other key makes it an ordinary chord, and nothing is swallowed |
@@ -411,5 +412,5 @@ Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (he
 from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
 
 
-- `docs/specs/lab-words.md`: the words both apps use (LA15 states so far); `server/lab/test/lab-words.test.js` holds the website to it.
+- `docs/specs/lab-words.md`: the words both apps use, and the sentences of starting a session; `server/lab/test/lab-words.test.js` holds the website to its table, `Lab/Tests/LabWordsTests.swift` the Mac.
 - The session page's side panel (CR47): `web/live/live-panel.js` (Test, Heatmap, Laptop; Crew is in `live.js`) and `web/live/live-heat.js` (the live heatmap's sums and drawing); tests `test/live-panel-page.test.js`, `test/live-heat.test.js`.

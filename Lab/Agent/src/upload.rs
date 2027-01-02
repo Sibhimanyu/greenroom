@@ -6,11 +6,13 @@
 //! disk beside a take is ids and progress, never the pass, which lives in memory. Nothing is sent while a recording or a
 //! session is on. Nothing here logs a pass, an id, an address or a name.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,6 +29,39 @@ const MIB: u64 = 1024 * 1024;
 const PASS_SPARE: Duration = Duration::from_secs(5 * 60);
 const FIRST_WAIT: Duration = Duration::from_secs(5);
 const LONGEST_WAIT: Duration = Duration::from_secs(10 * 60);
+/// How long the computer is held awake for uploads that do not move (LA12). Time asleep does not count.
+const AWAKE_WITHOUT_PROGRESS: Duration = Duration::from_secs(15 * 60);
+/// The least between two reports from inside a piece.
+const TELL_EVERY: Duration = Duration::from_secs(3);
+/// How often the server hears of a recording that waits: it reads as stalled after 10 minutes of silence.
+const KEEP_KNOWN: Duration = Duration::from_secs(4 * 60);
+
+/// What a request in flight is part of.
+struct Telling<'a> {
+    who: (&'a str, &'a str, u32),
+    /// Bytes of the recording up before this request, and in all.
+    before: u64,
+    total: u64,
+    /// Of the request's body: what comes before the file's bytes, how many of those there are, and its whole length.
+    head: u64,
+    bytes: u64,
+    body: u64,
+}
+
+impl Telling<'_> {
+    /// The bytes of the recording sent, from curl's whole percent. Curl rounds that up by as much as one, so one is
+    /// taken off: never more than was sent.
+    fn sent(&self, percent: u8) -> u64 {
+        let of_body = self.body / 100 * u64::from(percent.saturating_sub(1)) + self.body % 100 * u64::from(percent.saturating_sub(1)) / 100;
+        self.before + of_body.saturating_sub(self.head).min(self.bytes)
+    }
+}
+
+/// The "% Xferd" column of a line of curl's progress meter.
+fn percent_sent(line: &str) -> Option<u8> {
+    let f: Vec<&str> = line.split_whitespace().collect();
+    (f.len() >= 12 && f[0].parse::<u8>().is_ok()).then(|| f[4].parse::<u8>().ok().filter(|p| *p <= 100)).flatten()
+}
 /// The most of Zoho's answer that is read.
 const ANSWER_CAP: u64 = 64 * 1024;
 
@@ -44,7 +79,7 @@ const HOSTS: &[(&str, &str, &str)] = &[
 ];
 
 fn log(m: impl AsRef<str>) {
-    eprintln!("grlab: upload: {}", m.as_ref());
+    eprintln!("grlab: upload: {}, {}", m.as_ref(), crate::power::utc(std::time::SystemTime::now()));
 }
 
 /// The lab's server, as the uploader asks it.
@@ -223,11 +258,21 @@ pub struct Uploader {
     via: Option<String>,
     /// Takes that did not go through, by (session, take): when to try again, and how often it has failed.
     waits: HashMap<(String, u32), (Instant, u32)>,
+    /// What each was last said to be waiting for.
+    said: HashMap<(String, u32), String>,
+    /// The takes there were at the last look, and when something last moved.
+    pending: Vec<(String, u32)>,
+    moved: Cell<Instant>,
+    limit: Duration,
+    /// When each waiting take was last said to the server while something else was on.
+    announced: HashMap<(String, u32), Instant>,
+    told_at: Cell<Option<Instant>>,
+    telling: Cell<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl Uploader {
     pub fn new(root: PathBuf, server: Arc<dyn Server>, recorder: Arc<Recorder>, tool: Option<Arc<dyn MediaTool>>, busy: Busy) -> Uploader {
-        Uploader { root, server, recorder, tool, busy, via: None, waits: HashMap::new() }
+        Uploader { root, server, recorder, tool, busy, via: None, waits: HashMap::new(), said: HashMap::new(), pending: Vec::new(), moved: Cell::new(Instant::now()), limit: AWAKE_WITHOUT_PROGRESS, announced: HashMap::new(), told_at: Cell::new(None), telling: Cell::new(None) }
     }
 
     /// Tests only: Zoho's hosts are somewhere else. What the server names is still checked against the real ones.
@@ -237,8 +282,20 @@ impl Uploader {
         self
     }
 
+    /// Tests only: a shorter wait than `AWAKE_WITHOUT_PROGRESS`.
+    #[cfg(debug_assertions)]
+    pub fn awake_for(mut self, limit: Duration) -> Uploader {
+        self.limit = limit;
+        self
+    }
+
     /// The finished takes still to be sent (or, once whole, removed), in order.
     fn waiting(&self) -> Vec<(String, u32)> {
+        self.takes(false)
+    }
+
+    /// `unfinished`: also those whose package is not made yet.
+    fn takes(&self, unfinished: bool) -> Vec<(String, u32)> {
         let mut out = Vec::new();
         for session in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
             let dir = session.path();
@@ -246,9 +303,12 @@ impl Uploader {
             for e in std::fs::read_dir(dir.join("uploads")).into_iter().flatten().flatten() {
                 let file = e.file_name().to_string_lossy().into_owned();
                 let Some(take) = file.strip_suffix(".json").and_then(finish::take_number) else { continue };
-                let Some(summary) = finished.get(&take) else { continue };
+                let summary = finished.get(&take);
+                if summary.is_none() && !unfinished {
+                    continue;
+                }
                 // Whole, and kept here because its raw files hold more than the package: nothing left to do.
-                let settled = !summary.kept.is_empty() && std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok()).is_some_and(|s| s.done);
+                let settled = summary.is_some_and(|s| !s.kept.is_empty()) && std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok()).is_some_and(|s| s.done);
                 if !settled {
                     out.push((session.file_name().to_string_lossy().into_owned(), take));
                 }
@@ -261,6 +321,7 @@ impl Uploader {
     /// Sends one recording, if there is one to send and nothing is on. Blocks for as long as that takes.
     pub fn step(&mut self) {
         if (self.busy)() {
+            self.announce();
             return;
         }
         let now = Instant::now();
@@ -268,18 +329,74 @@ impl Uploader {
         match self.send(&key.0, key.1) {
             Ok(()) => {
                 self.waits.remove(&key);
+                self.said.remove(&key);
+                self.moved.set(Instant::now());
                 log("a recording is in WorkDrive");
             }
             Err(Stop::Busy) => {}
             Err(Stop::Later(why)) => {
                 let tries = self.waits.get(&key).map_or(0, |w| w.1);
                 let wait = FIRST_WAIT.saturating_mul(1 << tries.min(10)).min(LONGEST_WAIT);
-                if tries == 0 {
+                if self.said.get(&key) != Some(&why) {
                     log(format!("a recording is waiting ({why})"));
+                    self.said.insert(key.clone(), why);
                 }
                 self.waits.insert(key, (Instant::now() + wait, tries + 1));
             }
         }
+    }
+
+    /// Whether this computer is to stay awake for the uploads (LA12): while a take is not up yet, between tries and
+    /// while its package is made, until nothing has moved for `AWAKE_WITHOUT_PROGRESS`. A new take, and any time
+    /// something else is on, starts the count again.
+    pub fn holds_awake(&mut self) -> bool {
+        let takes = self.takes(true);
+        if (self.busy)() || takes.iter().any(|t| !self.pending.contains(t)) {
+            self.moved.set(Instant::now());
+        }
+        self.pending = takes;
+        !self.pending.is_empty() && self.moved.get().elapsed() < self.limit
+    }
+
+    /// While something else is on, nothing is sent, but the server is told which recordings are on their way: "start"
+    /// once for each, then now and then how far it got, so it does not read as stalled. Nothing depends on the answers.
+    fn announce(&mut self) {
+        for key in self.waiting() {
+            let last = self.announced.get(&key).copied();
+            if last.is_some_and(|at| at.elapsed() < KEEP_KNOWN) {
+                continue;
+            }
+            let dir = self.root.join(&key.0);
+            let Some(state) = std::fs::read(state_path(&dir, key.1)).ok().and_then(|b| serde_json::from_slice::<State>(&b).ok()).filter(|s| !s.done) else { continue };
+            let package = dir.join("package");
+            let files = files_of(&package, key.1);
+            let size = |at: &Path| std::fs::metadata(at).map_or(0, |m| m.len());
+            let total: u64 = files.values().map(|at| size(at)).sum();
+            let sent: u64 = state.files.values().map(|p| if p.done { p.size } else { p.sent }).sum();
+            // A "start" for one already begun would set it back to nothing.
+            let (what, more) = if state.folder.is_empty() && last.is_none() { ("start", json!({ "bytes": total })) } else { ("progress", json!({ "done": sent.min(total), "total": total })) };
+            let _ = self.ask(&state.laptop, &key.0, key.1, what, more);
+            self.announced.insert(key, Instant::now());
+        }
+    }
+
+    /// Says how far it got, on a thread of its own: the upload never waits for this and never ends because of it.
+    fn tell(&self, (laptop, session, take): (&str, &str, u32), done: u64, total: u64) {
+        if self.told_at.get().is_some_and(|at| at.elapsed() < TELL_EVERY) {
+            return;
+        }
+        if let Some(last) = self.telling.take() {
+            if !last.is_finished() {
+                self.telling.set(Some(last));
+                return;
+            }
+        }
+        self.told_at.set(Some(Instant::now()));
+        let (server, laptop) = (self.server.clone(), laptop.to_string());
+        let body = json!({ "session": session, "take": take, "do": "progress", "done": done, "total": total });
+        self.telling.set(Some(std::thread::spawn(move || {
+            let _ = server.call(&laptop, body);
+        })));
     }
 
     /// Tries every take again at once.
@@ -337,6 +454,7 @@ impl Uploader {
             state.files.clear();
             save(&path, &state).map_err(disk)?;
         }
+        log("uploading a recording");
 
         let mut pass = None;
         let mut sent: u64 = list.iter().filter(|f| state.files.get(&f.0).is_some_and(|p| p.done)).map(|f| f.2).sum();
@@ -349,9 +467,10 @@ impl Uploader {
             }
             self.send_file((&laptop, session, take), name, at, *size, &path, &mut state, &mut pass, (sent, total))?;
             sent += size;
+            self.moved.set(Instant::now());
             state.files.insert(name.clone(), Progress { size: *size, done: true, ..Progress::default() });
             save(&path, &state).map_err(disk)?;
-            self.ask(&laptop, session, take, "progress", json!({ "done": sent, "total": total }))?;
+            let _ = self.ask(&laptop, session, take, "progress", json!({ "done": sent, "total": total }));
         }
 
         let mut named = Vec::new();
@@ -424,7 +543,7 @@ impl Uploader {
             if v["whole"] == true {
                 let Some(part) = text("name") else { return later("no name") };
                 let pass = pass.as_ref().expect("just made");
-                return self.send_whole(pass, &state.folder, &part, at, size, &piece);
+                return self.send_whole(pass, &state.folder, &part, at, size, &piece, Telling { who, before, total, head: 0, bytes: size, body: 0 });
             }
             let (Some(upload), Some(chunk)) = (text("upload"), v["chunk"].as_u64().filter(|c| (1..=256 * MIB).contains(c))) else { return later("no upload session") };
             let new = Progress { size, upload, chunk, ..Progress::default() };
@@ -452,11 +571,13 @@ impl Uploader {
                 ("content-range", format!("bytes {}-{}/{size}", p.sent, to - 1)),
                 ("x-streammode", "1".to_string()),
             ];
-            let (status, answer) = self.post(&format!("{}/workdrive-api/v1/stream/upload", current.upload_host), &headers, &piece)?;
+            let telling = Telling { who, before: before + p.sent, total, head: 0, bytes: to - p.sent, body: to - p.sent };
+            let (status, answer) = self.post(&format!("{}/workdrive-api/v1/stream/upload", current.upload_host), &headers, &piece, &telling)?;
             match status {
                 200..=299 => {
                     p.sent = to;
                     (renewed, moved) = (false, 0);
+                    self.moved.set(Instant::now());
                 }
                 401 if !renewed => {
                     renewed = true;
@@ -479,7 +600,7 @@ impl Uploader {
             state.files.insert(name.to_string(), p.clone());
             save(state_at, state).map_err(|_| Stop::Later("the disk could not be written".into()))?;
             if p.sent < size {
-                self.ask(laptop, session, take, "progress", json!({ "done": before + p.sent, "total": total }))?;
+                let _ = self.ask(laptop, session, take, "progress", json!({ "done": before + p.sent, "total": total }));
             }
         }
         match self.ask(laptop, session, take, "commit", json!({ "path": name, "size": size, "upload": p.upload })) {
@@ -499,14 +620,17 @@ impl Uploader {
     }
 
     /// A file too small for a session, as one form. Not sent again on a lost answer: the server looks first.
-    fn send_whole(&self, pass: &Pass, folder: &str, name: &str, at: &Path, size: u64, piece: &Path) -> Result<(), Stop> {
+    #[allow(clippy::too_many_arguments)]
+    fn send_whole(&self, pass: &Pass, folder: &str, name: &str, at: &Path, size: u64, piece: &Path, mut telling: Telling) -> Result<(), Stop> {
         let edge = format!("greenroom-{:032x}", rand::random::<u128>());
         let head = format!(
             "--{edge}\r\nContent-Disposition: form-data; name=\"parent_id\"\r\n\r\n{folder}\r\n--{edge}\r\nContent-Disposition: form-data; name=\"override-name-exist\"\r\n\r\nfalse\r\n--{edge}\r\nContent-Disposition: form-data; name=\"content\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
         );
         cut(at, 0, size, head.as_bytes(), format!("\r\n--{edge}--\r\n").as_bytes(), piece).map_err(|_| Stop::Later("a file of it could not be read".into()))?;
         let headers = [("authorization", format!("Zoho-oauthtoken {}", pass.token)), ("content-type", format!("multipart/form-data; boundary={edge}"))];
-        match self.post(&format!("{}/workdrive/api/v1/upload", pass.api), &headers, piece)?.0 {
+        telling.head = head.len() as u64;
+        telling.body = std::fs::metadata(piece).map_or(0, |m| m.len());
+        match self.post(&format!("{}/workdrive/api/v1/upload", pass.api), &headers, piece, &telling)?.0 {
             200..=299 => Ok(()),
             _ => later("WorkDrive did not take a file"),
         }
@@ -514,7 +638,7 @@ impl Uploader {
 
     /// One POST of a file with the system `curl`: address and headers on its standard input, TLS checked, no redirect
     /// followed. Stopped at once when a recording or session begins.
-    fn post(&self, url: &str, headers: &[(&str, String)], body: &Path) -> Result<(u16, Value), Stop> {
+    fn post(&self, url: &str, headers: &[(&str, String)], body: &Path, telling: &Telling) -> Result<(u16, Value), Stop> {
         // A test's stand-in takes the path of any of Zoho's hosts.
         let url = match (&self.via, url.split_once("://").and_then(|(_, rest)| rest.split_once('/'))) {
             (Some(base), Some((_, path))) => format!("{base}/{path}"),
@@ -530,11 +654,12 @@ impl Uploader {
         }
         let unable = |_| Stop::Later("curl did not run".into());
         let mut child = std::process::Command::new(curl())
-            .args(["-q", "-s", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", "15", "--max-time", "3600"])
+            .args(["-q", "--globoff", "--proto", if local { "=http" } else { "=https" }, "--connect-timeout", "15", "--max-time", "3600"])
             .args(["--speed-limit", "1024", "--speed-time", "90", "--max-filesize", "65536", "--write-out", r"\n%{http_code}", "--config", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            // Only its progress meter is read; nothing of it is kept or logged.
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(unable)?;
         let wrote = child.stdin.take().map(|mut i| i.write_all(config.as_bytes()));
@@ -546,9 +671,30 @@ impl Uploader {
             let _ = out.take(ANSWER_CAP).read_to_end(&mut text);
             text
         });
+        let percent = Arc::new(AtomicU8::new(0));
+        let (meter, seen) = (child.stderr.take().expect("piped"), percent.clone());
+        std::thread::spawn(move || {
+            // Each update starts with a carriage return. A line is a short one; a long one is something else.
+            let mut line = String::new();
+            for byte in std::io::BufReader::new(meter).bytes().map_while(Result::ok) {
+                if byte == b'\r' || byte == b'\n' {
+                    line.clear();
+                } else if line.len() < 200 {
+                    line.push(char::from(byte));
+                    // The last column is the speed now; the line is whole once it is there.
+                    if let Some(p) = percent_sent(&line) {
+                        seen.store(p, Ordering::Relaxed);
+                    }
+                }
+            }
+        });
         loop {
             if child.try_wait().map_err(unable)?.is_some() {
                 break;
+            }
+            let sent = telling.sent(percent.load(Ordering::Relaxed));
+            if sent > telling.before {
+                self.tell(telling.who, sent, telling.total);
             }
             if (self.busy)() {
                 let _ = child.kill();

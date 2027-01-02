@@ -16,7 +16,7 @@ the Swift session helper on the tester device (section 9).
 |---|---|
 | Port | TCP **8770** by default (`grlab run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
 | Network | The ordinary network the Macs are already on (the same Wi-Fi as everything else): the agent listens on all interfaces, nothing is pinned. Traffic is protected by the pinned mutual TLS of section 2, not by where it flows. Video shares that network with whatever the tester is testing. |
-| Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. |
+| Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. Announced again every minute, on waking and when the addresses change, with no goodbye first. |
 | TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`), and `setup=1` only while one of the five permissions is not allowed (screen, camera, mic, accessibility, input; a PC has camera and mic switches only). Nothing else. |
 | Instance / host name | `grlab-<first 8 of id>` / `grlab-<first 8 of id>.local.`. Never the machine's own name. |
 
@@ -710,7 +710,7 @@ macOS joins its saved networks as it does when Wi-Fi is switched back on. Then i
 tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to anything.
 
 ```json
-<- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12}
+<- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12,"age_s":3}
 ```
 
 * Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
@@ -747,7 +747,7 @@ A tester must not leave the lab's network. Policy `lock_network` in the `config`
   joined most recently (`src/known_networks.rs`).
 
 ```json
-<- {"type":"device.notice","kind":"network_switched_back","detail":"Tried to join another network; back on Lab","off_seconds":9}
+<- {"type":"device.notice","kind":"network_switched_back","detail":"Tried to join another network; back on Lab","off_seconds":9,"age_s":2}
 ```
 
 Sent and queued like `network_restored`. The capability is listed while the device is locked, and a `status` follows a change.
@@ -762,6 +762,11 @@ Add-Content "C:\ProgramData\Greenroom Lab\config" "lock_network = false"      (a
 
 To move a device to a new lab network: unlock, connect to it from the host on the new network, then set `true` again.
 
+**How old a notice is.** A `device.notice` waits for a host to be heard from, so it can be sent long after the event.
+`age_s` (whole seconds since it happened, time asleep counted) is filled in when it is sent; the field is optional, and
+a host that does not know it ignores it. A notice older than 10 minutes is dropped, and at most 10 are kept. This holds
+for the notices of 6.21 and 6.22 alike.
+
 ### 6.22 The observer and the Wi-Fi (0.1.10+, capability `network.control`)
 
 Handled by the root service; none of it reaches the session helper. Only network names travel, never a password.
@@ -771,7 +776,7 @@ Handled by the root service; none of it reaches the session helper. Only network
 -> {"type":"network.allow_changes","minutes":10}
 -> {"type":"network.allow_changes","off":true}
 -> {"type":"network.switch","ssid":"Lab 5G"}
-<- {"type":"device.notice","kind":"network_switched","detail":"Switched to Lab 5G","off_seconds":0}
+<- {"type":"device.notice","kind":"network_switched","detail":"Switched to Lab 5G","off_seconds":0,"age_s":1}
 ```
 
 * `device.network` is sent after `hello` and on change. `ssid`: the network it is on, left out when not known. `saved`: the
@@ -880,6 +885,27 @@ When the host link has been lost for **10 s** while a session runs, the agent st
 nobody is watching, so nothing keeps recording the tester's screen. A host that reconnects within the 10 s keeps its session. The 10 s
 counts from the last message received (silent link) or from the TCP close. Only the host that started the session keeps it: another paired host that connects in those 10 s does not stop the clock.
 
+## 7a. Staying awake (LA12)
+
+While a session runs (a host's, also between two of its links; a web session; a lab's Mac session) or this computer
+records, neither the system nor the display sleeps by itself, and a display that is dark at the start is woken. A linked
+control room without a session keeps the system awake only. It ends with the last of these and with the agent; no energy
+setting is changed. A closed lid, Sleep, `power.sleep` and `power.display_sleep` still work.
+
+**Uploads.** From a take's start until no web session's recording is waiting to upload, between tries and while its
+package is made, the system is held awake, not the display. Let go after **15 minutes in which nothing moved** (offline,
+the host's WorkDrive, a missing permission); a chunk accepted, a new take, or a session or recording going on starts the
+15 minutes again, and time asleep does not count. Waking and a change of this computer's addresses try every upload again
+at once. While a session or a recording keeps the upload waiting, the server is still told it is on its way (`start`, then
+`progress` every 4 minutes). During a send `progress` comes at most every 3 s, from curl's own count, never more than
+was handed to the network, and no failed `progress` stops an upload. The log says when an upload begins, what it waits for and when it is done, with the time and no name or id.
+Code: `src/awake.rs`. The installed macOS service holds `caffeinate -i -d -w <pid>`
+(system only: without `-d`) and starts it again if it stops; on Windows the service holds the system and the helper the
+display (`awake`, section 9). `grlab run` outside the installed service keeps the system only.
+
+Before a real sleep the laptop tells the lab's server (`asleep`, section 14), and the agent's log gets a line with the
+time, and another on waking.
+
 ## 8. Media
 
 Media goes out **in the existing `WifiCamWire` format** (App/WifiCam/WifiCamWire.swift), so `WifiCamDecoder` and
@@ -977,6 +1003,10 @@ Service to helper:
 * Volume, brightness and Bluetooth (6.13) need no session: `forward` carries `device.set_volume`, `device.set_brightness` and `device.set_bluetooth`, and the helper
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
+* `awake {on}` (Windows only, the Mac helper is never sent it): a session or a recording wants the display. While on, the
+  helper keeps the display and the PC from sleeping, and sends an input that moves nothing at the start (a dark display
+  comes on) and every 30 s (no screen saver or idle lock); after `power.display_sleep` none until somebody uses the PC.
+  Off when the link to the service drops. Section 7a.
 * `indicator`: the tester's menu bar item (Windows: notification-area icon). `state` is `none` (no item), `watched` (a web session
   is on and nothing is recorded, also with no browser connected) or `recording` (a take, from a web session or `grlab record`; in a
   web session a paused take is `watched`, otherwise it stays `recording` until Stop), or the session's Mac records it (6.25). A

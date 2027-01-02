@@ -39,6 +39,9 @@ pub const JOINED_PATH: &str = "/api/labs/agent/joined";
 pub const CONFIRM_PATH: &str = "/api/labs/agent/confirm";
 pub const HERE_PATH: &str = "/api/labs/agent/here";
 pub const LEAVE_PATH: &str = "/api/labs/agent/leave";
+const ASLEEP_PATH: &str = "/api/labs/agent/asleep";
+/// The longest "here" is held back after a sleep notice, in time spent awake.
+const ASLEEP_QUIET: Duration = Duration::from_secs(60);
 pub const DID_PATH: &str = "/api/labs/agent/did";
 /// Live web sessions (`server/lab/API-live.md`).
 pub const LIVE_PATH: &str = "/api/labs/agent/live";
@@ -420,6 +423,8 @@ pub struct LabService {
     changing: Mutex<()>,
     pending: Mutex<Option<Pending>>,
     joined: Notify,
+    /// Set from the system's sleep notice to its wake (LA12).
+    asleep: Mutex<Option<std::time::Instant>>,
     /// Bumped when this computer joins or stops being in a lab.
     changes: watch::Sender<u64>,
     serial: std::sync::atomic::AtomicU64,
@@ -438,7 +443,7 @@ pub struct LabService {
 impl LabService {
     pub fn new(client: Arc<LabClient>, identity: &Identity, file: PathBuf) -> Result<LabService> {
         let care = Mutex::new(Ledger::load(file.with_file_name("care.json")));
-        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), changes: watch::channel(0).0, serial: Default::default(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), mac_hosts: None, other_key: Default::default() })
+        Ok(LabService { client, key: LabKey::from_identity(identity)?, file, changing: Mutex::new(()), pending: Mutex::new(None), joined: Notify::new(), asleep: Mutex::new(None), changes: watch::channel(0).0, serial: Default::default(), care, sending: Mutex::new(()), version: env!("CARGO_PKG_VERSION").into(), mac_hosts: None, other_key: Default::default() })
     }
 
     /// The version `here` and the once-only record go by (the updater's, which tests set).
@@ -711,12 +716,35 @@ impl LabService {
         Ok(json!({ "lab": m.lab, "told": told }))
     }
 
+    /// The system is about to sleep: says so, once, and sends no "here" until `woke`.
+    pub fn going_to_sleep(&self) {
+        let Some(m) = self.membership() else { return };
+        let server = self.server_for(m.server.as_deref());
+        if server == PLACEHOLDER_SERVER {
+            return;
+        }
+        *self.asleep.lock().unwrap() = Some(std::time::Instant::now());
+        self.client.post(&server, &self.key, ASLEEP_PATH, &json!({ "laptop": m.laptop }).to_string());
+    }
+
+    /// Awake again: "here" goes at once.
+    pub fn woke(&self) {
+        if self.asleep.lock().unwrap().take().is_some() {
+            self.joined.notify_one();
+        }
+    }
+
+    /// This clock stands still while the computer sleeps, so a wake that was never told ends the quiet by itself.
+    fn asleep(&self) -> bool {
+        self.asleep.lock().unwrap().is_some_and(|at| at.elapsed() < ASLEEP_QUIET)
+    }
+
     /// One "here", with what `health` says of this computer; unsent answers go first. Only a 200 saying `removed`
     /// forgets the lab, and only a 200 saying `linked` can ask for something.
     pub fn say_here(&self, mut health: Value) -> Here {
         let Some(m) = self.membership() else { return Here::NotSent };
         let server = self.server_for(m.server.as_deref());
-        if server == PLACEHOLDER_SERVER {
+        if server == PLACEHOLDER_SERVER || self.asleep() {
             return Here::NotSent;
         }
         self.flush();
@@ -1144,6 +1172,27 @@ mod tests {
         stand_in.answer(200, r#"{"state":"removed","command":"restart"}"#);
         assert_eq!(lab.say_here(json!({})), Here::Removed);
         assert!(lab.membership().is_none());
+    }
+
+    #[test]
+    fn a_sleep_is_told_once_and_nothing_else_is_said_until_the_wake() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lab, stand_in) = service(dir.path(), SERVER_UNDER_TEST);
+        lab.going_to_sleep();
+        assert_eq!(stand_in.count(), 0, "in no lab there is nobody to tell");
+        let m = member(dir.path());
+        // Whatever it answers, the lab is not forgotten by this.
+        stand_in.answer(200, r#"{"state":"removed"}"#);
+        lab.going_to_sleep();
+        assert_eq!(stand_in.count(), 1);
+        let told = format!("{:?}", stand_in.asked.lock().unwrap()[0]);
+        assert!(told.contains(ASLEEP_PATH) && told.contains(&m.laptop), "{told}");
+        assert_eq!(lab.membership().as_ref(), Some(&m));
+        assert_eq!(lab.say_here(json!({})), Here::NotSent);
+        assert_eq!(stand_in.count(), 1);
+        lab.woke();
+        stand_in.answer(200, r#"{"state":"linked"}"#);
+        assert_eq!(lab.say_here(json!({})), Here::Linked);
     }
 
     #[test]

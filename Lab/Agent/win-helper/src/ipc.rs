@@ -131,6 +131,9 @@ pub enum ToHelper {
     SetupShow {},
     #[serde(rename = "host.gone")]
     HostGone {},
+    /// Keep the display on, or stop: a session or a recording (LA12).
+    #[serde(rename = "awake")]
+    Awake { on: bool },
     #[serde(rename = "device.state")]
     DeviceState { name: String, paired: bool },
     /// macOS only (6.19); Windows never asks for it.

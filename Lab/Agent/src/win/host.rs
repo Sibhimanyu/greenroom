@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
+    PowerEventParam, ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::{define_windows_service, service_dispatcher};
@@ -23,6 +23,7 @@ use crate::commands::SystemRunner;
 use crate::config::{self, StateDir, DEFAULT_PORT};
 use crate::control::PowerRunner;
 use crate::network::NetworkKeeper;
+use crate::power::Notice;
 use crate::service::{DEFAULT_HELPER, SERVICE_NAME};
 use crate::transport::BindSpec;
 use crate::update::UpdateEnv;
@@ -75,6 +76,8 @@ fn serve() -> Result<()> {
     let (stop_tx, stop_rx): (Sender<Control>, Receiver<Control>) = channel();
     let (session_tx, session_rx) = channel::<Event>();
     let sessions = Arc::new(Mutex::new(session_tx.clone()));
+    let power: Arc<OnceLock<Box<dyn Fn(Notice) + Send + Sync>>> = Default::default();
+    let heard = power.clone();
     let handler = move |control| -> ServiceControlHandlerResult {
         match control {
             ServiceControl::Stop | ServiceControl::Shutdown => {
@@ -83,6 +86,18 @@ fn serve() -> Result<()> {
             }
             ServiceControl::SessionChange(_) => {
                 let _ = sessions.lock().unwrap().send(Event::SessionChanged);
+                ServiceControlHandlerResult::NoError
+            }
+            // Answered only once the lab's server was told, or after a few seconds: the sleep is never refused.
+            ServiceControl::PowerEvent(event) => {
+                let notice = match event {
+                    PowerEventParam::Suspend => Some(Notice::Sleeping),
+                    PowerEventParam::ResumeAutomatic | PowerEventParam::ResumeSuspend => Some(Notice::Woke),
+                    _ => None,
+                };
+                if let (Some(n), Some(on)) = (notice, heard.get()) {
+                    on(n);
+                }
                 ServiceControlHandlerResult::NoError
             }
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -132,10 +147,12 @@ fn serve() -> Result<()> {
         live_faults: Default::default(),
     };
     let runtime = tokio::runtime::Runtime::new()?;
+    crate::awake::use_system(true);
     let running = runtime.block_on(agent::start(cfg))?;
+    let _ = power.set(running.power_notices());
     eprintln!("[grlab] grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
     let launcher = Launcher::start(DEFAULT_HELPER.into(), pipe, session_tx, session_rx);
-    report(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN | ServiceControlAccept::SESSION_CHANGE, 0)?;
+    report(ServiceState::Running, ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN | ServiceControlAccept::SESSION_CHANGE | ServiceControlAccept::POWER_EVENT, 0)?;
 
     let _ = stop_rx.recv();
     eprintln!("[grlab] stopping");

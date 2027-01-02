@@ -121,7 +121,6 @@ impl AgentConfig {
     }
 }
 
-const MAX_NOTICES: usize = 10;
 /// A write that takes this long is a dead connection: without a limit it would hold the loop (and the silence check) until
 /// TCP gave up, minutes later.
 const WRITE_LIMIT: Duration = Duration::from_secs(10);
@@ -162,12 +161,25 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
         None => uploader,
     };
     let mut uploader = Some(uploader);
+    let mut awake = None;
     loop {
+        let mut again = false;
         tokio::select! {
             _ = stop.changed() => break,
             _ = tokio::time::sleep(UPLOAD_LOOK) => {}
+            // Woke, or the network came back: no old back-off delays it.
+            _ = shared.upload_again.notified() => again = true,
         }
         let Some(mut u) = uploader.take() else { break };
+        if again {
+            u.retry_now();
+        }
+        // Taken while a session still holds the computer, so it does not sleep between the two (LA12). Not the display.
+        if !u.holds_awake() {
+            awake = None;
+        } else if awake.is_none() {
+            awake = Some(crate::awake::hold_system());
+        }
         uploader = crate::lab::off_runtime(move || {
             u.step();
             u
@@ -177,6 +189,19 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
 }
 
 const UPLOAD_LOOK: Duration = Duration::from_secs(5);
+const NETWORK_LOOK: Duration = Duration::from_secs(5);
+/// In looks: a minute.
+const ANNOUNCE_EVERY: u32 = 12;
+
+/// This computer's addresses other computers could reach it at.
+fn addresses() -> Vec<std::net::IpAddr> {
+    #[cfg(any(target_os = "macos", windows))]
+    let mut all: Vec<std::net::IpAddr> = if_addrs::get_if_addrs().unwrap_or_default().into_iter().filter(|i| !i.is_loopback() && !i.is_link_local()).map(|i| i.ip()).collect();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut all: Vec<std::net::IpAddr> = Vec::new();
+    all.sort();
+    all
+}
 
 /// What the host asked of the Wi-Fi (6.22); `network_loop` does it.
 #[derive(Debug)]
@@ -215,11 +240,15 @@ struct Session {
     local: bool,
     /// What the session's Mac says it records from its end (`recording.state`); forgotten with its link.
     host_records: Option<crate::record::Want>,
+    /// The display stays on for a session, also between two links (LA12). Not for a preview.
+    _awake: Option<Arc<crate::awake::AwakeGuard>>,
 }
 
 struct HelperLink {
     /// The last `indicator` this helper was told.
     indicator: Indicator,
+    /// The last `awake` it was told (Windows).
+    awake: bool,
     tx: mpsc::UnboundedSender<Frame>,
     capabilities: Capabilities,
     permissions: Option<Permissions>,
@@ -258,6 +287,8 @@ struct Shared {
     identity: Identity,
     lab: Option<Arc<LabService>>,
     device: Mutex<DeviceInfo>,
+    /// Wakes the upload loop to try everything again.
+    upload_again: Notify,
     /// The Bonjour advertisement, replaced when the name or the set-up state changes. None in development.
     advert: Mutex<Option<Advertisement>>,
     /// Port being advertised (0: not advertising).
@@ -276,7 +307,7 @@ struct Shared {
     /// The helper's latest `device.levels`, repeated to a host that connects or starts a session later.
     levels: Mutex<Option<Message>>,
     /// `device.notice`s waiting for a host to be heard from.
-    notices: Mutex<Vec<Message>>,
+    notices: Mutex<network::Notices>,
     /// The device is locked to the lab's network now (6.21).
     network_locked: AtomicBool,
     /// The last `device.network`, repeated to a host that connects.
@@ -446,6 +477,24 @@ impl Shared {
         }
     }
 
+    /// Says the same advertisement again, with no goodbye first, so nobody sees it go. A host that has stopped asking
+    /// often finds a laptop that slept.
+    fn announce(&self) {
+        if let Some(a) = self.advert.lock().unwrap().as_ref() {
+            if let Err(e) = a.announce() {
+                log(format!("could not announce on the network: {e}"));
+            }
+            return;
+        }
+        self.advertise();
+    }
+
+    /// Woke, or on a network again.
+    fn network_back(&self) {
+        self.announce();
+        self.upload_again.notify_one();
+    }
+
     /// The tester named this Mac in the set-up window.
     fn rename(&self, raw: &str) {
         let name = card_text(raw).trim().to_string();
@@ -512,6 +561,16 @@ impl Shared {
             let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
             if h.tx.send(Frame::Text(message.to_json())).is_ok() {
                 h.indicator = now;
+            }
+        }
+    }
+
+    /// Windows: the service has no screen, so the helper keeps the display on (LA12). The Mac helper knows no `awake`.
+    fn sync_awake(&self) {
+        let on = crate::awake::display_held();
+        if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.awake != on) {
+            if h.tx.send(Frame::Text(ToHelper::Awake { on }.to_json())).is_ok() {
+                h.awake = on;
             }
         }
     }
@@ -711,15 +770,12 @@ impl Shared {
 
     /// Kept until a host is heard from again: sent into a connection that died with the network it would be lost.
     fn take_notices(&self) -> Vec<Message> {
-        std::mem::take(&mut *self.notices.lock().unwrap())
+        self.notices.lock().unwrap().take(network::since_start())
     }
 
     fn keep_notice(&self, kind: &str, detail: String, off_seconds: u64) {
         log(format!("network: {detail}"));
-        let mut notices = self.notices.lock().unwrap();
-        notices.push(Message::DeviceNotice { kind: kind.into(), detail, off_seconds });
-        let extra = notices.len().saturating_sub(MAX_NOTICES);
-        notices.drain(..extra);
+        self.notices.lock().unwrap().keep(network::since_start(), kind, detail, off_seconds);
     }
 
     fn set_taken_control(&self, on: bool) {
@@ -803,6 +859,20 @@ pub struct RunningAgent {
     pub device_name: String,
     shutdown: watch::Sender<bool>,
     tasks: Vec<JoinHandle<()>>,
+}
+
+impl RunningAgent {
+    /// What to do with the system's sleep and wake notices, for the agent that watches them.
+    pub fn power_notices(&self) -> Box<dyn Fn(crate::power::Notice) + Send + Sync> {
+        let heard = crate::power::heard(self.shared.lab.clone(), |m| log(m));
+        let shared = self.shared.clone();
+        Box::new(move |notice| {
+            heard(notice);
+            if notice == crate::power::Notice::Woke {
+                shared.network_back();
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -917,6 +987,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         device: Mutex::new(device.clone()),
         advert: Mutex::new(None),
         advert_port: if cfg.advertise { local_addr.port() } else { 0 },
+        upload_again: Notify::new(),
         recorder: recorder.clone(),
         clock,
         started: Instant::now(),
@@ -929,7 +1000,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         pair_request: Mutex::new(PairRequestState::default()),
         last_text: Mutex::new(HashMap::new()),
         levels: Mutex::new(None),
-        notices: Mutex::new(Vec::new()),
+        notices: Default::default(),
         network_locked: AtomicBool::new(false),
         network_report: Mutex::new(None),
         net_requests: Mutex::new(None),
@@ -1052,6 +1123,26 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         tasks.push(tokio::spawn(network_loop(shared.clone(), keeper, rx, shutdown_rx.clone())));
     }
 
+    // Bonjour again every minute; that and the uploads at once when this computer's addresses change.
+    {
+        let shared = shared.clone();
+        tasks.push(tokio::spawn(async move {
+            let mut t = tokio::time::interval(NETWORK_LOOK);
+            let (mut last, mut looks) = (addresses(), 0u32);
+            loop {
+                t.tick().await;
+                looks += 1;
+                let now = addresses();
+                if now != last && !now.is_empty() {
+                    shared.network_back();
+                } else if looks % ANNOUNCE_EVERY == 0 {
+                    shared.announce();
+                }
+                last = now;
+            }
+        }));
+    }
+
     // The tester's menu bar item follows what is true, whatever changed it.
     {
         let shared = shared.clone();
@@ -1061,6 +1152,9 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                 t.tick().await;
                 shared.mac_tick();
                 shared.sync_indicator();
+                if cfg!(windows) {
+                    shared.sync_awake();
+                }
             }
         }));
     }
@@ -1593,8 +1687,8 @@ async fn pair_exchange(shared: &Shared, stream: &mut Tls, code: &str, observed_h
 async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name: String) -> Result<()> {
     let interface = stream.get_ref().0.local_addr().ok().and_then(|a| control::interface_of(a.ip()));
     let conn_id = shared.next_conn.fetch_add(1, Ordering::Relaxed);
-    // No idle sleep while a control room is linked: a sleeping Mac drops off the network mid-session.
-    let _awake = crate::awake::hold();
+    // No idle sleep while a control room is linked: a sleeping Mac drops off the network. The display is the session's.
+    let _awake = crate::awake::hold_system();
     let (mut rd, mut wr) = tokio::io::split(stream);
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
     let kick = Arc::new(Notify::new());
@@ -2297,7 +2391,7 @@ fn start_session(
     }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false, host_records: None });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false, host_records: None, _awake: (!preview).then(|| Arc::new(crate::awake::hold())) });
     if taking_over {
         shared.last_text.lock().unwrap().clear();
     }
@@ -2463,7 +2557,7 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     // A helper that comes back knows nothing of its predecessor's Chrome.
     shared.close_web(web::Control::HelperLost);
     let hang_up = Arc::new(Notify::new());
-    let replaced = shared.helper.lock().unwrap().replace(HelperLink { indicator: Indicator::default(), tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
+    let replaced = shared.helper.lock().unwrap().replace(HelperLink { indicator: Indicator::default(), awake: false, tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
     // Nothing starts a second bundled helper on purpose, and one left behind would go on capturing.
     if let (true, Some(old)) = (shared.this_mac(), replaced) {
         old.hang_up.notify_one();

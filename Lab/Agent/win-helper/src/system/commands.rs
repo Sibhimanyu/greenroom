@@ -107,6 +107,12 @@ pub trait Machine: std::marker::Send + std::marker::Sync {
     fn power(&self, what: Power) -> Done;
     /// Called only from the system thread.
     fn apply_keep_awake(&self, on: bool);
+    /// An input that moves nothing: the display comes on and no screen saver starts.
+    fn nudge(&self) {}
+    /// When somebody last used the PC, as Windows counts it.
+    fn last_input(&self) -> u32 {
+        0
+    }
     /// Programs with a window, without the shell and this helper.
     fn apps(&self) -> Vec<App>;
     /// Asks its windows to close, never forcing.

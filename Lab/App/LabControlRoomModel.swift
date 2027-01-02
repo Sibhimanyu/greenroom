@@ -217,6 +217,8 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var roundTripMs: Int?
     /// Seconds since the machine was last heard, nil while it answers (`LabLivenessRules`).
     @Published var silentSeconds: Int?
+    /// When the laptop was last heard, from the moment it is lost until it is back.
+    var lostAt: Date?
     @Published var facts = LabMachineFacts()
     /// The keyboard and pointer are going to the tester (control mode, clicked into the picture).
     @Published var captured = false
@@ -866,6 +868,7 @@ final class LabControlRoomModel: ObservableObject {
         let since = status?.silentSince
         let seconds = since.map { LabLivenessRules.seconds(since: $0, now: LabTakeClock.hostNow()) }
         let was = tile.silentSeconds
+        if let since, tile.lostAt == nil { tile.lostAt = Date().addingTimeInterval(since - LabTakeClock.hostNow()) }
         if was != seconds { tile.silentSeconds = seconds }
         if since == nil { tile.inputPauseTold = false }
         if let since {
@@ -891,12 +894,14 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     private func linkDown(_ tile: LabTile, reason: String, at ms: Int? = nil) {
+        if tile.lostAt == nil { tile.lostAt = Date() }
         guard !tile.linkIsDown else { return }
         tile.linkIsDown = true
         log(LabEventRules.simple(.linkLost, at: ms ?? nowMs(), device: tile.id, reason: reason))
     }
 
     private func linkUp(_ tile: LabTile) {
+        tile.lostAt = nil
         guard tile.linkIsDown else { return }
         tile.linkIsDown = false
         log(LabEventRules.simple(.linkRegained, at: nowMs(), device: tile.id))
@@ -1137,11 +1142,21 @@ final class LabControlRoomModel: ObservableObject {
     func recordBlockReason(_ ids: [String]) -> String? {
         let picked = ids.compactMap(tile)
         let live = picked.filter(isAnswering), away = picked.filter { $0.silentSeconds != nil }
+        // One laptop that is lost is said as on Lab's pages, and is not recorded.
+        if picked.count == 1, !state.isRunning, state != .starting, state != .saving, let words = lostWords(picked[0]) {
+            return "\(words). \(LabLivenessRules.lostCheck)"
+        }
         if let why = LabRecordRules.blockReason(names: picked.map(\.label), connected: live.count + away.count,
                                                 running: state.isRunning || state == .starting, saving: state == .saving) { return why }
         // A silent machine joins a take; it cannot be the whole of one.
         if live.isEmpty { return away.count == 1 ? "\(away[0].label) isn\u{2019}t responding." : "None of these machines is responding." }
         return nil
+    }
+
+    /// "Lab-01 has not been heard since 12:11", while it is lost. Not This Mac.
+    func lostWords(_ tile: LabTile) -> String? {
+        guard tile.id != LabThisMac.id, !isAnswering(tile), let since = tile.lostAt else { return nil }
+        return LabLivenessRules.lost(tile.label, since: since)
     }
 
     private func isAnswering(_ tile: LabTile) -> Bool { tile.isConnected && tile.silentSeconds == nil }

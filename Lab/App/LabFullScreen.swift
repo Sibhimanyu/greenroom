@@ -251,7 +251,11 @@ final class LabFullScreenView: NSView {
                 guard let self else { return }
                 self.picture.alphaValue = seconds == nil ? 1 : 0.35
                 self.silence.isHidden = seconds == nil
-                if let seconds { self.silence.rootView = LabFullScreenNotice(text: LabLivenessRules.label(seconds: seconds, linked: tile?.isConnected ?? false)) }
+                if let seconds {
+                    // The model has `lostAt` before it publishes the seconds.
+                    let lost = tile.flatMap { tile in self.model?.lostWords(tile).map { "\($0). \(LabLivenessRules.lostCheck)" } }
+                    self.silence.rootView = LabFullScreenNotice(text: lost ?? LabLivenessRules.label(seconds: seconds, linked: tile?.isConnected ?? false))
+                }
                 self.needsLayout = true
             }
         }

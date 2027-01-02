@@ -30,6 +30,13 @@ enum LabLivenessRules {
     static func label(seconds: Int, linked: Bool) -> String {
         "\(linked ? "Not responding" : "Reconnecting") \u{00B7} \(seconds) s"
     }
+
+    /// A laptop that is not heard from, in the words of Lab's pages (server/lab/API-live.md).
+    static func lost(_ name: String, since: Date, calendar: Calendar = .current) -> String {
+        "\(name) has not been heard since \(LabLaptopsRules.clock(since.timeIntervalSince1970 * 1000, calendar))"
+    }
+
+    static let lostCheck = "Check that it is awake and has internet."
 }
 
 /// Control input for a machine that is not answering is dropped, not queued: queued clicks and keys would all arrive at

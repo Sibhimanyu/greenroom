@@ -171,7 +171,9 @@ final class LabRobustModelTests: XCTestCase {
         fleet.tiles[0].silentSeconds = 8
         fleet.tiles[1].silentSeconds = 8
         fleet.tiles[1].link = .ready                                // reconnecting
-        XCTAssertEqual(fleet.recordBlockReason(["d1"]), "Mac 1 isn\u{2019}t responding.")
+        fleet.tiles[0].lostAt = Date()
+        XCTAssertEqual(fleet.recordBlockReason(["d1"]),
+                       "\(LabLivenessRules.lost("Mac 1", since: fleet.tiles[0].lostAt!)). Check that it is awake and has internet.")
         XCTAssertEqual(fleet.recordBlockReason(["d1", "d2"]), "None of these machines is responding.")
         fleet.record(["d1", "d2"])
         XCTAssertEqual(fleet.state, .idle)

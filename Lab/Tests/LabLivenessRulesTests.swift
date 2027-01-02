@@ -15,6 +15,10 @@ final class LabLivenessRulesTests: XCTestCase {
         XCTAssertEqual(LabLivenessRules.seconds(since: 100, now: 112.8), 12)
         XCTAssertEqual(LabLivenessRules.seconds(since: 100, now: 99), 0)
         XCTAssertEqual(LabLivenessRules.label(seconds: 12, linked: true), "Not responding \u{00B7} 12 s")
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(LabLivenessRules.lost("Lab-01", since: Date(timeIntervalSince1970: 12 * 3600 + 11 * 60 + 40), calendar: utc),
+                       "Lab-01 has not been heard since 12:11")
         XCTAssertEqual(LabLivenessRules.label(seconds: 20, linked: false), "Reconnecting \u{00B7} 20 s")
     }
 

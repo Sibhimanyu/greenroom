@@ -175,6 +175,8 @@ pub struct Faults {
     pub free_bytes: AtomicU64,
     /// How often unfinished takes are tried again; 0 is every minute.
     pub finish_again_ms: AtomicU64,
+    /// A start that takes this long.
+    pub start_delay_ms: AtomicU64,
     /// Not a disk: a stand-in for Zoho's upload hosts (`upload.rs`). Read only by a debug build.
     pub zoho: std::sync::OnceLock<String>,
 }
@@ -452,6 +454,7 @@ impl Recorder {
         if !request.want.any() {
             return Err("There is nothing to record.".into());
         }
+        std::thread::sleep(Duration::from_millis(self.options.faults.start_delay_ms.load(Ordering::SeqCst)));
         let mut active = self.active.lock().unwrap();
         if active.is_some() {
             return Err("A recording is already running.".into());

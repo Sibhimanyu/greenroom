@@ -63,3 +63,25 @@ extension RoomSpeakerTests {
         XCTAssertEqual(chosen, ["pods"])
     }
 }
+
+extension RoomSpeakerTests {
+    /// The engine is not compiled into the tests, so its source is read: until the picture is up, a call that waits
+    /// for an open session does nothing, and the room opens without what it was asked for.
+    func testNothingARoomOpensWithIsSetTooEarly() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App")
+        let files = try FileManager.default.contentsOfDirectory(at: app, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("CoordinatorController") }
+        let engine = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+        func body(_ name: String) throws -> Substring {
+            let start = try XCTUnwrap(engine.range(of: "func \(name)("), name).upperBound
+            let end = try XCTUnwrap(engine.range(of: "\n    }\n", range: start..<engine.endIndex)).lowerBound
+            return engine[start..<end]
+        }
+        let open = try body("openSoloRoom")
+        let early = open[..<(try XCTUnwrap(open.range(of: "startRecordingFlow()"))).lowerBound]
+        XCTAssertTrue(early.contains("speakerDeviceUID = uid"))
+        for call in early.matches(of: /\b(chooseRoom\w+)\(/) {
+            XCTAssertFalse(try body(String(call.1)).contains("phase.isSessionUp"), String(call.1))
+        }
+    }
+}

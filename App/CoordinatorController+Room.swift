@@ -42,7 +42,10 @@ extension CoordinatorController {
             markRoomSettings(["micDeviceUID"])
         }
         // Kept even while it is unplugged: `RoomSpeaker` plays on the Mac\u{2019}s own until it is back.
-        if let uid = opening.speakerUID { chooseRoomSpeaker(uid) }
+        if let uid = opening.speakerUID {
+            speakerDeviceUID = uid
+            markRoomSettings(["speakerDeviceUID"])
+        }
         followSpeaker()
         RoomWhoMayShare.onlyYou = opening.onlyYouShare
         if let uids = opening.extraMicUIDs {

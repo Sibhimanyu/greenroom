@@ -458,6 +458,13 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         return query.onway !== undefined ? await onWay({ lib, access, me, now, req }, query.onway) : await list({ lib, access, me, now, req });
       }
       const id = parts[0];
+      // A recording still on its laptop has no row: its id is the package key it would have (CR33).
+      if (parts.length === 1 && method === 'DELETE' && id.startsWith('w-')) {
+        const g = writeGate(me, headers); if (g) return g;
+        const done = await recordings.drop({ lib, req, me }, id);
+        if (done === 'uploading') return out(409, { error: 'It has started to upload. Reload, then delete it from the list.', code: 'uploading' });
+        return done === 'ok' ? out(200, { ok: true }) : err(404, 'not found');
+      }
       if (!ID_RE.test(id)) return err(404, 'not found');
       const row = await rowOf(lib, id);
       const grant = row ? await access.grantFor(row, me) : null;

@@ -354,6 +354,7 @@ What the Recordings list says beyond the cloud copy (laptop, sections, upload st
 Notes added to or deleted from a finished recording (LW12): `server/lab/appsail/recording-notes.js` (`notes.jsonl` and the manifest in the owner's
 WorkDrive, one writer at a time across instances; `test/recording-notes.test.js`).
 What instances must agree on (a laptop's used signatures, a lock by name) is in `LabLiveSlot`: `appsail/lab-shared.js` (`test/lab-shared.test.js`).
+A recording still on its laptop is deleted from Recordings (CR33): `recording-list.js` `drop`, `web/list.js` (`test/recording-drop.test.js`).
 
 ### A laptop's recording going to WorkDrive (CR40)
 

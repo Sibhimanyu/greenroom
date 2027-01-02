@@ -2,7 +2,7 @@
 // What the Recordings list says beyond the cloud copy itself (../API-live.md "The list of recordings"): the laptop's name, how many
 // sections, the state of an upload that is not finished, and recordings still on a laptop with nothing in WorkDrive yet. All of it comes from
 // the package rows and the live session's log, which is kept for good: no column of its own.
-//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(req, pkg), waiting({lib, req, me}), unsent({lib, req, place}), forget(req, pkg)}
+//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(req, pkg), waiting({lib, req, me}), unsent({lib, req, place}), forget(req, pkg), drop({lib, req, me}, key)}
 //   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), ofPlace(req, place, since, max), gone(req, id, laptop, take),
 //   laptop(req, id), needs(req, owner)} (the last two say why an upload is not moving; without them nothing is said of it)
 const S = require('./package-state');
@@ -106,7 +106,20 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
     if (found && !found.take.gone) await live.gone(req, found.session, found.take.laptop, found.take.take);
   }
 
-  return { about, upload, waiting, unsent, forget };
+  // CR33: the owner deletes a recording that is still only on its laptop. The laptop removes its copy when it next asks to upload it
+  // (`deleted_for_good`). -> 'ok' | 'uploading' (it has a package: it is a row of the list, deleted there) | 'none' (not theirs, or not there).
+  async function drop({ lib, req, me }, key) {
+    const m = KEY.exec(String(key));
+    if (!m || !live) return 'none';
+    const s = await live.session(req, m[1], { fresh: true });
+    const take = s && F.takeOf(s, m[2], Number(m[3]));
+    if (!take || !take.ended || !take.owner || String(take.owner.user) !== String(me.userId)) return 'none';
+    if ((await lib.select('LibPackage', { owner_id: me.userId, pkg_key: key }))[0]) return 'uploading';
+    if (!take.gone) await live.gone(req, m[1], m[2], Number(m[3]));
+    return 'ok';
+  }
+
+  return { about, upload, waiting, unsent, forget, drop };
 }
 
 module.exports = { makeRecordingList };

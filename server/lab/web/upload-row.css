@@ -16,6 +16,7 @@
 .lb-bar { height: 8px; border-radius: 8px; background: #fff; overflow: hidden; margin-top: 8px; }
 .lb-bar i { display: block; height: 100%; border-radius: 8px; background: var(--brand-green); transition: width .3s; }
 .lb-rc > :last-child { justify-self: end; }
+.lb-rc .acts { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .lb-rc .btn { min-height: 44px; border-radius: 99px; }
 .lb-rc .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
 .lb-rc .btn .icon { width: 17px; height: 17px; }

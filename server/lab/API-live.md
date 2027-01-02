@@ -512,10 +512,11 @@ snapshot (above); the words for somebody who is not the owner name the owner.
 
 | Beside `sessions` | |
 |---|---|
-| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload}]` (`upload.state` is `waiting`, with `need`, `offline`, `seen`, `removed` as above): the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
+| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload}]` (`upload.state` is `waiting`, with `need`, `offline`, `seen`, `removed` as above): the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened or renamed through it. `DELETE /api/lab/sessions/<id>` deletes it (CR33): the owner only, 404 for anybody else; 409 `uploading` once it has a package |
 
 A recording deleted for good (`DELETE`, or the purge after 30 days) writes `gone {take, laptop}` to its session's log: it is not listed in
-`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`. No table has a new column.
+`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`: an agent after 0.1.14 removes its copy when it
+next asks, an older one and a laptop that has left the lab keep it. No table has a new column.
 
 **Only what is on its way.** `GET /api/lab/sessions?onway=<id>,<id>` (at most 30 ids; may be empty) answers `{sessions, waiting}` in the same shape,
 with only those of the named recordings the asker may still see (ready or not) and all of `waiting`. The page polls this every 3 to 5 seconds

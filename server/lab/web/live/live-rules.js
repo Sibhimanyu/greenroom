@@ -164,7 +164,8 @@
     return null;
   };
 
-  R.lowDisk = (l) => l.name + " has " + (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
+  R.left = (l) => (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
+  R.lowDisk = (l) => l.name + " has " + R.left(l);
 
   R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
 

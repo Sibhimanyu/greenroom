@@ -83,7 +83,6 @@ test('the words on Admin', () => {
   const lap = { name: 'Lab-03', online: true, seen: 1000, state: 'not_ready', asleep: true };
   const a = L.adminLaptop(lap, 2000);
   assert.deepEqual([a.tag.word, a.line, a.start], ['Asleep', 'Lab-03 is asleep. Open its lid or press a key.', false]);
-  assert.equal(L.freeLine(lap, 2000), 'Lab-03 is asleep. Open its lid or press a key. You can still ask for a later day.');
 });
 
 test('a laptop that is low on disk is named in the session', async (t) => {

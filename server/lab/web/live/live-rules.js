@@ -3,7 +3,6 @@
 "use strict";
 (function (root) {
   const R = {};
-  const MIN = 60000;
 
   // ---- who may do what (the server and the laptop check again: a page only leaves out what would be refused)
   const MAY = {
@@ -299,7 +298,6 @@
   R.TALK_EVERY = 4000;
   R.USE_EVERY = 30000;
   R.useDue = (now, lastInput, lastSent) => lastInput > 0 && now - lastInput < R.USE_EVERY && now - lastSent >= R.USE_EVERY;
-  R.MIN = MIN;
 
   root.LiveRules = R;
   if (typeof module !== "undefined") module.exports = R;

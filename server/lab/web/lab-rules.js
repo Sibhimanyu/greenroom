@@ -103,14 +103,6 @@
   L.WINDOWS_REACH = "A Windows laptop stays on when plugged in. Its screen cannot be turned on from here, and it sets no wake-up before a booking.";
   // What an online laptop says of itself that somebody should know.
   L.reachLines = (lap) => [lap.locked ? L.locked(lap.name) : "", lap.screenOff ? L.screenOff(lap.name) : "", lap.onBattery ? L.ON_BATTERY : ""].filter(Boolean);
-  // The line under "Free now / In use / Not ready" for somebody asking: never a name.
-  L.freeLine = (lap, now) => {
-    if (lap.asleep) return L.asleep(lap.name) + ". You can still ask for a later day.";
-    if (lap.state === "in_use") return lap.freeAt > now ? "Free from " + until(lap.freeAt, now) + "." : "Being used now.";
-    if (lap.state === "not_ready" && L.needs(lap.missing)) return L.needs(lap.missing) + ". You can still ask for a later day.";
-    if (lap.state === "not_ready") return "Switched off or offline. You can still ask for a later day.";
-    return "Nobody has it right now.";
-  };
   L.ago = (ms, now) => {
     const m = Math.floor((now - ms) / 60000);
     const n = (k, w) => k + " " + w + (k === 1 ? "" : "s") + " ago";

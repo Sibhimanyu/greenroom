@@ -39,11 +39,6 @@ test('a week starts on Monday', () => {
   assert.strictEqual(L.weekLabel(at(2026, 12, 28)), '28 Dec 2026 to 3 Jan 2027');
 });
 
-test('a laptop line for somebody asking never has a name', () => {
-  const lap = { state: 'in_use', freeAt: at(2026, 12, 31, 12), now: { name: 'Lin', email: 'lin@example.com' } };
-  assert.strictEqual(L.freeLine(lap, NOW), 'Free from 12:00\u00a0PM today.');
-  assert.strictEqual(L.state('something new').word, 'Not ready');
-});
 
 test('an admin row says who has it, or what comes next, and offers Start session on a free, ready laptop (LA13)', () => {
   const row = (more) => L.adminLaptop({ laptop: 'a', state: 'free', online: true, ...more }, NOW);
@@ -265,3 +260,5 @@ test('Today: a booking later the same day is today, around midnight and in anoth
     if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   }
 });
+
+test('a state the pages do not know is not ready', () => assert.strictEqual(L.state('something new').word, 'Not ready'));

@@ -16,9 +16,9 @@ The owner, 2027-01-02: "The Mac app and the web app should act the same. I keep 
 | Controls under the picture, Listen off at first, Point, Control in full screen | being built | the model | CR45 |
 | Recording player, notes, upload percentage | being built | older player | LW12 |
 | Today, Admin, admins start without booking | being built | being built | LA13, LA14 |
-| Live heatmap | none | one map at a time | drawn: any mix of clicks, pointer, gaze |
+| Live heatmap | none | one map at a time | CR47 |
 | Live gaze, and gaze in recordings | not computed | computed on the host's Mac | to be decided: where it runs, and the model's licence |
 | Low disk warning, by laptop name | being built | names no computer | CR46 |
 
 ## Only on the Mac, on purpose
-- Newbie (its AI runs there) and This Mac. Laptops paired by code before labs existed.
+- Newbie (Beta; left as it is, built further later; nothing waits for it) and This Mac. Laptops paired by code before labs existed.

@@ -174,3 +174,20 @@ The owner: the controls under the picture "should be the same in both the web an
 - **Dragging works:** press, move and let go on the laptop does what it does by hand: move a window, select text, drag a file, move a slider. So do double click and triple click, and a drag that leaves the picture's edge ends where it was let go.
 - Roles are as before: a moderator has Hold to talk, Listen and the picture.
 
+
+## CR47. The session's side panel: Crew, Test, Heatmap, Laptop (owner, 2027-01-02; drawn and shown)
+
+Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at once (lab-same.md). It replaces the "…" menu and the tester's name in the row of CR45; the rest of CR45 stands.
+
+- **Under the picture:** Hold to talk, Listen, Draw, Point; at the right Record, with an arrow for camera and microphone in the recording (while recording: Add section and Stop recording). **On the picture:** the laptop's name and Full screen. **At the top:** View | Control, End session.
+- **The side panel has four segments**, always in this order, one open at a time; Crew is open at the start, and the choice stays while the session lasts.
+  - **Crew:** people and roles, Invite, Notes | Chat. Unread chat is counted on the segment.
+  - **Test:** the tester's name, Rename, Next tester; before: Prepare the laptop, Calibrate gaze (Experimental); after: Put the laptop back.
+  - **Heatmap:** switches for Clicks, Pointer and Gaze (Experimental), in any mix, each with its own colour and a key on the picture; Last 30 seconds | Since the start. Only the crew sees it. What the crew does while controlling is left out. Gaze says why it cannot be turned on: not calibrated, or, on the website, not available yet.
+  - **Laptop:** Sound (volume, microphone, play through), Screen (brightness, dark mode, Night Shift), Connections (Bluetooth, which asks before off; Do Not Disturb; Wi-Fi name), Battery with power mode, Open a website or app, Details and permissions (also: show which laptop this is, picture quality), Lock, Sleep, Restart (Sleep and Restart ask first).
+- Only what that laptop can do is shown. Power mode is Low, Automatic, High; High only on Macs that have it. The laptop's own setting comes back after the session.
+- Roles: a moderator has Crew and Heatmap; Test and Laptop are for the host and operators.
+- With several laptops the panel is about the one in the big picture, and says its name.
+- In full screen control, Laptop in the bar opens the same segment over the picture.
+- Shortcuts are listed in the Help menu (Mac) and under "?" (website).
+- **Newbie** (owner, 2027-01-02: "Don't do any major changes because of Newbie. We can build Newbie later"): Beta, Mac only. It keeps working as it is and is one row at the end of Test in the Mac app. Nothing else is designed, changed or held up for it.

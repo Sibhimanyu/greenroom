@@ -2,8 +2,8 @@
 // What the Recordings list says beyond the cloud copy itself (../API-live.md "The list of recordings"): the laptop's name, how many
 // sections, the state of an upload that is not finished, and recordings still on a laptop with nothing in WorkDrive yet. All of it comes from
 // the package rows and the live session's log, which is kept for good: no column of its own.
-//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(pkg), waiting({lib, req, me}), forget(req, pkg)}
-//   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), gone(req, id, laptop, take)}
+//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(pkg), waiting({lib, req, me}), unsent({lib, req, place}), forget(req, pkg)}
+//   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), ofPlace(req, place, since, max), gone(req, id, laptop, take)}
 const S = require('./package-state');
 const U = require('./recording-upload-rules');
 const F = require('./live-fold');
@@ -11,6 +11,7 @@ const F = require('./live-fold');
 const KEY = /^w-([0-9a-f]{32})-([0-9a-f]{32})-([0-9]{1,6})$/;
 const WAITING_MS = 30 * 24 * 3600 * 1000;   // a laptop that has not uploaded for this long is no longer promised
 const WAITING_SESSIONS = 40;
+const UNSENT_SESSIONS = 200;
 const num = (v) => Number(v) || 0;
 
 // The take a package was made for, if that person owns it. The key of a Mac's own upload is not of this shape.
@@ -66,6 +67,21 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
     return out.sort((a, b) => b.started - a.started);
   }
 
+  // M3: how many finished recordings of each laptop in this lab have no live copy, so are still on it. -> Map laptop -> count
+  async function unsent({ lib, req, place }) {
+    const count = new Map(), owners = new Map();
+    for (const [id, s] of live ? await live.ofPlace(req, place, clock() - WAITING_MS, UNSENT_SESSIONS) : []) {
+      for (const t of s.takes) {
+        if (t.gone || !t.started || !t.ended || !t.owner) continue;
+        const owner = String(t.owner.user);
+        if (!owners.has(owner)) owners.set(owner, new Map((await lib.select('LibPackage', { owner_id: owner })).map((p) => [p.pkg_key, p])));
+        const pkg = owners.get(owner).get(U.keyOf(id, t.laptop, t.take));
+        if (!pkg || !S.isLive(pkg)) count.set(t.laptop, (count.get(t.laptop) || 0) + 1);
+      }
+    }
+    return count;
+  }
+
   // Deleted for good: the laptop's recording is not listed as waiting again, and not uploaded again.
   async function forget(req, pkg) {
     if (!live || !pkg) return;
@@ -73,7 +89,7 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
     if (found && !found.take.gone) await live.gone(req, found.session, found.take.laptop, found.take.take);
   }
 
-  return { about, upload, waiting, forget };
+  return { about, upload, waiting, unsent, forget };
 }
 
 module.exports = { makeRecordingList };

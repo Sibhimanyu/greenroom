@@ -81,8 +81,9 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     const id = L.newId();
     if (!await log.claim(v, place.place, laptop.laptop, id)) return err(409, 'The laptop is in another session.', 'busy');
     const letGo = () => log.release(v, place.place, laptop.laptop, id);
+    let row = null;
     try {
-      const row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
+      row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
       const first = await log.append(v, id, me.userId, (s) => (s.n ? null : {
         event: 'start',
         about: {
@@ -93,6 +94,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
       if (first.answer) { await letGo(); await v.lib.remove('LabLive', row.id); return first.answer; }
     } catch (e) {
       try { await letGo(); } catch (_) { /* found stale by the next start */ }
+      try { if (row) await v.lib.remove('LabLive', row.id); } catch (_) { /* closed later: openSessions */ }
       throw e;
     }
     await log.touch(v, id, me.userId);

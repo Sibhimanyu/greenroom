@@ -64,7 +64,7 @@
     const input = el("input", { class: "field", type: "text", maxlength: String(o.max || 80), value: o.value || "", "aria-label": o.label, autocomplete: "off", spellcheck: "false" });
     const msg = el("p", { class: "msg", role: "status" });
     const go = el("button", { class: "btn " + (o.cls || "primary"), type: "submit" }, o.yes);
-    const form = el("form", { novalidate: true, class: "lb-form" }, o.hint ? el("p", { class: "lb-muted" }, o.hint) : null, input, msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
+    const form = el("form", { novalidate: true, class: "lb-form" }, ...[].concat(o.hint || []).map((h) => el("p", { class: "lb-muted" }, h)), input, msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       go.disabled = true;

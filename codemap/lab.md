@@ -344,6 +344,7 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 | `labs-codes.js`, `labs-mail.js` | the six-digit join code (kept as a keyed hash); the emails |
 
 Mounted in `lab-app.js`; `app.js` hands it the ordered read for history. Tests `server/lab/test/labs*.test.js`, `helpers-labs.js`, vector `test/data/lab-signature.json`.
+Access follows the booking (`labs.js` `takeBack`, `test/labs-access.test.js`). The routes that can take access away are wrapped in `live.watch`, so a session hears at once (`test/live-access.test.js`); booking expiry keeps CR14's courtesy. The Remove laptop and Delete lab dialogs ask `.../unsent` (`recording-list.js` `unsent`, `test/labs-unsent.test.js`). A failed session start: `test/live-start-fail.test.js`.
 
 ### Live sessions (`/api/labs/live`, the server half)
 

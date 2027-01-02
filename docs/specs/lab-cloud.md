@@ -1,5 +1,7 @@
 # Greenroom Lab in the cloud: plan
 
+**Replaced by [lab-web.md](lab-web.md).** What was built differs from this plan (tables, routes, addresses). Kept for the history only.
+
 Plan only, not built. Written 2026-12-22. Phase 2 of [lab.md](lab.md). Lab Phase 1 stays local-only until this ships.
 
 Decisions by the owner (2026-12-22):

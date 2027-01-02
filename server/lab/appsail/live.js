@@ -17,6 +17,7 @@ const API = '/api/labs/live';
 const WRITES_A_MINUTE = 240;
 const SIGNALS_A_MINUTE = 600;
 const SWEEP_MS = 15000;            // how often a session's laptops are checked against the bookings and roles
+const EMPTY_MS = 5 * 60000;          // an open session with no line in its log this long after it was made is what a failed start left
 const SIGNAL_LIFE = 60000;
 const SIGNAL_MAX = 8000;
 const SIGNALS_WAITING = 40;
@@ -180,7 +181,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const rows = await v.lib.select('LabLive', place ? { place, state: 'open' } : { state: 'open' });
     const list = [];
     for (const row of rows) {
-      const c = await settle(v, row.live_id);
+      let c = await settle(v, row.live_id);
+      // Left by a start that could not write its first line: nothing is in it, and nothing ever will be.
+      if (!c.state.n && clock() - num(row.started_ms) >= EMPTY_MS) {
+        c = await log.refresh(v, row.live_id, { fresh: true });
+        if (!c.state.n) await v.lib.remove('LabLive', row.id);
+      }
       if (c.state.n && !c.state.ended) list.push({ id: row.live_id, s: c.state });
     }
     return list;
@@ -204,7 +210,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
-        ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing,
+        ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing, ...(l.access ? { access: true } : {}),
       };
     });
     const knocks = [...s.knocks.values()].filter((k) => k.state === 'asked').map((k) => ({ email: k.email, name: k.name, at: k.at }));
@@ -213,7 +219,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       you: { email: me, role, starter: me === s.starter.email, mayTakeOver: role === 'operator' && hostAway(s, seen, now), mayTakeBack: me === s.starter.email && s.host !== me },
       host: { ...personOf(s, s.host), away: hostAway(s, seen, now) },
       crew, ...(role === 'host' ? { knocks } : {}), laptops,
-      left: s.left.map((x) => ({ laptop: x.laptop, name: x.name, reason: x.reason, ...(role === 'host' && x.by ? { by: x.by } : {}), at: x.at })),
+      left: s.left.map((x) => ({ laptop: x.laptop, name: x.name, reason: x.reason, ...(x.access ? { access: true } : {}), ...(role === 'host' && x.by ? { by: x.by } : {}), at: x.at })),
     };
   }
   // The sections of the recording being made, with where each begins in it, in seconds, as far as the server knows when it began.
@@ -373,6 +379,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
     const id = L.newId();
     const claimed = [];
+    let row = null;
     const letGo = async () => { for (const l of claimed) await log.release(v, place.place, l, id); };
     try {
       const busy = [];
@@ -380,7 +387,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         if (await log.claim(v, place.place, l.laptop, id)) claimed.push(l.laptop); else busy.push(l.laptop);
       }
       if (busy.length) { await letGo(); return err(409, 'A laptop is in another session.', 'busy', { laptops: busy }); }
-      const row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
+      row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
       const host = { user: me.userId, email: who, name: L.clean(me.name, L.NAME_MAX) };
       const first = await log.append(v, id, me.userId, (s) => (s.n ? null : {
         event: 'start',
@@ -393,6 +400,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (first.answer) { await letGo(); await v.lib.remove('LabLive', row.id); return first.answer; }
     } catch (e) {
       try { await letGo(); } catch (_) { /* found stale by the next start */ }
+      try { if (row) await v.lib.remove('LabLive', row.id); } catch (_) { /* closed later: openSessions */ }
       throw e;
     }
     await log.touch(v, id, me.userId);
@@ -752,7 +760,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const s = c.state, l = s.laptops.get(laptop.laptop), now = clock();
     if (s.mac) return mac.forLaptop(v, laptop, body, id, s, now);
     const userOf = (held) => (held ? (s.crew.get(held.email) || {}).user || '' : '');
-    const crew = [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
+    // Nobody reaches a laptop being taken back: with no crew its agent closes what is open, drawing and levels too.
+    const crew = l.finishing === 'freed' ? [] : [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
     const record = l.rec.state === 'starting' || l.rec.state === 'on';
     const noCamera = record && l.rec.camera === false ? { camera: false } : {};   // said only when it was asked (CR37)
     const order = permits.sign('order', { laptop: laptop.laptop, session: id, person: userOf({ email: s.host }) || s.starter.user, role: 'host', record, take: l.rec.take, round: l.round, site: s.site, ...noCamera }, now);
@@ -778,7 +787,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     if (!msg || !L.isId(body.session) || typeof body.person !== 'string') return { status: 400, error: 'bad request', code: 'bad_request' };
     const found = await sessionOf(v, laptop);
     const person = found && found.id === body.session && !found.c.state.mac ? [...found.c.state.crew.values()].find((p) => p.user === body.person) : null;
-    if (!person) return { status: 404, error: 'not found', code: 'not_found' };
+    if (!person || (found.c.state.laptops.get(laptop.laptop) || {}).finishing === 'freed') return { status: 404, error: 'not found', code: 'not_found' };
     const full = await queue(v, found.id, laptop.laptop, person.user, 'page', msg);
     return full ? { status: full.status, ...full.body } : null;
   }
@@ -827,6 +836,13 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       }
       return mine;
     },
+    // The sessions of one lab since `since`, newest first, at most `max`.
+    async ofPlace(req, place, since, max) {
+      const rows = (await store(req).lib.select('LabLive', { place })).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
+      const states = [];
+      for (const r of rows.slice(0, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
+      return states;
+    },
     async gone(req, id, laptop, take) {
       await system(store(req), id, (s) => { const t = F.takeOf(s, laptop, take); return t && !t.gone ? { event: 'gone', about: { laptop, take } } : null; });
     },
@@ -854,13 +870,30 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     await outOf(v, found.id, laptop, 'removed');
     await settle(v, found.id);
   }
+  // M2: CR14's courtesy is for a booking running out, not for access an admin ends or narrows. Call before something may do that, then call
+  // what this returns: a laptop the session's starter may no longer use is taken back, as when freed.
+  async function watch(v, placeId) {
+    const place = await v.place(placeId);
+    const had = [];
+    for (const { id, s } of place ? await openSessions(v, placeId) : []) {
+      const may = await rights(v, place, s.starter);
+      for (const l of s.laptops.values()) if (may(l.laptop).may) had.push({ id, laptop: l.laptop, starter: s.starter });
+    }
+    return async () => {
+      for (const { id, laptop, starter } of had) {
+        if ((await rights(v, place, starter))(laptop).may) continue;
+        await system(v, id, (s) => { const l = s.laptops.get(laptop); return !s.ended && l && l.finishing !== 'freed' ? { event: 'finishing', about: { laptop, why: 'freed', access: true } } : null; });
+      }
+      for (const id of new Set(had.map((h) => h.id))) await settle(v, id);
+    };
+  }
   // CR7: somebody removed from the lab is out of its sessions at once. If the session was theirs, its laptops are handed back.
   async function personGone(v, place, emails) {
     for (const { id, s } of await openSessions(v, place)) {
       for (const email of emails) {
         if (!s.crew.has(email)) continue;
         if (email === s.starter.email) {
-          for (const laptop of [...s.laptops.keys()]) await system(v, id, (x) => (!x.ended && x.laptops.has(laptop) ? { event: 'finishing', about: { laptop, why: 'freed' } } : null));
+          for (const laptop of [...s.laptops.keys()]) await system(v, id, (x) => (!x.ended && x.laptops.has(laptop) ? { event: 'finishing', about: { laptop, why: 'freed', access: true } } : null));
         }
         await system(v, id, (x) => (!x.ended && x.crew.has(email) ? { event: 'remove', about: { email, name: (x.crew.get(email) || {}).name } } : null));
       }
@@ -915,7 +948,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, watch, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

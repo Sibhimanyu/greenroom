@@ -106,6 +106,10 @@ started. The person is mailed. → `{"ok": true, "mail": "sent"}`
 
 The ids are the `request` and `booking` of a row in `GET …/calendar`.
 
+**Access goes with the booking.** A booking that is cancelled (by its person or an admin), freed, given to somebody else, or on a
+removed laptop takes back the host access it gave: the host row that approving or scheduling made, still unchanged. What the person still
+holds goes on covering them (that laptop, until that booking ends). Access set under People, admins and the owner are left alone.
+
 ## `GET /api/labs/:place/mine` (anyone allowed)
 
 ```json
@@ -326,6 +330,13 @@ in neither = ran out. 404 `not_found` for a code that is not waiting (counts as 
 ## `DELETE /api/labs/:place/laptops/:laptop` (admin)
 
 → `{"ok": true}`. Its bookings that have not ended are cancelled.
+
+## `GET /api/labs/:place/laptops/:laptop/unsent` (admin), `GET /api/labs/:place/unsent` (owner): recordings still on laptops
+
+`{"unsent": 2}`: the finished recordings of web sessions (last 30 days) that have no live copy yet, so are still on that laptop (or on the
+lab's laptops). An upload under way counts. Asked when the Remove laptop or Delete lab dialog opens, never on the polled lists. Above
+zero, say before the button how many, that they stay on that laptop and will not reach their hosts, and to leave it on until they are
+uploaded. Zero: the dialog stays as it is.
 
 ## `POST /api/labs/:place/laptops/:laptop/free` (admin)
 

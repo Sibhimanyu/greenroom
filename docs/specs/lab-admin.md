@@ -1,7 +1,7 @@
 # Greenroom Lab: labs, laptops, requests and the admin panel (step 2)
 
-Screens approved by the owner 2026-12-31. Being built. Rules: [lab-crew.md](lab-crew.md) (CR1 to CR9, CR21 to CR25, CR28, CR29). Server: `server/lab/` ([lab-web.md](lab-web.md)).
-Out of scope here: sessions, chat, control, recording from the web (steps 3 to 5). Until step 3 a booking is a plan: it does not yet stop somebody who paired a Mac directly with a laptop.
+Screens approved by the owner 2026-12-31. Built. Rules: [lab-crew.md](lab-crew.md) (CR1 to CR9, CR21 to CR25, CR28, CR29). Server: `server/lab/` ([lab-web.md](lab-web.md)).
+Sessions, chat, control and recording from the web are built too, and are specified in [lab-crew.md](lab-crew.md) and `server/lab/API-live.md`, not here. A booking decides who may start a session; what a Mac paired directly with a laptop may do is the agent's rule ([lab-merge.md](lab-merge.md), M5).
 
 ## LA1. Tables (made by hand in Catalyst, with the owner)
 Every id below is our own random text, never a ROWID. Times are bigint milliseconds.
@@ -60,11 +60,11 @@ checks with the stored key, except in step 1, where the key in the body must ver
 On the laptop (PROTOCOL.md 14): `kind` is the model ("MacBook Air", `SystemFamily` on a PC; else `Mac` / `PC`) and `os` the readable version ("macOS 15.2", "Windows 11"). The service makes the requests, since only it can read the key on Windows; `grlab join` and `leave` ask it, so the agent must be running. `uninstall` asks the running service to send one leave first, waiting at most 5 seconds; if it cannot, it uninstalls all the same.
 
 The server's address is a build constant (`lab::SERVER`), Lab's Development address since 0.1.13; going live needs a new release, and laptops join again. A hidden `--server` works in debug builds only.
-Joining gives the server no control of a laptop. What an admin may ask of one later is the fixed list in LA7: it travels in the answer to `here`, and the agent answers with `did`. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
+Joining by itself lets nobody see or control a laptop: that needs a session's signed permission (CR20, `API-live.md`). What an admin may ask of one is the fixed list in LA7: it travels in the answer to `here`, and the agent answers with `did`. Direct pairing (CR10) is unchanged. No emails, window titles, Wi-Fi names or network addresses are sent.
 
 ## LA6. Pages
 As drawn: the lab and its laptops, ask, waiting, other account; create a lab (small link) in three steps; Admin with Requests, Calendar, Laptops, People, History. Today shows my bookings and recordings. Lab's tokens and
-shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: buttons that belong to step 3 (Start session, Record) are left out, not greyed.
+shared components, the house menus and dialogs; works at phone width, by keyboard and with a screen reader. No dead controls: what somebody may not do, or a laptop cannot, is left out, not greyed. Start session and Record are on the live pages (`web/live/`).
 "Add laptop" shows two commands: the install command, then `sudo grlab join` (Windows: `grlab join` as administrator).
 
 ## LA7. Looking after a laptop from the admin panel (asked for and screens approved 2026-12-31: `.context/lab-admin-look`, 6 to 6g)

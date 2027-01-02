@@ -10,8 +10,9 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 ## LW1. Its own tables, app and address
 - A second AppSail app, `greenroom-lab` (`server/lab`, see its README), in the same Catalyst project: the same Data Store and accounts, its own address, code and limits. The
   owner, later the same day: Lab gets its own web app, so Greenroom's gains no Lab page, link or route.
-- Four tables of Lab's own, with the columns of the Greenroom table each mirrors: `LabSession` (LibSession), `LabPackage` (LibPackage), `LabAccess` (LibAccess), `LabGrant`
-  (LibGrant). Until they exist, Development keeps rows in memory as it does for any missing table.
+- Lab's own tables. Four mirror Greenroom's library, with the same columns: `LabSession` (LibSession), `LabPackage` (LibPackage), `LabAccess` (LibAccess), `LabGrant`
+  (LibGrant). The others: `LabUploadPermission` (CR40), the labs' seven ([lab-admin.md](lab-admin.md) LA1 and LA7) and the four of live sessions (`server/lab/API-live.md`). The
+  columns are listed in `server/lab/README.md` and `API-live.md`. While one is missing, Development keeps its rows in memory.
 - No duplicated source: Greenroom's modules Lab needs stay in `server/questions/appsail` and `server/lab/build.sh` copies them in. One adapter (`lab-lib.js`) wraps `lib` and maps
   the four names; any other `Lib*` table reads as empty and refuses a write; account tables pass through. Where a shared module has an address or word fixed, it takes a parameter
   whose default is today's value. `library.js` is not edited.
@@ -19,8 +20,8 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 - WorkDrive: the top folder is `Greenroom Lab`, beside `Greenroom`, never inside it. The WorkDrive connection is made on Greenroom's address (Zoho's redirect is registered there)
   and Lab reads it with the same key. A Mac is linked on Greenroom's address too; Lab accepts its token.
 - What Greenroom's app does for Lab: `X-Greenroom-Lab` skips the minimum Mac version on `/api/account/` and `/api/workdrive/`. Nothing else.
-- Removing Lab = `server/lab`, its app and its four tables. Greenroom stays whole.
-- A Lab recording has no room, crew, questions, sections, YouTube upload or Greenroom editing.
+- Removing Lab = `server/lab`, its app and its `Lab*` tables. Greenroom stays whole.
+- A Lab recording has no room, crew list, questions, YouTube upload or Greenroom editing. Its sections are Lab's own (LW9).
 - Lab on the web is only for people whose email domain is in `LAB_EMAIL_DOMAINS` (`lab-who.js`; owner, 2026-12-31): uploading, watching, being shared with, and the labs features of the next
   step. Others get 403 `labs_domain`; sharing with another domain gets 400 `share_domain`. No setting: nobody.
 
@@ -28,10 +29,11 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 - A device link at Lab's own server (`/api/account/link`, `/app/link`, the same routes and answers as Greenroom's): the browser opens, the person approves, Lab is signed in. While Lab's server has no address (Release today) the link is Greenroom's. The token is from the same table, so it is good at both, and someone signed in stays signed in. The app says "Sign in" and "Greenroom Lab". Lab is its own device in the account's list and keeps its
   own token in the Keychain under Lab's own service name. It never reads Greenroom's token.
 - Connectors are the account's. Lab lists WorkDrive, YouTube and Zoom. Only WorkDrive is used by Lab, and has Connect. The others show their state and "Not used by Lab".
-- Signed out, Lab works exactly as before. Nothing asks for a sign-in until Upload, Share or the account button is pressed.
+- Signed out, Lab works exactly as before. What is on this Mac works without a sign-in; the lab, its laptops and Admin need one (LW10).
 
 ## LW3. Upload
-- Upload is a press, never automatic. The size is shown first.
+- From the Lab Mac app, upload is a press, never automatic. The size is shown first. A web session's recording is different: the laptop uploads it to its host's WorkDrive
+  by itself, with the permission the host gave (CR40; `server/lab/API-live.md` "Uploading").
 - The same steps as Greenroom, on Lab's routes: `POST /api/lab/packages`, `/api/lab/sessions/<id>/package/begin`, `progress`, files Mac to WorkDrive, `greenroom-share.json` last, `package/commit`. `ShareEngine` is reused (Lab's own copy).
 - Never while a take is recording. Resumes after a quit.
 
@@ -74,9 +76,10 @@ A device's `sound` (the same `{path, offset}` shape) is listed only when that so
   `file`, and left out of `package/access` (the download of the package). `gaze`, `screens`, `newbie`, transcript, notes and the log stay visible to everyone the session is shared with,
   after the server has removed typed or clicked detail from the log if it holds any.
 
-## LW7. The Lab pages (the full player is built after its design is approved)
-On Lab's address: `/` lists recordings (mine and shared with me), `/deleted/` my Recently deleted, `/session/?id=` is a plain page: the screen plays, with the title, Share
-(Greenroom's own dialog), rename and Delete. Invitation emails, Copy link and the Mac's "Open on the web" lead there. Sign-in is on Lab's address too.
+## LW7. The Lab pages
+On Lab's address: `/` is Today or the person's labs, `/recordings/` lists recordings (mine and shared with me), `/deleted/` my Recently deleted, `/session/?id=` is the recording
+page (LW8), `/request/`, `/new/` and `/admin/` are the labs pages ([lab-admin.md](lab-admin.md) LA6), `/live/` starts and runs a session (`API-live.md`). Invitation emails,
+Copy link and the Mac's "Open on the web" lead to the recording page. Sign-in is on Lab's address too.
 
 ## LW8. The recording page (screens 11 to 11g approved 2026-12-31)
 Drawings: `.context/lab-admin-look/s11*.html` and `png/11*.png`. It replaces the plain `/session/` page.

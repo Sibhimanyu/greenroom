@@ -286,6 +286,14 @@
     return what + (p.until > 0 ? ", until " + L.day(p.until, now) : ", no end date");
   };
   L.person = (p) => p.name || p.email;
+  // M3: said before a laptop is removed (`name`) or the lab deleted, when finished recordings are still on it. '' for none.
+  L.unsentWords = (n, name) => {
+    if (!(n > 0)) return "";
+    const one = n === 1;
+    return n + " finished recording" + (one ? "" : "s") + (name ? " on " + name : " on this lab’s laptops") + (one ? " is" : " are") + " not uploaded yet. "
+      + (name ? "Removing it" : "Deleting") + " now leaves " + (one ? "it" : "them") + (name ? " on that laptop" : " on those laptops") + ", and " + (one ? "it will not reach its host" : "they will not reach their hosts") + ". "
+      + "Leave " + (name ? "it" : "the laptops") + " on until " + (one ? "it is" : "they are") + " uploaded.";
+  };
   // A lab whose laptops I have something to do with: a role there, or a laptop I may use now (a booking that outlived the role).
   L.usable = (lab) => !!lab.role || (lab.laptops || []).some((p) => p.allowed === true);
   L.tone = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ["sage", "terra", "oat", "wheat"][h % 4]; };

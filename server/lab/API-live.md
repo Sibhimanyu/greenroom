@@ -16,6 +16,9 @@ servers. Until a table exists, Development keeps its rows in memory and Producti
 | `LabLiveSlot` | `slot` Varchar 80 **unique** (`l:<laptop>` a laptop held by a session, `p:<live_id>:<who>` who was last seen), `live_id` Varchar 32, `holder` Varchar 40 (a claim: the place; else the person or laptop), `at_ms` bigint |
 | `LabLiveSignal` | `signal_id` Varchar 32, `live_id` Varchar 32, `laptop` Varchar 32, `person` Varchar 40, `direction` Varchar 8 (`laptop`, `page`), `conn` Varchar 32, `kind` Varchar 8, `about` Text, `expires_ms` bigint |
 
+A start that cannot write its first log line removes its `LabLive` row and lets the laptop go. An `open` row with no log line five
+minutes after it was made (left by an older start) is removed the next time the open sessions are looked through.
+
 `LabLiveEvent` is the session: an append-only log, numbered without gaps. A session's state is that log read in order, so every server works out the
 same state. To change something a server reads the log, decides, and writes the next number; if the unique column refuses, somebody else was first
 and it decides again.
@@ -129,6 +132,10 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 removed), `name` is "Section `n`" when nobody gave one, `from` is seconds from the take's start as far as the server knows it (`rec.since`);
 each runs until the next.
 `finishing` and `left[].reason`: `freed` (an admin), `time` (booking or access ran out), `removed` (the laptop left the lab).
+A laptop or `left` entry also has `access: true` when `freed` is because the starter's access was ended or narrowed (an admin, or their
+own cancel), not by Free up. That is heard at once, not at the next sweep: every action on that laptop answers 409 `finishing`, permits
+are not given, control and talking are let go, and the laptop's agent gets `crew: []`, so it closes what is open. The recording is saved
+first, then the laptop leaves. A booking that simply runs out is `time` and keeps working until the recording is stopped.
 
 **Message**: `{"n": 9, "kind": "note", "text": "Missed the basket icon.", "email": "ravi@example.com", "name": "Ravi", "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "take": 2, "t": 374, "at": 1798700474000}`
 (`take` 0 and `t` -1 when nothing was recording; `t` is seconds into the recording).

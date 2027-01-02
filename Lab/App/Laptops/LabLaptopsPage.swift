@@ -302,8 +302,6 @@ struct LabLaptopsPage: View {
         switch card.action {
         case .none: EmptyView()
         case .start:
-            // A booking running now can be cancelled too.
-            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
             if card.fix == .lookAgain {
                 Button("Try again", action: actions.lookAgain).buttonStyle(.labPill(.white))
             } else if card.fix == .systemSettings {
@@ -311,6 +309,8 @@ struct LabLaptopsPage: View {
             }
             Button { actions.start(card) } label: { LabIconLabel(title: "Start session", symbol: "play") }
                 .buttonStyle(.labPill(.main)).unavailable(because: card.why).help(card.why ?? "Start a session")
+            // A booking running now can be cancelled too; after Start session, as on the website.
+            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
         case .cancel:
             Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
         }

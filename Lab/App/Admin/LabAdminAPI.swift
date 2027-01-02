@@ -39,6 +39,9 @@ enum LabAdminValue: Encodable {
 
 extension LabLabsClient {
     private func result<T: Decodable>(_ path: String, _ method: String = "GET", _ body: [String: LabAdminValue]? = nil) async -> LabAdminResult<T> {
+        // The cancellation mails word their times in it.
+        var body = body
+        if method == "DELETE" { body?["tz"] = .text(TimeZone.current.identifier) }
         do {
             let value: T = method == "GET" ? try await get(path) : try await send(path, method: method, body: body)
             return .success(value)

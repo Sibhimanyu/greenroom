@@ -52,8 +52,6 @@ struct LabBookingSheet: View {
     private func day(_ date: Binding<Date>) -> Binding<LabMs> {
         Binding(get: { LabAdminRules.ms(date.wrappedValue) }, set: { date.wrappedValue = calendar.startOfDay(for: LabAdminRules.date($0)) })
     }
-    private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, LabLaptopsRules.clockWords(minutes: $0)) } }
-
     private var why: String? {
         if chosen.isEmpty { return "Choose a laptop." }
         if chosen.count > 20 { return "Ask for 20 laptops at most." }
@@ -69,27 +67,22 @@ struct LabBookingSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     label("Laptops in \(lab)")
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                            ForEach(laptops) { pick($0) }
-                        }
+                    // Two columns as on the website; a long list scrolls.
+                    if laptops.count > 6 {
+                        ScrollView { choices }.frame(height: 220)
+                    } else {
+                        choices
                     }
-                    .frame(height: min(3, CGFloat((laptops.count + 2) / 3)) * 64 - 8)
                 }
                 HStack(alignment: .top, spacing: 10) {
                     LabAdminDateField(label: "From", day: day($from), earliest: LabAdminRules.ms(now)).frame(maxWidth: .infinity)
                     LabAdminDateField(label: "To", day: day($to), earliest: LabAdminRules.ms(now)).frame(maxWidth: .infinity)
-                    field("Hours each day") {
-                        HStack(spacing: 6) {
-                            LabPickButton(title: "Start", selection: $start, options: times.filter { $0.value < 24 * 60 }, size: .medium)
-                            Text("to").font(.lab(.small)).foregroundStyle(LabColor.muted)
-                            LabPickButton(title: "End", selection: $end, options: times.filter { $0.value > start }, size: .medium)
-                        }
-                    }
+                    LabAdminHoursField(start: $start, end: $end)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     label("What are you testing?")
-                    TextField("A few words for the admins", text: $about)
+                    TextField("A few words for the admins", text: $about, axis: .vertical)
+                        .lineLimit(3, reservesSpace: true)
                         .textFieldStyle(.lab)
                         .onChange(of: about) { _, new in if new.count > Self.aboutLimit { about = String(new.prefix(Self.aboutLimit)) } }
                 }
@@ -119,8 +112,10 @@ struct LabBookingSheet: View {
 
     private func label(_ text: String) -> some View { Text(text).font(.lab(.small, .semibold)) }
 
-    private func field<C: View>(_ title: String, @ViewBuilder _ control: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) { label(title); control() }.frame(maxWidth: .infinity, alignment: .leading)
+    private var choices: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 2), spacing: 8) {
+            ForEach(laptops) { pick($0) }
+        }
     }
 
     private func pick(_ laptop: LabBookingLaptop) -> some View {
@@ -131,12 +126,12 @@ struct LabBookingSheet: View {
                     .frame(width: 40, height: 40).background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous))
                 VStack(alignment: .leading, spacing: 0) {
                     Text(laptop.name).font(.lab(.small, .semibold)).lineLimit(1)
-                    Text(laptop.kind).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1)
+                    Text(laptop.kind).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 LabCheck(on: on)
             }
-            .padding(.leading, 8).padding(.trailing, 12).frame(height: 56)
+            .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
             .background(on ? LabColor.surface : LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous))
             .overlay { if on { RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous).strokeBorder(LabColor.act, lineWidth: 2) } }
             .contentShape(Rectangle())

@@ -248,7 +248,7 @@ struct LabBookingContainer: View {
     var body: some View {
         let org = labs.current
         let list = org?.laptops ?? []
-        LabBookingSheet(lab: org?.name ?? "", laptops: list.map { LabBookingLaptop(id: $0.laptop, name: $0.name, kind: $0.kind) },
+        LabBookingSheet(lab: org?.name ?? "", laptops: list.map { LabBookingLaptop(id: $0.laptop, name: $0.name, kind: LabLaptopsRules.bookingLine($0)) },
                         asking: org?.role.isAdmin != true, preselect: preselect, send: { ask in
             do {
                 let answer = try await labs.ask(ask)

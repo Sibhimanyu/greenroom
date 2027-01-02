@@ -33,6 +33,7 @@ struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     var allowed: Bool
     /// The permissions it does not have, while it is online (API-labs.md, `missing`). Nothing starts on it.
     var missing: [String]? = nil
+    var onBattery: Bool? = nil
     /// It said it is going to sleep and has not been back (API-labs.md, `asleep`). Nothing starts on it.
     var asleep: Bool? = nil
     var id: String { laptop }

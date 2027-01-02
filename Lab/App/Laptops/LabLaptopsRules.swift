@@ -439,6 +439,13 @@ enum LabLaptopsRules {
         return out.isEmpty ? .problem("That time is already over.") : .ok(out)
     }
 
+    /// The line under a laptop's name on the booking form, as the website writes it.
+    static func bookingLine(_ laptop: LabOrgLaptop) -> String {
+        [laptop.kind, LabPlatformCopy.needs(missing: laptop.missing), laptop.onBattery == true ? LabWords.onBattery : ""]
+            .map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }
+            .filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
     static func clockWords(minutes: Int) -> String { LabTime.words(minutes: minutes) }
 
     /// Which laptops are in the way, and when, under the server's sentence.

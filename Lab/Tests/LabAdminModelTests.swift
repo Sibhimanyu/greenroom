@@ -34,7 +34,9 @@ final class LabAdminModelTests: XCTestCase {
             "POST /p1/requests/r/give", "POST /p1/care/update-all",
         ])
         XCTAssertTrue(calls[0].body.contains("\"starts\":1000") && calls[0].body.contains("\"tz\""))
-        XCTAssertEqual(calls[2].body, #"{"booking":"b"}"#)
+        // Every DELETE says the zone: the cancellation mails write their times in it.
+        XCTAssertTrue(calls[2].body.contains(#""booking":"b""#))
+        XCTAssertTrue(calls.filter { $0.method == "DELETE" }.allSatisfy { $0.body.contains("\"tz\"") })
         XCTAssertEqual(calls[3].body, #"{"verb":"lock"}"#)
         XCTAssertEqual(calls[7].body, #"{"role":"host"}"#)
         XCTAssertFalse(calls[11].body.contains("about"))

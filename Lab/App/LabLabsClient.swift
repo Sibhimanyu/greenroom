@@ -145,7 +145,7 @@ struct LabLabsClient: Sendable {
 
     /// `name` must be the lab's, typed by the person.
     func delete(_ place: String, name: String) async throws {
-        _ = try await send(path(place), method: "DELETE", body: ["name": name], as: LabDone.self)
+        _ = try await send(path(place), method: "DELETE", body: ["name": name, "tz": TimeZone.current.identifier], as: LabDone.self)
     }
 
     func accept(_ place: String) async throws { _ = try await send(path(place, "accept"), method: "POST", as: LabDone.self) }
@@ -180,7 +180,7 @@ struct LabLabsClient: Sendable {
     /// Mine: every waiting and held row of the request, or one `booking` of it.
     func cancel(_ place: String, request: String, booking: String? = nil) async throws {
         _ = try await send(path(place, "requests", request), method: "DELETE",
-                           body: booking.map { ["booking": $0] } ?? [String: String](), as: LabDone.self)
+                           body: ["booking": booking, "tz": TimeZone.current.identifier].compactMapValues { $0 }, as: LabDone.self)
     }
 
     func mine(_ place: String) async throws -> LabMine { try await get(path(place, "mine")) }

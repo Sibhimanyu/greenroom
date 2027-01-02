@@ -71,7 +71,7 @@ struct LabStartSheet: View {
                         .onChange(of: name) { _, new in if new.count > Self.nameLimit { name = String(new.prefix(Self.nameLimit)) } }
                 }
                 labelled("Website to test") {
-                    TextField("https://shop.example.com (optional)", text: $website).textFieldStyle(.lab)
+                    TextField("shop.example.com", text: $website).textFieldStyle(.lab)
                     if let siteProblem { Text(siteProblem).font(.lab(.caption)).foregroundStyle(LabColor.red) }
                 }
                 labelled(heading) {

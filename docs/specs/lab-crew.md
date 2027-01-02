@@ -210,3 +210,16 @@ Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at 
   Drawings: `.context/controls-look/7` and `8`.
 - A private message looks different from the others and says to whom; a reply goes back to the same person. Changing session or closing Chat puts "To" back to Everyone.
 - The tester never sees any chat, and the laptop is never sent any (CR16).
+
+## CR50. Sound without a noticeable delay (owner, 2027-01-02: "the audio going back and forth seems delayed")
+
+Goal on one network, both ways, website and Mac app: under about 150 ms from mouth to ear in the middle of talking, never growing during a session, and the first word after pressing Talk is heard. Read in the code, not yet measured:
+- **Crew to tester:** the laptop holds up to 3 seconds of voice (`TalkRules.maxQueuedSeconds`), meant for while its speaker opens. What queued up then is played in full, so the rest of that talk stays that far behind. Nothing ever catches up.
+- **Tester to crew, Mac app:** up to 12 blocks may wait (`LabMonitorMix.maxPending`); after a hiccup it stays behind, because a microphone has no gaps.
+- **Website:** Talk waits for the microphone, then the server, then the laptop's next poll, one after the other, so the start is late or cut.
+
+To do:
+- Every player of live sound keeps a small target (about 60 ms, up to about 120 on a bad network) and catches up by leaving out silence first, then by playing slightly faster or dropping a little with a short fade. Never a backlog of seconds.
+- The speaker, the microphone and permission to talk are made ready at the same time, and ready before the press where that is possible without the microphone light being on all session.
+- Recordings keep every sample: catching up is only for live playing. CR48's tracks are saved from what arrives.
+- Measured, not guessed: the delay of each part is written to the log as numbers, and shown in the laptop's details. Bluetooth headphones add their own delay of 0.1 to 0.3 seconds, which Lab cannot remove; the crew is told when theirs are Bluetooth.

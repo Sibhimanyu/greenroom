@@ -137,6 +137,7 @@ web (told apart by its version).
 
 ### A laptop that is not heard from (pages and the Mac app say the same)
 
+- A connected laptop with its screen off, locked or on battery has `screenOff`, `locked`, `onBattery` (as `API-labs.md`, LA15).
 - A laptop with 10 GB or less free at its last `here` has `freeBytes`: "Lab-01 has 8 GB left".
 - A laptop that went to sleep (API-labs.md, `asleep`) is at once `asleep: true` and `connected: false`: "<name> went to sleep".
 - A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
@@ -198,6 +199,7 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/end` | host | `{}` (twice is fine) |
 | `/signal` | crew | `{"laptop", "conn", "kind": "offer"\|"answer"\|"address", "data"}` (data at most 8000) |
 | `/permit` | crew | `{"laptop", "fingerprint"}` → `{"permit": "…", "expires": …}` (a browser's) |
+| `/screen-on` | host | `{"laptop"}`: turns its dark screen on (LA15). 409 `screen_on`: it is on. Starting a session does it by itself |
 | `/mac-permit` | crew, from a linked Mac | `{"laptop", "fingerprint"}`: "The Lab Mac app" |
 
 **Control (CR12, CR26).** `take`: the host always; an operator only when nobody has it. `ask`: while somebody else has it; they answer `yes` or `no`

@@ -539,6 +539,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
       state: found && L.laptopState(l, own, now) === 'free' ? 'in_use' : L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
       ...forAdmins(found, own, me, now, people),
+      stayOnline: num(l.stay_off) !== 1,
       // null: nothing said yet. false: its agent is too old to take requests.
       care: health ? health.care === 1 : null, behind: isBehind, problem: C.problemOf(health, isBehind), session: !!(health && health.session) && L.online(l, now),
       ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running), ...scheduled(running, people) } } : {}),
@@ -560,7 +561,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const list = [];
     for (const l of linked) {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      list.push({ ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) });
+      list.push({ ...(L.asleep(l) || !L.online(l, now) ? { ...(care.helperFor(linked, l, now) ? { canWake: true } : {}) } : {}), ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...batteryOf(l, now), requests: mine.filter((r) => !C.REACH.includes(r.verb)).map((r) => ({ verb: r.verb, state: r.state })) });
     }
     list.sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))
@@ -584,14 +585,17 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     };
     const health = C.readHealth(l.health);
     const next = held.filter((b) => b.laptop === l.laptop && num(b.starts) > now).sort(bySoonest)[0];
+    // LA15: whether a wake signal can be tried (never the address), and how the last try went.
+    const away = L.asleep(l) || !L.online(l, now);
+    const wake = away ? await care.waking(v, l, now) : null;
     return ok({
-      laptop: laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)),
+      laptop: { ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...(away && care.helperFor(await laptopsOf(v, place.place), l, now) ? { canWake: true } : {}), ...(wake ? { waking: wake.state } : {}) },
       newest,
       health: health && health.care === 1 ? health : null,
       healthAt: health && health.care === 1 ? num(l.health_ms) : 0,
       next: next ? { name: next.name || '', email: next.email, ...slot(next), ...scheduled(next, people) } : null,
       // Everything still open, then the last few finished.
-      requests: [...rows.filter(C.open), ...rows.filter((r) => !C.open(r)).slice(0, 6)].map(out1),
+      requests: [...rows.filter(C.open), ...rows.filter((r) => !C.open(r)).slice(0, 6)].filter((r) => !C.REACH.includes(r.verb)).map(out1),
     });
   }
 
@@ -602,8 +606,23 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const ids = only ? [only] : (await laptopsOf(v, place.place)).map((l) => l.laptop);
     return ok({ unsent: ids.reduce((n, id) => n + (count.get(id) || 0), 0) });
   }
+  // LA15: Wake screen, and Try to wake it (through another laptop of the lab on the same network).
+  async function askReach({ v, place, who, now }, laptop, verb) {
+    const health = C.readHealth(laptop.health), there = !L.asleep(laptop) && L.online(laptop, now);
+    if (verb === 'screen_on') {
+      if (!there) return err(409, 'The laptop is not connected.', 'offline');
+      if (!health || health.screen !== 'off') return err(409, 'Its screen is on already.', 'screen_on');
+      return careAnswer(...await reached({ place: place.place, runner: laptop, verb, who, now }, v));
+    }
+    if (there) return err(409, 'It is awake already.', 'awake');
+    const runner = care.helperFor(await laptopsOf(v, place.place), laptop, now);
+    if (!runner) return err(409, 'No other laptop of this lab that is awake and plugged in is on its network.', 'no_helper_laptop');
+    return careAnswer(...await reached({ place: place.place, runner, target: laptop, verb, who, now }, v));
+  }
+  const reached = async (what, v) => { const r = await care.reach(v, what); return [r, { id: r.id, state: 'waiting' }]; };
   async function askCare(ctx, laptop) {
     const verb = ctx.body.verb;
+    if (C.REACH.includes(verb)) return askReach(ctx, laptop, verb);
     if (!C.VERBS.includes(verb)) return bad('That is not something a laptop can be asked to do.');
     if (verb !== 'update' && await live.holds(ctx.v, ctx.place.place, laptop.laptop)) return err(409, 'A session is running on this laptop.', 'session');
     const r = await care.ask(ctx.v, { place: ctx.place.place, laptop, verb, who: ctx.who, now: ctx.now });
@@ -654,7 +673,12 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const l = L.isId(id) ? await v.one('LabLaptop', { laptop: id, place: place.place }) : null;
     return l && l.state === 'linked' ? l : null;
   }
+  // The name, or (LA15) whether it stays online when plugged in.
   async function renameLaptop(ctx, laptop) {
+    if (ctx.body.name === undefined && typeof ctx.body.stayOnline === 'boolean') {
+      try { await ctx.v.lib.update('LabLaptop', laptop.id, { stay_off: ctx.body.stayOnline ? 0 : 1 }); } catch (_) { return err(503, 'That cannot be saved yet.', 'not_ready'); }
+      return ok({ laptop: laptop.laptop, stayOnline: ctx.body.stayOnline });
+    }
     const name = L.clean(ctx.body.name, L.NAME_MAX);
     if (!name) return bad('Give the laptop a name.');
     await ctx.v.lib.update('LabLaptop', laptop.id, { name });

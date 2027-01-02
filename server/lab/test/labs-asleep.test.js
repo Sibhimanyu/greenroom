@@ -63,8 +63,8 @@ test('the session says it went to sleep, and that it is back', async (t) => {
   must(await asleep(s));
   let l = await snap();
   assert.deepEqual([l.asleep, l.connected], [true, false]);
-  assert.equal(R.lost(l), 'Lab-01 went to sleep');
-  assert.deepEqual([R.tile(l, s.w.clock.now).word, R.tile(l, s.w.clock.now).said], ['Asleep', 'Lab-01 went to sleep']);
+  assert.equal(R.lost(l), 'Lab-01 is asleep. Open its lid or press a key');
+  assert.deepEqual([R.tile(l, s.w.clock.now).word, R.tile(l, s.w.clock.now).said], ['Asleep', 'Lab-01 is asleep. Open its lid or press a key']);
   s.w.tick(2000);
   must(await here(s.laptops[0]));
   await s.agent(0);
@@ -82,8 +82,8 @@ test('without the column nothing breaks: the laptop is only silent, and the sess
 test('the words on Admin', () => {
   const lap = { name: 'Lab-03', online: true, seen: 1000, state: 'not_ready', asleep: true };
   const a = L.adminLaptop(lap, 2000);
-  assert.deepEqual([a.tag.word, a.line, a.start], ['Asleep', 'Lab-03 went to sleep.', false]);
-  assert.equal(L.freeLine(lap, 2000), 'Lab-03 went to sleep. You can still ask for a later day.');
+  assert.deepEqual([a.tag.word, a.line, a.start], ['Asleep', 'Lab-03 is asleep. Open its lid or press a key.', false]);
+  assert.equal(L.freeLine(lap, 2000), 'Lab-03 is asleep. Open its lid or press a key. You can still ask for a later day.');
 });
 
 test('a laptop that is low on disk is named in the session', async (t) => {

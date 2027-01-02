@@ -23,7 +23,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
   const unready = (laptop, now) => {
     if (!L.online(laptop, now)) return 'offline';
     const h = C.readHealth(laptop.health);
-    if (!h || h.live !== 1 || h.mac !== 1 || !HEX64.test(laptop.tls_fp || '') || !laptop.bonjour_id) return 'old_agent';
+    if (!h || h.live !== 1 || !h.mac || !HEX64.test(laptop.tls_fp || '') || !laptop.bonjour_id) return 'old_agent';
     return L.missingOf(laptop, now).length ? 'permissions' : '';
   };
   // The Mac session on a laptop that belongs to this person, if that is what holds it.
@@ -75,7 +75,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     if (!may(laptop.laptop).may) return err(409, 'You may not use that laptop now.', 'no_access');
     if (!L.online(laptop, now)) await v.freshen([laptop]);             // never refused as offline from what was held
     const why = unready(laptop, now);
-    if (why) return err(409, { asleep: 'The laptop went to sleep.', offline: 'The laptop is not connected.', old_agent: 'The laptop needs a newer agent.', permissions: 'The laptop is missing a permission.' }[why], why, L.missingField(laptop, now));
+    if (why) return err(409, { asleep: 'The laptop is asleep. Open its lid or press a key.', offline: 'The laptop is not connected.', old_agent: 'The laptop needs a newer agent.', permissions: 'The laptop is missing a permission.' }[why], why, L.missingField(laptop, now));
 
     // A Mac app that was quit or crashed starts again: its own earlier session on this laptop gives way.
     const before = await ownOn(v, place.place, laptop.laptop, me);

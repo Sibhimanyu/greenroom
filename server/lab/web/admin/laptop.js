@@ -62,7 +62,7 @@
       if (r.status !== 200) return r;
       data = r.body;
       keep.draw(data, draw);
-      keep.again(run, pace((data.requests || []).map((x) => ({ state: x.state, online: data.laptop.online })), false));
+      keep.again(run, data.laptop.waking === "trying" ? 5000 : pace((data.requests || []).map((x) => ({ state: x.state, online: data.laptop.online })), false));
       return true;
     });
 
@@ -79,7 +79,8 @@
       later();
       if (r.status === 404) return "This laptop was removed.";
       if (r.status !== 200) return U.why(r, "Couldn’t ask the laptop.");
-      Sh.toast("Asked " + data.laptop.name + " for " + L.verb(verb).a + "."); return "";
+      // A wake says on the page how it goes.
+      if (verb !== "wake") Sh.toast(verb === "screen_on" ? "Asked " + data.laptop.name + " to turn its screen on." : "Asked " + data.laptop.name + " for " + L.verb(verb).a + "."); return "";
     }
     // A button for a request: the ones that can lose work ask first.
     function ask(verb, label, cls, k) {
@@ -126,6 +127,18 @@
         },
       });
     }, key("remove"));
+    const press = (verb, label) => U.btn(label, "white small", async () => { const said = await send(verb); if (said) Sh.toast(said, true); }, key(verb));
+    // LA15: whether it is held awake while plugged in.
+    function stays(p, on) {
+      const s = U.check("lb-line switch", on, "Stay online when plugged in", "Stay online when plugged in");
+      s.input.setAttribute("data-k", "stay");
+      s.input.addEventListener("change", async () => {
+        const r = await call(path, "PATCH", { stayOnline: s.input.checked });
+        if (r.status !== 200) { s.input.checked = !s.input.checked; Sh.toast(U.why(r, "That cannot be saved."), true); }
+        run();
+      });
+      return card("Stays online", el("h3", null, "Stays online"), s.node, el("p", { class: "lb-sub" }, on ? "Its screen still turns off and locks as its own settings say." : "It may go to sleep when nothing is running."));
+    }
     const free = (p, who) => U.btn("Free up", "white", (b) => U.confirm({
       title: "Free up " + p.name + "?", words: who + " loses the laptop now. A recording that is running is finished first.", yes: "Free up", opener: b,
       run: async () => {
@@ -141,6 +154,10 @@
       const p = data.laptop, now = Date.now(), m = L.laptopPage(data, now);
       const left = [];
       if (m.needs) left.push(U.notice(m.needs + ". Nothing can be started on it until then.", true));
+      if (m.states.length) left.push(card("Now", ...m.states.map((t) => el("p", { class: "b" }, t)), m.wakeScreen ? el("div", { class: "lb-actions lb-gap2" }, press("screen_on", "Wake screen")) : null));
+      if (p.asleep || m.tryWake || m.waking) left.push(card("Wake", el("h3", null, p.asleep ? "Asleep" : "Offline"), p.asleep ? el("p", { class: "lb-sub lb-gap" }, L.asleep(p.name) + ".") : null,
+        m.waking ? el("p", { class: "lb-sub", role: "status" }, m.waking) : null,
+        m.tryWake ? el("div", { class: "lb-actions lb-gap2" }, press("wake", "Try to wake it")) : null));
       if (m.using) left.push(card("Booking", el("div", { class: "lb-split" }, el("div", null, el("h3", null, m.using.title), el("p", { class: "lb-sub" }, m.using.line)), free(p, m.using.name))));
 
       if (m.progress) {
@@ -182,7 +199,7 @@
       back.append(U.icon("chev")); back.setAttribute("aria-label", "Back to laptops"); back.setAttribute("data-k", "back");
       out.replaceChildren(el("div", { class: "lb-wide std" },
         el("div", { class: "lb-head lb-one" }, back, el("div", { class: "t" }, el("div", { class: "lb-title" }, el("h1", null, p.name), U.tag(m.tag.word, m.tag.dot, m.tag.cls || "sand")), el("p", null, m.sub)), rename(p)),
-        el("div", { class: "lb-cols" }, el("div", null, ...left), el("div", null, health, history,
+        el("div", { class: "lb-cols" }, el("div", null, ...left), el("div", null, health, m.stayOnline === null ? null : stays(p, m.stayOnline), m.windows ? el("p", { class: "lb-sub" }, m.windows) : null, history,
           el("div", { class: "lb-apart" }, el("p", { class: "lb-sub" }, "Takes this laptop out of " + o.lab.name + "."), remove(p))))));
       document.title = p.name + " - Greenroom Lab";
     }

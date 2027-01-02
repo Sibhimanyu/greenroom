@@ -402,3 +402,5 @@ Video elements, the talk button and the text boxes are made once; only the parts
 Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (headless Chrome against the real server code, with a pretend laptop
 from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
 
+
+- `docs/specs/lab-words.md`: the words both apps use (LA15 states so far); `server/lab/test/lab-words.test.js` holds the website to it.

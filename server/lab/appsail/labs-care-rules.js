@@ -3,12 +3,17 @@
 // about itself, and when it is behind. No store, no clock of its own.
 const L = require('./labs-rules');
 
-const VERBS = ['update', 'restart_agent', 'restart', 'lock', 'sleep', 'reset'];   // the whole list: nothing else is ever sent to a laptop
+// LA15: what helps to reach a laptop: its screen turned on, and a wake signal another laptop of the lab sends. Carried out during a
+// session or a recording too, and never in the way of the others.
+const REACH = ['screen_on', 'wake'];
+const VERBS = ['update', 'restart_agent', 'restart', 'lock', 'sleep', 'reset'];   // with REACH, the whole list: nothing else is ever sent to a laptop
 const { PERMISSIONS } = L;
 const REASONS = ['download', 'checksum', 'start', 'newest', 'not_installed', 'no_helper', 'unknown', 'other'];   // what a laptop may say
 const ANSWERS = ['started', 'done', 'failed', 'busy'];
 const UPDATE_WAITS = 7 * L.DAY;
 const OTHER_WAITS = 10 * L.MINUTE;
+const REACH_WAITS = 90000;             // a laptop asks once a minute
+const WAKE_WATCH = 30000;              // after the signal was sent, how long the sleeping laptop is watched for
 const NO_ANSWER_MS = 15 * L.MINUTE;    // after `started`
 const PER_HOUR = 20;                   // requests for one laptop
 const LEFT_OPEN_MS = 60 * L.MINUTE;    // how long the names of apps left open are held, in memory only
@@ -20,7 +25,7 @@ const LATEST_WAIT = 5000;
 const LOW_DISK = 5e9;                  // bytes
 const LOW_BATTERY = 20;                // percent, while not charging
 
-const waitsFor = (verb) => (verb === 'update' ? UPDATE_WAITS : OTHER_WAITS);
+const waitsFor = (verb) => (verb === 'update' ? UPDATE_WAITS : REACH.includes(verb) ? REACH_WAITS : OTHER_WAITS);
 const open = (row) => row.state === 'waiting' || row.state === 'started';
 
 // What time does to a request: the patch to write, or null. A request nobody took is dropped; one taken and never answered failed.
@@ -37,7 +42,7 @@ function parseHealth(body) {
   const h = body.health && typeof body.health === 'object' ? body.health : {};
   const out = { care: 1 };
   if (body.live === 1) out.live = 1;               // this agent can run live sessions (API-live.md)
-  if (body.mac === 1) out.mac = 1;                 // and let the Lab Mac app in by a permit (CR39)
+  if (body.mac === 1 || body.mac === 2) out.mac = body.mac;   // and let the Lab Mac app in by a permit (CR39); 2: into any session
   const given = h.permissions && typeof h.permissions === 'object' ? h.permissions : {};
   const permissions = {};
   for (const k of PERMISSIONS) if (typeof given[k] === 'boolean') permissions[k] = given[k];
@@ -46,6 +51,9 @@ function parseHealth(body) {
   if (typeof h.charging === 'boolean') out.charging = h.charging;
   if (Number.isSafeInteger(h.disk_free) && h.disk_free >= 0) out.disk_free = h.disk_free;
   if (typeof h.session === 'boolean') out.session = h.session;
+  if (h.screen === 'on' || h.screen === 'off') out.screen = h.screen;   // LA15. Its wake address is not health: nothing shows it
+  if (typeof h.locked === 'boolean') out.locked = h.locked;
+  if (typeof h.on_battery === 'boolean') out.on_battery = h.on_battery;
   if (REASONS.includes(h.update_failed)) out.update_failed = h.update_failed;
   return out;
 }
@@ -78,6 +86,6 @@ function problemOf(health, isBehind) {
 const leftOpen = (v) => (Array.isArray(v) ? v.map((n) => L.clean(n, APP_NAME_MAX)).filter(Boolean).slice(0, LEFT_OPEN_MAX) : []);
 
 module.exports = {
-  VERBS, PERMISSIONS, REASONS, ANSWERS, UPDATE_WAITS, OTHER_WAITS, NO_ANSWER_MS, PER_HOUR, LEFT_OPEN_MS, KEEP_CARE, LATEST_EVERY, LATEST_WAIT,
+  VERBS, REACH, WAKE_WATCH, PERMISSIONS, REASONS, ANSWERS, UPDATE_WAITS, OTHER_WAITS, NO_ANSWER_MS, PER_HOUR, LEFT_OPEN_MS, KEEP_CARE, LATEST_EVERY, LATEST_WAIT,
   waitsFor, open, lapsed, parseHealth, readHealth, behind, problemOf, leftOpen,
 };

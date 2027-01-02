@@ -106,6 +106,10 @@
   // -> [{text, ask: the permission to ask for on it, or "", what: words for the Ask button's name}]
   R.wrong = (l, state, website) => {
     const out = [], say = (text, ask, what) => out.push({ text, ask: ask || "", what: what || "" });
+    // LA15: the host may turn the screen on from here; only somebody there can unlock it.
+    const L = root.LabRules || require("../lab-rules.js");
+    if (l.locked) say(L.locked(l.name).replace(/\.$/, ""));
+    if (l.screenOff) { say("Screen is off"); out[out.length - 1].wake = true; }
     // The laptop's connection says nothing of these two, so the server's word is shown. `askable` is empty for an agent before 0.1.15.
     for (const [key, name] of [["accessibility", "Accessibility"], ["input", "Input Monitoring"]]) if ((l.missing || []).includes(key)) say(name + " is not allowed", (l.askable || []).includes(key) ? key : "", name);
     const bad = (key) => state[key] !== undefined && state[key] !== "ok" && state[key] !== true;
@@ -203,7 +207,7 @@
     const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
     const who = R.list(names), one = names.length === 1;
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
-    if (body.code === "asleep") return who + " went to sleep.";
+    if (body.code === "asleep") return (root.LabRules || require("../lab-rules.js")).asleep(who) + ".";
     if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
     if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";

@@ -8,6 +8,14 @@ The owner, 2027-01-02: "The Mac app and the web app should act the same. I keep 
 - Neither is released or deployed while a row below is open, unless the owner says yes to that release knowing the open rows.
 - Before each release both are rendered side by side, page by page, and this list is checked against the code, not from memory.
 
+## Times of day (owner, 2027-01-02: "no railway time, only a 12-hour cycle")
+- Every time of day a person reads or picks is 12-hour with AM or PM, whatever the computer's own setting: "8:00 PM", "4:00 PM to 8:00 PM", "Mon 4 Jan, 9:30 AM". Website, Mac app, the laptop's window, emails, reports, exported pages.
+- Form: no leading zero, always minutes, a space, capitals, never broken over two lines. Noon is 12:00 PM, midnight 12:00 AM; a day's end is "midnight", never 24:00.
+- Time fields and lists for booking, opening hours and limits are 12-hour too. A browser's own time field follows the computer's setting, so it is not used.
+- One function for it in each of the website, the server, and the Mac app. Stored and sent values stay as they are.
+- Not times of day, so unchanged: lengths ("3 h 33 min"), a recording's clock (1:02:33), subtitles, log lines and times inside technical files.
+- New names made from a time use the 12-hour form (with a dot where a file name cannot hold a colon). Names already given stay.
+
 ## Open differences (2027-01-02)
 | What | Website | Mac app | Closed by |
 |---|---|---|---|

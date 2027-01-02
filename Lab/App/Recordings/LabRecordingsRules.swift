@@ -14,6 +14,13 @@ struct LabCloudRecording: Decodable, Equatable, Identifiable {
         /// "waiting", "uploading", "stalled" or "failed".
         var state: String
         var percent: Int?
+        var why: String?
+        /// What the owner has to do: "workdrive" or "permission".
+        var need: String?
+        var offline: Bool?
+        /// The laptop's last check-in, milliseconds; 0 if never.
+        var seen: Double?
+        var removed: Bool?
     }
     struct Owner: Decodable, Equatable { var name: String? }
     struct Cloud: Decodable, Equatable {
@@ -34,6 +41,8 @@ struct LabCloudRecording: Decodable, Equatable, Identifiable {
     var sections: Int?
     var parts: [Part]?
     var upload: Upload?
+    /// The notes' words, for search; only the owner is told.
+    var notes: String?
     var hasPackage: Bool?
     var canEdit: Bool?
     var mine: Bool?
@@ -107,6 +116,8 @@ struct LabRecording: Identifiable, Equatable {
     var place: LabRecordingPlace
     var local: LabSessionSummary?
     var cloud: LabCloudRecording?
+    /// Finished on a laptop with nothing in the cloud yet: it can be deleted, not opened.
+    var onlyOnLaptop = false
 
     var mine: Bool { from == nil }
     /// It can be watched now.
@@ -118,16 +129,21 @@ enum LabRecordingScope: String, CaseIterable, Hashable {
     case all = "All", mine = "Mine", shared = "Shared with me"
 }
 
-struct LabRecordingGroup: Identifiable, Equatable {
+/// Where a laptop's recording is on its way to WorkDrive, in the website's words (server/lab/web/upload-words.js).
+struct LabUploadStatus: Equatable {
     var title: String
-    var rows: [LabRecording]
-    var id: String { title }
+    var line = ""
+    var percent: Int?
+    var warn = false
+    /// "workdrive", "permission" or "".
+    var need = ""
 }
 
 enum LabRecordingsRules {
     /// One row a recording: every session on this Mac (with its cloud copy when it has one), then what is only in the cloud.
     static func rows(local: [LabLocalRecording], cloud: LabCloudList) -> [LabRecording] {
         var rest = cloud.sessions + (cloud.waiting ?? [])
+        let waiting = Set((cloud.waiting ?? []).map(\.id))
         var rows: [LabRecording] = local.map { l in
             let key = CarrierRules.packageKey(folderName: l.session.folderName)
             let match = rest.firstIndex { $0.id == l.sessionID } ?? rest.firstIndex { $0.isMine && $0.cloud?.key == key }
@@ -140,7 +156,7 @@ enum LabRecordingsRules {
         rows += rest.map { c in
             LabRecording(id: c.id, title: c.title, started: Date(timeIntervalSince1970: c.started / 1000), length: c.length,
                          device: c.device, sections: c.sections, from: c.isMine ? nil : (c.owner?.name ?? "somebody"),
-                         place: place(cloud: c), local: nil, cloud: c)
+                         place: place(cloud: c), local: nil, cloud: c, onlyOnLaptop: waiting.contains(c.id))
         }
         return rows.sorted { $0.started > $1.started }
     }
@@ -180,14 +196,102 @@ enum LabRecordingsRules {
             case .shared: if r.mine { return false }
             }
             let names = [r.device, r.from].compactMap { $0 } + (r.local?.testerLabels ?? [])
-            return LabSessionBrowseRules.matches(query: query, title: r.title, testers: names, notes: r.local?.notesText ?? "")
+            let notes = [r.local?.notesText, r.cloud?.notes].compactMap { $0 }.joined(separator: "\n")
+            return LabSessionBrowseRules.matches(query: query, title: r.title, testers: names, notes: notes)
         }
     }
 
-    static func groups(_ rows: [LabRecording], now: Date, calendar: Calendar = .current) -> [LabRecordingGroup] {
-        let today = rows.filter { calendar.isDate($0.started, inSameDayAs: now) }
-        let earlier = rows.filter { !calendar.isDate($0.started, inSameDayAs: now) }
-        return [LabRecordingGroup(title: "Today", rows: today), LabRecordingGroup(title: "Earlier", rows: earlier)].filter { !$0.rows.isEmpty }
+    /// The list's order, as on the website: on the way first, oldest first, then the rest, newest first. Ids already
+    /// placed keep their places, so that a row does not jump when it becomes ready.
+    static func arrange(_ rows: [LabRecording], kept: [String]) -> [String] {
+        let known = Set(kept)
+        let fresh = rows.filter { !known.contains($0.id) }
+        func onWay(_ r: LabRecording) -> Bool {
+            switch r.place {
+            case .onLaptop, .uploading, .queued, .stopped: return true
+            case .workDrive, .changedHere, .thisMac: return false
+            }
+        }
+        let way = fresh.filter(onWay).sorted { $0.started < $1.started }
+        let done = fresh.filter { !onWay($0) }.sorted { $0.started > $1.started }
+        let present = Set(rows.map(\.id))
+        return way.map(\.id) + kept.filter { present.contains($0) } + done.map(\.id)
+    }
+
+    /// The words under the heading when the scope or the search leaves nothing.
+    static func none(scope: LabRecordingScope, query: String) -> (heading: String, words: String) {
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty {
+            return ("No recording matches \u{201C}\(typed)\u{201D}.",
+                    "Search looks in names, laptops, people and the notes written during your sessions.")
+        }
+        return ("Nothing here yet", scope == .shared ? "What people share with you shows up here." : "Your recordings show up here.")
+    }
+
+    // MARK: On the way
+
+    static func uploadStatus(_ upload: LabCloudRecording.Upload?, device: String?, mine: Bool, owner: String, now: Date,
+                             calendar: Calendar = .current) -> LabUploadStatus {
+        let u = upload ?? LabCloudRecording.Upload(state: "waiting")
+        let named = device ?? ""
+        let laptop = !named.isEmpty ? named : mine ? "your Mac" : "\(owner.isEmpty ? "the owner" : owner)\u{2019}s Mac"
+        let capital = laptop.prefix(1).uppercased() + laptop.dropFirst()
+        let percent = (u.percent ?? 0) > 0 ? min(100, u.percent ?? 0) : nil
+        let need = u.need ?? (u.state == "problem" && (u.why == "workdrive" || u.why == "permission") ? u.why ?? "" : "")
+        func out(_ title: String, _ line: String = "", warn: Bool = true) -> LabUploadStatus {
+            LabUploadStatus(title: title, line: line, warn: warn, need: need)
+        }
+        if u.state == "done" { return out("In WorkDrive", warn: false) }
+        let kept = "It stays on \(laptop) until then.", who = owner.isEmpty ? "The owner" : owner
+        if need == "workdrive" { return out(mine ? "Connect WorkDrive again" : "\(who) must connect WorkDrive again", kept) }
+        if need == "permission" { return out(mine ? "Allow uploads" : "\(who) must allow uploads", kept) }
+        if u.removed == true { return out("\(capital) was removed from the lab", "Its recording is still on that laptop.") }
+        if u.offline == true {
+            var last = ""
+            if let seen = u.seen, seen > 0 {
+                let date = Date(timeIntervalSince1970: seen / 1000), time = LabTime.words(date, calendar: calendar)
+                last = "Last heard " + (calendar.isDate(date, inSameDayAs: now) ? "at \(time)" : "on \(shortDate(date, now: now, calendar: calendar)) at \(time)") + ". "
+            }
+            let next = percent.map { "Wake it and it carries on from \($0)%." }
+                ?? (u.state == "waiting" ? "Wake it and the upload starts." : "Wake it and the upload carries on.")
+            return out("\(capital) is offline", last + next)
+        }
+        switch u.state == "problem" ? u.why ?? "" : u.state {
+        case "uploading":
+            var status = out(percent.map { "Uploading \($0)%" } ?? "Uploading", warn: false)
+            status.percent = percent
+            return status
+        case "stalled": return out("Upload paused", "\(capital) has sent nothing for a while. It tries again by itself.")
+        case "failed":
+            return out("The upload did not finish", named.isEmpty ? "Open Greenroom Lab on \(laptop) to try again." : "\(capital) tries again by itself.")
+        default: return out("Getting ready on \(laptop)", "The upload starts by itself.", warn: false)
+        }
+    }
+
+    private static func shortDate(_ date: Date, now: Date, calendar: Calendar) -> String {
+        format(date, calendar.component(.year, from: date) == calendar.component(.year, from: now) ? "d MMM" : "d MMM yyyy", calendar)
+    }
+
+    /// "today, 3:20 PM", "Thu 31 Dec 2026, 2:00 PM".
+    static func when(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let day = calendar.isDate(date, inSameDayAs: now) ? "today" : format(date, sameYear ? "EEE d MMM" : "EEE d MMM yyyy", calendar)
+        return day + ", " + LabTime.words(date, calendar: calendar)
+    }
+
+    /// A row's second line: "Lab-01 · Wed 30 Dec, 11:00 AM · 12:22 · 3 sections".
+    static func rowLine(_ r: LabRecording, now: Date, calendar: Calendar = .current) -> String {
+        [r.device, when(r.started, now: now, calendar: calendar), r.length.flatMap { $0 > 0 ? clock(seconds: $0) : nil },
+         r.mine ? r.sections.flatMap { $0 > 0 ? sectionWords($0) : nil } : nil, r.from.map { "Shared by \($0)" }]
+            .compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// The question before a recording that is only on its laptop is deleted.
+    static func deleteWaitingWords(_ r: LabRecording) -> String {
+        let device = r.device ?? "its laptop"
+        let there = r.cloud?.upload?.removed == true ? "\(device) is no longer in the lab, so its copy stays on that computer."
+            : "\(device) removes it the next time it is online."
+        return "\(r.title) has not been uploaded, so there is no other copy. \(there) This cannot be undone."
     }
 
     // MARK: Words

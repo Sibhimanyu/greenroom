@@ -123,6 +123,11 @@ struct LabRenameDialog: View {
     }
 }
 
+/// A box for the rows' order, changed while drawing without asking for another draw.
+final class LabKeptOrder {
+    var ids: [String] = []
+}
+
 struct LabRecordingsView: View {
     @ObservedObject var model: LabModel
     @ObservedObject private var cloud: LabCloud
@@ -132,6 +137,9 @@ struct LabRecordingsView: View {
     @State private var renaming: LabRecording?
     @State private var deleting: LabRecording?
     @State private var forGood: LabCloudRecording?
+    @State private var discarding: LabRecording?
+    /// The order the rows have taken, kept while the page is up.
+    @State private var order = LabKeptOrder()
 
     init(model: LabModel) {
         self.model = model
@@ -162,6 +170,13 @@ struct LabRecordingsView: View {
                 model.deleteFromWorkDrive(r); deleting = nil
             }
         }
+        .sheet(item: $discarding) { r in
+            LabAskDialog(title: "Delete this recording?", message: LabRecordingsRules.deleteWaitingWords(r),
+                         confirm: "Delete recording", destructive: true, cancel: { discarding = nil }) {
+                if let copy = r.cloud { Task { await store.discard(copy) } }
+                discarding = nil
+            }
+        }
         .sheet(item: $forGood) { r in
             LabAskDialog(title: "Delete for good?", message: LabRecordingsRules.deleteForGoodWords(r.title), confirm: "Delete for Good",
                          destructive: true, cancel: { forGood = nil }) {
@@ -188,19 +203,20 @@ struct LabRecordingsView: View {
     private func page(_ rows: [LabRecording]) -> some View {
         let shown = LabRecordingsRules.filter(rows, scope: scope, query: model.search)
         let now = Date()
-        let groups = LabRecordingsRules.groups(shown, now: now).map { group in
-            (title: group.title, cards: group.rows.map { model.recordingCard($0, now: now) })
-        }
+        order.ids = LabRecordingsRules.arrange(rows, kept: order.ids)
+        let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let cards = order.ids.compactMap { byID[$0] }.map { model.recordingCard($0, now: now) }
         func row(_ id: String) -> LabRecording? { rows.first { $0.id == id } }
         return LabRecordingsPage(
-            groups: groups, any: !rows.isEmpty, scope: $scope, query: $model.search,
+            rows: cards, any: !rows.isEmpty, scope: $scope, query: $model.search,
             problem: !cloud.available ? nil : !account.signedIn ? LabRecordingsError.signedOut.words : store.problem,
-            showsDeleted: cloud.available && account.signedIn,
+            showsDeleted: cloud.available && account.signedIn, now: now,
             open: { id in row(id).map(model.open) },
             upload: { id in row(id).map(model.uploadPressed) },
+            delete: { id in discarding = row(id) },
+            allow: { if let url = LabLaptopSessions.websiteLive { NSWorkspace.shared.open(url) } },
             menu: { id in row(id).map(menu) ?? [] },
             retry: account.signedIn && store.problem != nil ? { Task { await store.load() } } : nil,
-            showLaptops: { model.tab = .today },
             showDeleted: { store.openTrash() },
             appear: { id in if let copy = row(id)?.cloud, row(id)?.local == nil { Task { await store.loadPicture(copy) } } })
     }

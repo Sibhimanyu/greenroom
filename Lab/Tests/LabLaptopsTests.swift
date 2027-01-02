@@ -18,6 +18,18 @@ final class LabLaptopsPlaceTests: XCTestCase {
         })
     }
 
+    func testCrewInvitedBeforeStarting() {
+        func add(_ typed: String, to list: [LabCrewInvite] = []) -> Result<[LabCrewInvite], LabLaptopsRules.CrewProblem> {
+            LabLaptopsRules.addCrew(typed, me: "me@example.com", to: list)
+        }
+        XCTAssertEqual(try add(" Grace@example.com ").get().map(\.role), [.moderator])
+        XCTAssertThrowsError(try add("me@example.com"))
+        XCTAssertThrowsError(try add("grace"))
+        XCTAssertThrowsError(try add("a@x.org b@x.org"))
+        let full = (1...LabLaptopsRules.mostCrew).map { LabCrewInvite(email: "p\($0)@example.com", role: .moderator) }
+        XCTAssertThrowsError(try add("one@example.com", to: full))
+    }
+
     func testLaptopsOfOneTimeAreOneSpan() {
         let spans = LabLaptopsRules.spans([request("r", [("a", now, now + hour, .held), ("b", now, now + hour, .held), ("a", now + 24 * hour, now + 25 * hour, .held)])])
         XCTAssertEqual(spans.map(\.laptops), [["a", "b"], ["a"]])

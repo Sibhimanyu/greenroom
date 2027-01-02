@@ -110,7 +110,7 @@ struct LabLaptopsView: View {
             }
             return LabBookedSection(id: lab.place, title: runs.count > 1 ? "Booked today in \(lab.name)" : "Booked today", rows: rows)
         }
-        v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(4)
+        v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(3)
             .map { model.recordingCard($0, now: date) }
         return v
     }

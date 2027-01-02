@@ -39,7 +39,10 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertEqual(R.dateRange([at(12, 30), at(12, 31), at(1, 1)]), "Wed 30 Dec to Fri 1 Jan")
         XCTAssertEqual(R.dateRange([at(1, 4), at(1, 6)]), "Mon 4, Wed 6 Jan")
         XCTAssertEqual(R.weekStart(now), at(12, 28))
-        XCTAssertEqual(R.weekLabel(at(12, 28)), "28 Dec to 3 Jan")
+        XCTAssertEqual(R.weekLabel(at(12, 28), now: now), "28 Dec 2026 to 3 Jan 2027")
+        let weekOn = R.addDays(at(12, 28), 7), yearOn = at(12, 28) + 500 * 864e5
+        XCTAssertEqual(R.weekLabel(weekOn, now: yearOn), "4 Jan to 10 Jan 2027", "not this year")
+        XCTAssertEqual(R.weekLabel(weekOn, now: weekOn), "4 Jan to 10 Jan")
     }
 
     func testLaptopRows() throws {

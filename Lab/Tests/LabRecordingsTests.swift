@@ -113,14 +113,47 @@ final class LabRecordingsRulesTests: XCTestCase {
         XCTAssertNil(old.waiting, "an older server says nothing")
     }
 
-    func testFilterAndGroups() {
+    func testFilterAndOrder() {
         let mine = cloud("m", now.timeIntervalSince1970 - 60)
         let shared = cloud("t", now.timeIntervalSince1970 - 3 * 86400) { $0.mine = false; $0.owner = .init(name: "Ravi"); $0.device = "Lab-04" }
         let rows = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [mine, shared]))
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .mine, query: "").map(\.id), ["m"])
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .shared, query: "").map(\.id), ["t"])
         XCTAssertEqual(LabRecordingsRules.filter(rows, scope: .all, query: "lab-04").map(\.id), ["t"])
-        XCTAssertEqual(LabRecordingsRules.groups(rows, now: now, calendar: calendar()).map(\.title), ["Today", "Earlier"])
+        XCTAssertEqual(LabRecordingsRules.arrange(rows, kept: []), ["m", "t"])
+
+        let older = cloud("u", 10, ready: false) { $0.upload = .init(state: "uploading", percent: 40) }
+        let newer = cloud("w", 20, ready: false) { $0.upload = .init(state: "waiting") }
+        let more = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [mine, older], waiting: [newer]))
+        XCTAssertEqual(LabRecordingsRules.arrange(more, kept: []), ["u", "w", "m"], "on the way first, oldest first")
+        XCTAssertEqual(LabRecordingsRules.arrange(more, kept: ["m", "u", "gone"]), ["w", "m", "u"], "rows keep their places")
+        XCTAssertEqual(more.filter(\.onlyOnLaptop).map(\.id), ["w"])
+        let noted = cloud("n", 30) { $0.notes = "Could not find the coupon" }
+        let found = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [noted]))
+        XCTAssertEqual(LabRecordingsRules.filter(found, scope: .all, query: "coupon").map(\.id), ["n"])
+    }
+
+    func testUploadWordsAreTheWebsites() {
+        func words(_ u: LabCloudRecording.Upload?, mine: Bool = true, device: String? = "Lab-01") -> LabUploadStatus {
+            LabRecordingsRules.uploadStatus(u, device: device, mine: mine, owner: mine ? "" : "Ravi", now: now, calendar: calendar())
+        }
+        XCTAssertEqual(words(nil).title, "Getting ready on Lab-01")
+        XCTAssertEqual(words(.init(state: "uploading", percent: 40)), LabUploadStatus(title: "Uploading 40%", percent: 40))
+        XCTAssertEqual(words(.init(state: "uploading", percent: 0)).title, "Uploading")
+        XCTAssertEqual(words(.init(state: "stalled")).title, "Upload paused")
+        XCTAssertEqual(words(.init(state: "waiting", need: "permission"), mine: false).title, "Ravi must allow uploads")
+        XCTAssertEqual(words(.init(state: "waiting", need: "permission"), mine: false).line, "It stays on Lab-01 until then.")
+        XCTAssertEqual(words(.init(state: "uploading", percent: 20, offline: true)).line, "Wake it and it carries on from 20%.")
+        XCTAssertEqual(words(.init(state: "failed"), device: nil).line, "Open Greenroom Lab on your Mac to try again.")
+    }
+
+    func testARowsLine() {
+        var r = LabRecordingsRules.rows(local: [], cloud: LabCloudList(sessions: [cloud("a", now.timeIntervalSince1970) {
+            $0.device = "Lab-02"; $0.sections = 3; $0.length = 742 }]))[0]
+        XCTAssertEqual(LabRecordingsRules.rowLine(r, now: now, calendar: calendar()),
+                       "Lab-02 \u{00B7} today, 10:40\u{00A0}AM \u{00B7} 12:22 \u{00B7} 3 sections")
+        r.from = "Ravi"
+        XCTAssertTrue(LabRecordingsRules.rowLine(r, now: now, calendar: calendar()).hasSuffix("12:22 \u{00B7} Shared by Ravi"))
     }
 
     func testWords() {

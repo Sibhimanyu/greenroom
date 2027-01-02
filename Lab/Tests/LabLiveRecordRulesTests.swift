@@ -18,6 +18,20 @@ final class LabLiveRecordRulesTests: XCTestCase {
         return try! JSONDecoder().decode(LabLiveLaptop.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
+    func testWhatEndingTheSessionSays() {
+        let crew = [("me@example.com", ""), ("grace@example.com", "Grace"), ("lin@example.com", "")]
+            .map { LabLiveCrew(email: $0.0, name: $0.1, role: .moderator) }
+        func words(_ laptops: [LabLiveLaptop]) -> [String] {
+            LabLiveRecordRules.endWords(LabLiveSnapshot(session: "s", place: "p", lab: "Lab", name: "n", website: nil, started: 0,
+                                                        you: .init(email: "me@example.com", role: .host), host: .init(email: "me@example.com", name: "Me"),
+                                                        crew: crew, laptops: laptops, left: nil))
+        }
+        XCTAssertEqual(words([laptop("on", since: 1), laptop("on", since: 1, name: "Lab-02", id: "b")]),
+                       ["Both recordings are stopped and saved: Tester 3 on Lab-01 and Tester 3 on Lab-02.",
+                        "Then they upload to the host\u{2019}s WorkDrive.", "Grace and lin are disconnected."])
+        XCTAssertEqual(words([laptop()]).first, "Nothing is being recorded now.")
+    }
+
     func testTheButtonFollowsTheServer() {
         let off = LabLiveRecordRules.button(laptop(), now: 0)
         XCTAssertEqual(off, LabLiveRecordButton(words: "Record"))

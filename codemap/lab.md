@@ -8,6 +8,7 @@ A second macOS app in the same repo, separate from Greenroom: the host (control 
 - `Lab/scripts/check.sh`: everything of Lab: the app, the agent, the helper and the web app (`--app`: only the app); derived data in `.build/LabDerivedData`. Greenroom's own check is `scripts/check.sh`.
 - `Lab/scripts/shared-drift.sh`: what changed in Greenroom since its files were copied to `Lab/Shared` (`Lab/Shared/COPIED_AT`). `.github/workflows/lab-server.yml` runs Lab's server tests when Greenroom's server changes, because Lab copies modules from it.
 - Lab builds from `Lab/` alone. The files that began in Greenroom are Lab's own copies in `Lab/Shared/` (same subfolders as `App/`), listed in `Lab/project.yml` as `Shared/...`; Greenroom's changes do not reach them. To add one: copy it there, add its path under the right group, build with `Lab/scripts/check.sh`, and if it drags in Zoom, WebRTC, Sparkle or the coordinator, write a shim instead.
+- A writer can raise an Objective-C exception, which ends the app: call it inside `GRCatch` (`Shared/Recording/ObjCCatch.h`, through `Shared/LabShared-Bridging-Header.h`, which also includes the app's header). A writing file is never cancelled: finish it and keep it (`Tests/LabRecordingSafetyTests.swift`).
 - Not compiled into Lab: `App/Zoom`, `App/Presentation`, `App/Questions`, `App/Cues` (except `Transcriber.swift`, `ModelAssets.swift` and `MicStream.swift`, for the transcript), `CoordinatorController`, `GreenroomApp`, `SessionRecorder`.
 
 ## Look

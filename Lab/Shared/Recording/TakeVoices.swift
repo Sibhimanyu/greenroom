@@ -55,6 +55,8 @@ final class TakeVoices {
         /// Blocks that arrived while the name was being looked up.
         var waiting: [(samples: [Float], time: Double)] = []
         var named: Bool
+        /// Blocks the writer was not ready for, oldest first.
+        var behind: [(samples: [Float], time: Double)] = []
 
         var isPhoneMic: Bool { if case .phoneMic = speaker { return true } else { return false } }
 
@@ -85,6 +87,8 @@ final class TakeVoices {
     /// Where the take was at the last `tick`: a block stamped far past it is a broken stamp (R104.3).
     private var position = 0.0
     private static let maxHeld = 500
+    /// Five seconds of 10 ms blocks.
+    private static let mostWaiting = 500
     /// Silence is encoded in 100 ms blocks: a fragment closes when the next block passes its edge, so small blocks
     /// keep a quiet voice's last fragment close behind the take (crash-safe-recording R1).
     private static let silenceBlock = VoiceRules.sampleRate / 10
@@ -202,9 +206,13 @@ final class TakeVoices {
             ])
             input.expectsMediaDataInRealTime = true
             guard writer.canAdd(input) else { throw RecorderError.writerRejected("voice input") }
-            writer.add(input)
-            guard writer.startWriting() else { throw writer.error ?? RecorderError.writerRejected("voice file") }
-            writer.startSession(atSourceTime: .zero)
+            var started = false
+            if let why = GRCatch({
+                writer.add(input)
+                started = writer.startWriting()
+                if started { writer.startSession(atSourceTime: .zero) }
+            }) { throw RecorderError.writerRejected(why) }
+            guard started else { throw writer.error ?? RecorderError.writerRejected("voice file") }
             v.writer = writer; v.input = input
         } catch {
             v.failed = true
@@ -216,6 +224,25 @@ final class TakeVoices {
         guard !v.failed, let input = v.input else { return }
         // A stamp that is NaN or hours past the take would be filled with silence block by block: refuse it (R104.3).
         guard SoundGuards.voiceBlockIsPlaceable(seconds: seconds, position: position) else { return }
+        // A block the writer is not ready for waits for the next one instead of being lost. A voice that begins in the
+        // middle of a take is first filled with silence up to there, and while the writer took that, its first blocks
+        // were dropped.
+        if v.behind.count < Self.mostWaiting { v.behind.append((mono, seconds)) }
+        catchUp(v)
+    }
+
+    /// Writes what is waiting, as far as the writer takes it. A block written in part is placed again: the part that
+    /// reached the file is then an overlap, and cut.
+    private func catchUp(_ v: Voice) {
+        guard !v.failed, let input = v.input else { v.behind = []; return }
+        while let next = v.behind.first {
+            guard place(next.samples, at: next.time, to: v, input: input) else { return }
+            v.behind.removeFirst()
+        }
+    }
+
+    /// False when the writer did not take all of it.
+    private func place(_ mono: [Float], at seconds: Double, to v: Voice, input: AVAssetWriterInput) -> Bool {
         let place = v.track.place(fileSeconds: seconds, frames: mono.count)
         var cursor = v.track.written - place.silence - place.keep
         var ok = append(silence: place.silence, to: v, input: input, cursor: &cursor)
@@ -227,10 +254,12 @@ final class TakeVoices {
         }
         if !ok { v.track.confirm(written: cursor) }
         check(v)
+        return ok
     }
 
     private func pad(_ v: Voice, toSeconds seconds: Double) {
-        guard !v.failed, let input = v.input else { return }
+        catchUp(v)
+        guard !v.failed, v.behind.isEmpty, let input = v.input else { return }
         let before = v.track.written
         var probe = v.track
         let missing = probe.pad(toSeconds: seconds)
@@ -255,10 +284,13 @@ final class TakeVoices {
     private func append(_ samples: [Float], to v: Voice, input: AVAssetWriterInput, cursor: inout Int) -> Bool {
         guard !samples.isEmpty else { return true }
         guard input.isReadyForMoreMediaData, let buffer = Self.monoBuffer(samples, atFrame: cursor),
-              input.append(buffer) else { return false }
+              Self.appended(buffer, to: input) else { return false }
         cursor += samples.count
         return true
     }
+
+    /// Test seam: a voice whose writer is treated as failed (a real failure cannot be asked for).
+    func markFailedForTesting(_ speaker: Speaker) { bySpeaker[speaker]?.failed = true }
 
     /// R6.3: a writer that failed stops that voice only.
     private func check(_ v: Voice) {
@@ -272,8 +304,10 @@ final class TakeVoices {
         for v in voices {
             // markAsFinished on an input whose writer already failed raises an Objective-C exception (R104.5);
             // cancelWriting alone ends an input anyway.
-            if v.writer?.status == .writing { v.input?.markAsFinished() }
-            v.writer?.cancelWriting()
+            _ = GRCatch {
+                if v.writer?.status == .writing { v.input?.markAsFinished() }
+                v.writer?.cancelWriting()
+            }
         }
         discarded = true
         voices = []; bySpeaker = [:]; held = []
@@ -289,39 +323,58 @@ final class TakeVoices {
         // Blocks still waiting for a name get the fallback now.
         for v in voices where !v.named { v.name = ""; register(v, isOwner: false, alreadyListed: true) }
         var entries: [VoiceEntry] = []
+        // One limit for all the voices together: the recording is already saved, and what each file holds is kept.
+        let closeBy = Date().addingTimeInterval(8)
         for v in voices {
-            guard let writer = v.writer, let input = v.input, !v.failed, let url = v.url else {
-                if let url = v.url { try? FileManager.default.removeItem(at: url) }
+            guard let writer = v.writer, let input = v.input, let url = v.url else {
+                if let url = v.url { try? FileManager.default.removeItem(at: url) }   // never opened: nothing in it
                 continue
             }
-            // Silence to the take's length, waiting for the writer when it is behind.
-            var probe = v.track
-            var cursor = v.track.written
-            var left = probe.pad(toSeconds: seconds)
-            let deadline = Date().addingTimeInterval(10)
-            while left > 0, writer.status == .writing, Date() < deadline {
-                if input.isReadyForMoreMediaData {
-                    let n = min(left, Self.silenceBlock)
-                    let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
-                    if let buffer = Self.monoBuffer(chunk, atFrame: cursor), input.append(buffer) {
-                        cursor += n; left -= n
-                    } else { break }
-                } else {
-                    try? await Task.sleep(nanoseconds: 5_000_000)
+            // A failed writer is left alone: what it wrote in fragments is still on disk.
+            var closed = false
+            let waitFor = Date().addingTimeInterval(2)
+            while !v.behind.isEmpty, !v.failed, writer.status == .writing, Date() < waitFor {
+                catchUp(v)
+                if !v.behind.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+            }
+            if !v.failed, writer.status == .writing {
+                // Silence to the take's length, waiting for the writer when it is behind.
+                var probe = v.track
+                var cursor = v.track.written
+                var left = probe.pad(toSeconds: seconds)
+                let deadline = Date().addingTimeInterval(10)
+                while left > 0, writer.status == .writing, Date() < deadline {
+                    if input.isReadyForMoreMediaData {
+                        let n = min(left, Self.silenceBlock)
+                        let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
+                        if let buffer = Self.monoBuffer(chunk, atFrame: cursor), Self.appended(buffer, to: input) {
+                            cursor += n; left -= n
+                        } else { break }
+                    } else {
+                        try? await Task.sleep(nanoseconds: 5_000_000)
+                    }
+                }
+                if writer.status == .writing {
+                    let answered = await StageEncoder.within(max(0.5, closeBy.timeIntervalSinceNow)) {
+                        await withCheckedContinuation { c in
+                            DispatchQueue(label: "greenroom.voice.finish").async {
+                                if GRCatch({ input.markAsFinished(); writer.finishWriting { c.resume() } }) != nil { c.resume() }
+                            }
+                        }
+                    }
+                    closed = answered && writer.status == .completed
                 }
             }
-            guard writer.status == .writing else {
-                log("A separate voice file stopped before the end (\(url.lastPathComponent): \(writer.error?.localizedDescription ?? "writer failed")); it is left out.")
-                writer.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
-                continue
-            }
-            input.markAsFinished()
-            await writer.finishWriting()
-            if writer.status != .completed {
-                log("A separate voice file did not close cleanly (\(url.lastPathComponent): \(writer.error?.localizedDescription ?? "unknown")); it is left out.")
-                try? FileManager.default.removeItem(at: url)
-                continue
+            var readable: Double?
+            if !closed {
+                let why = writer.error?.localizedDescription ?? "writer failed"
+                readable = await Self.readableSeconds(url)
+                guard let kept = readable else {
+                    log("A separate voice file could not be read back (\(url.lastPathComponent): \(why)); it is left out.")
+                    try? FileManager.default.removeItem(at: url)
+                    continue
+                }
+                log("A separate voice file did not close cleanly (\(url.lastPathComponent): \(why)); its first \(Int(kept.rounded())) s are kept.")
             }
             if v.activity.wasSilent {
                 try? FileManager.default.removeItem(at: url)
@@ -331,7 +384,7 @@ final class TakeVoices {
                 : (v.name.isEmpty ? (v.speaker == .owner ? ownerName : "Guest") : v.name)
             entries.append(VoiceEntry(name: shown,
                                       userID: v.userID, file: url.lastPathComponent,
-                                      firstHeardMs: v.activity.firstHeardMs, secondsHeard: v.activity.secondsHeard,
+                                      firstHeardMs: v.activity.firstHeardMs, secondsHeard: min(v.activity.secondsHeard, readable ?? .infinity),
                                       beside: v.isPhoneMic ? true : nil))
         }
         if entries.isEmpty {
@@ -342,6 +395,18 @@ final class TakeVoices {
             VoiceStore.save(entries, in: folder)
         }
         return entries
+    }
+
+    /// `append` raises on a writer in the wrong state: that is a block not written.
+    private static func appended(_ buffer: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
+        var ok = false
+        return GRCatch({ ok = input.append(buffer) }) == nil && ok
+    }
+
+    /// The seconds that play from a file, nil when it cannot be read.
+    private static func readableSeconds(_ url: URL) async -> Double? {
+        guard let duration = try? await AVURLAsset(url: url).load(.duration), duration.isNumeric else { return nil }
+        return duration.seconds > 0 ? duration.seconds : nil
     }
 
     // MARK: Samples

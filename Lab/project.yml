@@ -209,7 +209,7 @@ targets:
         # The helper inside Lab (This Mac) asks for the camera, and macOS holds Lab itself to that.
         INFOPLIST_KEY_NSCameraUsageDescription: Greenroom Lab records the camera when you use This Mac as a test machine.
         INFOPLIST_FILE: App/Info.plist
-        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Shared/LabShared-Bridging-Header.h"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
         OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Greenroom Lab finds and talks to lab devices on your network.
@@ -597,7 +597,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_IDENTITY: "-"
         ENABLE_HARDENED_RUNTIME: NO
-        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/App/LabBridging-Header.h"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Shared/LabShared-Bridging-Header.h"
         HEADER_SEARCH_PATHS: "$(SRCROOT)/Agent/pairing-ffi/include"
         OTHER_LDFLAGS: "$(SRCROOT)/Agent/target/universal/liblabpairing.a"
 

@@ -58,10 +58,22 @@ final class StageEncoder {
     private(set) var audioWritten = 0
     private var finished = false
 
+    /// An exception the writer raised, or a close it never answered.
+    private var raised: String?
+    static let notClosed = "its file did not finish closing"
+
+    /// Runs a call that may raise. False, with `failure` set, when it did.
+    @discardableResult
+    private func guarded(_ block: () -> Void) -> Bool {
+        guard let why = GRCatch(block) else { return true }
+        raised = "the video writer refused: \(why)"
+        return false
+    }
+
     var failure: String? {
-        writer.status == .failed
+        raised ?? (writer.status == .failed
             ? Self.describe(writer.error) + " (last video \(lastVideoTime.map { String(format: "%.3f", $0.seconds) } ?? "none"), audio to \(lastAudioEnd.map { String(format: "%.3f", $0.seconds) } ?? "none"), \(audioOverlapDropped) overlapping audio dropped)"
-            : nil
+            : nil)
     }
 
     /// The writer's error with its domain, code and underlying errors, so a failure in the log says why
@@ -132,14 +144,30 @@ final class StageEncoder {
             ] as [String: Any],
         ]
         // The input raises an exception, which ends the app, on a property its encoder lacks (HEVC and the alpha codec
-        // without the hardware have no DataRateLimits). So the encoder is asked first, and then the writer, which says no.
+        // without the hardware have no DataRateLimits). So the encoder is asked first.
         let settings = try Self.askingTheEncoder(videoSettings, codec: layer?.codec, size: size)
+        // Every call that can raise, in one place: a writer the Mac cannot serve throws, and fails alone.
+        var made: (AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterInput?)?
+        var problem: Error?
+        let writer = self.writer
+        let why = GRCatch {
+            do { made = try Self.inputs(for: writer, settings: settings, size: size, withSound: withAudio && layer == nil) }
+            catch { problem = error }
+        }
+        if let why { throw RecorderError.writerRejected(why) }
+        if let problem { throw problem }
+        guard let made else { throw RecorderError.writerRejected("video input") }
+        (video, adaptor, audio) = made
+    }
+
+    private static func inputs(for writer: AVAssetWriter, settings: [String: Any], size: CGSize, withSound: Bool) throws
+        -> (AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterInput?) {
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
             throw RecorderError.writerRejected("this Mac cannot encode this video now")
         }
-        video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         video.expectsMediaDataInRealTime = true
-        adaptor = AVAssetWriterInputPixelBufferAdaptor(
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: video,
             sourcePixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -149,7 +177,8 @@ final class StageEncoder {
         guard writer.canAdd(video) else { throw RecorderError.writerRejected("video input") }
         writer.add(video)
 
-        if withAudio, layer == nil {
+        var audio: AVAssetWriterInput?
+        if withSound {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: 48_000,
@@ -160,13 +189,12 @@ final class StageEncoder {
             guard writer.canAdd(input) else { throw RecorderError.writerRejected("audio input") }
             writer.add(input)
             audio = input
-        } else {
-            audio = nil
         }
 
         guard writer.startWriting() else {
             throw RecorderError.writerRejected(writer.error?.localizedDescription ?? "startWriting failed")
         }
+        return (video, adaptor, audio)
     }
 
     /// Properties an encoder may lack. They are left out when it does; everything else is never touched.
@@ -253,25 +281,28 @@ final class StageEncoder {
     /// MP4's first frame, so its timestamps equal the MP4's (docs/specs/recording-layers.md R7.1).
     func start(at time: CMTime) {
         guard !finished, startTime == nil, writer.status == .writing else { return }
-        startTime = time
-        writer.startSession(atSourceTime: time)
+        if guarded({ writer.startSession(atSourceTime: time) }) { startTime = time }
     }
 
     /// Whether the input would take a frame now (the layer queues check before they render one).
-    var isReady: Bool { !finished && writer.status == .writing && video.isReadyForMoreMediaData }
+    var isReady: Bool { !finished && raised == nil && writer.status == .writing && video.isReadyForMoreMediaData }
+
+    /// Whether the sound input would take a block now.
+    var isAudioReady: Bool { audio?.isReadyForMoreMediaData ?? true }
 
     /// Returns false when the frame was not written (and counts it).
     @discardableResult
     func appendVideo(_ frame: CVPixelBuffer, at time: CMTime) -> Bool {
-        guard !finished, writer.status == .writing else { return false }
+        guard !finished, raised == nil, writer.status == .writing else { return false }
         if startTime == nil {
+            guard guarded({ writer.startSession(atSourceTime: time) }) else { return false }
             startTime = time
-            writer.startSession(atSourceTime: time)
         }
         // An earlier timestamp than the last is a clock hiccup; the writer
         // would fail the whole file over it.
         if let last = lastVideoTime, time <= last { videoNotReady += 1; return false }
-        guard video.isReadyForMoreMediaData, adaptor.append(frame, withPresentationTime: time) else {
+        var appended = false
+        guard video.isReadyForMoreMediaData, guarded({ appended = adaptor.append(frame, withPresentationTime: time) }), appended else {
             videoNotReady += 1
             return false
         }
@@ -283,14 +314,15 @@ final class StageEncoder {
     /// Audio before the first video frame is not written: the file starts at
     /// the first picture, and a recording timecode is measured from there.
     func appendAudio(_ buffer: CMSampleBuffer) {
-        guard !finished, let audio, let start = startTime, writer.status == .writing else { return }
+        guard !finished, raised == nil, let audio, let start = startTime, writer.status == .writing else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
         // An invalid or non-numeric stamp, or an empty buffer, would make the writer fail the file (R104.5).
         guard pts.isNumeric, CMSampleBufferGetNumSamples(buffer) > 0, pts >= start else { return }
         // A buffer that starts before the last one ended makes the writer fail the whole file
         // (AVFoundation -11800): drop it and count it instead (crash-safe-recording R13).
         if let lastEnd = lastAudioEnd, pts < lastEnd { audioOverlapDropped += 1; return }
-        guard audio.isReadyForMoreMediaData, audio.append(buffer) else { audioNotReady += 1; return }
+        var appended = false
+        guard audio.isReadyForMoreMediaData, guarded({ appended = audio.append(buffer) }), appended else { audioNotReady += 1; return }
         audioWritten += 1
         let duration = CMSampleBufferGetDuration(buffer)
         lastAudioEnd = duration.isValid && duration > .zero ? pts + duration : pts
@@ -308,9 +340,10 @@ final class StageEncoder {
     /// Ends the file. Returns false when the writer had not finished within
     /// `timeout` (the caller carries on: the fragmented MP4 still plays).
     ///
-    /// Nothing here can block the caller: `cancelWriting` (which joins a
-    /// thread inside MediaToolbox and has been seen to take a minute) runs on
-    /// a throwaway queue, and `finishWriting` is raced against a timer.
+    /// Nothing here can block the caller. Every call into the writer (with more writers open than the encoder
+    /// carries, one may never return) runs on a thread of its own, never on Swift's few shared
+    /// ones, and all of it is raced against one timer. A writer that never answers is left as it is:
+    /// `cancelWriting` would delete the file.
     @discardableResult
     func finish(timeout: TimeInterval = StageEncoder.finishTimeout) async -> Bool {
         guard !finished else { return true }
@@ -320,17 +353,46 @@ final class StageEncoder {
             Self.tearDownOffQueue(writer, label: "empty recording", log: nil)
             return true
         }
-        video.markAsFinished()
-        audio?.markAsFinished()
-        let writer = self.writer
-        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+        let closed = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let once = Latch()
-            writer.finishWriting { if once.trip() { cont.resume(returning: true) } }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
                 if once.trip() { cont.resume(returning: false) }
             }
+            DispatchQueue(label: "greenroom.encoder.finish", qos: .userInitiated).async { [self] in
+                end { if once.trip() { cont.resume(returning: true) } }
+            }
+        }
+        if !closed { raised = raised ?? Self.notClosed }
+        return closed
+    }
+
+    /// Test seam: stands for a writer that answers late, never, or by raising. The app never sets it.
+    nonisolated(unsafe) static var testBeforeEnd: ((CGSize) -> Void)?
+
+    private func end(done: @escaping () -> Void) {
+        let ok = guarded {
+            Self.testBeforeEnd?(size)
+            video.markAsFinished()
+            audio?.markAsFinished()
+            writer.finishWriting(completionHandler: done)
+        }
+        if !ok { done() }
+    }
+
+    /// Waits for `work`, at most `seconds`. False: given up; it goes on by itself and nothing waits for it.
+    /// `work` must wait by suspending, never by blocking.
+    static func within(_ seconds: TimeInterval, _ work: @escaping () async -> Void) async -> Bool {
+        await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            let once = Latch()
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) {
+                if once.trip() { cont.resume(returning: false) }
+            }
+            Task.detached { await work(); if once.trip() { cont.resume(returning: true) } }
         }
     }
+
+    /// How long a file beside the recording is waited for. The recording itself has `finishTimeout`.
+    static let sideTimeout: TimeInterval = 4
 
     /// Drops the writer without waiting for it. The caller must already have
     /// stopped appending (it owns the encoder on the recorder's queue and is
@@ -353,7 +415,7 @@ final class StageEncoder {
         }
         DispatchQueue(label: "greenroom.recorder.retire", qos: .utility).async {
             if testTeardownDelay > 0 { Thread.sleep(forTimeInterval: testTeardownDelay) }
-            if writer.status == .writing { writer.cancelWriting() }
+            if writer.status == .writing { _ = GRCatch { writer.cancelWriting() } }
             latch.trip()
             let took = Date().timeIntervalSince(started)
             if took > 2 { log?("The old \(label) took \(Int(took.rounded())) s to shut down in the background.") }

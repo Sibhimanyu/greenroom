@@ -167,7 +167,7 @@
   const read = async (ref, again) => {
     if (!ref || !ref.url) return "";
     try {
-      const r = await fetch(ref.url, { credentials: "include", cache: "no-store" });
+      const r = await fetch(ref.url, { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(60000) });
       if (r.status === 429 && !again) { await new Promise((ok) => setTimeout(ok, 1200)); return read(ref, true); }
       return r.ok ? await r.text() : null;
     } catch (_) { return null; }
@@ -179,7 +179,7 @@
     const go = async () => {
       for (let n = 0; wanted(); n++) {
         let r;
-        try { r = await fetch(url + "/heat?" + query, { credentials: "include", cache: "no-store" }); } catch (_) { return { status: 0 }; }
+        try { r = await fetch(url + "/heat?" + query, { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(60000) }); } catch (_) { return { status: 0 }; }
         if (r.status !== 429 || n >= 20) return { status: r.status, body: r.ok ? await r.json().catch(() => null) : null };
         const after = Number(r.headers.get("retry-after"));
         await new Promise((ok) => setTimeout(ok, P.clamp(after > 0 ? after : 2, 1, 30) * 1000));

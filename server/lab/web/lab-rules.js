@@ -376,6 +376,8 @@
 
   // ---- what to say when a call did not work
   L.why = (r, fallback, online) => {
+    if (r && r.status === 0 && r.body && r.body.sent === false) return "You are offline. Nothing was changed.";
+    if (r && r.status === 0 && r.body && r.body.sent) return "Couldn’t reach Greenroom Lab, so it is not known whether that was done. Check, then try again.";
     if (!r || r.status === 0) return online === false ? "You are offline. Try again when you are connected." : "Couldn’t reach Greenroom Lab. Check your connection and try again.";
     if (r.status === 503) return "Greenroom Lab is not ready. Try again in a moment.";
     return (r.body && typeof r.body.error === "string" && r.body.error !== "not found" && r.body.error) || fallback || "That did not work. Try again.";

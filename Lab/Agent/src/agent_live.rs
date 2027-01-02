@@ -119,6 +119,8 @@ enum Done {
     Polled(Vec<String>, lab::Live),
     Started(String, u64, Result<(), &'static str>),
     Stopped(String),
+    /// A take asked for that is already on the disk.
+    Ended(String, u64),
     Signalled,
 }
 
@@ -483,6 +485,12 @@ impl Live {
                 // Marked before it starts: whatever happens from here, this take is one to upload (`upload.rs`).
                 let (root, laptop, number) = (shared.cfg.state.recordings_dir(), s.laptop.clone(), request.take);
                 aside(&self.done, move || {
+                    // Recorded before the agent restarted: the number is used. It is not started again, and it keeps
+                    // its mark so that it is uploaded.
+                    if shared.recorder.has_take(&session, number) {
+                        log(format!("live: take {take} was already recorded here"));
+                        return Done::Ended(session, take);
+                    }
                     crate::upload::mark(&root, &session, number, &laptop);
                     let result = shared.record(Record::Start(request)).map(|_| ()).map_err(|why| {
                         crate::upload::unmark(&root, &session, number);
@@ -1101,6 +1109,13 @@ impl Live {
                 if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
                     s.recorder_busy = false;
                     s.takes.started(take, result);
+                }
+                self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
+            }
+            Done::Ended(session, take) => {
+                if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
+                    s.recorder_busy = false;
+                    s.takes.ended(take);
                 }
                 self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
             }

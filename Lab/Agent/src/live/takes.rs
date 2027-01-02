@@ -116,6 +116,12 @@ impl Takes {
         }
     }
 
+    /// Asked to start a take that is already on the disk: it is over.
+    pub fn ended(&mut self, take: u64) {
+        self.starting = None;
+        self.report = Some((take, "off", Some("other")));
+    }
+
     /// The session is over, or the lab gone: stop what it started.
     pub fn over(&mut self) -> Option<Act> {
         let mine = self.mine.take()?;

@@ -412,6 +412,12 @@ impl Recorder {
         self.active.lock().unwrap().is_some()
     }
 
+    /// Whether anything of this take is on the disk: its number is used, and what is there is kept.
+    pub fn has_take(&self, session: &str, take: u32) -> bool {
+        let (dir, name) = (self.session_dir(session), finish::take_name(take));
+        dir.join("raw").join(&name).exists() || dir.join("takes").join(format!("{name}.json")).exists()
+    }
+
     /// The session and take being recorded now.
     pub fn recording_take(&self) -> Option<(String, u32)> {
         self.active.lock().unwrap().as_ref().map(|a| (a.session.clone(), a.take))

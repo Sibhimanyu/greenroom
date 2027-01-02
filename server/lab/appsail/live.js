@@ -147,7 +147,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       else {
         const linked = await linkedLaptops(v, s.place);
         c.next ||= new Map();
-        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x) }]));
+        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now) }]));
         for (const x of linked) if ('asleep' in x) sleeps.delete(x.laptop);   // the row is newer than what this process was told
         const may = await rights(v, place, s.starter);
         for (const l of [...s.laptops.values()]) {
@@ -219,6 +219,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const askable = x.version && !C.behind(x.version, '0.1.15') ? x.missing.filter((k) => k === 'accessibility' || k === 'input') : [];
     return { missing: x.missing, ...(askable.length ? { askable } : {}) };
   }
+  // The bytes free on a laptop that is running out, from its last `here` (a laptop warns its own recorder at the same figure).
+  const DISK_LOW = 10e9;
+  const lowDisk = (laptop, now) => {
+    const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
+    return h && h.disk_free !== undefined && h.disk_free <= DISK_LOW ? h.disk_free : undefined;
+  };
   // A laptop that has just said it sleeps, or woken (labs-agent.js), before the session reads its row again.
   const sleeps = new Map();
   const laptopSleeps = (laptop, yes) => { sleeps.set(laptop, yes); };
@@ -232,7 +238,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       const last = seen.get(l.laptop) || 0, asleep = isAsleep(missing, l.laptop), connected = !asleep && now - last < F.LAPTOP_AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
-        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? permissionsOf(missing, l.laptop) : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
+        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? permissionsOf(missing, l.laptop) : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem, ...(l.rec.state === 'starting' ? { asked: l.rec.at } : {}) },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,

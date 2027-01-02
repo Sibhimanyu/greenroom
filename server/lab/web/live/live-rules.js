@@ -139,8 +139,13 @@
     if (open && open.ask && R.control(open, you.email) === "mine") return { kind: "ask", key: "ask:" + open.laptop + open.ask.email, person: open.ask, title: R.first(open.ask) + " asks for control of " + open.name, words: "You have it now. Nothing changes until you answer." };
     const words = open ? R.finishing(open) || R.problem(open) : "";
     if (words && !skip.has(words)) return { kind: "note", key: words, title: words, words: "" };
+    // A laptop with little room left, whichever is open. Closed once, it stays closed however the figure moves.
+    const full = (snap.laptops || []).find((l) => l.freeBytes !== undefined && !skip.has("disk:" + l.laptop));
+    if (full) return { kind: "note", key: "disk:" + full.laptop, title: R.lowDisk(full), words: "" };
     return null;
   };
+
+  R.lowDisk = (l) => l.name + " has " + (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
 
   R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
 

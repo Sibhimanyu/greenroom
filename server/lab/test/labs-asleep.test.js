@@ -85,3 +85,22 @@ test('the words on Admin', () => {
   assert.deepEqual([a.tag.word, a.line, a.start], ['Asleep', 'Lab-03 went to sleep.', false]);
   assert.equal(L.freeLine(lap, 2000), 'Lab-03 went to sleep. You can still ask for a later day.');
 });
+
+test('a laptop that is low on disk is named in the session', async (t) => {
+  const s = await open(t);
+  await s.begin();
+  const GB = 1e9;
+  must(await here(s.laptops[0], { health: { disk_free: 8.4 * GB } }));
+  s.w.tick(16000);
+  await s.agent(0);
+  let l = await s.laptop(0);
+  assert.equal(l.freeBytes, 8.4 * GB);
+  const snap = await s.state();
+  assert.equal(R.banner(snap, snap.laptops[0]).title, 'Lab-01 has 8 GB left');
+  assert.equal(R.banner(snap, snap.laptops[0], new Set(['disk:' + s.ids[0]])), null);
+  assert.equal(R.lowDisk({ name: 'Lab-01', freeBytes: 0.4 * GB }), 'Lab-01 has under 1 GB left');
+  must(await here(s.laptops[0], { health: { disk_free: 200 * GB } }));
+  s.w.tick(16000);
+  await s.agent(0);
+  assert.equal((await s.laptop(0)).freeBytes, undefined);
+});

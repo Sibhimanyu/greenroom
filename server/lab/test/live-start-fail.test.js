@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { studio, here, must } = require('./helpers-live');
 
-const FP = 'b'.repeat(64);
 const NEW = { mac: 1, tls: 'c'.repeat(64), bonjour: 'bonjour-1' };
 const open = (w) => w.data('LabLive').filter((r) => r.state === 'open');
 
@@ -20,7 +19,7 @@ test('a web start and a Mac start that fail leave no session open and the laptop
   const { w, place } = s;
   try {
     must(await here(s.laptops[0], NEW));
-    for (const start of [() => s.start('ada'), () => w.mac('ada')('POST', '/api/labs/live/mac', { place, laptop: s.ids[0], fingerprint: FP })]) {
+    for (const start of [() => s.start('ada'), () => w.mac('ada')('POST', '/api/labs/live', { place, name: 'From a Mac', laptops: [s.ids[0]] })]) {
       const back = noLog(w);
       assert.equal((await start()).status, 503);
       back();

@@ -42,12 +42,11 @@ Nothing makes a member row but being an admin; host rows written before give not
 | `PATCH …/people/:email` | owner only. `laptops` and `until` are not read (alone: 400). `role: "host"` takes admin, or the offer, away |
 | `DELETE …/people/:email`, `leave` | also for somebody who only has bookings |
 | history | `person_added` is no longer written |
-| `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
-| `POST /api/labs/live/mac` | somebody with no booking now is 409 `no_access` (was 404 for somebody not in the lab) |
+| `GET /api/labs/live/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
 
 ## Hosts book, admins use directly (LA13)
 
-The owner and admins have **no bookings**. They start directly on a laptop that is free and ready (`POST /api/labs/live`, `…/live/mac`,
+The owner and admins have **no bookings**. They start directly on a laptop that is free and ready (`POST /api/labs/live`,
 the LA9 rule unchanged: a laptop nobody else has booked now). Everybody else starts only on a laptop they booked, in its hours.
 
 ### 409 `is_admin`
@@ -121,7 +120,7 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
 
 ### `missing`: a laptop without a permission (LA10)
 
-Every laptop object (here, `GET .../laptops`, one laptop's, `GET /api/labs/live/laptops`, `mac/laptops`, a session snapshot) has
+Every laptop object (here, `GET .../laptops`, one laptop's, `GET /api/labs/live/laptops`, a session snapshot) has
 `"missing": ["accessibility", "input"]` while the laptop is online and says a permission is not allowed; otherwise no such field. Keys, in
 this order: `screen`, `camera`, `mic`, `accessibility`, `input`. Words: "Needs Accessibility and Input Monitoring on that laptop" (names:
 Screen Recording, Camera, Microphone, Accessibility, Input Monitoring). "Switched off or offline" only when there is no `missing`. Booking

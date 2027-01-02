@@ -61,3 +61,17 @@ test('a Mac starts a session like a page does, and the laptops list says which c
   assert.strictEqual(must(await s.w.call('ada', 'GET', L)).sessions[0].session, session, 'the web sees it as any other');
   assert.strictEqual(must(await ada('GET', `${L}/${session}/changes`)).state.you.role, 'host');
 });
+
+test('an app from before it shared the website’s sessions is told to update, whatever it says of itself', async (t) => {
+  const s = await studio();
+  t.after(() => s.w.close());
+  const told = { error: 'lab_update_required', minVersion: '', message: 'Update Greenroom Lab to go on.' };
+  const old = s.w.mac('ada');
+  const calls = [['GET', '/laptops'], ['POST', ''], ['GET', '/' + 'a'.repeat(32)], ['POST', '/' + 'a'.repeat(32) + '/renew'], ['POST', '/' + 'a'.repeat(32) + '/end']];
+  for (const [method, path] of calls) {
+    const r = await old(method, L + '/mac' + path, method === 'POST' ? {} : undefined);
+    assert.deepStrictEqual([r.status, r.body], [426, told], method + ' ' + path);
+  }
+  assert.strictEqual((await s.w.call(null, 'GET', L + '/mac/laptops')).status, 426, 'signed out too');
+  assert.strictEqual((await s.w.call('ada', 'GET', L + '/machine')).status, 404, 'only that path');
+});

@@ -128,11 +128,9 @@ test('the server signs permits as the examples show them', async (t) => {
   const web = opened(must(await s.do('ada', 'permit', { laptop: s.ids[0], fingerprint: fp })).permit);
   assert.deepStrictEqual(shape(web), shape(signalling.permit));
   assert.strictEqual(web.kind, signalling.permit.kind);
-  // The Mac's session, on a laptop no page is using.
-  const other = await studio();
-  t.after(() => other.w.close());
-  for (const l of other.laptops) must(await here(l, { mac: 1, tls: '12'.repeat(32), bonjour: 'bonjour-1' }));
-  const asked = must(await other.w.mac('ada')('POST', '/api/labs/live/mac', { place: other.place, laptop: other.ids[0], fingerprint: fp }));
+  // The Mac app's, in the same kind of session.
+  for (const l of s.laptops) must(await here(l, { mac: 2, tls: '12'.repeat(32), bonjour: 'bonjour-1' }));
+  const asked = must(await s.w.mac('ada')('POST', `/api/labs/live/${s.id}/mac-permit`, { laptop: s.ids[0], fingerprint: fp }));
   const signed = opened(asked.permit);
   assert.deepStrictEqual(shape(signed), shape(mac.permit.payload));
   assert.strictEqual(signed.kind, mac.permit.payload.kind);

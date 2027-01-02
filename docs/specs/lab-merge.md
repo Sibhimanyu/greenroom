@@ -64,7 +64,7 @@ Open, for the owner: may somebody use a laptop only during their booked hours (t
 - One owner for "who is using this laptop" in the agent; one owner for a session in the Mac app; the take apart from the control room model. All three before a Mac host with web crew (CR39, step 2).
 - Messages between page and laptop checked by one shared set of examples; the web session's decisions in the agent tested without Chrome. Before CR43.
 - Upload consent and replay protection that work with more than one server: before Lab's server may run more than one instance.
-- One way for a laptop to leave, one start for web and Mac sessions, WorkDrive in one module, one answer to "where is this recording".
+- One way for a laptop to leave, WorkDrive in one module, one answer to "where is this recording".
 - Unused code: pairing by code in the app, old menus, about a fifth of Lab/Shared. Deleting a waiting recording and the 10 GB warning (CR33). Mail for every cancellation (LA4).
 
 **For the owner:** where the chat file goes (CR42); whether a laptop that is in a lab and also paired by code must always go through the lab.

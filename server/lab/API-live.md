@@ -275,30 +275,13 @@ those of `/say`: `400` (a note, or to yourself), `409 not_crew` ("They are not i
 - Never in `GET /:session/log`, the ended view, `notes.jsonl`, `chat.jsonl`, `lab-web.json` or a server's log, and never sent to a laptop.
 - The words are deleted when the session ends, however it ends, for both; a purge finishes that if a server stopped in between.
 
-## Old: the Mac's own sessions (`/api/labs/live/mac`, CR39 step 1), to be removed
+## Removed: `/api/labs/live/mac`
 
-**Kept only until the Mac app has moved to "The Lab Mac app" above. Build nothing new on these.**
-
-A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, admin rights, removal, freeing up, CR14 and
-"one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of
-its own in the lab's history (web sessions write none either). Nothing records on the laptop. **Only a linked Mac** (device token) may call these; a web
-sign-in is 403 `forbidden`.
-
-| Route | Body → answer |
-|---|---|
-| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour", "missing"?}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `permissions` (`missing` names them, API-labs.md), `busy`. `until`: your booking's end, else 0 |
-| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `permissions` (with `missing`), `busy`. Your own earlier Mac session on that laptop ends first |
-| `GET mac/:session` | → `{"state": "on", "ready", "connected"}` (`ready`: the laptop has the order, connect now) or `{"state": "ended", "reason"}` |
-| `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
-| `POST mac/:session/end` | `{}` (twice is fine) |
-
-`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking over), `freed`, `removed`,
-`lab` (taken away), `host` (ended), `idle`, `night`.
-
-**To the laptop**, the `live` answer is `{"state": "linked", "time", "every": 1000, "session": null, "mac": {"id", "order"}}` (an older agent sees no
-session). The poll may carry `"mac_ready": "<id>"` once the order is held. Signed (same key and format as below): `mac` permit
-`{"kind": "mac", "laptop", "session", "person", "role": "host", "fp", "iat", "exp"}`, and `macorder`, the same fields under `"kind": "macorder"`,
-`fp` naming the one certificate this session may come from. Both live 2 minutes.
+The Mac app's own sessions (CR39 step 1) are gone; there is one way to start a session, `POST /api/labs/live`, for a page and the app
+alike. Any call under `/api/labs/live/mac`, signed in or not, is answered 426
+`{"error": "lab_update_required", "minVersion": "<MIN_LAB_APP_VERSION or empty>", "message": "Update Greenroom Lab to go on."}`. Only a
+build from before the app shared the website's sessions calls them. The laptop's `live` answer no longer carries `mac`, and no `macorder`
+is signed.
 
 ## Sections (CR38, LW9)
 

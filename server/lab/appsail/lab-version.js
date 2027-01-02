@@ -12,4 +12,8 @@ function refusal(headers, minimum) {
   if (v && (differs === undefined || v[differs] > min[differs])) return null;
   return { error: 'lab_update_required', minVersion: minimum, message: 'Update Greenroom Lab to go on.' };
 }
-module.exports = { refusal };
+// The routes of the Mac app's own sessions (`/api/labs/live/mac`) are gone: only a build from before it shared the website's sessions still
+// calls them. It is told to update whatever it says its version is, and whether or not a minimum is set.
+const REMOVED = /^\/api\/labs\/live\/mac(\/|$)/;
+const removed = (path, minimum) => (REMOVED.test(path) ? { error: 'lab_update_required', minVersion: minimum || '', message: 'Update Greenroom Lab to go on.' } : null);
+module.exports = { refusal, removed };

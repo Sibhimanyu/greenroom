@@ -150,3 +150,4 @@ Drawings: `.context/player-look/1-notes.png` to `6-recordings.png`. It changes L
 - Development builds and the copy run from the build folder never look for updates.
 - `Lab/scripts/release-app.sh`: build, check the signature, zip, sign, feed, release, each only after the owner's go. The key is made with the owner present, with a copy kept offline, together with LA16's.
 - Built after CR46 and CR47 in the Mac app, before anybody but the owner gets the app.
+- As built: the code is `Lab/App/AppUpdate/`. The server refuses an old app only when `MIN_LAB_APP_VERSION` is set (426 `lab_update_required`, by the app's `x-greenroom-lab` version). The feed is `https://sibhimanyu.github.io/greenroom/lab/appcast.xml`. While `SUPublicEDKey` in `Lab/App/Info.plist` is empty the app never looks; the release script reads the private key from `~/.greenroom-lab-sparkle-ed25519` (exported from the Keychain account `greenroom-lab`).

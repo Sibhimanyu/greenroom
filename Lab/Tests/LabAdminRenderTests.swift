@@ -50,7 +50,8 @@ final class LabAdminRenderTests: XCTestCase {
     }
 
     func testRenders() async throws {
-        let model = LabAdminSample.model(LabAdminSample.stub())
+        let stub = LabAdminSample.stub()
+        let model = LabAdminSample.model(stub)
         await model.load(.requests)
         try draw("23-admin-requests", page, LabAdminFrame(model: model))
         try draw("23b-requests-small", CGSize(width: 960, height: 640), LabAdminFrame(model: model))
@@ -87,8 +88,19 @@ final class LabAdminRenderTests: XCTestCase {
 
         await model.open(laptop: "l5")
         try draw("28-admin-one-laptop", page, LabAdminFrame(model: model))
-        model.askRemoveLaptop("l5", name: "Lab-05")
-        try draw("28b-remove-asks", page, over(model, LabAdminSheetView(model: model, sheet: model.sheet!)))
+        // M3: with recordings still on it, while the count is read, and when it cannot be.
+        for (name, status, body) in [("28b-remove-asks", 200, #"{"unsent":0}"#), ("28c-remove-unsent", 200, #"{"unsent":2}"#),
+                                     ("28e-remove-unknown", 503, #"{"error":"x","code":"not_ready"}"#)] {
+            stub.answer("GET /p1/laptops/l5/unsent", status, body)
+            model.askRemoveLaptop("l5", name: "Lab-05")
+            if name == "28b-remove-asks" { try draw("28d-remove-checking", page, over(model, LabAdminSheetView(model: model, sheet: model.sheet!))) }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            try draw(name, page, over(model, LabAdminSheetView(model: model, sheet: model.sheet!)))
+        }
+        stub.answer("GET /p1/unsent", 200, #"{"unsent":3}"#)
+        model.askDeleteLab()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try draw("33b-delete-lab-unsent", page, over(model, LabAdminSheetView(model: model, sheet: .deleteLab)))
         model.sheet = nil
         await model.open(laptop: nil)
 

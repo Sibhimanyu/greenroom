@@ -749,6 +749,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         for name in streams where ["screen", "camera", "mic", "sound", "talk"].contains(name) { openMedia(name) }
         if !sentPreview { for m in markWire.resync() { sendHost(m) } }
         if talking { log("talk.on sent with the new session"); sendHost(.talkOn) }
+        sink?.labSignal(.sessionStreams(streams), device: deviceID)
         sink?.labSignal(.streaming(preview: previewSession), device: deviceID)
         if !sentPreview, let has = hello?.capabilities.names, has.contains(LabWebCapability.web) || has.contains(LabWebCapability.activity) { sink?.labWeb(.ready(fresh: fresh), device: deviceID) }
     }

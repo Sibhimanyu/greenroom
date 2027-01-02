@@ -47,6 +47,8 @@ struct LabInputEvent: Equatable {
 
 enum LabDeviceSignal: Equatable {
     case connected
+    /// The streams `session.started` named, said just before `.streaming`.
+    case sessionStreams([String])
     /// A session is running and its streams are opening; `preview` says which kind.
     case streaming(preview: Bool)
     case lost(reason: String)

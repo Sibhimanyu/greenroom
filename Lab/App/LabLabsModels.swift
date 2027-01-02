@@ -44,8 +44,6 @@ struct LabOrg: Decodable, Equatable, Identifiable {
     /// When my role ends; 0 for no end date.
     var until: Double
     var laptops: [LabOrgLaptop]
-    /// Recordings still waiting on its laptops to be uploaded (`LabServerKeys`); nil is none.
-    var recordingsWaiting: Int? = nil
     var id: String { place }
 }
 
@@ -55,12 +53,6 @@ struct LabOffer: Decodable, Equatable, Identifiable {
     var role: LabRole
     var by: String
     var id: String { place }
-}
-
-/// Names the server gives that the app calls otherwise. Each is written here only.
-enum LabServerKeys {
-    /// On a laptop's and a lab's answers: how many recordings still wait there to be uploaded (lab-merge.md M3).
-    static let waitingRecordings = "waitingRecordings"
 }
 
 struct LabOrgs: Decodable, Equatable {

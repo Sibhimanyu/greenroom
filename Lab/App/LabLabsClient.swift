@@ -73,28 +73,12 @@ struct LabLabsClient: Sendable {
         }
         switch await service.call(path, method: method, json: json) {
         case .ok(let data):
-            guard let value = try? Self.decoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
+            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
             return value
         case .signedOut: throw LabLabsError.signedOut
         case .unreachable: throw LabLabsError.unreachable
         case .refused(let status, let data): throw Self.refusal(status: status, data: data)
         }
-    }
-
-    private struct Key: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-        init(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { nil }
-    }
-
-    private static func decoder() -> JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .custom { path in
-            let key = path[path.count - 1]
-            return key.stringValue == LabServerKeys.waitingRecordings ? Key(stringValue: "recordingsWaiting") : key
-        }
-        return decoder
     }
 
     static func refusal(status: Int, data: Data) -> LabLabsError {
@@ -123,6 +107,18 @@ struct LabLabsClient: Sendable {
     func accept(_ place: String) async throws { _ = try await send(path(place, "accept"), method: "POST", as: LabDone.self) }
     func refuse(_ place: String) async throws { _ = try await send(path(place, "refuse"), method: "POST", as: LabDone.self) }
     func leave(_ place: String) async throws { _ = try await send(path(place, "leave"), method: "POST", as: LabDone.self) }
+
+    // MARK: Recordings still on laptops (M3): asked when the Remove laptop or Delete lab dialog opens, never polled
+
+    private struct Unsent: Decodable { var unsent: Int }
+
+    /// Finished recordings still on the lab's laptops (the owner).
+    func unsent(_ place: String) async throws -> Int { try await get(path(place, "unsent"), as: Unsent.self).unsent }
+
+    /// Finished recordings still on one laptop (admins).
+    func unsent(_ place: String, laptop: String) async throws -> Int {
+        try await get(path(place, "laptops", laptop, "unsent"), as: Unsent.self).unsent
+    }
 
     // MARK: Bookings and access requests (the same route: a host holds the time, anyone else asks)
 

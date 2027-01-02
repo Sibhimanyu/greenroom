@@ -840,6 +840,7 @@ final class LabControlRoomModel: ObservableObject {
     /// What a lost link ends. The session, Listen, Pointer, Draw and a running take stay as they were and pick up on the
     /// next link; marks are cleared, and control is not taken again by itself (the keyboard would go to them unasked).
     private func linkGone(_ tile: LabTile) {
+        inSession.remove(tile.id); sessionStreams[tile.id] = nil; told[tile.id] = nil
         let tool = tile.annotation.tool
         wipeMarks(on: tile, why: "link lost")
         if tile.drawing { tile.annotation.tool = tool }
@@ -959,13 +960,18 @@ final class LabControlRoomModel: ObservableObject {
 
     func handle(_ signal: LabDeviceSignal, device: String) {
         guard let tile = tiles.first(where: { $0.id == device }) else { return }
+        defer { tellRecording() }
         switch signal {
+        case .sessionStreams(let streams): sessionStreams[device] = Set(streams)
         case .connected: tile.problem = nil; linkUp(tile)
         case .streaming(let preview):
             linkUp(tile)
             // A new full session says again whether there is a camera.
             if !preview { tile.lostSources.subtract(["camera", "input"]) }
             tile.stream = preview ? .preview : .full
+            // A session new or started again: its agent knows nothing of the recording yet.
+            if preview { inSession.remove(device) } else { inSession.insert(device) }
+            told[device] = nil
             tile.problem = nil
             if !preview, tile.controlPending { connection(of: tile)?.send(.control(on: true)) }
             if !preview, let display = chosenDisplays[tile.id] { Task { await showChosen(display, on: tile) } }
@@ -1601,31 +1607,35 @@ final class LabControlRoomModel: ObservableObject {
 
     // MARK: What the laptop says (M7)
 
-    /// Laptops believed to be showing Recording, and the link each was told on, so a new link is told again.
-    private var toldOn = Set<String>()
-    private var toldLink: [String: ObjectIdentifier] = [:]
+    /// Laptops whose full session has started on the present link, and the streams it named. Before that the agent
+    /// answers `no_session`, and it forgets what it was told with the session and with the link.
+    private var inSession = Set<String>()
+    private var sessionStreams: [String: Set<String>] = [:]
+    /// What each laptop's session was last told is being recorded.
+    private var told: [String: LabHostCommand] = [:]
 
-    /// Brings every laptop that takes `recording.state` up to date. Safe to call again: nothing is said twice on a link.
+    /// Brings every laptop that takes `recording.state` up to date: said when what it should show changes, never twice.
     private func tellRecording() {
         for tile in tiles {
-            guard tile.link == .connected, connected[tile.id] != nil, let connection = connection(of: tile),
-                  hub.capabilities(for: tile.id).names.contains(LabRecordingStateWords.capability) else {
-                toldLink[tile.id] = nil
-                continue
-            }
-            let link = ObjectIdentifier(connection)
-            if state.isRunning && tile.recorded {
-                guard toldLink[tile.id] != link else { continue }
-                connection.send(.recordingState(on: true, screen: true, camera: router.recordCamera && hasCameraToSend(tile),
-                                                mic: tile.permissions?.mic != false,
-                                                sound: hub.capabilities(for: tile.id).has(.systemAudio)))
-                toldOn.insert(tile.id)
-                toldLink[tile.id] = link
-            } else if toldOn.remove(tile.id) != nil {
-                connection.send(.recordingState(on: false, screen: false, camera: false, mic: false, sound: false))
-                toldLink[tile.id] = nil
-            }
+            guard inSession.contains(tile.id), connected[tile.id] != nil, let connection = connection(of: tile),
+                  hub.capabilities(for: tile.id).names.contains(LabRecordingStateWords.capability) else { continue }
+            let want: LabHostCommand? = state == .recording && tile.recorded ? recordingNow(of: tile) : nil
+            guard want != told[tile.id] else { continue }
+            connection.send(want ?? .recordingState(on: false, screen: false, camera: false, mic: false, sound: false))
+            told[tile.id] = want
         }
+    }
+
+    /// What is written to disk for this laptop: the session's streams, less what the take leaves out or has lost.
+    private func recordingNow(of tile: LabTile) -> LabHostCommand {
+        let streams = sessionStreams[tile.id]
+        func written(_ stream: String, allowed: Bool?, assumed: Bool = true) -> Bool {
+            (streams?.contains(stream) ?? assumed) && allowed != false && !tile.lostSources.contains(stream)
+        }
+        return .recordingState(on: true, screen: true,
+                               camera: router.recordCamera && written("camera", allowed: tile.permissions?.camera),
+                               mic: written("mic", allowed: tile.permissions?.mic),
+                               sound: written("sound", allowed: nil, assumed: hub.capabilities(for: tile.id).has(.systemAudio)))
     }
 
     // MARK: Stop (M9)

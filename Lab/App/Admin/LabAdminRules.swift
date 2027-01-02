@@ -7,6 +7,12 @@
 
 import Foundation
 
+/// How many finished recordings are still on a laptop or a lab's laptops, as far as the dialog knows.
+enum LabUnsent: Equatable {
+    case checking, unknown
+    case known(Int)
+}
+
 enum LabAdminRules {
     static var calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -450,13 +456,20 @@ enum LabAdminRules {
         var yes: String
         var destructive = false
     }
-    /// What removing a laptop, or deleting a lab, says first about recordings not yet uploaded (M3); nil when none.
-    static func waiting(_ count: Int?, lab: Bool) -> String? {
-        guard let count, count > 0 else { return nil }
-        let place = lab ? "its laptops" : "it"
-        let stay = count == 1 ? "It stays" : "They stay"
-        let there = lab ? (count == 1 ? "on that laptop" : "on those laptops") : "on that laptop"
-        return "\(count) recording\(count == 1 ? "" : "s") on \(place) \(count == 1 ? "is" : "are") still waiting to be uploaded. \(stay) \(there)."
+    /// What removing a laptop (`name`), or deleting the lab (nil), says first about recordings not yet uploaded (M3), in
+    /// the web Admin's words (`lab-rules.js`, `unsentWords`). nil when there is nothing to say.
+    static func unsentWords(_ unsent: LabUnsent, laptop name: String?) -> String? {
+        switch unsent {
+        case .checking: return "Checking for recordings that are not uploaded yet\u{2026}"
+        case .unknown: return "Lab could not check for recordings still on \(name ?? "the lab\u{2019}s laptops")."
+        case .known(let n):
+            guard n > 0 else { return nil }
+            let one = n == 1
+            return "\(n) finished recording\(one ? "" : "s") \(name.map { "on " + $0 } ?? "on this lab\u{2019}s laptops") \(one ? "is" : "are") not uploaded yet. "
+                + "\(name == nil ? "Deleting" : "Removing it") now leaves \(one ? "it" : "them") \(name == nil ? "on those laptops" : "on that laptop"), "
+                + "and \(one ? "it will not reach its host" : "they will not reach their hosts"). "
+                + "Leave \(name == nil ? "the laptops" : "it") on until \(one ? "it is" : "they are") uploaded."
+        }
     }
     /// The requests that ask first, in the web's words; nil: it is sent at once.
     static func ask(_ verb: String, laptop n: String) -> Ask? {

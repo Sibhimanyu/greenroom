@@ -179,3 +179,15 @@ Takes the place of what LA9 says about the owner and admins using a free laptop 
 - **Admin, Laptops** is about the lab only: Free, Booked (by whom, until when), Not ready (why). No Start. **Use now** on a laptop that is free and ready asks for how long (30 minutes, 1 hour, 2 hours, until 18:00 or the next booking, and never into somebody else's), books it from now for oneself and opens Today. It is an ordinary booking: in the calendar, in History, and can be freed.
 - Laptops already paired with a Mac by code, and This Mac, are as before.
 - Web and Mac alike (CR41).
+
+## LA14. The Mac app and the website are the same pages (owner, 2027-01-02)
+
+"What I see in the Mac app and what I see in the web app right now has too much of a difference. Make sure it's the same at least."
+
+- The same three tabs, **Today, Recordings, Admin**, with the same content in the same order, the same words, states and buttons. What is on a page: the website is right. **How it looks: the Mac app is right** (owner, same day: "I like how the Mac app is visually"), and the website takes its look. The app's Laptops tab becomes Today.
+- **Today** holds one's own bookings and recordings and nothing else: no list of the lab's laptops, no This Mac, no paired laptops, no network state of a laptop one has not booked. The laptops to choose from are in the booking dialog. One's bookings are listed on the page as on the web, not behind a link.
+- A booking later the same day is "today": the card shows the laptop and its hours, never "Nothing booked today".
+- **Admin** has the same five pages in both, in the Mac app's sidebar; the website gets that sidebar too on a wide window, and keeps tabs on a narrow one. Rename and Delete are in "Lab settings" at the sidebar's foot (narrow: after the tabs).
+- What only the app can do is kept out of these pages: **This Mac** and laptops paired with this Mac by code are in the account menu, as "Test on this Mac" and, only if there are any, "Paired laptops".
+- That a laptop is not on this Mac's network is said only on one's own running booking, in the place of Ready: "Not on this network", with "Join the same Wi-Fi as Lab-01 to start."
+- A difference that has to stay is written here, with why: the app's window controls, the session's extra controls (CR44), and recordings kept on this Mac.

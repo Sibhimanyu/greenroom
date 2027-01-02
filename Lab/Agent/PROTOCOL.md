@@ -462,15 +462,15 @@ as before; a lab's Mac that sends nothing is "Watched". No card, sound or notifi
 
 Every message, stream, command and capability names its senders in one place (`src/who.rs`, the command table in `src/control.rs`, and `src/live/rules.rs` for the web page). One that is not named is refused.
 
-| From | Paired Mac | Mac let in by a permit (18) | This Mac (`--this-mac`) |
-|---|---|---|---|
-| Clock, session, marks, pointer, setup.show, calibrate, web test, taken control | yes | yes | yes |
-| Commands `apps.list`, `apps.open`, `apps.open_url`, `permissions.ask` | yes | yes | yes |
-| Talk, identify, volume, brightness, Bluetooth, `recording.state`, the other commands | yes | yes | no |
-| `power.sleep`, `power.restart`, `power.log_out`, `power.shutdown`, `network.*`, `agent.update` | yes | no | no |
-| What only the service or the helper says | no | no | no |
+| From | Paired Mac | This Mac (`--this-mac`) |
+|---|---|---|
+| Clock, session, marks, pointer, setup.show, calibrate, web test, taken control | yes | yes |
+| Commands `apps.list`, `apps.open`, `apps.open_url`, `permissions.ask` | yes | yes |
+| Talk, identify, volume, brightness, Bluetooth, `recording.state`, the other commands | yes | no |
+| `power.sleep`, `power.restart`, `power.log_out`, `power.shutdown`, `network.*`, `agent.update` | yes | no |
+| What only the service or the helper says | no | no |
 
-A refusal is `this_mac` on This Mac, `not_allowed` for a permitted Mac, and `unknown_type` for a message no Mac may send; a refused command answers with `command.result` carrying the same code.
+A refusal is `this_mac` on This Mac, and `unknown_type` for a message no Mac may send; a refused command answers with `command.result` carrying the same code. A Mac let in by a permit (18) is a member of a lab's session and follows `PROTOCOL-live.md` instead.
 
 The web page's people: `host` and `operator` may send everything in `PROTOCOL-live.md`; `moderator` may talk, renew a permit and choose the pictures (`talk.on`, `permit`, `streams`, `keyframe`). Any other role is refused those too, with `denied` reason `role`. Letting go (`talk.off`, `control.release_all`, `control.hold`, a button or key up) is obeyed from anybody.
 
@@ -1422,36 +1422,43 @@ clears everything.
 itself), else `failed` / `start`. A `lock`, `sleep` or `reset` is `failed` / `other`: it is not known that it finished. A
 `restart` or `restart_agent` or update that has not ended the service after 120 s is `failed` / `other`.
 
-## 18. A lab's Mac, without pairing (spec docs/specs/lab-crew.md CR39; macOS agent)
+## 18. A lab's Mac, without pairing (spec docs/specs/lab-crew.md CR39 step 2; macOS agent)
 
-A person signed in to Greenroom Lab starts a session on a lab laptop from the Mac app (`server/lab/API-live.md`,
-"The Lab Mac app"). No code is typed and **nothing is written to the trust store**. Paired Macs are unchanged.
+A linked Mac app is one more page of an ordinary lab session (`server/lab/API-live.md`, "The Lab Mac app: one session
+with the web"). Browsers and Macs are members alike, in any number and mix. No code is typed and **nothing is written to
+the trust store**. Paired Macs outside a lab's session are unchanged. The step 1 `macorder` and `mac_ready` are gone.
 
-**What the laptop reports.** `here` carries `mac: 1`, `tls` (its certificate's SHA-256) and `bonjour` (the `id` in its
-TXT record), so the server can hand both to the Mac, which pins the certificate and looks for that id only.
+**What the laptop reports.** `here` carries `mac: 2`, `tls` (its certificate's SHA-256) and `bonjour` (the `id` in its
+TXT record).
 
-**The order.** While the session is on, each `live` answer carries `mac: {id, order}`, a signed `macorder` naming this
-laptop, the session and the one certificate (`fp`) the Mac may use. The next poll says `mac_ready: <id>`.
+**Getting in.** Every connection sends `open` with `permit`, a signed `mac` permit for this Mac's certificate
+(`{"kind":"mac","kid","laptop","session","person","role","fp","iat","exp"}`). It is let in when, and only when: the
+laptop holds the session with a good, current signed order; the permit's signature, kind, laptop, session and expiry
+check out (30 s allowance, the server's time); `fp` is the certificate of this connection; and `person` is in the
+order's `crew` with exactly `role` (`host`, `operator`, `moderator`). A certificate that never paired and fails this gets
+`error{code:"not_paired"}`; a good permit while something else has the laptop gets `busy`. A certificate that has
+paired and shows a good permit is a member like any other.
 
-**Getting in.** The TLS handshake admits any client certificate, as it always has (`pair.request` needs that). The gate
-is the first message: a certificate that never paired is served only when its `open` carries `permit`, a signed `mac`
-permit, and **all** of: an order is current; the certificate of this connection is the order's `fp` and the permit's
-`fp`; the permit's signature, `kind`, laptop, session, role and expiry check out (30 s allowance, the server's time);
-no web session holds the laptop. Otherwise `error{code:"not_paired"}`. **Every stream** carries the permit:
-`{"type":"open",…,"permit":"…"}`. Another host's session is `busy`.
+**The control stream** (open it first; the others are refused without it). The agent sends `hello` (`session_id` is the
+lab's session, `capabilities` empty) and then speaks exactly what a browser's `keys` channel carries
+(`PROTOCOL-live.md` 3): `ready`, `state`, `device.levels`, `device.info`, `command.result`, `test.progress`, `heat.*`,
+`denied`, `alive`, `bye`. The Mac sends the page's messages there, one JSON object per text frame, with `n` and `at`:
+`permit`, `control.*`, `pointer.*`, `mark.*`, `device.set_*`, `command`, `identify`, `calibrate`, `permission.ask`,
+`heat`, `talk.on`/`talk.off`, `keyframe`. `control.click` is `down` or `up`; send `control.hold` while something is held.
+`clock.ping` is answered, and something must be sent at least as often as on a paired link (`silent`). Anything else of
+this document (`session.start`, `control.start`, `recording.state`, `agent.update`, ...) gets
+`error{code:"not_allowed"}`: control, talk and recording are the server's word, for Macs and browsers alike.
 
-**Renewing.** About every minute the Mac gets a new permit from the server and sends it on the control stream:
-`{"type":"permit","permit":"…"}` (no answer; a bad one gets `error{code:"permit"}` and extends nothing).
+**Pictures and voice.** `open` with `stream` `screen`, `camera`, `mic` or `sound`, and `session_id` the lab's session:
+the frames of sections 8 and 9 as for a paired host, from the one capture that browsers and the recording share (never
+encoded twice; `keyframe` on the stream as usual). `talk`: Opus blocks as in section 8; played and recorded only while
+the server says it is this person's turn, with the same short hold as a browser's (CR50).
 
-**Ending.** 30 s after the last permit ends, or at once when a poll no longer names the session (ended, booking over,
-access taken away, laptop removed), or the laptop leaves its lab: the session stops and every connection of that
-certificate closes, the control stream with `error{code:"access_ended"}`. A server that cannot be reached changes
-nothing until the permit runs out.
-
-**While it is on** the menu bar item says Watched, or Recording once the Mac says it records (6.25, CR35), lab requests are refused as during any session, and another
-paired host's `session.start` is `session_active`. The permitted Mac is refused what a web session is refused
-(restart, shut down, log out, sleep) and also `agent.update`, `network.*` (`error{code:"not_allowed"}` or a failed
-`command.result`); `hello.capabilities` leaves them out.
+**Renewing and ending.** About every minute send the new permit: `{"type":"permit","permit":"…"}` (a bad one extends
+nothing). The connection closes with `bye` (`permit_expired`, `role`, `removed`, `session_over`) and then
+`error{code:"access_ended"}`: 30 s after the last permit ran out, at once when the person leaves the crew or changes
+role, or when the session ends or this computer leaves the lab. Its other streams close with it. After a role change,
+connect again with a new permit.
 
 **Strangers.** At most 32 connections may be open without having sent an accepted `open`; more are closed at once.
 The 10 s handshake and 5 s first-message limits are as before.

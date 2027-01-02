@@ -173,6 +173,12 @@ The page keeps "Last 30 seconds" from `t`; "Since the start" is the sums plus wh
 in memory only, for the session's current tester, and drops them at Next tester and at the end of the session. They hold
 what happened while the laptop was being watched or recorded.
 
+### The Mac app (CR39 step 2)
+
+A linked Mac in the same session speaks these same messages over its own TLS control connection and takes its pictures
+there (`PROTOCOL.md` 18), with a `mac` permit where a page has a `permit`. Everything below holds for it unchanged. It
+counts towards the laptop's 16 connections and 3 a person.
+
 ## 4. Roles, and letting go
 
 - Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `pointer.*`, `device.set_*`, `command`, `identify`, `calibrate` and `permission.ask` only from

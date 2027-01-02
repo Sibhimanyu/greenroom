@@ -5,6 +5,8 @@ What a crew member's browser and a lab laptop's agent say to each other in a liv
 (`server/lab/web/live/live-link.js`, `live-input.js`), and so is the agent's (`src/agent_live.rs`, `src/live/`; tested end to end by `tests/live.rs`).
 What the agent added or settled is in section 6.
 
+`protocol-examples/` holds a good and a bad one of each message; change it with this file.
+
 The page hides what a person may not do. **The laptop is what enforces it.**
 
 ## 1. Setting up

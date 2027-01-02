@@ -1,0 +1,596 @@
+{
+ "about": "PROTOCOL-live.md 3: what a page and a Lab Mac app send. `as` is the sender's role (host), `control` and `talker` what the server says of them, `before` what was sent earlier.",
+ "good": [
+  {
+   "name": "permit",
+   "message": {
+    "type": "permit",
+    "permit": "<payload>.<signature>",
+    "n": 1,
+    "at": 60001
+   },
+   "does": "permit"
+  },
+  {
+   "name": "streams",
+   "message": {
+    "type": "streams",
+    "screen": true,
+    "camera": true,
+    "sound": false,
+    "max": 1920,
+    "n": 2,
+    "at": 60002
+   },
+   "does": "streams"
+  },
+  {
+   "name": "keyframe",
+   "message": {
+    "type": "keyframe",
+    "stream": "screen",
+    "n": 3,
+    "at": 60003
+   },
+   "does": "keyframe"
+  },
+  {
+   "name": "control.click down",
+   "message": {
+    "type": "control.click",
+    "x": 0.5,
+    "y": 0.25,
+    "button": "left",
+    "action": "down",
+    "modifiers": [
+     "shift"
+    ],
+    "n": 4,
+    "at": 60004
+   },
+   "does": "input"
+  },
+  {
+   "name": "control.click up",
+   "message": {
+    "type": "control.click",
+    "x": 0.5,
+    "y": 0.25,
+    "button": "left",
+    "action": "up",
+    "modifiers": [],
+    "n": 5,
+    "at": 60005
+   },
+   "does": "input",
+   "before": [
+    {
+     "type": "control.click",
+     "x": 0.5,
+     "y": 0.25,
+     "button": "left",
+     "action": "down"
+    }
+   ]
+  },
+  {
+   "name": "control.move",
+   "message": {
+    "type": "control.move",
+    "x": 0.51,
+    "y": 0.26,
+    "n": 6,
+    "at": 60006
+   },
+   "does": "input",
+   "channel": "pointer"
+  },
+  {
+   "name": "control.scroll",
+   "message": {
+    "type": "control.scroll",
+    "x": 0.5,
+    "y": 0.5,
+    "dx": 0,
+    "dy": -3,
+    "n": 7,
+    "at": 60007
+   },
+   "does": "input"
+  },
+  {
+   "name": "control.key down",
+   "message": {
+    "type": "control.key",
+    "key": "Return",
+    "down": true,
+    "modifiers": [
+     "shift"
+    ],
+    "n": 8,
+    "at": 60008
+   },
+   "does": "input"
+  },
+  {
+   "name": "control.key up",
+   "message": {
+    "type": "control.key",
+    "key": "a",
+    "down": false,
+    "modifiers": [],
+    "n": 9,
+    "at": 60009
+   },
+   "does": "input",
+   "before": [
+    {
+     "type": "control.key",
+     "key": "a",
+     "down": true
+    }
+   ]
+  },
+  {
+   "name": "control.hold",
+   "message": {
+    "type": "control.hold",
+    "keys": [],
+    "buttons": [],
+    "n": 10,
+    "at": 60010
+   },
+   "does": "input",
+   "before": [
+    {
+     "type": "control.key",
+     "key": "a",
+     "down": true
+    }
+   ]
+  },
+  {
+   "name": "control.release_all",
+   "message": {
+    "type": "control.release_all",
+    "n": 11,
+    "at": 60011
+   },
+   "does": "input",
+   "before": [
+    {
+     "type": "control.key",
+     "key": "a",
+     "down": true
+    }
+   ]
+  },
+  {
+   "name": "pointer.move",
+   "message": {
+    "type": "pointer.move",
+    "x": 0.51,
+    "y": 0.26,
+    "n": 12,
+    "at": 60012
+   },
+   "does": "point",
+   "channel": "pointer",
+   "control": false
+  },
+  {
+   "name": "pointer.click",
+   "message": {
+    "type": "pointer.click",
+    "x": 0.51,
+    "y": 0.26,
+    "n": 13,
+    "at": 60013
+   },
+   "does": "point",
+   "control": false
+  },
+  {
+   "name": "pointer.hide",
+   "message": {
+    "type": "pointer.hide",
+    "n": 14,
+    "at": 60014
+   },
+   "does": "point",
+   "control": false,
+   "before": [
+    {
+     "type": "pointer.click",
+     "x": 0.5,
+     "y": 0.5
+    }
+   ]
+  },
+  {
+   "name": "mark.begin",
+   "message": {
+    "type": "mark.begin",
+    "id": "0123456789abcdef0123456789abcdef",
+    "tool": "pen",
+    "color": "#B42318",
+    "points": [
+     {
+      "x": 0.1,
+      "y": 0.2
+     }
+    ],
+    "n": 15,
+    "at": 60015
+   },
+   "does": "mark",
+   "control": false
+  },
+  {
+   "name": "mark.points",
+   "message": {
+    "type": "mark.points",
+    "id": "0123456789abcdef0123456789abcdef",
+    "points": [
+     {
+      "x": 0.12,
+      "y": 0.21
+     }
+    ],
+    "n": 16,
+    "at": 60016
+   },
+   "does": "mark",
+   "control": false
+  },
+  {
+   "name": "mark.end",
+   "message": {
+    "type": "mark.end",
+    "id": "0123456789abcdef0123456789abcdef",
+    "n": 17,
+    "at": 60017
+   },
+   "does": "mark",
+   "control": false
+  },
+  {
+   "name": "mark.erase",
+   "message": {
+    "type": "mark.erase",
+    "id": "0123456789abcdef0123456789abcdef",
+    "n": 18,
+    "at": 60018
+   },
+   "does": "mark",
+   "control": false
+  },
+  {
+   "name": "mark.clear",
+   "message": {
+    "type": "mark.clear",
+    "n": 19,
+    "at": 60019
+   },
+   "does": "mark",
+   "control": false
+  },
+  {
+   "name": "device.set_volume",
+   "message": {
+    "type": "device.set_volume",
+    "level": 0.5,
+    "muted": false,
+    "n": 20,
+    "at": 60020
+   },
+   "does": "device",
+   "control": false
+  },
+  {
+   "name": "device.set_brightness",
+   "message": {
+    "type": "device.set_brightness",
+    "level": 0.8,
+    "n": 21,
+    "at": 60021
+   },
+   "does": "device",
+   "control": false
+  },
+  {
+   "name": "device.set_bluetooth",
+   "message": {
+    "type": "device.set_bluetooth",
+    "on": false,
+    "n": 22,
+    "at": 60022
+   },
+   "does": "device",
+   "control": false
+  },
+  {
+   "name": "talk.on",
+   "message": {
+    "type": "talk.on",
+    "n": 23,
+    "at": 60023
+   },
+   "does": "talk",
+   "talker": true,
+   "as": "moderator"
+  },
+  {
+   "name": "talk.off",
+   "message": {
+    "type": "talk.off",
+    "n": 24,
+    "at": 60024
+   },
+   "does": "talk",
+   "as": "moderator"
+  },
+  {
+   "name": "identify",
+   "message": {
+    "type": "identify",
+    "n": 25,
+    "at": 60025
+   },
+   "does": "identify",
+   "control": false
+  },
+  {
+   "name": "command",
+   "message": {
+    "type": "command",
+    "request_id": "w1",
+    "name": "power.mode",
+    "mode": "low",
+    "n": 26,
+    "at": 60026
+   },
+   "does": "command",
+   "control": false
+  },
+  {
+   "name": "heat",
+   "message": {
+    "type": "heat",
+    "on": true,
+    "n": 27,
+    "at": 60027
+   },
+   "does": "heat",
+   "control": false,
+   "as": "moderator"
+  },
+  {
+   "name": "calibrate",
+   "message": {
+    "type": "calibrate",
+    "n": 28,
+    "at": 60028
+   },
+   "does": "calibrate",
+   "control": false
+  },
+  {
+   "name": "permission.ask",
+   "message": {
+    "type": "permission.ask",
+    "permission": "camera",
+    "n": 29,
+    "at": 60029
+   },
+   "does": "ask",
+   "control": false
+  }
+ ],
+ "bad": [
+  {
+   "name": "no type",
+   "message": {
+    "x": 0.5
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "unknown type",
+   "message": {
+    "type": "control.start",
+    "control_id": "c",
+    "n": 30,
+    "at": 60030
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "the server's word",
+   "message": {
+    "type": "recording.state",
+    "on": true,
+    "n": 31,
+    "at": 60031
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "input off the picture",
+   "message": {
+    "type": "control.click",
+    "x": 1.5,
+    "y": 0.2,
+    "button": "left",
+    "action": "down",
+    "n": 32,
+    "at": 60032
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "a button nobody has",
+   "message": {
+    "type": "control.click",
+    "x": 0.5,
+    "y": 0.2,
+    "button": "fourth",
+    "action": "down",
+    "n": 33,
+    "at": 60033
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "neither down nor up",
+   "message": {
+    "type": "control.click",
+    "x": 0.5,
+    "y": 0.2,
+    "button": "left",
+    "n": 34,
+    "at": 60034
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "a key with no name",
+   "message": {
+    "type": "control.key",
+    "key": "",
+    "down": true,
+    "n": 35,
+    "at": 60035
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "a click on the pointer channel",
+   "message": {
+    "type": "control.click",
+    "x": 0.5,
+    "y": 0.2,
+    "button": "left",
+    "action": "down",
+    "n": 36,
+    "at": 60036
+   },
+   "answer": "nothing",
+   "channel": "pointer"
+  },
+  {
+   "name": "a colour that is none",
+   "message": {
+    "type": "mark.begin",
+    "id": "0123456789abcdef0123456789abcdef",
+    "tool": "pen",
+    "color": "red",
+    "points": [
+     {
+      "x": 0.1,
+      "y": 0.2
+     }
+    ],
+    "n": 37,
+    "at": 60037
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "an empty id",
+   "message": {
+    "type": "mark.end",
+    "id": "",
+    "n": 38,
+    "at": 60038
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "volume over full",
+   "message": {
+    "type": "device.set_volume",
+    "level": 1.5,
+    "muted": false,
+    "n": 39,
+    "at": 60039
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "keyframe of nothing",
+   "message": {
+    "type": "keyframe",
+    "stream": "mic",
+    "n": 40,
+    "at": 60040
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "a permission nobody asks for",
+   "message": {
+    "type": "permission.ask",
+    "permission": "contacts",
+    "n": 41,
+    "at": 60041
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "heat without on",
+   "message": {
+    "type": "heat",
+    "n": 42,
+    "at": 60042
+   },
+   "answer": "nothing"
+  },
+  {
+   "name": "a moderator types",
+   "message": {
+    "type": "control.key",
+    "key": "a",
+    "down": true,
+    "n": 43,
+    "at": 60043
+   },
+   "answer": "denied:role",
+   "as": "moderator"
+  },
+  {
+   "name": "a moderator draws",
+   "message": {
+    "type": "mark.clear",
+    "n": 44,
+    "at": 60044
+   },
+   "answer": "denied:role",
+   "as": "moderator"
+  },
+  {
+   "name": "a moderator runs a command",
+   "message": {
+    "type": "command",
+    "request_id": "w2",
+    "name": "apps.list",
+    "n": 45,
+    "at": 60045
+   },
+   "answer": "denied:role",
+   "as": "moderator"
+  },
+  {
+   "name": "typing without control",
+   "message": {
+    "type": "control.key",
+    "key": "a",
+    "down": true,
+    "n": 46,
+    "at": 60046
+   },
+   "answer": "denied:control",
+   "control": false
+  }
+ ]
+}

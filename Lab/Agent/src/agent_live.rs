@@ -25,6 +25,7 @@ use crate::live::rules::{Act, Channel, Link, Standing};
 use crate::live::takes::{self, Takes};
 use crate::live::talk::Hold;
 use crate::live::rate;
+use crate::live::say;
 use crate::media::{parse_avcc, parse_header, AvcConfig, FrameKind};
 use crate::protocol::{CommandOutcome, CommandRequest, Point};
 use crate::record::{Command as Record, StartRequest, Want};
@@ -260,22 +261,6 @@ impl Shared {
     }
 }
 
-/// `device.levels` for the page: only what there is a control for.
-fn levels_message(volume: Option<f64>, muted: Option<bool>, brightness: Option<f64>, bluetooth: Option<bool>) -> Value {
-    let mut m = json!({"type": "device.levels"});
-    if let Some(on) = bluetooth {
-        m["bluetooth"] = json!(on);
-    }
-    if let Some(v) = volume {
-        m["volume"] = json!(v);
-        m["muted"] = json!(muted.unwrap_or(false));
-    }
-    if let Some(v) = brightness {
-        m["brightness"] = json!(v);
-    }
-    m
-}
-
 impl Live {
     fn ms(&self) -> u64 {
         self.clock.elapsed().as_millis() as u64
@@ -485,7 +470,7 @@ impl Live {
                         s.heat = Heat::new(self.clock.elapsed().as_millis() as u64);
                         for (&id, c) in &self.conns {
                             if c.heat {
-                                self.engine.send(std::time::Instant::now(), id, r#"{"type":"heat.reset"}"#);
+                                self.engine.send(std::time::Instant::now(), id, &say::heat_reset().to_string());
                             }
                         }
                         self.shared.close_web(web::Control::End);
@@ -581,13 +566,13 @@ impl Live {
             Ok(sdp) => {
                 let Some(s) = self.session.as_ref() else { return };
                 match self.lab.sign(&permit::answer_text(&s.id, &s.laptop, &conn, &sdp)) {
-                    Some(sig) => json!({"v": 1, "sdp": sdp, "sig": sig}),
+                    Some(sig) => say::answer(&sdp, &sig),
                     None => return,
                 }
             }
             Err(why) => {
                 log(format!("live: a connection was refused ({why})"));
-                json!({"v": 1, "refused": why})
+                say::refused(why)
             }
         };
         let Some(s) = self.session.as_ref() else { return };
@@ -605,10 +590,10 @@ impl Live {
         if !free {
             return Err("busy");
         }
-        let data: Value = serde_json::from_str(data).map_err(|_| "offer")?;
-        let sdp = data["sdp"].as_str().filter(|_| data["v"] == 1).ok_or("offer")?;
+        let (sdp, permit_text) = say::offer(data).ok_or("offer")?;
+        let sdp = sdp.as_str();
         let s = self.session.as_mut().ok_or("permit")?;
-        let permit = permit::permit(&s.key, data["permit"].as_str().unwrap_or(""), s.about()).map_err(|_| "permit")?;
+        let permit = permit::permit(&s.key, &permit_text, s.about()).map_err(|_| "permit")?;
         permit::fits(&permit, person, s.crew.iter().map(|(p, r)| (p.as_str(), r.as_str()))).map_err(|_| "permit")?;
         if !permit::offer_names_only(sdp, &permit.fingerprint) {
             return Err("permit");
@@ -669,7 +654,7 @@ impl Live {
                         self.shared.forward(message);
                     }
                 }
-                Act::Denied { of, reason } => self.say(id, json!({"type": "denied", "of": of, "reason": reason})),
+                Act::Denied { of, reason } => self.say(id, say::denied(&of, reason)),
                 Act::Permit(text) => self.renew(id, &text),
                 Act::Streams { screen, camera, sound } => self.engine.wants(id, screen, camera, sound),
                 Act::Keyframe(screen) => self.keyframe(screen),
@@ -750,7 +735,7 @@ impl Live {
         let Some(c) = self.conns.get_mut(&id) else { return };
         c.heat = on;
         if let (true, Some(sums)) = (on, sums) {
-            self.say(id, json!({"type": "heat.state", "input": if ok { "ok" } else { "blocked" }}));
+            self.say(id, say::heat_state(ok));
             for message in sums {
                 self.say(id, message);
             }
@@ -839,7 +824,7 @@ impl Live {
 
     fn bye(&mut self, id: u64, reason: &str) {
         self.let_go(id);
-        self.say(id, json!({"type": "bye", "reason": reason}));
+        self.say(id, say::bye(reason));
         match self.conns.remove(&id).map(|c| c.via) {
             Some(Via::Mac { tx, .. }) => {
                 let _ = tx.send(ToMember::Close);
@@ -929,25 +914,10 @@ impl Live {
     fn happened(&mut self, happened: Happened) {
         match happened {
             Happened::Opened(id) => {
-                let overlay = self.shared.display_available();
-                let mut caps = Vec::new();
-                if overlay {
-                    caps.extend(["draw", "undo", "calibrate"]);
-                }
-                if overlay && self.shared.capabilities().iter().any(|c| c == "pointer") {
-                    caps.push("point");
-                }
-                if self.shared.capabilities().iter().any(|c| c == "permissions.ask") {
-                    caps.push("ask");
-                }
-                if overlay {
-                    caps.push("identify");
-                }
-                if self.logs_input() {
-                    caps.push("heat");
-                }
+                let has = |name: &str| self.shared.capabilities().iter().any(|c| c == name);
+                let caps = say::caps(self.shared.display_available(), has("pointer"), has("permissions.ask"), self.logs_input());
                 let commands = self.commands_for(id);
-                self.say(id, json!({"type": "ready", "caps": caps, "commands": commands}));
+                self.say(id, say::ready(&caps, &commands));
                 if let Some(c) = self.conns.get_mut(&id) {
                     c.ready = true;
                 }
@@ -978,22 +948,14 @@ impl Live {
     // ---- what is said and sent ----
 
     fn state_message(&self) -> Value {
-        let mut m = json!({"type": "state", "speaking": self.speaking});
         let (permissions, can) = {
             let h = self.shared.helper.lock().unwrap();
             (h.as_ref().and_then(|h| h.permissions), h.as_ref().map(|h| h.capabilities.clone()))
         };
-        for (name, has, allowed) in [("screen", can.as_ref().map(|c| c.screen), permissions.map(|p| p.screen)), ("camera", can.as_ref().map(|c| c.camera), permissions.map(|p| p.camera)), ("mic", can.as_ref().map(|c| c.mic), permissions.map(|p| p.mic))] {
-            match (has, allowed) {
-                (Some(false), _) | (None, _) => m[name] = json!("missing"),
-                (_, Some(false)) => m[name] = json!("denied"),
-                (_, Some(true)) => m[name] = json!("ok"),
-                _ => {}
-            }
-        }
+        let has = can.map(|c| say::Sources { screen: c.screen, camera: c.camera, mic: c.mic });
+        let allowed = permissions.map(|p| say::Sources { screen: p.screen, camera: p.camera, mic: p.mic });
         let open = self.shared.web.lock().unwrap().as_ref().is_some_and(|w| w.open);
-        m["browser"] = json!(if open { "ok" } else { "missing" });
-        m
+        say::state(self.speaking, has, allowed, open)
     }
 
     fn send_state(&mut self) {
@@ -1012,11 +974,11 @@ impl Live {
     /// has no control for is left out (PROTOCOL.md 6.13).
     fn send_levels(&mut self) {
         let message = match self.shared.levels() {
-            Some(Message::DeviceLevels { volume, muted, brightness, bluetooth }) => levels_message(volume, muted, brightness, bluetooth),
-            _ => levels_message(None, None, None, None),
+            Some(Message::DeviceLevels { volume, muted, brightness, bluetooth }) => say::levels(volume, muted, brightness, bluetooth),
+            _ => say::levels(None, None, None, None),
         };
         let text = message.to_string();
-        let none = levels_message(None, None, None, None).to_string();
+        let none = say::levels(None, None, None, None).to_string();
         let stale: Vec<u64> = self.conns.iter()
             .filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_levels != text && !(c.last_levels.is_empty() && text == none))
             .map(|(&id, _)| id)
@@ -1091,7 +1053,7 @@ impl Live {
         self.send_info();
         let ok = self.can_read_input();
         if self.session.as_mut().is_some_and(|s| s.input_said.replace(ok) == Some(!ok)) {
-            self.tell_watching(&json!({"type": "heat.state", "input": if ok { "ok" } else { "blocked" }}));
+            self.tell_watching(&say::heat_state(ok));
         }
         let Some(s) = self.session.as_mut() else { return };
         let now = tokio::time::Instant::now();
@@ -1124,7 +1086,7 @@ impl Live {
         }
         let ready: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready).map(|(&id, _)| id).collect();
         for id in ready {
-            self.say(id, json!({"type": "alive"}));
+            self.say(id, say::alive());
         }
         self.send_state();
         self.send_levels();
@@ -1368,9 +1330,9 @@ mod levels_tests {
 
     #[test]
     fn only_what_there_is_a_control_for_is_said_to_the_page() {
-        assert_eq!(levels_message(Some(0.5), None, None, None), json!({"type": "device.levels", "volume": 0.5, "muted": false}));
-        assert_eq!(levels_message(None, Some(true), Some(1.0), None), json!({"type": "device.levels", "brightness": 1.0}));
-        assert_eq!(levels_message(None, None, None, None), json!({"type": "device.levels"}));
+        assert_eq!(say::levels(Some(0.5), None, None, None), json!({"type": "device.levels", "volume": 0.5, "muted": false}));
+        assert_eq!(say::levels(None, Some(true), Some(1.0), None), json!({"type": "device.levels", "brightness": 1.0}));
+        assert_eq!(say::levels(None, None, None, None), json!({"type": "device.levels"}));
     }
 }
 

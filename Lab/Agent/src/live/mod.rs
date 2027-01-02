@@ -6,6 +6,7 @@ pub mod media;
 pub mod permit;
 pub mod rate;
 pub mod rules;
+pub mod say;
 pub mod takes;
 pub mod talk;
 #[cfg(any(target_os = "macos", windows))]

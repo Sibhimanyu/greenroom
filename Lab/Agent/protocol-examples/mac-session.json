@@ -1,0 +1,226 @@
+{
+ "about": "PROTOCOL.md 18. Placeholders: <permit> is a signed mac permit, <fp> a certificate's SHA-256 in hex.",
+ "open": {
+  "good": [
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "control",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "permit": "<permit>"
+   },
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "screen",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "session_id": "s1",
+    "permit": "<permit>"
+   },
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "camera",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "session_id": "s1",
+    "permit": "<permit>"
+   },
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "mic",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "session_id": "s1",
+    "permit": "<permit>"
+   },
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "sound",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "session_id": "s1",
+    "permit": "<permit>"
+   },
+   {
+    "type": "open",
+    "v": 1,
+    "stream": "talk",
+    "host_id": "host-1",
+    "host_name": "Mac",
+    "session_id": "s1",
+    "permit": "<permit>"
+   }
+  ],
+  "bad": [
+   {
+    "name": "no stream",
+    "message": {
+     "type": "open",
+     "v": 1,
+     "host_id": "h",
+     "host_name": "Mac",
+     "permit": "<permit>"
+    }
+   },
+   {
+    "name": "a stream nobody has",
+    "message": {
+     "type": "open",
+     "v": 1,
+     "stream": "disk",
+     "host_id": "h",
+     "host_name": "Mac"
+    }
+   },
+   {
+    "name": "no host",
+    "message": {
+     "type": "open",
+     "v": 1,
+     "stream": "control",
+     "permit": "<permit>"
+    }
+   }
+  ]
+ },
+ "permit": {
+  "payload": {
+   "kind": "mac",
+   "kid": "0123456789abcdef",
+   "laptop": "lp_1",
+   "session": "s1",
+   "person": "1",
+   "role": "host",
+   "fp": "abababababababababababababababababababababababababababababababab",
+   "iat": 1000000,
+   "exp": 1120000
+  },
+  "bad": [
+   {
+    "name": "a browser's permit",
+    "change": {
+     "kind": "permit"
+    },
+    "refused": "Kind"
+   },
+   {
+    "name": "another laptop",
+    "change": {
+     "laptop": "lp_2"
+    },
+    "refused": "Laptop"
+   },
+   {
+    "name": "another session",
+    "change": {
+     "session": "s2"
+    },
+    "refused": "Session"
+   },
+   {
+    "name": "run out",
+    "change": {
+     "exp": 1
+    },
+    "refused": "Expired"
+   },
+   {
+    "name": "a role nobody has",
+    "change": {
+     "role": "admin"
+    },
+    "refused": "Role"
+   },
+   {
+    "name": "another certificate",
+    "change": {
+     "fp": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    },
+    "refused": "Fingerprint"
+   }
+  ]
+ },
+ "to_laptop": {
+  "good": [
+   {
+    "type": "permit",
+    "n": 1,
+    "permit": "<permit>"
+   },
+   {
+    "type": "clock.ping",
+    "id": 7,
+    "t1": 1
+   }
+  ],
+  "not_allowed": [
+   {
+    "type": "session.start",
+    "session_id": "s1",
+    "screen": true,
+    "camera": false,
+    "mic": true,
+    "preview": false,
+    "sound": false
+   },
+   {
+    "type": "control.start",
+    "control_id": "c1"
+   },
+   {
+    "type": "recording.state",
+    "on": true
+   },
+   {
+    "type": "agent.update",
+    "version": "9.9.9",
+    "url": "https://example.com/a.tar.gz",
+    "sha256": "abababababababababababababababababababababababababababababababab"
+   }
+  ]
+ },
+ "to_mac": [
+  {
+   "type": "hello",
+   "v": 1,
+   "device_id": "d1",
+   "name": "Lab-01",
+   "os": "macos",
+   "agent_version": "0.2.0",
+   "helper_connected": true,
+   "session_id": "s1",
+   "clock_us": 5
+  },
+  {
+   "type": "clock.pong",
+   "id": 7,
+   "t1": 1,
+   "t2": 2,
+   "t3": 3
+  },
+  {
+   "type": "error",
+   "code": "access_ended",
+   "message": "the lab no longer lets this Mac in",
+   "fatal": true
+  },
+  {
+   "type": "error",
+   "code": "not_allowed",
+   "message": "a lab session cannot do that",
+   "fatal": false
+  }
+ ],
+ "error_codes": [
+  "not_paired",
+  "busy",
+  "not_allowed",
+  "access_ended",
+  "silent"
+ ]
+}

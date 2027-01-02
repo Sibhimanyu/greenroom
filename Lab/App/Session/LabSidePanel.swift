@@ -449,8 +449,7 @@ struct LabLaptopPanel: View {
         let line = LabMachineInfoRules.batteryLine(percent: info?.batteryPercent, charging: info?.charging, onAC: nil)
         let modes = target.hidden(.powerMode("auto")) ? [] : LabPowerMode.offered(info?.powerModes)
         if line != nil || !modes.isEmpty {
-            LabPanelSection(title: "Battery") {
-                if let line { Text(line).font(.lab(.small, .semibold)) }
+            LabPanelSection(title: line.map { "Battery \($0)" } ?? "Battery") {
                 if !modes.isEmpty {
                     LabSegmented("Power mode", selection: Binding(get: { LabPowerMode(rawValue: info?.powerMode ?? "") ?? .auto },
                                                                   set: { target.send(.powerMode($0.rawValue)) }),

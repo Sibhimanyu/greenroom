@@ -18,6 +18,7 @@ const COMMAND_TABLE: &[(&str, Who, Does)] = &[
     ("power.display_sleep", Who::OtherMac, Does::Acts),
     ("power.sleep", Who::Paired, Does::Acts),
     ("power.mode", Who::OtherMac, Does::Acts),
+    ("power.display_wake", Who::OtherMac, Does::Acts),
     ("power.restart", Who::Paired, Does::Acts),
     ("power.log_out", Who::Paired, Does::Acts),
     ("power.shutdown", Who::Paired, Does::Acts),
@@ -97,7 +98,7 @@ pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;
 pub const PREVIEW_MAX_DIMENSION: u32 = 960;
 
 /// Run by the root service itself; everything else is run by the session helper.
-pub const SERVICE_COMMANDS: &[&str] = &["power.sleep", "power.restart", "power.shutdown", "power.mode"];
+pub const SERVICE_COMMANDS: &[&str] = &["power.sleep", "power.restart", "power.shutdown", "power.mode", "power.display_wake"];
 
 /// Need a `confirm` token: the host asked the person first.
 pub const DESTRUCTIVE: &[&str] = &["power.restart", "power.shutdown", "power.log_out"];
@@ -192,7 +193,7 @@ const PER_SECOND: f64 = 10.0;
 fn min_gap_ms(name: &str) -> u64 {
     match name {
         "power.lock" | "power.display_sleep" | "power.sleep" | "power.restart" | "power.log_out" | "power.shutdown" => 3_000,
-        "power.mode" => 1_000,
+        "power.mode" | "power.display_wake" => 1_000,
         "test.prepare" | "test.finish" => 2_000,
         "apps.list" | "audio.list_outputs" => 250,
         "clipboard.set" | "clipboard.get" => 200,
@@ -255,6 +256,8 @@ pub fn power_command(name: &str) -> Option<Command> {
         "power.sleep" => Command::new("/usr/bin/pmset", &["sleepnow"]),
         "power.restart" => Command::new("/sbin/shutdown", &["-r", "now"]),
         "power.shutdown" => Command::new("/sbin/shutdown", &["-h", "now"]),
+        // "Somebody is here" for five seconds.
+        "power.display_wake" => Command::new("/usr/bin/caffeinate", &["-u", "-t", "5"]),
         _ => return None,
     })
 }

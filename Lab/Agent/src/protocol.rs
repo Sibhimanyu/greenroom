@@ -805,6 +805,9 @@ pub struct SystemInfo {
     pub captured_display: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen_locked: Option<bool>,
+    /// The display sleeps (LA15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_asleep: Option<bool>,
     /// False: another user's session is in front (fast user switching).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_console: Option<bool>,

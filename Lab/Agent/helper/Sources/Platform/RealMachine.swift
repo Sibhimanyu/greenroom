@@ -60,6 +60,7 @@ final class RealMachine: MachineControls {
         d.displays = Self.displays()
         if let s = CGSessionCopyCurrentDictionary() as? [String: Any] {
             d.screenLocked = (s["CGSSessionScreenIsLocked"] as? Bool) ?? false
+            d.displayAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
             d.onConsole = s["kCGSSessionOnConsoleKey"] as? Bool
         }
         d.secureInput = IsSecureEventInputEnabled()

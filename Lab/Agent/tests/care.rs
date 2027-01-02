@@ -581,6 +581,53 @@ async fn a_laptop_that_cannot_says_why() {
     agent.shutdown().await;
 }
 
+/// LA15: neither request stops anything, so a session does not hold them back. The wake signal goes to a stand-in.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_screen_and_another_laptop_can_be_woken_even_in_a_session() {
+    let laptop = Laptop::new();
+    let sent: Arc<Mutex<Vec<Vec<u8>>>> = Default::default();
+    let mut cfg = laptop.config();
+    cfg.power = Some(PowerRunner::new(RecordingRunner { log: laptop.power.clone() }));
+    let to = sent.clone();
+    cfg.wake = Some(labagent::reach::Sender(Arc::new(move |p: &[u8]| {
+        to.lock().unwrap().push(p.to_vec());
+        Ok(())
+    })));
+    let agent = agent::start(cfg).await.unwrap();
+    let helper = laptop.helper().await;
+    let mut control = host(&agent).await;
+    until("helper", || laptop.lab.bodies(lab::HERE_PATH).last().is_some_and(|h| h["health"].get("permissions").is_some())).await;
+    assert_eq!(try_session(&mut control, "s1").await, "started");
+
+    laptop.lab.ask("w1", "screen_on");
+    laptop.lab.heard("w1", &["done"]).await;
+    assert_eq!(laptop.powered(), ["/usr/bin/caffeinate -u -t 5"]);
+
+    // Only one device's address, and only as six bytes: nothing else reaches the network.
+    for (i, mac) in ["ff:ff:ff:ff:ff:ff", "192.168.1.255", ""].iter().enumerate() {
+        laptop.lab.hand(json!({ "id": format!("x{i}"), "name": "wake", "mac": mac }));
+        laptop.lab.heard(&format!("x{i}"), &["failed/other"]).await;
+    }
+    assert!(sent.lock().unwrap().is_empty());
+    laptop.lab.hand(json!({ "id": "w2", "name": "wake", "mac": "aa:bb:cc:00:11:22" }));
+    laptop.lab.heard("w2", &["done"]).await;
+    assert_eq!(*sent.lock().unwrap(), [labagent::reach::magic([0xaa, 0xbb, 0xcc, 0, 0x11, 0x22])]);
+    agent.shutdown().await;
+    helper.quit();
+}
+
+#[tokio::test]
+async fn only_the_installed_service_wakes_anything() {
+    let laptop = Laptop::new();
+    let agent = agent::start(laptop.config()).await.unwrap();
+    laptop.lab.ask("y1", "screen_on");
+    laptop.lab.heard("y1", &["failed/not_installed"]).await;
+    laptop.lab.hand(json!({ "id": "y2", "name": "wake", "mac": "aa:bb:cc:00:11:22" }));
+    laptop.lab.heard("y2", &["failed/not_installed"]).await;
+    agent.shutdown().await;
+}
+
 // ---- update ----
 
 #[tokio::test]

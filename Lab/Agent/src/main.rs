@@ -525,6 +525,7 @@ async fn real_main() -> Result<()> {
                     // Only the root service may sleep or restart this Mac.
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                     energy: (cfg!(target_os = "macos") && labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
+                    wake: (labagent::helper_ipc::current_uid() == 0).then(|| labagent::reach::Sender(std::sync::Arc::new(labagent::reach::broadcast))),
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),

@@ -121,7 +121,7 @@
     const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false, delay: {} };
     let pc = null, channels = {}, stamp = {}, senders = {}, receivers = {}, timers = {}, failures = 0, fingerprint = "", everOn = false, open = !!o.open, listen = !!o.listen;
     let sound = { target: L.SOUND_BUFFER, quiet: 0 }, heardSound = { lost: 0, count: 0, delay: 0 };
-    let buffer = { target: 0, quiet: 0 }, last = { lost: 0, freezes: 0, frames: 0 }, heard = 0, answered = false, track = null;
+    let buffer = { target: 0, quiet: 0 }, last = { lost: 0, freezes: 0, frames: 0 }, heard = 0, answered = false, track = null, talking = false;
 
     const changed = () => { if (link.state !== "closed") o.onChange(link); };
     const timer = (name, fn, ms) => { if (timers[name]) cancel(timers[name]); timers[name] = later(() => { timers[name] = null; fn(); }, ms); };
@@ -158,11 +158,12 @@
     };
     // The laptop's sound is sent only while it is listened to (CR45).
     link.setListen = (yes) => { if (listen === !!yes) return; listen = !!yes; choose(); };
-    // The voice of this person, or null. Also said over the channel, so the laptop opens its speaker.
-    link.talk = (next) => {
+    // Said at the press, so the laptop opens its speaker and holds what comes until the server says whose turn it is (CR50).
+    link.talk = (yes) => { talking = !!yes; link.send({ type: talking ? "talk.on" : "talk.off" }); };
+    // The voice of this person, or null.
+    link.voice = (next) => {
       track = next;
       if (senders.talk) senders.talk.replaceTrack(next).catch(() => {});
-      link.send({ type: next ? "talk.on" : "talk.off" });
     };
 
     async function renew() {
@@ -226,7 +227,8 @@
       Object.assign(link, { state: "on", trouble: "", words: "" });
       choose();
       setBuffer();
-      if (track) link.talk(track);
+      if (talking) link.talk(true);
+      if (track) link.voice(track);
       timer("renew", renew, L.RENEW_EVERY);
       timer("stats", stats, L.STATS_EVERY);
       changed();

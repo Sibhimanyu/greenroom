@@ -346,37 +346,38 @@
       pic.addEventListener("blur", letGo);
     }
 
-    // ---- talk: held down, one laptop. The microphone and the server are asked at once (CR50); nothing is sent until both said yes.
+    // ---- talk: held down, one laptop. talk.on and the voice go to the laptop from the press, while the server is asked (CR50): the
+    // laptop holds what comes and plays it only if the turn is this person's.
     const talk = { laptop: "", timer: 0, said: false, turn: 0 };
     const mic = K.mic(async () => (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]);
-    async function startTalk() {
+    function startTalk() {
       const which = open, link = linkOf(which);
       if (talk.laptop || !link || link.state !== "on") return;
       const turn = ++talk.turn;
-      talk.laptop = which; render();
-      const off = () => send("/talk", { laptop: which, on: false });
-      const [said, track] = await Promise.all([send("/talk", { laptop: which, on: true }), mic.take().catch(() => null)]);
-      if (turn !== talk.turn) {   // let go meanwhile
-        if (!talk.laptop) mic.rest();
-        if (!said && talk.laptop !== which) off();
-        return;
-      }
-      if (said || !track) {
-        talk.laptop = ""; render();
-        if (said) mic.drop(); else off();
-        return Sh.toast(said || "Allow the microphone in your browser to talk.", true);
-      }
-      talk.said = true;
-      link.talk(track);
-      talk.timer = setInterval(() => send("/talk", { laptop: which, on: true }).then((w) => { if (w && turn === talk.turn) { stopTalk(); Sh.toast(w, true); } }), R.TALK_EVERY);
+      talk.laptop = which;
+      link.talk(true);
       render();
+      mic.take().then((track) => { if (turn === talk.turn) link.voice(track); }, () => {
+        if (turn !== talk.turn) return;
+        stopTalk();
+        Sh.toast("Allow the microphone in your browser to talk.", true);
+      });
+      send("/talk", { laptop: which, on: true }).then((said) => {
+        if (turn !== talk.turn) {   // let go meanwhile: give the turn back if it was given
+          if (!said && talk.laptop !== which) send("/talk", { laptop: which, on: false });
+          return;
+        }
+        if (said) { stopTalk(); mic.drop(); return Sh.toast(said, true); }
+        talk.said = true;
+        talk.timer = setInterval(() => send("/talk", { laptop: which, on: true }).then((w) => { if (w && turn === talk.turn) { stopTalk(); Sh.toast(w, true); } }), R.TALK_EVERY);
+      });
     }
     function stopTalk() {
       if (!talk.laptop) return;
       const which = talk.laptop, link = linkOf(which);
       talk.turn++;
       clearInterval(talk.timer);
-      if (link) link.talk(null);
+      if (link) { link.voice(null); link.talk(false); }
       mic.rest();
       if (talk.said) send("/talk", { laptop: which, on: false });
       talk.laptop = ""; talk.said = false;

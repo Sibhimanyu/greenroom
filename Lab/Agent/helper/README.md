@@ -102,8 +102,9 @@ The one normal window the helper ever shows: Name, Allow, Lab, Ready. `Rules/Hel
 pure values (facts, presses and the service's news in; a page and effects out), `Platform/HelperSetupCoordinator.swift`
 does the effects, `Platform/HelperSetupView.swift` draws the page. It never opens during a session.
 
-* A start opens it on a new laptop, or on one that has been through it and has since lost a required permission (one
-  page for that permission). A laptop that was already joined or paired before this window existed counts as set up.
+* A start opens it on a new laptop, or on one that has been through it and misses one of the five (one page for that
+  permission). A laptop that was already joined or paired before this window existed counts as set up. It also opens when
+  a session has just ended and one is missing.
 * A person opens **Greenroom Lab** in Applications (or the helper): what is still missing, "Not in a lab yet", or the
   name, lab and permissions with Rename and Leave lab.
 * `setup.show` and `grlab setup` (`--show-setup`) open it when something is to be allowed.
@@ -115,9 +116,10 @@ macOS does not tell a running process about some new grants (Screen Recording ab
 grant it does not. A helper started by hand or by macOS's "Quit & Reopen" hands over to the LaunchAgent's job.
 `--render-cards DIR` also writes `tester-setup-*.png` (01 to 20 as drawn, `extra-*` for states not drawn), `tester-ask-*.png` and `tester-drag-tile.png` (`-1x` for 1x).
 
-**Asking when something is missing** (0.1.5, `Rules/HelperPermissionAskRules.swift`, PROTOCOL.md 6.19): a session, take control or the
-host's `permissions.ask` raises macOS's prompt, or a one-permission card in a non-activating panel (`tester-ask-*.png`), also during
-a session, at most once per permission every 10 minutes unless the host asked. Previews never ask.
+**Asking** (`Rules/HelperPermissionAskRules.swift`, PROTOCOL.md 6.19): only the set-up window and the crew's `permissions.ask`
+raise macOS's prompt or the one-permission card (`tester-ask-*.png`, a non-activating panel). A session, take control and a
+preview never ask. macOS's other questions (Bluetooth, Downloads, logging out, the screen-and-audio one) are raised from
+the window (`Platform/HelperQuestions.swift`); what was not answered is refused by its command (`Rules/HelperQuestionRules.swift`).
 
 **Stopped by itself** (0.1.6, `Rules/HelperResumeRules.swift`, PROTOCOL.md 6.20): Stop Sharing, a stream or capture session
 error or a camera interruption is reported and the source replaced, with backoff and a cap. The system's sharing indicator stays.
@@ -155,11 +157,11 @@ the AVFoundation interruption notices, and the card after a permission is taken 
 
 ## Permissions the tester must grant
 
-Screen & System Audio Recording (screen), Camera and Microphone are needed; Accessibility (take control: without it `control.start` is
-answered `control.denied`) and Input Monitoring (without it, no `input.event`) are optional. The set-up window asks for each. No app can
+All five: Screen & System Audio Recording, Camera, Microphone, Accessibility (take control) and Input Monitoring (the click
+and key log). The set-up window asks for each before it offers a lab. No app can
 grant itself these: Camera and Microphone have a macOS prompt, the other three need a switch in System Settings. A missing permission is
 also reported as `capture.state … denied`, and as `helper.permissions`.
 
-Not tested for the window: the real prompts and System Settings panes, the grant probe and restart, "Quit & Reopen", `--show-setup`
+Not tested for the window: macOS's other questions and the pasteboard, Bluetooth and Automation guards, the real prompts and System Settings panes, the grant probe and restart, "Quit & Reopen", `--show-setup`
 reaching the LaunchAgent's process, macOS's password box for joining and leaving, opening Greenroom Lab from
 Applications, and the window on a real tester Mac (it has only been rendered off-screen).

@@ -124,7 +124,6 @@ enum LabShortcuts {
 
     // MARK: Recording
     static let recordAll = LabShortcut(id: "recordAll", group: .recording, title: "Record all laptops", chords: [key("r", .command)], places: LabPlace.menus)
-    static let pause = LabShortcut(id: "pause", group: .recording, title: "Pause or resume", chords: [key("p", .command)], places: LabPlace.menus)
     static let stop = LabShortcut(id: "stop", group: .recording, title: "Stop", chords: [key(".", .command)], places: LabPlace.menus)
     static let section = LabShortcut(id: "section", group: .recording, title: "Add a section to the recording", chords: [key("return", .command)],
                                   places: [.machine, .drawing, .fullScreen])
@@ -178,7 +177,7 @@ enum LabShortcuts {
 
     static let all: [LabShortcut] = [
         help, book, search, talk, settings,
-        recordAll, pause, stop, section, tags, mark,
+        recordAll, stop, section, tags, mark,
         talkMachine, listen, draw, pointer, fullScreenLetter, fullScreen, inspector, releaseKeyboard, drawInControl,
         drawTools, drawRest, drawUndo, drawDone,
         leaveFullScreen, fullScreenTalk, fullScreenListen, fullScreenPointer, fullScreenDraw,

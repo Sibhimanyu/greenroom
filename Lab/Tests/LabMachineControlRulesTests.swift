@@ -3,10 +3,10 @@ import XCTest
 /// The machine window's confirms, the words for `device.info`, the tester's screens and what may be sent.
 final class LabMachineControlRulesTests: XCTestCase {
     func testOnlyTheDestructiveOnesAsk() {
-        for command: LabCommand in [.lock, .displaySleep, .sleep, .keepAwake(true), .quitApp(bundleID: "a"), .getClipboard] {
+        for command: LabCommand in [.lock, .displaySleep, .keepAwake(true), .quitApp(bundleID: "a"), .getClipboard] {
             XCTAssertNil(LabConfirmRules.confirm(command, machine: "Lab-02"), command.name)
         }
-        for command: LabCommand in [.restart, .shutDown, .logOut] {
+        for command: LabCommand in [.sleep, .restart, .shutDown, .logOut] {
             let ask = LabConfirmRules.confirm(command, machine: "Lab-02")
             XCTAssertTrue(ask?.title.contains("Lab-02") == true, command.name)
             XCTAssertNil(ask?.recordingWarning)

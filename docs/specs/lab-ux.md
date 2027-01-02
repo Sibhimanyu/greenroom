@@ -86,7 +86,6 @@ Tags work while a take runs and you are not typing.
 | Keys | What it does |
 |---|---|
 | ⌘R | Record all laptops |
-| ⌘P | Pause or resume |
 | ⌘. | Stop |
 | ⌘↩ | Add a section to the recording |
 | 1 2 3 4 | Tag this moment: Confused, Bug, Quote, Delight |

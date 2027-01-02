@@ -9,18 +9,6 @@ import Foundation
 
 // MARK: Full screen or the window
 
-enum LabControlOpens: String, CaseIterable, Identifiable {
-    case fullScreen, window
-    var id: String { rawValue }
-    var title: String { self == .fullScreen ? "Full screen" : "The machine window" }
-    static let key = "labControlOpens"
-
-    /// Holding ⌥ while pressing Control does the other one.
-    static func opensFullScreen(_ preference: LabControlOpens, optionHeld: Bool) -> Bool {
-        (preference == .fullScreen) != optionHeld
-    }
-}
-
 // MARK: Keyboard capture
 
 /// Who has the keyboard while control is on. Captured: every key goes to the tester. ⌃⌥ pressed and released with nothing in

@@ -154,7 +154,7 @@ final class LabHeatTakeTests: XCTestCase {
         // The live map over the machine, fed the same events, draws the same clicks.
         var live = LabLiveHeat()
         live.click(atMs: 300, x: 0.25, y: 0.5); live.click(atMs: 900, x: 0.75, y: 0.5)
-        XCTAssertEqual(live.points(.clicks, nowMs: model.totalMs, recordingSinceMs: 0), atEnd)
+        XCTAssertEqual(live.points(.clicks, nowMs: model.totalMs, fromMs: 0), atEnd)
     }
 
     func testAPointerOnlyTakeOpensOnThePointerMap() async throws {

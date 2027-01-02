@@ -60,8 +60,7 @@ extension OpenWindowAction {
     func machine(_ id: String, control: Bool = false, model: LabModel) {
         model.noteUsed(id)
         if control {
-            let preference = LabControlOpens(rawValue: UserDefaults.standard.string(forKey: LabControlOpens.key) ?? "") ?? .fullScreen
-            model.fleet.controlRequests[id] = LabControlOpens.opensFullScreen(preference, optionHeld: NSEvent.modifierFlags.contains(.option))
+            model.fleet.controlRequests[id] = true
         }
         model.shownMachine = id
         callAsFunction(id: LabModel.machineWindowID)

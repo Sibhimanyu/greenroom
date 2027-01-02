@@ -16,16 +16,23 @@ struct LabSessionSwitch: Equatable, Identifiable {
 struct LabSessionHeader<Extra: View>: View {
     var title: String
     var subtitle: String
+    var back: (() -> Void)?
     @ViewBuilder var mode: Extra
     var trailing: AnyView
 
     var body: some View {
         LabTopBar {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.lab(.heading, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1).monospacedDigit()
+            HStack(spacing: 12) {
+                if let back {
+                    Button(action: back) { Image(systemName: "chevron.left").labIcon(13, .semibold) }
+                        .buttonStyle(.labPill(.quiet, .medium, round: true)).help("Back").accessibilityLabel("Back")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.lab(.heading, .semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                    if !subtitle.isEmpty { Text(subtitle).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1).monospacedDigit() }
+                }
+                .help("\(title)\n\(subtitle)")
             }
-            .help("\(title)\n\(subtitle)")
         } center: {
             mode
         } trailing: {
@@ -66,33 +73,30 @@ struct LabSessionControlValues {
     var listenWhy: String?
     var drawWhy: String?
     var pointWhy: String?
-    /// The tester's name: typed before the first recording, shown after.
-    var tester = ""
-    var testerFixed = false
     var recorded = false
     var recordWhy: String?
     /// While connecting: everything faded.
     var faded = false
 }
 
-/// The row under the picture, the same as the website's (CR45): Hold to talk, Listen, Draw, Point, "\u{2026}"; at the right
-/// the tester's name and Record, or Add section and Stop recording.
+/// The row under the picture, the same as the website's (CR45, CR47): Hold to talk, Listen, Draw, Point; at the right
+/// Record, with an arrow for camera and microphone, or Add section and Stop recording.
 struct LabSessionControls: View {
     let values: LabSessionControlValues
     /// The talk button needs the pointer going down and up, so it is the real control's. `true`: only its picture.
     var talk: (Bool) -> AnyView
-    var testerName: Binding<String> = .constant("")
     var listen: () -> Void = {}
     var draw: () -> Void = {}
     var point: () -> Void = {}
     var addSection: AnyView = AnyView(EmptyView())
-    var more: () -> [LabMenuRow] = { [] }
+    var recordOptions: AnyView = AnyView(EmptyView())
+    var showOptions: Binding<Bool> = .constant(false)
     var record: () -> Void = {}
     var stop: () -> Void = {}
     var body: some View {
         // Measured from the room given, never from the row itself, which would push the window wider than it is.
         GeometryReader { geo in
-            row(compact: geo.size.width < (values.recorded ? 1040 : 880))
+            row(compact: geo.size.width < (values.recorded ? 800 : 640))
                 .frame(width: geo.size.width, height: geo.size.height)
         }
         .frame(height: 52)
@@ -114,12 +118,7 @@ struct LabSessionControls: View {
                 button("Point", "cursorarrow", values.pointing ? .on : .quiet, values.pointWhy, help: "Show it where you point (L)", compact: compact, action: point)
                     .accessibilityAddTraits(values.pointing ? .isSelected : [])
             }
-            LabMenuButton(name: "More", above: true, rows: more) { LabSessionControl(title: nil, symbol: "ellipsis", round: true) }
-                .buttonStyle(.plain)
-                .unavailable(because: values.faded ? "Not connected yet." : nil)
-                .help("More").accessibilityLabel("More")
             Spacer(minLength: 4)
-            tester(compact: compact)
             if values.recorded {
                 addSection
                 Button(action: stop) {
@@ -127,29 +126,28 @@ struct LabSessionControls: View {
                 }
                 .buttonStyle(.plain).help("Stop the recording (\u{2318}.)").accessibilityLabel("Stop recording")
             } else {
-                Button(action: record) {
-                    LabSessionControl(title: compact ? nil : "Record", symbol: compact ? "record.circle" : nil, look: .main, round: compact)
+                HStack(spacing: 0) {
+                    Button(action: record) {
+                        HStack(spacing: 8) {
+                            Circle().fill(LabColor.red).frame(width: 12, height: 12)
+                            if !compact { Text("Record").font(.lab(.body, .semibold)).fixedSize() }
+                        }
+                        .padding(.leading, 20).padding(.trailing, 14).frame(height: 52).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
+                    Rectangle().fill(LabColor.quietDeep).frame(width: 1, height: 24)
+                    Button { showOptions.wrappedValue.toggle() } label: {
+                        Image(systemName: "chevron.down").labIcon(11, .bold).frame(width: 44, height: 52).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(values.faded)
+                    .help("Camera and microphone in the recording").accessibilityLabel("Recording options")
+                    .labCardPopover(isPresented: showOptions, name: "Record", above: true) { recordOptions }
                 }
-                .buttonStyle(.plain)
-                .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
+                .background(LabColor.quiet, in: Capsule())
+                .opacity(values.faded ? 0.45 : 1)
             }
-        }
-    }
-
-    @ViewBuilder private func tester(compact: Bool) -> some View {
-        if !values.tester.isEmpty || !values.testerFixed {
-            Group {
-                if values.testerFixed { Text(values.tester).lineLimit(1) }
-                else {
-                    TextField("Tester\u{2019}s name", text: testerName).textFieldStyle(.plain)
-                        .accessibilityLabel("Tester\u{2019}s name")
-                }
-            }
-            .font(.lab(.body))
-            .padding(.horizontal, 16).frame(width: compact ? 132 : 150, height: 52, alignment: .leading)
-            .background(LabColor.quiet, in: Capsule())
-            .help(values.testerFixed ? values.tester : "Saved with the recording. Chosen before the first one.")
-            .opacity(values.faded ? 0.45 : 1).disabled(values.faded)
         }
     }
 
@@ -164,20 +162,10 @@ struct LabSessionControls: View {
 
 // MARK: The side panel
 
-struct LabSessionNote: Equatable, Identifiable {
-    var id: UUID
-    var time: String
-    var tag: LabTag?
-    var tagName: String
-    var text: String
-}
-
-/// The tester's camera, the notes of this take, the tags and the note field.
+/// The Crew segment's notes: this take's notes, the tags and the note field.
 struct LabSessionSidePanel: View {
-    var camera: AnyView?
-    var tester: String
     var notes: [LabSessionNote]
-    /// Notes are written only while a take runs.
+    /// A take runs on this laptop: notes are saved with it, and it can be tagged.
     var writing: Bool
     var clock: String
     var tagNames: [(tag: LabTag, name: String)] = []
@@ -185,40 +173,17 @@ struct LabSessionSidePanel: View {
     var mark: (LabTag) -> Void = { _ in }
     var submit: (String) -> Bool = { _ in true }
     var began: () -> Void = {}
-    var close: (() -> Void)? = nil
 
     @State private var draft = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // The picture fills the box and is cut to it; the name sits on the box, not on the picture.
-            Color.clear
-                .frame(height: 190)
-                .overlay { if let camera { camera } else { LabStill(symbol: "person", words: "Tester camera") } }
-                .clipped()
-                .overlay(alignment: .bottomLeading) {
-                    if camera != nil {
-                        Text(tester).font(.lab(.caption, .semibold)).lineLimit(1)
-                            .padding(.horizontal, 9).padding(.vertical, 3)
-                            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
-                            .padding(8)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            HStack {
-                Text("Notes").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if let close {
-                    Button(action: close) { Image(systemName: "xmark").labIcon(11, .semibold) }
-                        .buttonStyle(.labPill(.plain, .mini, round: true)).help("Close camera and notes").accessibilityLabel("Close camera and notes")
-                }
-            }
-            .padding(.horizontal, 4)
+            Text("Notes").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader).padding(.horizontal, 4)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if notes.isEmpty {
-                            Text(writing ? "Nothing noted yet." : "Notes are written while you record.")
+                            Text("No notes yet.")
                                 .font(.lab(.small)).foregroundStyle(LabColor.muted).padding(.horizontal, 4)
                         }
                         ForEach(notes) { note($0).id($0.id) }
@@ -241,8 +206,10 @@ struct LabSessionSidePanel: View {
                         if item.tag != tagNames.last?.tag { Spacer(minLength: 0) }
                     }
                 }
-                HStack(spacing: 8) {
-                    TextField("Add a note at \(clock)", text: $draft)
+            }
+            if !writing { Text("Not saved with a recording.").font(.lab(.caption)).foregroundStyle(LabColor.muted) }
+            HStack(spacing: 8) {
+                    TextField(writing ? "Add a note at \(clock)" : "Add a note", text: $draft)
                         .textFieldStyle(.plain)
                         .onChange(of: draft) { old, new in if old.isEmpty, !new.isEmpty { began() } }
                         .onSubmit(send)
@@ -252,12 +219,9 @@ struct LabSessionSidePanel: View {
                 }
                 .padding(.horizontal, 16).frame(height: 40)
                 .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous))
-                if let storage { Text(storage).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1).help(storage) }
-            }
+            if writing, let storage { Text(storage).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1).help(storage) }
         }
-        .padding(12)
         .frame(maxHeight: .infinity, alignment: .top)
-        .labCard()
     }
 
     private func send() {

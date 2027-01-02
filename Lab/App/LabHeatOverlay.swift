@@ -37,7 +37,11 @@ struct LabHeatLayerView: View {
     }
 }
 
-/// A live machine's map (and the live gaze dot).
+extension LabHeatTint {
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue) }
+}
+
+/// A live machine's maps, one over another in their own colours with a key (CR47), and the live gaze dot.
 struct LabLiveHeatLayer: View {
     let fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
@@ -45,11 +49,13 @@ struct LabLiveHeatLayer: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                if tile.heatMode != .off {
+                if !tile.heat.kinds.isEmpty {
                     TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                        LabHeatLayerView(mode: tile.heatMode, points: fleet.liveHeatPoints(tile),
-                                         clicks: tile.heatMode == .pointer ? fleet.liveHeatClicks(tile) : [], aspect: Double(tile.screenAspect))
+                        ZStack {
+                            ForEach(tile.heat.ordered) { kind in map(kind) }
+                        }
                     }
+                    key.padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
                 if tile.showGazeDot, tile.gaze.isReady, let p = tile.gazePoint {
                     Circle().strokeBorder(LabColor.surface, lineWidth: 2).background(Circle().fill(LabColor.surface.opacity(0.25)))
@@ -64,30 +70,24 @@ struct LabLiveHeatLayer: View {
     }
 }
 
-/// Which map over a live machine's picture.
-struct LabHeatControl: View {
-    @Binding var mode: LabHeatmapMode
-    /// The window's own rows under the modes, in groups.
-    var extra: () -> [(heading: String?, rows: [LabMenuRow])] = { [] }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if mode.isExperimental { ExperimentalTag() }
-            LabMenuButton(name: "Heatmap", above: true, rows: rows) {
-                LabBarLabel("Heatmap: " + mode.title, symbol: "square.stack.3d.down.right", menu: true)
-            }
-            .buttonStyle(.plain).fixedSize()
-            .accessibilityLabel("Heatmap: " + mode.title)
-            .help("Heatmap over the picture: " + mode.title)
+private extension LabLiveHeatLayer {
+    @ViewBuilder func map(_ kind: LabHeatmapMode) -> some View {
+        let grid = LabHeatmapRules.grid(points: fleet.liveHeatPoints(tile, kind), aspect: Double(tile.screenAspect),
+                                        sigma: LabHeatmapRules.sigma(kind))
+        if !grid.isEmpty, let image = LabHeatmapRender.heatImage(LabHeatmapRules.upsample(grid, by: 6), tint: LabHeatShow.tint(kind)) {
+            Image(decorative: image, scale: 1).resizable().interpolation(.high)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Heatmap over the picture")
     }
 
-    private func rows() -> [LabMenuRow] {
-        let modes = LabHeatmapMode.allCases.map { m in
-            LabMenuRow.choice(m.isExperimental ? "\(m.title) (Experimental)" : m.title, id: "mode-\(m.title)", chosen: mode == m) { mode = m }
+    var key: some View {
+        HStack(spacing: 12) {
+            ForEach(tile.heat.ordered) { kind in
+                HStack(spacing: 5) {
+                    Circle().fill(LabHeatShow.tint(kind).color).frame(width: 9, height: 9)
+                    Text(kind.title).font(.lab(.caption, .semibold))
+                }
+            }
         }
-        return LabMenuRules.groups([(heading: "Heatmap", rows: modes)] + extra())
+        .labPill()
     }
 }

@@ -3,6 +3,7 @@
 // writes itself (lab-web.json, greenroom-share.json, notes.jsonl, chat.jsonl).
 const crypto = require('node:crypto');
 const R = require('./packages-rules');
+const L = require('./labs-rules');
 
 const MAX_FILES = 40;
 const MAX_FILE_BYTES = 50 * 1024 * 1024 * 1024;
@@ -18,6 +19,16 @@ const keyOf = (session, laptop, take) => `w-${session}-${laptop}-${take}`;
 
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+// What the pages are told of the laptop behind an unfinished recording (API-live.md "What the pages are told"). `row`: its LabLaptop row, a
+// {state: 'removed'} one when it left the lab, or null when nothing is known of it.
+function laptopFacts(row, now) {
+  if (!row) return {};
+  if (row.state !== 'linked') return { removed: true };
+  return L.online(row, now) ? {} : { offline: true, seen: Number(row.seen) || 0 };
+}
+// A percentage only when a finished piece has been reported: never a made-up 0.
+const percentOf = (v) => (Number(v) > 0 ? { percent: Number(v) } : {});
 
 // May this be a file of take N? The layout the recorder makes (Lab/Agent/src/record/finish.rs).
 function allowed(path, take) {
@@ -103,4 +114,4 @@ function mainVideo(files) {
   return mp4.find((f) => dirOf(f.path) === 'web') || mp4[0] || null;
 }
 
-module.exports = { MAX_FILES, BIG, MANIFEST, WEB, NOTES, CHAT, notesFile, chatFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };
+module.exports = { laptopFacts, percentOf, MAX_FILES, BIG, MANIFEST, WEB, NOTES, CHAT, notesFile, chatFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };

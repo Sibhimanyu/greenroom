@@ -2,8 +2,9 @@
 // What the Recordings list says beyond the cloud copy itself (../API-live.md "The list of recordings"): the laptop's name, how many
 // sections, the state of an upload that is not finished, and recordings still on a laptop with nothing in WorkDrive yet. All of it comes from
 // the package rows and the live session's log, which is kept for good: no column of its own.
-//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(pkg), waiting({lib, req, me}), unsent({lib, req, place}), forget(req, pkg)}
-//   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), ofPlace(req, place, since, max), gone(req, id, laptop, take)}
+//   makeRecordingList({live, clock}) -> {about(req, pkg), upload(req, pkg), waiting({lib, req, me}), unsent({lib, req, place}), forget(req, pkg)}
+//   live = live.js's `recordings`: {session(req, id, {fresh}), recent(req, me, since, max), ofPlace(req, place, since, max), gone(req, id, laptop, take),
+//   laptop(req, id), needs(req, owner)} (the last two say why an upload is not moving; without them nothing is said of it)
 const S = require('./package-state');
 const U = require('./recording-upload-rules');
 const F = require('./live-fold');
@@ -37,30 +38,47 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
     } catch (_) { return {}; }
   }
 
+  // Why nothing is moving: what the owner has to do, and whether the laptop is there. `once` keeps each answer for one request.
+  async function why(req, owner, laptop, once) {
+    const ask = async (key, fn) => { if (!once.has(key)) once.set(key, await fn()); return once.get(key); };
+    try {
+      const need = live.needs ? await ask('n' + owner, () => live.needs(req, owner)) : '';
+      const facts = live.laptop ? U.laptopFacts(await ask('l' + laptop, () => live.laptop(req, laptop)), clock()) : {};
+      return { ...(need ? { need } : {}), ...facts };
+    } catch (_) { return {}; }
+  }
+
   // An upload that has made no live copy yet. A percentage only when the server was told one.
-  function upload(pkg) {
+  async function upload(req, pkg) {
     if (!pkg || S.isLive(pkg)) return null;
     const d = S.derive(pkg, clock());
-    if (d.state === 'uploading') return num(d.percent) > 0 ? { state: 'uploading', percent: num(d.percent) } : { state: 'uploading' };
-    return { state: d.state === 'stale' ? 'stalled' : d.state === 'failed' ? 'failed' : 'waiting' };
+    const state = d.state === 'uploading' ? 'uploading' : d.state === 'failed' ? 'failed' : d.state === 'stale' && S.stored(pkg) === 'uploading' ? 'stalled' : 'waiting';
+    const found = live ? await takeOfPackage(live, req, pkg).catch(() => null) : null;
+    return { state, ...U.percentOf(S.percentOf(pkg)), ...(found ? await why(req, String(pkg.owner_id), found.take.laptop, new Map()) : {}) };
   }
 
   // Finished recordings this person owns that have nothing in the cloud yet: they are on the laptop that made them.
   async function waiting({ lib, req, me }) {
     if (!live) return [];
-    const now = clock(), out = [];
+    const now = clock(), out = [], once = new Map();
+    const mine = (t) => !t.gone && t.started && t.owner && String(t.owner.user) === String(me.userId);
     let have = null;
     for (const id of await live.recent(req, me, now - WAITING_MS, WAITING_SESSIONS)) {
       let s;
+      try { s = await live.session(req, id); } catch (_) { continue; }
+      const theirs = ((s && s.takes) || []).filter(mine);
+      if (!theirs.length) continue;
+      have = have || new Set((await lib.select('LibPackage', { owner_id: me.userId })).map((p) => p.pkg_key));
+      const without = (t) => !t.ended || !have.has(U.keyOf(id, t.laptop, t.take));
+      // The log is read afresh only where something may be waiting: this list is asked every few seconds while it is.
+      if (!theirs.some(without)) continue;
       try { s = await live.session(req, id, { fresh: true }); } catch (_) { continue; }
-      for (const t of (s && s.takes) || []) {
-        if (t.gone || !t.started || !t.ended || !t.owner || String(t.owner.user) !== String(me.userId)) continue;
-        have = have || new Set((await lib.select('LibPackage', { owner_id: me.userId })).map((p) => p.pkg_key));
+      for (const t of ((s && s.takes) || []).filter(mine)) {
         const key = U.keyOf(id, t.laptop, t.take);
-        if (have.has(key)) continue;
+        if (!t.ended || have.has(key)) continue;
         out.push({
           id: key, title: U.title(s.name, t.tester), started: t.started, ended: t.ended, length: Math.max(0, Math.round((t.ended - t.started) / 1000)),
-          device: t.laptopName, ...sectionsOf(t, now, true), upload: { state: 'waiting' },
+          device: t.laptopName, ...sectionsOf(t, now, true), upload: { state: 'waiting', ...await why(req, String(me.userId), t.laptop, once) },
         });
       }
     }

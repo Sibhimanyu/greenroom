@@ -83,6 +83,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const limits = makeLimits();
   const net = fetch ? { fetch } : {};
   // The person's WorkDrive connection, made on Greenroom's address, is read (and its access token renewed) with the same keys.
+  let uploads = null;
   const workdrive = makeWorkDrive({ auth, libFor, env, cache: liveCache, clock, ...net });
   const tokenFor = (userId, req) => workdrive.tokenFor(userId, req);
   const directory = makeDirectory({ auth, libFor: (req) => makeLabLib(libFor(req)), workdrive: { tokenFor }, ...net });
@@ -90,7 +91,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const zohoMail = makeZohoMail({ tokenFor, ...net });
   const sessions = makeSessions({ clock, auth, libFor, mailFrom: () => env.MAIL_FROM || '', inviterMail: ({ req, me, to, subject, html }) => zohoMail.sendAs({ userId: me.userId, email: me.email, req, to, subject, html }) });
   // live sessions are made below; the list of recordings asks them at the time of a request.
-  const recordings = { session: (...x) => live.recordings.session(...x), ofPlace: (...x) => live.recordings.ofPlace(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x), sweepWords: (req) => live.sweepWords(req) };
+  const recordings = { session: (...x) => live.recordings.session(...x), ofPlace: (...x) => live.recordings.ofPlace(...x), recent: (...x) => live.recordings.recent(...x), gone: (...x) => live.recordings.gone(...x), laptop: (...x) => live.recordings.laptop(...x), needs: (...x) => uploads.needs(...x), sweepWords: (req) => live.sweepWords(req) };
   const lab = makeLab({ auth, libFor, workdrive, env, clock, live: recordings, ...net, deliver: (o) => sessions.deliver(o), notifyOwner: (o) => sessions.sendPlain(o) });
 
   // CR42: laptops' status goes to the cache only when there is a real one; else every check-in is written to its row.
@@ -102,12 +103,11 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   // CR40: the host's second permission, and the uploads of recordings that use it.
   const grant = makeUploadGrant({ libFor: (req) => makeLabLib(libFor(req)), workdrive, env, clock, send: uploadSend });
   const permission = makeUploadPermission({ auth, libFor, env, clock, send: uploadSend, keep: grant.keep, trial: env.LAB_UPLOAD_TRIAL === '1' });
-  let uploads = null;
   const live = makeLive({
     auth, store: labsStore, log: makeLiveLog({ tablesFor, clock }), permits, env, clock, deliver: (o) => sessions.deliver(o),
     mayUpload: grant.has, statuses: (req, session, takes) => uploads.statuses(req, session, takes),
   });
-  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, filed: live.filed, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
+  uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, filed: live.filed, laptopOf: recordings.laptop, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
   const list = makeRecordingList({ live: recordings, clock });
   const unsent = (req, place) => list.unsent({ lib: makeLabLib(libFor(req)), req, place });
   const labs = makeLabs({ auth, store: labsStore, care, codes, live, unsent, env, clock, deliver: (o) => sessions.deliver(o) });

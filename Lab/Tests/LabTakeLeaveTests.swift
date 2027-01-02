@@ -69,7 +69,7 @@ final class LabTakeLeaveTests: XCTestCase {
         XCTAssertEqual(fleet.recordedTiles.map(\.id), ["d2"])
         XCTAssertNotNil(sections(of: "Ada", in: fleet, session: session, take: take).first?.to, "ended when it left")
         XCTAssertNil(sections(of: "Grace", in: fleet, session: session, take: take).first?.to, "still running")
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle, in: fleet)
         XCTAssertEqual(saved, [["Ada", "Grace"]], "the take remembers the one that left")
     }
@@ -90,7 +90,7 @@ final class LabTakeLeaveTests: XCTestCase {
         fleet.laptopLeaving("d1", .signedOut)
         XCTAssertEqual(fleet.ended?.sentence, "You were signed out, so the recording of Ada ended and is kept. The others are still recording.")
         fleet.mediaSink.labInput(LabInputEvent(kind: .key("a"), hostTime: LabTakeClock.hostNow()), device: "d1")
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle, in: fleet)
         XCTAssertEqual(fleet.ended?.sentence, "You were signed out, so the recording of Ada ended early. It is saved with the rest.")
         XCTAssertNotNil(fleet.ended?.session)
@@ -103,7 +103,7 @@ final class LabTakeLeaveTests: XCTestCase {
         XCTAssertEqual(fleet.state, .recording)
         XCTAssertEqual(fleet.recordedTiles.map(\.id), ["d1"])
         XCTAssertNil(fleet.ended)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle, in: fleet)
     }
 
@@ -125,14 +125,14 @@ final class LabTakeLeaveTests: XCTestCase {
         try await wait(for: .recording, in: fleet)
         let session = try XCTUnwrap(fleet.session?.folderName)
         XCTAssertEqual(store.file(in: session)?.devices.map(\.id), ["d2"])
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle, in: fleet)
         XCTAssertEqual(saved, [["Grace"]])
     }
 
     func testLeavingWhileSavingChangesNothing() async throws {
         let fleet = try await room(["d1"])
-        fleet.stop()
+        fleet.stopWithoutAsking()
         XCTAssertEqual(fleet.state, .saving)
         fleet.laptopLeaving("d1", .bookingOver)
         gone("d1", fleet)
@@ -143,7 +143,7 @@ final class LabTakeLeaveTests: XCTestCase {
 
     func testEndingTheSessionRightAfterStopNeedsNoSentence() async throws {
         let fleet = try await room(["d1"])
-        fleet.stop()
+        fleet.stopWithoutAsking()
         fleet.laptopLeaving("d1", .byPerson)
         gone("d1", fleet)
         try await wait(for: .idle, in: fleet)

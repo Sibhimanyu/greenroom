@@ -57,7 +57,7 @@ final class LabLiveModelTests: XCTestCase {
         fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d1")
         try await wait(for: .recording, in: fleet)
         XCTAssertNil(fleet.notice)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
     }
 
@@ -69,7 +69,7 @@ final class LabLiveModelTests: XCTestCase {
         XCTAssertEqual(fleet.state, .starting)
         try await wait(for: .recording, in: fleet)
         XCTAssertTrue(fleet.notice?.contains("Mac 1 had sent no screen or camera picture") == true, fleet.notice ?? "nil")
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
     }
 
@@ -78,7 +78,7 @@ final class LabLiveModelTests: XCTestCase {
         fleet.tiles[0].link = .connected
         fleet.record(["d1"])
         XCTAssertEqual(fleet.state, .starting)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         XCTAssertEqual(fleet.state, .idle)
         XCTAssertNil(fleet.session)
         XCTAssertTrue(fleet.recordedTiles.isEmpty)
@@ -93,7 +93,7 @@ final class LabLiveModelTests: XCTestCase {
         fleet.mediaSink.labPicture(picture(640, 480), track: .camera, device: "d1")
         fleet.record(["d1"])
         XCTAssertEqual(fleet.state, .recording)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
     }
 
@@ -105,7 +105,7 @@ final class LabLiveModelTests: XCTestCase {
         try await wait(for: .recording, in: fleet)
         XCTAssertEqual(fleet.recordedWithoutInput.map(\.id), ["d1"])
         let take = LabTakeFiles.takeURL(name: try XCTUnwrap(fleet.takeName), in: try XCTUnwrap(fleet.folder))
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
         let events = LabEventStore.load(for: take)
         XCTAssertEqual(events.first { $0.kind == .inputState }?.payload.status, "off")
@@ -160,7 +160,7 @@ final class LabLiveModelTests: XCTestCase {
         XCTAssertEqual(store.file(in: session.folderName)?.testerLabels, ["Mac 1", "Mac 3"])
         XCTAssertEqual(hub.sessionDevices, ["d1", "d3"], "a recorded machine is not offered an update")
         XCTAssertEqual(fleet.recordBlockReason(["d4"]), LabRecordRules.alreadyRunning)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
         XCTAssertNil(fleet.session)
         XCTAssertEqual(fleet.lastSaved?.folderName, session.folderName)
@@ -171,7 +171,7 @@ final class LabLiveModelTests: XCTestCase {
         let second = try XCTUnwrap(fleet.session)
         XCTAssertNotEqual(second.folderName, session.folderName)
         XCTAssertEqual(store.list().count, 2)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
     }
 
@@ -203,7 +203,7 @@ final class LabLiveModelTests: XCTestCase {
         let late = try XCTUnwrap(fleet.mark(.quote, scope: .grid(["d1"])))
         fleet.undoMark(now: late.markedAt.addingTimeInterval(6))
         XCTAssertEqual(fleet.takeNotes.count, 2, "past the window it stays")
-        fleet.stop()
+        fleet.stopWithoutAsking()
         XCTAssertNil(fleet.lastMark)
         try await finishStopping(fleet)
         let events = LabEventStore.load(for: take)
@@ -226,7 +226,7 @@ final class LabLiveModelTests: XCTestCase {
         fleet.record(["d1"])
         let session = try XCTUnwrap(fleet.session)
         XCTAssertEqual(store.file(in: session.folderName)?.recordCamera, false)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
     }
 
@@ -305,7 +305,7 @@ final class LabLiveModelTests: XCTestCase {
             await settle()
             try await Task.sleep(nanoseconds: 120_000_000)       // the tap takes about ten a second
         }
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await finishStopping(fleet)
         let data = try Data(contentsOf: LabTakeFiles.gazeURL(device: tile.folderName, for: take))
         let file = try JSONDecoder().decode(LabGazeRules.File.self, from: data)

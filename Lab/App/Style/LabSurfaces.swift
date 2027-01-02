@@ -127,11 +127,12 @@ struct LabAskDialog: View {
     var message: String? = nil
     let confirm: String
     var destructive = false
+    var width: CGFloat = 430
     let cancel: () -> Void
     let action: () -> Void
 
     var body: some View {
-        LabDialog(title: title, message: message) {
+        LabDialog(title: title, message: message, width: width) {
         } buttons: {
             Spacer()
             Button("Cancel", action: cancel).buttonStyle(.labPill()).keyboardShortcut(.cancelAction)

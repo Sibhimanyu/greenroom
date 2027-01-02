@@ -43,7 +43,9 @@ struct LabCommands: Commands {
     /// ⌘. is also how a dialog is dismissed: typed into a dialog, it does not end the recording behind it.
     private func stop() {
         if NSApp.currentEvent?.type == .keyDown, NSApp.keyWindow?.sheetParent != nil { NSSound.beep(); return }
-        fleet.stop()
+        // Asked in the window in front; with neither on screen, the main window is opened to ask in.
+        if NSApp.keyWindow?.identifier?.rawValue.contains(LabModel.machineWindowID) == true { fleet.askToStop(in: .session) }
+        else { openWindow(id: LabModel.mainWindowID); fleet.askToStop(in: .main) }
     }
 
     private func mark(_ tag: LabTag) {

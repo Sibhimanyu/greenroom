@@ -196,7 +196,7 @@ final class LabSectionRoomTests: XCTestCase {
     }
 
     private func stop() async throws {
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle)
     }
 

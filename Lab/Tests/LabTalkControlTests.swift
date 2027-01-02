@@ -167,7 +167,7 @@ final class LabTalkModelTests: XCTestCase {
         three.beginTalk(to: ["d1", "d2"])
         three.endTalk()
         let take = LabTakeFiles.takeURL(name: "Take 1", in: try XCTUnwrap(three.folder))
-        three.stop()
+        three.stopWithoutAsking()
         try await eventually { three.state == .idle }
         XCTAssertEqual(three.state, .idle)
         let talk = LabEventStore.load(for: take).filter { $0.kind == .talkStart || $0.kind == .talkEnd }

@@ -287,6 +287,9 @@ final class LabTile: ObservableObject, Identifiable {
     var isConnected: Bool { link == .connected }
 }
 
+/// Where Stop was pressed: the question is asked there.
+enum LabStopPlace: Equatable { case main, session, menu }
+
 @MainActor
 final class LabControlRoomModel: ObservableObject {
     /// The session being recorded; nil when nothing records.
@@ -318,6 +321,7 @@ final class LabControlRoomModel: ObservableObject {
         didSet {
             // Heavy reading waits while a take records or saves.
             gazeQueue.setRecording(state != .idle)
+            if !state.canStop { stopQuestion = nil }
             if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) }
         }
     }
@@ -1592,7 +1596,24 @@ final class LabControlRoomModel: ObservableObject {
         takeList[i].capture = gazeCaptures[tile.id]
     }
 
-    func stop() { stop(reason: nil) }
+    // MARK: Stop (M9)
+
+    /// "Stop the recording?" is waiting to be answered there. Every Stop a person presses only asks (`askToStop`).
+    @Published private(set) var stopQuestion: LabStopPlace?
+
+    func askToStop(in place: LabStopPlace) {
+        guard state.canStop else { return }
+        stopQuestion = place
+    }
+
+    func answerStop(_ yes: Bool) {
+        stopQuestion = nil
+        if yes { stopWithoutAsking() }
+    }
+
+    /// For the app's own stops, and after a question that already said the recording ends (End session, Restart).
+    /// A Stop button or command calls `askToStop`.
+    func stopWithoutAsking() { stop(reason: nil) }
 
     private func stop(reason: String?) {
         if state == .starting { cancelStart(); return }

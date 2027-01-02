@@ -120,7 +120,7 @@ final class LabActions: ObservableObject {
     /// The confirm sheet's red button. A recorded machine's take is stopped (and saved) first.
     func confirmed(_ ask: LabConfirm) {
         confirm = nil
-        if ask.recordingWarning != nil { fleet.logBeforeStopping(ask.command, on: confirmIDs); fleet.stop() }
+        if ask.recordingWarning != nil { fleet.logBeforeStopping(ask.command, on: confirmIDs); fleet.stopWithoutAsking() }
         perform(ask.command, on: confirmIDs, done: LabToastRules.done(ask.command, app: appName(forceQuitID(ask.command), confirmIDs)))
     }
 

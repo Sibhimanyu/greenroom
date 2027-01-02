@@ -145,7 +145,7 @@ final class LabActionFlowTests: XCTestCase {
 
     private func stopAndLoad() async throws -> [LabEvent] {
         let take = LabTakeFiles.takeURL(name: try XCTUnwrap(fleet.takeName), in: try XCTUnwrap(fleet.folder))
-        fleet.stop()
+        fleet.stopWithoutAsking()
         let end = Date().addingTimeInterval(60)
         while fleet.state != .idle, Date() < end { try await Task.sleep(nanoseconds: 50_000_000) }
         return LabEventStore.load(for: take)

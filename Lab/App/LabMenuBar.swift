@@ -43,6 +43,14 @@ struct LabMenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        Group {
+            // Asked in the menu itself, so it is there with no window open (M9).
+            if fleet.stopQuestion == .menu { LabStopQuestion(fleet: fleet, width: 370) } else { menu }
+        }
+        .onDisappear { if fleet.stopQuestion == .menu { fleet.answerStop(false) } }
+    }
+
+    private var menu: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 LabBrandMark(height: 20)
@@ -62,7 +70,7 @@ struct LabMenuBarView: View {
             .scrollBounceBehavior(.basedOnSize)
             Rectangle().fill(LabColor.line).frame(height: 1).padding(.vertical, 4)
             if fleet.state.canStop {
-                entry("Stop recording", "stop.fill") { fleet.stop() }
+                entry("Stop recording", "stop.fill") { fleet.askToStop(in: .menu) }
             } else {
                 entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.recordAllIDs) }
             }
@@ -109,7 +117,7 @@ private struct LabMenuBarRow: View {
             } else if tile.isConnected {
                 Button("Open") { openWindow.machine(tile.id, model: model) }
                 if model.hub.offers(.control, on: tile.id) { Button("Control") { openWindow.machine(tile.id, control: true, model: model) } }
-                if tile.recorded { Button("Stop") { fleet.stop() } }
+                if tile.recorded { Button("Stop") { fleet.askToStop(in: .menu) } }
                 else { Button("Record") { model.record([tile.id]) }.unavailable(because: fleet.recordBlockReason([tile.id])) }
             }
         }

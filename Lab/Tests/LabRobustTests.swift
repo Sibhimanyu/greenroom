@@ -78,7 +78,7 @@ final class LabRobustModelTests: XCTestCase {
     }
 
     private func stopAndWait() async throws {
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(for: .idle, seconds: 60)
     }
 
@@ -102,7 +102,7 @@ final class LabRobustModelTests: XCTestCase {
         fleet.mediaSink.labPicture(picture(1920, 1240), track: .screen, device: "d1")
         fleet.record(["d1"])
         XCTAssertEqual(fleet.state, .recording)
-        fleet.stop()
+        fleet.stopWithoutAsking()
     }
 
     func testANewFullSessionIsAskedAboutItsCameraAgain() {

@@ -12,6 +12,7 @@ struct LabSettingsView: View {
     @ObservedObject private var presets = LabPresetStore.shared
     @ObservedObject private var tags = LabTagNames.shared
     @State private var editing: LabNamedPreset?
+    @State private var deleting: LabNamedPreset?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -39,7 +40,7 @@ struct LabSettingsView: View {
                     row(p.name, LabPresetRules.summary(p.preset)) {
                         HStack(spacing: 8) {
                             Button("Edit") { editing = p }.buttonStyle(.labPill(.white, .small)).accessibilityLabel("Edit \(p.name)")
-                            Button { presets.delete(p.id) } label: { Image(systemName: "trash").labIcon(13) }
+                            Button { deleting = p } label: { Image(systemName: "trash").labIcon(13) }
                                 .buttonStyle(.labPill(.plain, .small, round: true)).unavailable(because: presets.deleteBlockReason)
                                 .help(presets.deleteBlockReason ?? "Delete \(p.name)").accessibilityLabel("Delete \(p.name)")
                         }
@@ -82,6 +83,10 @@ struct LabSettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
         .labPopover()
         .sheet(item: $editing) { p in LabPresetEditor(store: presets, preset: p) { editing = nil } }
+        .background(Color.clear.sheet(item: $deleting) { p in
+            LabAskDialog(title: "Delete \u{201C}\(p.name)\u{201D}?", message: "The preset is removed from this Mac.", confirm: "Delete preset",
+                         destructive: true, cancel: { deleting = nil }) { deleting = nil; presets.delete(p.id) }
+        })
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {

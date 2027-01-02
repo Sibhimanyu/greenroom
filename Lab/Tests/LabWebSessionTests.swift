@@ -196,7 +196,7 @@ final class LabWebSessionTests: XCTestCase {
         let folder = try XCTUnwrap(fleet.folder)
         XCTAssertEqual(LabSessionStore(root: dir.appendingPathComponent("sessions")).file(in: folder.lastPathComponent)?.webSalt, salt)
         fleet.mediaSink.labWeb(.activity(event: LabActivityEvent(t: 1, kind: "app", app: "Google Chrome"), host: LabTakeClock.hostNow()), device: "d1")
-        fleet.stop()
+        fleet.stopWithoutAsking()
         try await wait(.idle)
         let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
         XCTAssertEqual(LabWebStore.load(device: "Mac 1", for: take)?.events.map(\.kind), ["visit.start"])

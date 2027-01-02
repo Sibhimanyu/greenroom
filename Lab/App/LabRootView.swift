@@ -20,6 +20,7 @@ struct LabRootView: View {
             .onChange(of: window) { _, new in registerTalkKey(new); registerMarkKeys(new) }
             .onAppear { LabNewbie.shared.showMachine = { [openWindow, model] id in openWindow.machine(id, model: model) } }
             .frame(minWidth: 960, minHeight: 620)
+            .labStopQuestion(fleet, in: .main)
             .navigationTitle("Greenroom Lab")
             .background(LabWindowReader(window: $window, visibility: { model.setMainWindowVisible($0) }, willClose: {}))
             .labBase()
@@ -198,11 +199,41 @@ struct LabTakeEndedBanner: View {
     }
 }
 
+/// The one question every Stop recording asks (M9), wherever it was pressed.
+struct LabStopQuestion: View {
+    @ObservedObject var fleet: LabControlRoomModel
+    var width: CGFloat = 430
+
+    var body: some View {
+        LabAskDialog(title: "Stop the recording?", message: "It is saved, and you can record again.", confirm: "Stop recording",
+                     destructive: true, width: width, cancel: { fleet.answerStop(false) }) { fleet.answerStop(true) }
+    }
+}
+
+extension View {
+    /// Shows the question as a sheet of this window when Stop was pressed there.
+    func labStopQuestion(_ fleet: LabControlRoomModel, in place: LabStopPlace) -> some View {
+        modifier(LabStopSheet(fleet: fleet, place: place))
+    }
+}
+
+private struct LabStopSheet: ViewModifier {
+    @ObservedObject var fleet: LabControlRoomModel
+    let place: LabStopPlace
+
+    func body(content: Content) -> some View {
+        content.background(Color.clear.sheet(isPresented: Binding(get: { fleet.stopQuestion == place },
+                                                                  set: { if !$0, fleet.stopQuestion == place { fleet.answerStop(false) } })) {
+            LabStopQuestion(fleet: fleet)
+        })
+    }
+}
+
 /// While something records: its clock, Pause and Stop.
 struct LabRecordingControls: View {
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
-    @State private var askingStop = false
+    var place = LabStopPlace.main
 
     var body: some View {
         if fleet.state != .idle {
@@ -215,14 +246,10 @@ struct LabRecordingControls: View {
             .buttonStyle(.labPill(.quiet, .large, round: true))
             .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
             .help("Pause or resume the recording (\u{2318}P)")
-            Button { askingStop = true } label: { Text("Stop") }
+            Button { fleet.askToStop(in: place) } label: { Text("Stop") }
                 .buttonStyle(.labPill(.stop))
                 .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")
                 .help("Stop the recording (\u{2318}.)")
-                .background(Color.clear.sheet(isPresented: $askingStop) {
-                    LabAskDialog(title: "Stop the recording?", message: "It is saved, and you can record again.", confirm: "Stop recording",
-                                 destructive: true, cancel: { askingStop = false }) { askingStop = false; fleet.stop() }
-                })
         }
     }
 

@@ -39,7 +39,7 @@ final class LabDeviceViewRulesTests: XCTestCase {
         XCTAssertEqual(LabDeviceViewRules.testerLabel(typed: String(repeating: "a", count: 40), index: 0).count, 24)
         var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
         let date = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 10, minute: 30))!
-        XCTAssertEqual(LabDeviceViewRules.defaultSessionName(now: date, calendar: cal), "Session, 22 Dec, 10:30")
+        XCTAssertEqual(LabDeviceViewRules.defaultSessionName(now: date, calendar: cal), "Session, 22 Dec, 10.30 AM")
     }
 
     func testSessionFileCarriesLabelsAndOptions() {

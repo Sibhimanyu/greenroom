@@ -117,11 +117,17 @@ enum LabStorageRules {
     /// (`StorageEstimateRules.line`).
     static func line(freeBytes: Int64, devices: Int) -> StorageEstimateRules.Line {
         let rate = StorageEstimateRules.Rate(bytesPerSecond: bytesPerSecond(devices: devices), basis: .configured)
-        return StorageEstimateRules.line(freeBytes: freeBytes, current: .record, rates: [.record: rate], volumeName: nil)
+        return StorageEstimateRules.line(freeBytes: freeBytes, current: .record, rates: [.record: rate], volumeName: "this Mac")
     }
 
-    static let noSpaceToRecordSentence = "Recording did not start because under 2 GB of disk is left. Free up some space, then press Record."
-    static let stoppedForDiskSentence = "The take was stopped because under 2 GB of disk is left. Everything recorded so far is saved."
+    /// Said while a take runs: whose disk it is (this Mac's, where the take is saved), with whole GB when known.
+    static func lowSentence(freeBytes: Int64?) -> String {
+        let left = freeBytes.map { ": \(max(0, $0) / 1_000_000_000) GB left" } ?? ""
+        return "This Mac is low on space\(left). The recording is saved here."
+    }
+
+    static let noSpaceToRecordSentence = "Recording did not start because this Mac has under 2 GB left. Free up some space on this Mac, then press Record."
+    static let stoppedForDiskSentence = "The take was stopped because this Mac has under 2 GB left. Everything recorded so far is saved."
 }
 
 enum LabAudioRules {

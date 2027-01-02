@@ -15,19 +15,25 @@ enum LabResumeRules {
 
     /// The notice while the machine is starting `source` (screen, sound, camera or mic) again.
     static func interrupted(machine: String, source: String, code: String?) -> String {
-        code == userStopped ? "\(machine) stopped sharing \u{2014} resuming\u{2026}"
-                            : "\(machine): \(source) interrupted \u{2014} resuming\u{2026}"
+        code == userStopped ? "\(machine) stopped sharing. Resuming\u{2026}"
+                            : "\(machine): \(source) interrupted. Resuming\u{2026}"
     }
 
     /// The notice when it is back. `stoppedCode` is the code of the stop this Mac heard of, nil if it heard none.
     static func resumed(machine: String, source: String, stoppedCode: String?) -> String {
-        stoppedCode == userStopped ? "\(machine) stopped sharing \u{2014} resumed" : "\(machine): \(source) back"
+        stoppedCode == userStopped ? "\(machine) stopped sharing. Resumed" : "\(machine): \(source) back"
     }
 
-    /// "Lab-01: Wi-Fi was turned off \u{2014} turned back on (12 s)". `detail` is the agent's sentence.
+    /// "Lab-01: Wi-Fi was turned off. It came back after 12 s." `detail` is the agent's sentence, "what; what was done".
     static func networkRestored(machine: String, detail: String, offSeconds: Int?) -> String {
-        let words = detail.isEmpty ? "Wi-Fi restored" : detail.replacingOccurrences(of: "; ", with: " \u{2014} ")
-        return "\(machine): \(words)" + (offSeconds.flatMap { $0 > 0 ? " (\($0) s)" : nil } ?? "")
+        let after = offSeconds.flatMap { $0 > 0 ? $0 : nil }
+        let parts = detail.components(separatedBy: "; ")
+        guard parts.count == 2 else {
+            return "\(machine): \(detail.isEmpty ? "Wi-Fi restored" : detail)" + (after.map { " (\($0) s)" } ?? "")
+        }
+        let back = ["turned back on", "enabled again", "connected again"].contains(parts[1])
+        let done = back ? "It came back" : parts[1].prefix(1).uppercased() + parts[1].dropFirst()
+        return "\(machine): \(parts[0]). \(done)" + (after.map { " after \($0) s" } ?? "") + "."
     }
 
     // MARK: The take's log

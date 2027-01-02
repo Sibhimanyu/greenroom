@@ -14,7 +14,7 @@ struct LabAdminPeopleView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            LabAdminHead(title: "People", sub: "\(hosts.count) host\(hosts.count == 1 ? "" : "s")") {
+            LabAdminHead(title: "People", sub: "\(model.people.count) in this lab") {
                 if model.lab.isOwner {
                     Button { model.sheet = .addAdmin } label: { LabIconLabel(title: "Add admin", symbol: "person.badge.plus", iconSize: 13) }
                         .buttonStyle(.labPill(.main, .medium))
@@ -24,7 +24,6 @@ struct LabAdminPeopleView: View {
                 let wide = space.size.width >= 820
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        section("Owner and admins")
                         ForEach(members) { member($0, wide: wide) }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             section("Hosts")

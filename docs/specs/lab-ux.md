@@ -74,7 +74,7 @@ Right ⌥ does not talk while you type or a laptop has your keyboard.
 | Keys | What it does |
 |---|---|
 | ⌘/ | Keyboard shortcuts |
-| ⌘N | Book a laptop |
+| ⌘N | Ask for a laptop |
 | ⌘F | Search, in the main window |
 | Hold right ⌥ | Talk to the connected laptops |
 | ⌘, | Settings |
@@ -101,7 +101,8 @@ While you control a laptop, your keys go to it.
 | Hold Space | Talk to this laptop |
 | M | Listen, or stop listening |
 | D | Draw on its screen |
-| P | Point at its screen |
+| L or P | Point at its screen |
+| F | Full screen, while viewing |
 | ⌃⌘F | Full screen, in and out |
 | ⌥⌘I | Show or hide the laptop's details |
 | ⌃⌥ | In control: take your keyboard back |
@@ -125,7 +126,7 @@ While you control a laptop, use Talk and Listen in the bar at the top.
 | Hold Esc | Leave full screen |
 | Hold Space | Talk to this laptop, while viewing |
 | M | Listen, or stop listening, while viewing |
-| P | Point at its screen, while viewing |
+| L or P | Point at its screen, while viewing |
 | D | Draw on its screen, while viewing |
 
 ### Session player

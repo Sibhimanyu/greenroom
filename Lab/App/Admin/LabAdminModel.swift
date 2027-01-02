@@ -26,6 +26,14 @@ struct LabAdminEvents {
     var left: (String) -> Void = { _ in }
     /// The lab was deleted or left, or this account is no longer one of its admins: show something else.
     var gone: () -> Void = {}
+    /// "Start session" on a laptop, by the lab's id of it (LA13): the shell's start step, or back into mine.
+    var start: (String) -> Void = { _ in }
+    /// Why it cannot be pressed, as far as this Mac knows.
+    var startWhy: (String) -> String? = { _ in nil }
+    /// A fresh look for laptops this Mac has not found.
+    var lookAgain: () -> Void = {}
+    /// "Lin has it from 16:00".
+    var takenLater: (String) -> String? = { _ in nil }
 }
 
 enum LabAdminTab: String, CaseIterable, Identifiable {

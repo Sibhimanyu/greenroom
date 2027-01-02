@@ -69,21 +69,44 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
             let device = (uid.isEmpty ? nil : AVCaptureDevice(uniqueID: uid)) ?? AVCaptureDevice.default(for: .audio)
             guard let device else { completion(.noDevice); return }
             if session.isRunning { session.stopRunning() }
-            for input in session.inputs { session.removeInput(input) }
+            if let why = configure(device) { completion(.failed(why)); return }
+            session.startRunning()
+            configuredUID = uid
+            if session.isRunning {
+                stateLock.withLock { _activeDeviceUID = device.uniqueID }
+                watch(device)
+                completion(.running(device.localizedName))
+            } else {
+                completion(.failed("session did not start"))
+            }
+        }
+    }
+
+    /// Lab (CR50): the session set up and not started, so that `start` is quicker. Nothing is read and no light comes on.
+    func prepare(uid: String = "") {
+        controlQueue.async { [self] in
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, !session.isRunning,
+                  let device = (uid.isEmpty ? nil : AVCaptureDevice(uniqueID: uid)) ?? AVCaptureDevice.default(for: .audio) else { return }
+            _ = configure(device)
+        }
+    }
+
+    /// Why it could not, or nil (control queue).
+    private func configure(_ device: AVCaptureDevice) -> String? {
+            let ready = (session.inputs.first as? AVCaptureDeviceInput)?.device.uniqueID == device.uniqueID && session.outputs.contains(output)
+            if !ready { for input in session.inputs { session.removeInput(input) } }
             session.beginConfiguration()
-            do {
-                let input = try AVCaptureDeviceInput(device: device)
-                guard session.canAddInput(input) else {
-                    session.commitConfiguration(); completion(.failed("cannot add input")); return
+            if !ready {
+                do {
+                    let input = try AVCaptureDeviceInput(device: device)
+                    guard session.canAddInput(input) else { session.commitConfiguration(); return "cannot add input" }
+                    session.addInput(input)
+                } catch {
+                    session.commitConfiguration(); return error.localizedDescription
                 }
-                session.addInput(input)
-            } catch {
-                session.commitConfiguration(); completion(.failed(error.localizedDescription)); return
             }
             if !session.outputs.contains(output) {
-                guard session.canAddOutput(output) else {
-                    session.commitConfiguration(); completion(.failed("cannot add output")); return
-                }
+                guard session.canAddOutput(output) else { session.commitConfiguration(); return "cannot add output" }
                 session.addOutput(output)
             }
             output.audioSettings = [
@@ -97,16 +120,7 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
             ]
             output.setSampleBufferDelegate(self, queue: sampleQueue)
             session.commitConfiguration()
-            session.startRunning()
-            configuredUID = uid
-            if session.isRunning {
-                stateLock.withLock { _activeDeviceUID = device.uniqueID }
-                watch(device)
-                completion(.running(device.localizedName))
-            } else {
-                completion(.failed("session did not start"))
-            }
-        }
+            return nil
     }
 
     func stop() {

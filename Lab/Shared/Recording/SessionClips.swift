@@ -51,7 +51,8 @@ struct SessionClip: Codable, Identifiable, Hashable {
 
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH-mm-ss"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "h.mm.ss a"
         return formatter
     }()
 }

@@ -60,5 +60,13 @@ final class LabLiveRulesTests: XCTestCase {
         XCTAssertEqual(key(escape: true, drawing: true), .escape)
         XCTAssertEqual(key("f", chord: true, command: true), .exit)
     }
-}
 
+    func testEndingOrRefusingControlLeavesFullScreenAndFIsFullScreen() {
+        XCTAssertTrue(LabFullScreenRules.closes(from: .control, to: .view))
+        XCTAssertTrue(LabFullScreenRules.closes(from: .asking, to: .view))
+        XCTAssertFalse(LabFullScreenRules.closes(from: .view, to: .asking))
+        XCTAssertFalse(LabFullScreenRules.closes(from: .view, to: .view))
+        XCTAssertEqual(LabFullScreenRules.viewKey(escape: false, fullScreenChord: false, commandOrControl: false, letter: "f", drawing: false), .exit)
+        XCTAssertEqual(LabFullScreenRules.viewKey(escape: false, fullScreenChord: false, commandOrControl: false, letter: "l", drawing: false), .pointer)
+    }
+}

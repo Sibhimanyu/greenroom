@@ -1,28 +1,25 @@
 //
 //  LabLaptopsView.swift
 //
-//  The Laptops place on the model (docs/specs/lab-web.md LW10, drawings 03 to 11): it reads the labs (`LabLabsStore`) and
-//  what this Mac knows of each laptop (`LabLaptopSessions`), hands `LabLaptopsPage` its values and does what is pressed.
-//  Also the sheets that need the model: booking, my bookings and starting.
+//  Today on the model (docs/specs/lab-admin.md LA13, LA14): it reads the labs (`LabLabsStore`), what this Mac knows of
+//  each laptop (`LabLaptopSessions`) and the recordings, hands `LabLaptopsPage` its values and does what is pressed.
+//  Also the sheets that need the model: asking for a laptop, cancelling, starting, and the paired laptops.
 //
 import SwiftUI
 
 struct LabLaptopsView: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
-    @ObservedObject var fleet: LabControlRoomModel
-    @ObservedObject var hub: LabDeviceHub
     @ObservedObject var labs: LabLabsStore
     @ObservedObject var laptops: LabLaptopSessions
     @ObservedObject var account: LabAccountStore
-    @State private var renaming: LabTile?
-    @State private var removing: LabTile?
+    @ObservedObject var cloud: LabCloud
+    @ObservedObject var recordings: LabRecordingsStore
 
     var body: some View {
         // Bookings begin and end while the page is on show.
         TimelineView(.periodic(from: .now, by: 20)) { time in
-            let now = LabLaptopsRules.milliseconds(time.date)
-            LabLaptopsPage(values: values(now: now), actions: actions(now: now))
+            LabLaptopsPage(values: values(date: time.date), actions: actions)
         }
         .task {
             while !Task.isCancelled {
@@ -31,174 +28,144 @@ struct LabLaptopsView: View {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
             }
         }
-        .sheet(item: $renaming) { tile in
-            LabRenameSheet(current: tile.label, others: hub.machines.filter { $0.id != tile.id }.map(\.name)) { name in
-                hub.rename(id: tile.id, to: name)
-            } done: { renaming = nil }
+        .task(id: "\(account.signedIn) \(account.userID ?? "")") {
+            await recordings.load()
         }
-        .background(Color.clear.sheet(item: $removing) { tile in
-            LabAskDialog(title: WifiDeviceRules.removeConfirmTitle(name: tile.label),
-                         message: "It is forgotten here. To use it again it has to be added again.",
-                         confirm: WifiDeviceRules.removeConfirmButton, destructive: true,
-                         cancel: { removing = nil }, action: { hub.remove(id: tile.id); removing = nil })
-        })
     }
 
     // MARK: Values
 
-    private func values(now: Double) -> LabLaptopsValues {
+    private func values(date: Date) -> LabLaptopsValues {
+        let now = LabLaptopsRules.milliseconds(date)
         let org = labs.current
         let spans = labs.spans
         let running = laptops.rows.filter { $0.lab != nil && $0.phase != .idle }
         let screen = LabLaptopsRules.screen(signedIn: labs.signedIn, loaded: labs.loaded, failure: labs.failure, org: org,
-                                            spans: spans, sessionRunning: !running.isEmpty, now: now)
+                                            sessionRunning: !running.isEmpty)
         var v = LabLaptopsValues(screen: screen)
+        v.now = now
+        v.date = LabAdminRules.longDay(now)
         v.labName = org?.name ?? ""
-        v.isAdmin = org?.role.isAdmin == true
-        v.hasBookings = spans.contains { $0.ends > now }
+        v.laptops = org?.laptops ?? []
+        v.canLeave = org?.role == .host
         v.offers = labs.offers
         v.signingIn = account.starting || account.linking != nil
         v.signInProblem = account.problem
         v.notice = model.notice
-        v.hero = hero(spans: spans, running: running, now: now)
-        let onTop = Set(onTop(spans: spans, running: running, now: now))
-        let current = LabLaptopsRules.current(spans, now: now)
-        let canBook = org.map { $0.role != .none } ?? false
-        v.cards = (org?.laptops ?? []).filter { !onTop.contains($0.laptop) }.map { laptop in
-            LabLaptopsRules.card(laptop, row: laptops.rows.first { $0.lab?.laptop == laptop.laptop },
-                                 mine: current.first { $0.laptops.contains(laptop.laptop) }, canBook: canBook, now: now)
+        v.cards = LabLaptopsRules.todayCards(spans, laptops: org?.laptops ?? [], rows: laptops.rows, now: now)
+        v.nothing = LabLaptopsRules.nothingLine(spans, now: now)
+        let mine = LabLaptopsRules.myBookings(labs.mine)
+        v.bookings = screen == .noAccess ? mine.filter { !$0.held } : mine
+        if let first = running.first {
+            let line = [org?.name ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
-        v.paired = laptops.rows.filter { $0.paired && ($0.lab == nil || org == nil) }.compactMap { mini($0.id) }
-        v.thisMac = mini(LabThisMac.id)
+        let names = Dictionary((org?.laptops ?? []).map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
+        v.bookedToday = labs.weekBookings.map { week in
+            LabLaptopsRules.bookedToday(week, now: now).map { booking in
+                LabTodayRow(id: booking.booking, name: booking.who,
+                            line: "\(names[booking.laptop] ?? "Laptop"), \(LabLaptopsRules.clock(booking.starts)) to \(LabLaptopsRules.until(booking.ends))")
+            }
+        }
+        v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(4)
+            .map { model.recordingCard($0, now: date) }
         return v
     }
 
-    /// The server's ids of the laptops the top of the page speaks of.
-    private func onTop(spans: [LabSpan], running: [LabLaptopRow], now: Double) -> [String] {
-        if let span = LabLaptopsRules.current(spans, now: now).first { return span.laptops }
-        return running.compactMap { $0.lab?.laptop }
+    // MARK: Actions
+
+    private var actions: LabLaptopsActions {
+        var a = LabLaptopsActions()
+        a.signIn = { account.signIn() }
+        a.ask = { model.sheet = .book($0) }
+        a.start = { card in
+            if let machine = card.machine { model.start(first: machine, open: openWindow) }
+        }
+        a.openMachine = { openWindow.machine($0, model: model) }
+        a.lookAgain = { model.hub.lookAgain() }
+        a.openSystemSettings = LabSystemSettings.openLocalNetwork
+        a.cancelCard = { model.sheet = .cancelBooking(request: $0.request, booking: $0.booking, what: "\($0.name), \($0.line)") }
+        a.cancelBooking = { model.sheet = .cancelRequest($0) }
+        a.openLaptops = { model.adminGoTo = .laptops; model.tab = .admin }
+        a.openRecording = { id in
+            model.tab = .recordings
+            model.recordingRows().first { $0.id == id }.map(model.open)
+        }
+        a.allRecordings = { model.openSession = nil; model.openCloud = nil; model.tab = .recordings }
+        a.appearRecording = { id in
+            let row = model.recordingRows().first { $0.id == id }
+            if let copy = row?.cloud, row?.local == nil { Task { await recordings.loadPicture(copy) } }
+        }
+        a.leave = { model.sheet = .leaveLab }
+        a.retry = { Task { await laptops.refresh(); await labs.refresh() } }
+        a.accept = { place in model.labWrite { try await labs.accept(place) } }
+        a.refuse = { place in model.sheet = .refuse(place) }
+        a.dismissNotice = { model.notice = nil }
+        a.hoverNotice = { model.hoverNotice($0) }
+        return a
+    }
+}
+
+extension LabModel {
+    /// A write to the lab whose failure is said at the top of Today.
+    func labWrite(_ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch { notice = (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again." }
+        }
     }
 
-    private func hero(spans: [LabSpan], running: [LabLaptopRow], now: Double) -> LabHeroValues? {
-        let span = LabLaptopsRules.current(spans, now: now).first
-        let next = LabLaptopsRules.next(spans, now: now).map { s in
-            "\(LabLaptopsRules.day(s.starts)), \(LabLaptopsRules.clock(s.starts)) \u{00B7} \(LabLaptopsRules.names(s.names))"
-        }
-        let connected = running.first { $0.phase == .connected }
-        let button = connected != nil ? "Go to session" : running.isEmpty ? "Start session" : "Connecting\u{2026}"
-        if let span {
-            let ids = Set(span.laptops)
-            let kinds = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.map(\.kind)
-            let subtitle = [Set(kinds).sorted().joined(separator: ", "), span.about].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-            // A laptop of this booking that is not ready is said with what it needs.
-            let notReady = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.compactMap { laptop -> String? in
-                let needs = LabPlatformCopy.needs(missing: laptop.missing)
-                return needs.isEmpty ? nil : "\(laptop.name) is not ready. \(needs)."
-            }
-            var hero = LabHeroValues(title: "\(LabLaptopsRules.names(span.names)) \(span.names.count > 1 ? "are" : "is") yours until \(LabLaptopsRules.clock(span.ends))",
-                                     subtitle: ([subtitle] + notReady).filter { !$0.isEmpty }.joined(separator: "\n"))
-            hero.left = LabLaptopsRules.left(until: span.ends, now: now)
-            hero.progress = LabLaptopsRules.progress(span, now: now)
-            hero.next = next.map { "Next: \($0)" }
-            hero.button = button
-            hero.machine = connected?.id
-            hero.badge = connected?.name ?? span.names.first ?? ""
-            if running.isEmpty, startable(now: now).allSatisfy({ $0.why != nil }) { hero.why = startable(now: now).first?.why ?? "\(LabLaptopsRules.names(span.names)) can\u{2019}t be reached yet." }
-            return hero
-        }
-        // A session with no booking behind it: an admin's.
-        if let first = running.first {
-            var hero = LabHeroValues(tag: "Your session, now", title: "\(LabLaptopsRules.names(running.map(\.name))) in your session", subtitle: "")
-            hero.button = button
-            hero.machine = connected?.id
-            hero.badge = first.name
-            return hero
-        }
-        guard let next else { return nil }
-        var hero = LabHeroValues(title: "", subtitle: "")
-        hero.next = "Your next booking: \(next)"
-        return hero
+    /// Start, from Today or Admin's Laptops: back into a session that is running, else the start step with `first` chosen.
+    func start(first: String, open: OpenWindowAction) {
+        if let running = laptops.rows.first(where: { $0.lab != nil && $0.phase != .idle }) { return open.machine(running.id, model: self) }
+        sheet = .start(startable(first: first))
     }
 
-    /// The laptops I may use now, as the start sheet lists them.
-    private func startable(now: Double, first: String? = nil) -> [LabStartLaptop] {
-        let ids = LabLaptopsRules.startable(labs.current, spans: labs.spans, now: now)
+    /// The laptops I may use now, as the start step lists them.
+    func startable(first: String? = nil) -> [LabStartLaptop] {
+        let now = LabLaptopsRules.milliseconds(Date())
+        var ids = LabLaptopsRules.startable(labs.current, spans: labs.spans, now: now)
+        // An admin may press a laptop the list of labs does not mark yet.
+        if let first, let lab = laptops.rows.first(where: { $0.id == first })?.lab?.laptop, !ids.contains(lab) { ids.append(lab) }
         var rows = ids.compactMap { id in laptops.rows.first { $0.lab?.laptop == id } }
         // The one pressed is the one chosen.
         if let first, let i = rows.firstIndex(where: { $0.id == first }) { rows.insert(rows.remove(at: i), at: 0) }
         return rows.map { row in
             var why: String?
-            let needs = LabPlatformCopy.needs(missing: labs.current?.laptops.first { $0.laptop == row.lab?.laptop }?.missing)
+            let lab = labs.current?.laptops.first { $0.laptop == row.lab?.laptop }
+            let needs = lab?.asleep == true ? "\(row.name) went to sleep" : LabPlatformCopy.needs(missing: lab?.missing)
             if !needs.isEmpty {
                 why = needs
             } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
-            return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why)
+            return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why,
+                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) })
         }
     }
 
-    private func mini(_ id: String) -> LabMiniValues? {
-        guard let tile = fleet.tile(id) else { return nil }
-        if id == LabThisMac.id {
-            guard let state = hub.thisMac?.state, state != .notIncluded else { return nil }
-            return LabMiniValues(id: id, name: tile.label, line: model.state(of: tile).word, action: "Open")
-        }
-        return LabMiniValues(id: id, name: tile.label, line: model.state(of: tile).word, action: "Open")
+    /// The laptops paired with this Mac by code that are not shown as the lab's.
+    var pairedLaptops: [LabLaptopRow] { laptops.rows.filter { $0.paired && ($0.lab == nil || labs.current == nil) } }
+
+    /// "Start session" on Admin's Laptops, by the lab's id of the laptop.
+    func startLabLaptop(_ laptop: String, open: OpenWindowAction) {
+        guard let row = laptops.rows.first(where: { $0.lab?.laptop == laptop }) else { return }
+        if row.phase != .idle { return open.machine(row.id, model: self) }
+        sheet = .start(startable(first: row.id))
     }
 
-    // MARK: Actions
-
-    private func actions(now: Double) -> LabLaptopsActions {
-        var a = LabLaptopsActions()
-        a.signIn = { account.signIn() }
-        a.book = { model.sheet = .book($0) }
-        a.myBookings = { model.sheet = .myBookings }
-        a.cancelRequest = { request in model.sheet = .cancelRequest(request) }
-        a.openAdmin = { model.tab = .admin }
-        a.start = { preferred in
-            if let running = laptops.rows.first(where: { $0.lab != nil && $0.phase != .idle }) { openWindow.machine(running.id, model: model) }
-            else { model.sheet = .start(startable(now: now, first: preferred)) }
-        }
-        a.openMachine = { openWindow.machine($0, model: model) }
-        a.openMini = { openWindow.machine($0, model: model) }
-        a.miniMenu = menu
-        a.retry = { Task { await laptops.refresh(); await labs.refresh() } }
-        a.accept = { place in write { try await labs.accept(place) } }
-        a.refuse = { place in model.sheet = .refuse(place) }
-        a.dismissNotice = { model.notice = nil }
-        a.picture = { id in
-            guard let tile = fleet.tile(id), tile.isConnected, tile.hasScreen || tile.stillImage != nil else { return nil }
-            return AnyView(LabLivePicture(tile: tile))
-        }
-        return a
-    }
-
-    private func write(_ work: @escaping () async throws -> Void) {
-        Task {
-            do { try await work() } catch { model.notice = (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again." }
+    /// Why Admin's "Start session" cannot be pressed: nil when it can.
+    func startWhy(_ laptop: String) -> String? {
+        guard let row = laptops.rows.first(where: { $0.lab?.laptop == laptop }) else { return "This Mac can\u{2019}t reach it yet." }
+        switch row.problem {
+        case .notOnThisNetwork?, .looking?, .localNetworkOff?: return row.paired ? nil : row.problem.map(LabLaptopsRules.words)
+        default: return nil
         }
     }
 
-    private func menu(_ id: String) -> [LabMenuRow] {
-        guard let tile = fleet.tile(id) else { return [] }
-        var rows = [LabMenuRow("Open") { openWindow.machine(id, model: model) }]
-        if id != LabThisMac.id {
-            if hub.canWake(id) { rows.append(LabMenuRow("Wake", unavailable: tile.isConnected ? "It is awake." : model.actions.wakeBlockReason(id)) { model.actions.wake(id) }) }
-            rows.append(LabMenuRow("Rename\u{2026}") { renaming = tile })
-            rows.append(LabMenuRow("Remove\u{2026}", unavailable: tile.recorded ? "It is being recorded." : nil) { removing = tile })
-        }
-        return rows
-    }
-}
-
-/// A connected laptop's screen, small.
-private struct LabLivePicture: View {
-    @ObservedObject var tile: LabTile
-
-    var body: some View {
-        if let image = tile.stillImage { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit) }
-        else { LabPictureView(port: tile.screenPort) }
+    /// For an owner or admin: who has this laptop later today.
+    func takenLater(_ laptop: String, now: Double = LabLaptopsRules.milliseconds(Date())) -> String? {
+        guard labs.current?.role.isAdmin == true else { return nil }
+        return LabLaptopsRules.takenLater(laptop, bookings: labs.weekBookings ?? [], me: labs.me?.email ?? "", now: now)
     }
 }
 
@@ -246,41 +213,110 @@ struct LabAppSheetView: View {
         switch sheet {
         case .book(let preselect):
             LabBookingContainer(labs: labs, preselect: preselect, done: done, note: { model.notice = $0 })
-        case .myBookings:
-            LabMyBookingsSheet(spans: labs.spans, book: { model.sheet = .book(nil) }, atOnce: labs.current?.role.isAdmin == true, cancel: { span in
-                do { try await labs.cancel(request: span.request, bookings: span.bookings); return nil }
-                catch { return (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again." }
-            }, done: done)
-        case .cancelRequest(let request):
-            LabAskDialog(title: "Cancel your request?", message: "The admins no longer see it.", confirm: "Cancel request",
+        case .cancelBooking(let request, let booking, let what):
+            LabAskDialog(title: "Cancel this booking?", message: "\(what)", confirm: "Cancel booking",
                          destructive: true, cancel: done) {
                 done()
-                write { try await labs.cancel(request: request, bookings: []) }
+                model.labWrite { try await labs.cancel(request: request, bookings: [booking]) }
             }
+        case .cancelRequest(let booking):
+            LabAskDialog(title: booking.held ? "Cancel this booking?" : "Cancel your request?",
+                         message: "\(booking.names), \(booking.when). All of it is cancelled"
+                            + (booking.held ? ", and somebody else can then book the time." : ". The admins will no longer see it."),
+                         confirm: booking.held ? "Cancel booking" : "Cancel request", destructive: true, cancel: done) {
+                done()
+                model.labWrite { try await labs.cancel(request: booking.id, bookings: []) }
+            }
+        case .paired:
+            LabPairedSheet(model: model, fleet: model.fleet, hub: model.hub, done: done)
         case .refuse(let place):
             LabAskDialog(title: "Refuse the invitation?", message: "You can be invited again.", confirm: "Refuse", destructive: true, cancel: done) {
                 done()
-                write { try await labs.refuse(place) }
+                model.labWrite { try await labs.refuse(place) }
             }
         case .leaveLab:
             LabAskDialog(title: "Leave \(labs.current?.name ?? "the lab")?",
                          message: "Your bookings there are cancelled and you lose its laptops.", confirm: "Leave lab",
                          destructive: true, cancel: done) {
                 done()
-                if let place = labs.current?.place { write { try await labs.leave(place) } }
+                if let place = labs.current?.place { model.labWrite { try await labs.leave(place) } }
             }
         case .start(let list):
-            LabStartSheet(laptops: list, start: { name, website, ids in
-                done()
-                model.startSession(name: name, website: website, ids: ids)
-                if let first = ids.first { openWindow.machine(first, model: model) }
-            }, cancel: done)
+            LabStartContainer(model: model, laptops: model.laptops, hub: model.hub, first: list.first?.id, done: done)
         }
     }
+}
 
-    private func write(_ work: @escaping () async throws -> Void) {
-        Task {
-            do { try await work() } catch { model.notice = (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again." }
+/// The laptops paired with this Mac by code: opened as before, woken, renamed and removed.
+struct LabPairedSheet: View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var model: LabModel
+    @ObservedObject var fleet: LabControlRoomModel
+    @ObservedObject var hub: LabDeviceHub
+    let done: () -> Void
+    @State private var renaming: LabTile?
+    @State private var removing: LabTile?
+
+    var body: some View {
+        LabDialog(title: "Paired laptops", width: 560) {
+            VStack(spacing: 8) {
+                if model.pairedLaptops.isEmpty { Text("No paired laptops.").foregroundStyle(LabColor.muted) }
+                ForEach(model.pairedLaptops.compactMap { fleet.tile($0.id) }) { tile in row(tile) }
+            }
+        } buttons: {
+            Spacer()
+            Button("Done", action: done).buttonStyle(.labPill(.main)).keyboardShortcut(.cancelAction)
         }
+        .sheet(item: $renaming) { tile in
+            LabRenameSheet(current: tile.label, others: hub.machines.filter { $0.id != tile.id }.map(\.name)) { name in
+                hub.rename(id: tile.id, to: name)
+            } done: { renaming = nil }
+        }
+        .background(Color.clear.sheet(item: $removing) { tile in
+            LabAskDialog(title: WifiDeviceRules.removeConfirmTitle(name: tile.label),
+                         message: "It is forgotten here. To use it again it has to be added again.",
+                         confirm: WifiDeviceRules.removeConfirmButton, destructive: true,
+                         cancel: { removing = nil }, action: { hub.remove(id: tile.id); removing = nil })
+        })
+    }
+
+    private func row(_ tile: LabTile) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tile.label).font(.lab(.body, .semibold)).lineLimit(1).truncationMode(.middle).help(tile.label)
+                Text(model.state(of: tile).word).font(.lab(.caption)).foregroundStyle(LabColor.muted)
+            }
+            Spacer(minLength: 8)
+            if hub.canWake(tile.id) {
+                Button("Wake") { model.actions.wake(tile.id) }.buttonStyle(.labPill(.white, .small))
+                    .unavailable(because: tile.isConnected ? "It is awake." : model.actions.wakeBlockReason(tile.id))
+            }
+            Button("Rename\u{2026}") { renaming = tile }.buttonStyle(.labPill(.white, .small))
+            Button { removing = tile } label: { Text("Remove\u{2026}").foregroundStyle(LabColor.red) }
+                .buttonStyle(.labPill(.white, .small)).unavailable(because: tile.recorded ? "It is being recorded." : nil)
+            Button("Open") { done(); openWindow.machine(tile.id, model: model) }.buttonStyle(.labPill(.main, .small))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .labCard(corner: LabRadius.field)
+    }
+}
+
+/// The start step, kept current: a laptop this Mac is still looking for can be picked once it is found.
+struct LabStartContainer: View {
+    @Environment(\.openWindow) private var openWindow
+    let model: LabModel
+    @ObservedObject var laptops: LabLaptopSessions
+    @ObservedObject var hub: LabDeviceHub
+    let first: String?
+    let done: () -> Void
+
+    var body: some View {
+        let list = model.startable(first: first)
+        LabStartSheet(laptops: list, start: { name, website, ids in
+            done()
+            model.startSession(name: name, website: website, ids: ids)
+            if let first = ids.first { openWindow.machine(first, model: model) }
+        }, cancel: done, lookAgain: laptops.rows.contains { $0.problem == .notOnThisNetwork && list.map(\.id).contains($0.id) }
+            ? { hub.lookAgain() } : nil)
     }
 }

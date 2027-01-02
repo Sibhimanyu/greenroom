@@ -49,6 +49,10 @@ final class LabDeviceHub: ObservableObject {
     @Published private(set) var statuses: [String: LabAgentStatus] = [:]
     /// Devices Bonjour sees right now.
     @Published private(set) var found: [LabFoundDevice] = []
+    /// A browse has only just begun: a laptop not in `found` yet may still come.
+    @Published private(set) var looking = false
+    /// Local Network access is refused, so nothing can be found.
+    @Published private(set) var networkRefused = false
     /// The newest published agent, and where each device's requested update is (R45).
     @Published private(set) var latestRelease: LabAgentRelease?
     @Published private(set) var updatePhases: [String: LabUpdatePhase] = [:]
@@ -69,6 +73,7 @@ final class LabDeviceHub: ObservableObject {
     private let thisMacTrust = LabTrustStore(keychain: LabMemoryKeychain())
     private var thisMacWatch: AnyCancellable?
     private let discovery = LabDiscovery()
+    private var lastSeen: [LabDiscovery.Found] = []
 
     /// `network: false` leaves Bonjour and the release check off (tests, previews).
     init(store: LabDeviceStore = LabDeviceStore(), trust: LabTrustStore = LabTrustStore(), network: Bool = true,
@@ -136,6 +141,11 @@ final class LabDeviceHub: ObservableObject {
     // MARK: Lab laptops (CR39)
 
     func setLabLaptops(_ ids: Set<String>) { if ids != labLaptops { labLaptops = ids } }
+
+    /// The laptops the server calls online that this person may use: while one is not seen, the browse starts afresh.
+    func expect(_ ids: Set<String>) { discovery.wanted = ids }
+    /// "Try again".
+    func lookAgain() { discovery.lookAgain() }
 
     func isNearby(_ id: String) -> Bool { found.contains { $0.id == id } }
 
@@ -457,8 +467,14 @@ final class LabDeviceHub: ObservableObject {
     // MARK: The network
 
     private func startNetworking() {
-        discovery.onChange = { [weak self] results in
-            MainActor.assumeIsolated { self?.discoveryChanged(results) }
+        discovery.onChange = { [weak self] results, looking, refused in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.looking != looking { self.looking = looking }
+                if self.networkRefused != refused { self.networkRefused = refused }
+                // Only looking started or ended: nothing to tell the agents.
+                if results != self.lastSeen { self.lastSeen = results; self.discoveryChanged(results) }
+            }
         }
         discovery.start()
     }

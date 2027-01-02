@@ -1,19 +1,10 @@
 //
 //  LabAdminLaptopsView.swift
 //
-//  The lab's laptops in a table: online or not, battery, when last seen, who has it, the agent. A row opens the laptop.
+//  The lab's laptops (LA13, LA14): free, booked or not ready, with Start session on a free and ready one. A row opens
+//  the laptop.
 //
 import SwiftUI
-
-private struct LabAdminColumns {
-    /// A narrow window leaves out Last seen, Agent and the laptop's picture.
-    let wide: Bool
-    var name: CGFloat { wide ? 150 : 96 }
-    var status: CGFloat { wide ? 110 : 96 }
-    var battery: CGFloat { wide ? 100 : 92 }
-    var free: CGFloat { wide ? 90 : 84 }
-    let seen: CGFloat = 110, agent: CGFloat = 120
-}
 
 struct LabAdminLaptopsView: View {
     @ObservedObject var model: LabAdminModel
@@ -31,37 +22,17 @@ struct LabAdminLaptopsView: View {
                 LabAdminEmpty(symbol: "laptopcomputer", title: "No laptops yet", text: "Add the first one with the laptop next to you.")
             } else {
                 GeometryReader { space in
-                    let columns = LabAdminColumns(wide: space.size.width >= 940)
-                    VStack(alignment: .leading, spacing: 8) {
-                        header(columns)
-                        ScrollView {
-                            VStack(spacing: 10) {
-                                ForEach(model.laptops) { row($0, columns) }
-                                ForEach(model.joining) { pending($0, columns) }
-                            }
+                    let wide = space.size.width >= 860
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(model.laptops) { row($0, wide: wide) }
+                            ForEach(model.joining) { pending($0, wide: wide) }
                         }
-                        .scrollBounceBehavior(.basedOnSize)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
             }
         }
-    }
-
-    private func header(_ c: LabAdminColumns) -> some View {
-        HStack(spacing: 14) {
-            if c.wide { Color.clear.frame(width: 44, height: 1) }
-            Text("Name").frame(width: c.name, alignment: .leading)
-            Text("Status").frame(width: c.status, alignment: .leading)
-            Text("Battery").frame(width: c.battery, alignment: .leading)
-            if c.wide { Text("Last seen").frame(width: c.seen, alignment: .leading) }
-            Text("Now").frame(maxWidth: .infinity, alignment: .leading)
-            if c.wide { Text("Agent").frame(width: c.agent, alignment: .leading) }
-            Color.clear.frame(width: c.free + 34, height: 1)
-        }
-        .font(.lab(.caption, .medium))
-        .foregroundStyle(LabColor.muted)
-        .padding(.horizontal, 16)
-        .accessibilityHidden(true)
     }
 
     private var box: some View {
@@ -71,45 +42,43 @@ struct LabAdminLaptopsView: View {
             .accessibilityHidden(true)
     }
 
-    private func named(_ name: String, _ kind: String?, width: CGFloat) -> some View {
+    private func named(_ name: String, _ kind: String?, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).font(.lab(.body, .semibold)).lineLimit(1)
+            Text(name).font(.lab(.body, .semibold)).lineLimit(1).truncationMode(.middle).help(name)
             Text(kind ?? "").font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
         }
-        .frame(width: width, alignment: .leading)
+        .frame(width: wide ? 170 : 110, alignment: .leading)
     }
 
-    private func row(_ p: LabAdminLaptopInfo, _ c: LabAdminColumns) -> some View {
-        let said = LabAdminRules.laptopRow(p, week: model.thisWeek, now: model.now())
-        let free = p.state == "in_use" || (p.missing != nil && (p.now != nil || p.session == true))
+    private func row(_ p: LabAdminLaptopInfo, wide: Bool) -> some View {
+        let said = LabAdminRules.laptopRow(p, week: model.thisWeek, me: model.lab.myEmail, now: model.now())
+        let why = said.canStart ? model.events.startWhy(p.laptop) : nil
+        let startWidth: CGFloat = 112
         return Button { Task { await model.open(laptop: p.laptop) } } label: {
             HStack(spacing: 14) {
-                if c.wide { box }
-                named(p.name, p.kind, width: c.name)
-                LabAdminStatusTag(tag: said.tag).frame(width: c.status, alignment: .leading)
-                Group {
-                    if let battery = said.battery { LabAdminBattery(percent: battery, charging: said.charging) }
-                    else { Text("Not known").font(.lab(.small)).foregroundStyle(LabColor.muted) }
-                }
-                .frame(width: c.battery, alignment: .leading)
-                if c.wide { Text(said.seen).font(.lab(.small)).foregroundStyle(LabColor.muted).frame(width: c.seen, alignment: .leading) }
+                if wide { box }
+                named(p.name, p.kind, wide: wide)
+                LabAdminStatusTag(tag: said.tag).frame(width: 110, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
-                    if !said.now.isEmpty { Text(said.now).foregroundStyle(LabColor.muted) }
+                    if !said.line.isEmpty { Text(said.line).foregroundStyle(LabColor.muted) }
                     if !said.warn.isEmpty { Text(said.warn).font(.lab(.small, .semibold)).foregroundStyle(LabColor.amber) }
-                    if !c.wide && p.behind == true { Text("Update available").foregroundStyle(LabColor.amber) }
+                    // The words; "Try again" lies above the row's button.
+                    if let why { Text(why).foregroundStyle(LabColor.amber).padding(.bottom, 30) }
+                    if !wide && p.behind == true { Text("Update available").foregroundStyle(LabColor.amber) }
                 }
                 .font(.lab(.small))
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if c.wide {
+                if wide {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(p.version ?? "").foregroundStyle(LabColor.muted)
+                        if let version = p.version, !version.isEmpty { Text("Agent \(version)").foregroundStyle(LabColor.muted) }
                         if p.behind == true { Text("Update available").font(.lab(.small, .semibold)).foregroundStyle(LabColor.amber) }
                     }
                     .font(.lab(.small))
-                    .frame(width: c.agent, alignment: .leading)
+                    .frame(width: 110, alignment: .leading)
                 }
                 // The place of the row's own button, which lies above the row's.
-                Color.clear.frame(width: c.free, height: 1)
+                if said.canStart { Color.clear.frame(width: startWidth, height: 1) }
                 Image(systemName: "chevron.right").labIcon(12, .semibold).foregroundStyle(LabColor.muted).frame(width: 20)
             }
             .multilineTextAlignment(.leading)
@@ -117,25 +86,33 @@ struct LabAdminLaptopsView: View {
             .frame(minHeight: 80)
         }
         .labCardButton()
-        .accessibilityLabel("Open \(p.name). \(said.tag.word). \(said.battery.map { "Battery \($0) percent. " } ?? "")\(said.now) \(said.warn)")
+        .accessibilityLabel("Open \(p.name). \(said.tag.word). \(said.line) \(said.warn)")
+        .overlay(alignment: .bottomLeading) {
+            if why != nil {
+                Button("Try again") { model.events.lookAgain() }.buttonStyle(.labPill(.white, .mini))
+                    .padding(.leading, 16 + (wide ? 44 + 14 + 170 : 110) + 14 + 110 + 14).padding(.bottom, 10)
+                    .accessibilityLabel("Look for \(p.name) again")
+            }
+        }
         .overlay(alignment: .trailing) {
-            if free {
-                Button("Free up") { model.askFree(p.laptop, name: p.name, who: p.now?.who ?? "") }
-                    .buttonStyle(.labPill(.white, .small))
-                    .accessibilityLabel("Free up \(p.name)")
-                    .frame(width: c.free)
+            if said.canStart {
+                Button("Start session") { model.events.start(p.laptop) }
+                    .buttonStyle(.labPill(.white, .small)).fixedSize()
+                    .unavailable(because: why).help(why ?? "Start a session on \(p.name)")
+                    .accessibilityLabel("Start session on \(p.name)")
+                    .frame(width: startWidth)
                     .padding(.trailing, 16 + 20 + 14)
             }
         }
     }
 
-    private func pending(_ j: LabAdminJoining, _ c: LabAdminColumns) -> some View {
+    private func pending(_ j: LabAdminJoining, wide: Bool) -> some View {
         let refused = j.state == "refused"
         return HStack(spacing: 14) {
-            if c.wide { box }
-            named(j.name, j.kind, width: c.name)
+            if wide { box }
+            named(j.name, j.kind, wide: wide)
             LabAdminStatusTag(tag: .init(word: refused ? "Said no" : "Joining", dot: refused ? .busy : .amber, amber: !refused))
-                .frame(width: c.status, alignment: .leading)
+                .frame(width: 110, alignment: .leading)
             Text(refused ? "The laptop refused to join. Run the join command again for a new code." : "Waiting for the yes on the laptop.")
                 .font(.lab(.small)).foregroundStyle(LabColor.muted)
             Spacer(minLength: 0)

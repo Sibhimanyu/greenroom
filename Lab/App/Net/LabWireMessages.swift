@@ -48,7 +48,7 @@ enum LabAgentMessage: Equatable {
     /// `command.result`, `test.progress`, `control.started`, `control.denied`, `input.event`, `gaze.calibrated`, `gaze.skipped`, `device.connected`, `device.lost`, `device.levels` (the helper's `HostMessage`).
     case relayed(HostMessage)
     /// `device.notice` (6.21): something the agent put right by itself. Kinds this build does not know are ignored.
-    case notice(kind: String, detail: String, offSeconds: Int?)
+    case notice(kind: String, detail: String, offSeconds: Int?, ageSeconds: Int?)
     /// `device.network` (6.22).
     case network(LabNetworkReport)
     /// `web.state`, `web.event` (6.23) and `activity.event` (6.24). Their times are the agent's clock, microseconds.
@@ -102,7 +102,8 @@ enum LabAgentMessage: Equatable {
             return .relayed(host)
         case "device.notice":
             guard let kind = str("kind") else { return nil }
-            return .notice(kind: kind, detail: str("detail") ?? "", offSeconds: num(obj, "off_seconds").map { Int($0.rounded()) })
+            return .notice(kind: kind, detail: str("detail") ?? "", offSeconds: num(obj, "off_seconds").map { Int($0.rounded()) },
+                           ageSeconds: num(obj, "age_s").map { Int($0.rounded()) })
         case "device.network":
             return .network(LabNetworkReport(ssid: str("ssid"), saved: (obj["saved"] as? [String]) ?? [], locked: (obj["locked"] as? Bool) ?? false,
                                              allowedUntil: num(obj, "allowed_until").map { Int($0) }, labSSID: str("lab_ssid")))

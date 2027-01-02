@@ -19,6 +19,8 @@ final class LabLabsStore: ObservableObject {
     @Published private(set) var mine: [LabRequestOfMine] = []
     /// Requests waiting for an answer in the chosen lab: an admin's only.
     @Published private(set) var waiting = 0
+    /// This week's bookings of the chosen lab, for an owner or admin (LA13): nil when they could not be read.
+    @Published private(set) var weekBookings: [LabAdminBooking]? = []
     @Published private(set) var selectedID: String?
 
     /// The chosen lab left the list, and it was not my doing: its name.
@@ -61,7 +63,7 @@ final class LabLabsStore: ObservableObject {
         guard place != current?.place else { return }
         selectedID = place
         defaults.set(place, forKey: Self.selectedKey)
-        mine = []; waiting = 0
+        mine = []; waiting = 0; weekBookings = []
         Task { await refresh() }
     }
 
@@ -84,12 +86,17 @@ final class LabLabsStore: ObservableObject {
                 onGone(gone.name)
             }
             var rows: [LabRequestOfMine] = [], count = 0
+            var week: [LabAdminBooking]? = []
             if let org = current {
                 rows = try await client.mine(org.place).requests
-                if org.role.isAdmin { count = (try? await client.waitingCount(org.place)) ?? 0 }
+                if org.role.isAdmin {
+                    count = (try? await client.waitingCount(org.place)) ?? 0
+                    let from = LabAdminRules.weekStart(LabLaptopsRules.milliseconds(Date()))
+                    if case .success(let calendar) = await client.calendar(org.place, from: from) { week = calendar.bookings } else { week = nil }
+                }
             }
             guard read == reading else { return }
-            mine = rows; waiting = count
+            mine = rows; waiting = count; weekBookings = week
             loaded = true; failure = nil
         } catch {
             guard read == reading else { return }
@@ -103,7 +110,7 @@ final class LabLabsStore: ObservableObject {
 
     private func forget() {
         reading += 1
-        left = []; loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0
+        left = []; loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0; weekBookings = []
     }
 
     // MARK: Writes. Each reads again when done.
@@ -136,7 +143,9 @@ final class LabLabsStore: ObservableObject {
 
     // MARK: Off-screen renders only
 
-    func preview(signedIn: Bool = true, orgs: [LabOrg], mine: [LabRequestOfMine] = [], offers: [LabOffer] = [], waiting: Int = 0) {
+    func preview(signedIn: Bool = true, orgs: [LabOrg], mine: [LabRequestOfMine] = [], offers: [LabOffer] = [], waiting: Int = 0,
+                 week: [LabAdminBooking] = [], me: LabOrgs.Me? = nil) {
+        weekBookings = week; self.me = me
         self.signedIn = signedIn; self.orgs = orgs; self.mine = mine; self.offers = offers; self.waiting = waiting
         loaded = true; selectedID = orgs.first?.place
     }

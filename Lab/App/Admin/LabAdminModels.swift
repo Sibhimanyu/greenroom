@@ -94,6 +94,9 @@ struct LabAdminLaptopInfo: Codable, Equatable, Identifiable {
     var charging: Bool?
     var requests: [LabAdminCareOpen]?
     var now: LabAdminNow?
+    /// A session holds it and no booking runs now (LA13).
+    var using: LabAdminUsing? = nil
+    var asleep: Bool? = nil
     var id: String { laptop }
 }
 
@@ -237,4 +240,10 @@ struct LabAdminApproval: Decodable, Equatable {
 
 extension LabPerson {
     var who: String { LabAdminRules.person(name, email) }
+}
+
+struct LabAdminUsing: Codable, Equatable {
+    var name: String?
+    var email: String
+    var mine: Bool?
 }

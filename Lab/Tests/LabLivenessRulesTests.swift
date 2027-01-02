@@ -18,7 +18,7 @@ final class LabLivenessRulesTests: XCTestCase {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
         XCTAssertEqual(LabLivenessRules.lost("Lab-01", since: Date(timeIntervalSince1970: 12 * 3600 + 11 * 60 + 40), calendar: utc),
-                       "Lab-01 has not been heard since 12:11")
+                       "Lab-01 has not been heard since 12:11\u{00A0}PM")
         XCTAssertEqual(LabLivenessRules.label(seconds: 20, linked: false), "Reconnecting \u{00B7} 20 s")
     }
 

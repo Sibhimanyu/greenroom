@@ -24,8 +24,8 @@ enum LabSessionBrowseRules {
         let f = DateFormatter()
         f.calendar = calendar; f.timeZone = calendar.timeZone
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "d MMM yyyy, HH:mm"
-        return [f.string(from: date), lengthWords(seconds: seconds)].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        f.dateFormat = "d MMM yyyy"
+        return [f.string(from: date) + ", " + LabTime.words(date, calendar: calendar), lengthWords(seconds: seconds)].compactMap { $0 }.joined(separator: " \u{00B7} ")
     }
 
     /// Whether a session matches the search text: every word must be found in the name, a tester label or the notes.

@@ -80,7 +80,7 @@ final class LabLaptopSessions: ObservableObject {
             if hub.statuses[id]?.linked == true { phases[id] = .connected }
             else if hub.holder(for: id) != nil { left[id] = .busy }
         }
-        return LabLaptopRules.rows(lab: laptops, paired: hub.paired, nearby: Set(hub.found.map(\.id)), phases: phases, left: left)
+        return LabLaptopRules.rows(lab: laptops, paired: hub.paired, nearby: Set(hub.found.map(\.id)), phases: phases, left: left, looking: hub.looking, refused: hub.networkRefused)
     }
 
     func refresh() async {
@@ -99,6 +99,7 @@ final class LabLaptopSessions: ObservableObject {
             left = left.filter { isEnding($0.value) }
             list = .loaded
             hub.setLabLaptops(Set(found.map(\.bonjour).filter { !$0.isEmpty }))
+            hub.expect(Set(found.filter(\.online).map(\.bonjour).filter { !$0.isEmpty }))
         case .signedOut: signedOut()
         case .refused, .unreachable: list = .unreachable
         }
@@ -238,6 +239,7 @@ final class LabLaptopSessions: ObservableObject {
     }
 
     private func signedOut() {
+        hub.expect([])
         for id in Array(phases.keys) { stop(id, .signedOut) }
         list = .signedOut
         laptops = []

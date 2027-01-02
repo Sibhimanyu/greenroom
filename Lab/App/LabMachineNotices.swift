@@ -22,6 +22,7 @@ struct LabNoticeStrip: View {
     let wake: () -> Void
     var askInput: () -> Void = {}
     var ask: (SetupPermission) -> Void = { _ in }
+    var close: ((LabMachineNotice) -> Void)? = nil
 
     var body: some View {
         ForEach(notices) { notice in
@@ -43,8 +44,9 @@ struct LabNoticeStrip: View {
                         if case let .needsPermission(machine, missing, _, _) = notice { askButton(machine, missing) }
                     }
                 }
+                if let close { LabNoticeClose { close(notice) } }
             }
-            .padding(.leading, 16).padding(.trailing, notice.actions.isEmpty ? 16 : 6)
+            .padding(.leading, 16).padding(.trailing, 8)
             .frame(minHeight: 40)
             .labFloating()
             .accessibilityElement(children: .contain)

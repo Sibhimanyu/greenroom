@@ -33,6 +33,8 @@ struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     var allowed: Bool
     /// The permissions it does not have, while it is online (API-labs.md, `missing`). Nothing starts on it.
     var missing: [String]? = nil
+    /// It said it is going to sleep and has not been back (API-labs.md, `asleep`). Nothing starts on it.
+    var asleep: Bool? = nil
     var id: String { laptop }
 }
 
@@ -85,6 +87,9 @@ struct LabBookingRow: Decodable, Equatable, Identifiable {
     var ends: Double
     /// Absent in a new request's answer, which says it once.
     var state: State?
+    /// The owner or an admin who made this booking for its person (LA8).
+    var scheduledBy: String? = nil
+    var scheduledByName: String? = nil
     var id: String { booking }
 }
 

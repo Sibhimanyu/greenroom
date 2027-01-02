@@ -18,8 +18,14 @@ struct LabAccountPanelValues: Equatable {
     var problem: String?
     var workdriveLine = ""
     var workdrive: WorkDriveButton = .none
-    var youtubeLine = ""
-    var zoomLine = ""
+    /// What `ConnectionsRules.shown` has besides WorkDrive, with its state.
+    var others: [Other] = []
+
+    struct Other: Identifiable, Equatable {
+        var title: String
+        var line: String
+        var id: String { title }
+    }
 
     @MainActor static func of(_ cloud: LabCloud) -> LabAccountPanelValues {
         var v = LabAccountPanelValues()
@@ -44,9 +50,29 @@ struct LabAccountPanelValues: Equatable {
         case (_, false?): v.workdriveLine = "Not connected"
         default: v.workdriveLine = connections.unreachable ? ConnectionsRules.cannotCheck : "Checking\u{2026}"
         }
-        v.youtubeLine = ConnectionsRules.stateLine(.youtube, row: connections.listing?.row(.youtube), unreachable: connections.unreachable)
-        v.zoomLine = ConnectionsRules.stateLine(.zoom, row: connections.listing?.row(.zoom), unreachable: connections.unreachable)
+        v.others = ConnectionsRules.shown.filter { $0 != .workdrive }.map {
+            Other(title: $0.title, line: ConnectionsRules.stateLine($0, row: connections.listing?.row($0), unreachable: connections.unreachable))
+        }
         return v
+    }
+}
+
+/// A row of the account menu that the app adds: "Test on this Mac", "Paired laptops".
+struct LabAccountExtra: Identifiable {
+    var title: String
+    var symbol: String
+    var run: () -> Void
+    var id: String { title }
+}
+
+private struct LabAccountExtrasKey: EnvironmentKey {
+    static let defaultValue: [LabAccountExtra] = []
+}
+
+extension EnvironmentValues {
+    var labAccountExtras: [LabAccountExtra] {
+        get { self[LabAccountExtrasKey.self] }
+        set { self[LabAccountExtrasKey.self] = newValue }
     }
 }
 
@@ -115,10 +141,21 @@ extension LabSignInWaiting {
 struct LabAccountPanel: View {
     let values: LabAccountPanelValues
     var actions = LabAccountActions()
+    var extras: [LabAccountExtra] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if values.signedIn { account } else { signIn }
+            if !extras.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(extras) { extra in
+                        Button(action: extra.run) {
+                            LabIconLabel(title: extra.title, symbol: extra.symbol).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.labPill(.quiet, .medium))
+                    }
+                }
+            }
             if let problem = values.problem {
                 Text(problem).font(.lab(.small)).foregroundStyle(LabColor.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -172,14 +209,9 @@ struct LabAccountPanel: View {
                     Text("Waiting for your browser").font(.lab(.small))
                 }
             }
-            row("YouTube", values.youtubeLine) { note }
-            row("Zoom", values.zoomLine) { note }
+            ForEach(values.others) { other in row(other.title, other.line) { EmptyView() } }
         }
         Button("Sign out\u{2026}", action: actions.signOut).buttonStyle(.labPill(.quiet, .medium, fullWidth: true))
-    }
-
-    private var note: some View {
-        Text(ConnectionsRules.notUsed).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize()
     }
 
     private func row<Trailing: View>(_ title: String, _ line: String, @ViewBuilder trailing: () -> Trailing) -> some View {
@@ -236,13 +268,15 @@ struct LabAccountButtonLabel: View {
 
 struct LabAccountButton: View {
     @ObservedObject var cloud: LabCloud
+    @Environment(\.labAccountExtras) private var extras
     @State private var open = false
 
     var body: some View {
         let account = cloud.account
         let waiting = account.starting || account.linking != nil
         Button {
-            if !account.signedIn, !waiting { account.signIn() }
+            // With This Mac or paired laptops in the menu, opening it must not start a sign-in.
+            if !account.signedIn, !waiting, extras.isEmpty { account.signIn() }
             open = true
         } label: {
             LabAccountButtonLabel(signedIn: account.signedIn, waiting: waiting,
@@ -252,13 +286,14 @@ struct LabAccountButton: View {
         .buttonStyle(.labPill())
         .help(account.signedIn ? "Your Greenroom Lab account" : "Sign in to Greenroom Lab")
         .accessibilityLabel(account.signedIn ? "Account: \(account.profile?.name ?? AccountRules.unknownName)" : "Sign in")
-        .labCardPopover(isPresented: $open, name: "Account") { LabAccountCard(cloud: cloud, close: { open = false }) }
+        .labCardPopover(isPresented: $open, name: "Account") { LabAccountCard(cloud: cloud, extras: extras, close: { open = false }) }
     }
 }
 
 /// The panel, kept current while it is up.
 private struct LabAccountCard: View {
     @ObservedObject var cloud: LabCloud
+    let extras: [LabAccountExtra]
     let close: () -> Void
 
     var body: some View {
@@ -270,7 +305,8 @@ private struct LabAccountCard: View {
             connect: { cloud.connections.connect() },
             cancelConnect: { cloud.connections.cancelConnect() },
             disconnect: { close(); cloud.confirm = .disconnect },
-            signOut: { close(); cloud.confirm = .signOut }))
+            signOut: { close(); cloud.confirm = .signOut }),
+            extras: extras.map { extra in LabAccountExtra(title: extra.title, symbol: extra.symbol) { close(); extra.run() } })
         .task { await cloud.connections.refresh() }
     }
 }

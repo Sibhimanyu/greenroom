@@ -1,8 +1,8 @@
 //
 //  LabConnectionsStore.swift
 //
-//  The account's connectors as Lab shows them (docs/specs/lab-web.md LW2): WorkDrive with Connect and Disconnect;
-//  YouTube and Zoom with their state only.
+//  The account's connectors as Lab shows them (docs/specs/lab-web.md LW2): WorkDrive with Connect and Disconnect. The
+//  list read has the others too; `ConnectionsRules.shown` says which are listed.
 //
 import Foundation
 

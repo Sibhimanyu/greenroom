@@ -54,7 +54,7 @@ struct LabBookingSheet: View {
         return (0..<90).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
             .map { ($0, LabLaptopsRules.day(LabLaptopsRules.milliseconds($0), calendar)) }
     }
-    private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, $0 == 24 * 60 ? "Midnight" : LabLaptopsRules.clockWords(minutes: $0)) } }
+    private var times: [(value: Int, title: String)] { stride(from: 0, through: 24 * 60, by: 30).map { ($0, LabLaptopsRules.clockWords(minutes: $0)) } }
 
     private var why: String? {
         if chosen.isEmpty { return "Choose a laptop." }
@@ -158,81 +158,5 @@ struct LabCheck: View {
             .overlay { if on { Image(systemName: "checkmark").labIcon(11, .bold).foregroundStyle(LabColor.onAct) } }
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
-    }
-}
-
-struct LabMyBookingsSheet: View {
-    let spans: [LabSpan]
-    var now = Date()
-    var calendar = Calendar.current
-    let book: () -> Void
-    /// Booking takes the time at once (owner, admins); otherwise it is asked for.
-    var atOnce = true
-    /// nil, or why it could not be cancelled.
-    let cancel: (LabSpan) async -> String?
-    let done: () -> Void
-
-    @State private var asking: LabSpan?
-    @State private var problem: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("My bookings").labHeading(.sheet).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button(action: book) { LabIconLabel(title: atOnce ? "Book a laptop" : "Ask for a laptop", symbol: "plus") }.buttonStyle(.labPill(.quiet, .medium))
-            }
-            if spans.isEmpty {
-                Text("You have no bookings.").foregroundStyle(LabColor.muted)
-            } else {
-                ScrollView { VStack(spacing: 8) { ForEach(spans) { row($0) } } }
-                    .frame(height: min(6, CGFloat(spans.count)) * 80 - 8)
-            }
-            if let problem { Text(problem).font(.lab(.small)).foregroundStyle(LabColor.red) }
-            HStack { Spacer(); Button("Done", action: done).buttonStyle(.labPill(.main)).keyboardShortcut(.cancelAction) }
-        }
-        .padding(28)
-        .frame(width: 720, alignment: .leading)
-        .labPopover()
-        .sheet(item: $asking) { span in
-            LabAskDialog(title: "Cancel this booking?",
-                         message: "\(LabLaptopsRules.names(span.names)), \(LabLaptopsRules.day(span.starts, calendar)), \(LabLaptopsRules.hours(span, calendar)).",
-                         confirm: "Cancel booking", destructive: true, cancel: { asking = nil }) {
-                asking = nil
-                Task { problem = await cancel(span) }
-            }
-        }
-    }
-
-    private func row(_ span: LabSpan) -> some View {
-        let at = LabLaptopsRules.milliseconds(now)
-        let today = LabLaptopsRules.isToday(span.starts, now: at, calendar)
-        let current = span.isNow(at)
-        let state: (LabLaptopCard.Dot, String) = current ? (.free, "Now")
-            : span.state == .held ? (.free, "Booked") : span.state == .asked ? (.warning, "Waiting for an admin") : (.away, "Declined")
-        return HStack(spacing: 14) {
-            VStack(spacing: 0) {
-                Text(LabLaptopsRules.dayNumber(span.starts, calendar)).font(.lab(.section, .semibold))
-                Text(today ? "Today" : LabLaptopsRules.weekday(span.starts, calendar)).font(.lab(.caption)).foregroundStyle(LabColor.muted)
-            }
-            .frame(width: 56, height: 52).background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.thumb, style: .continuous))
-            VStack(alignment: .leading, spacing: 0) {
-                Text(LabLaptopsRules.names(span.names)).font(.lab(.small, .semibold)).lineLimit(1)
-                Text(LabLaptopsRules.hours(span, calendar) + (span.about.isEmpty ? "" : " \u{00B7} " + span.about))
-                    .font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            HStack(spacing: 6) { LabLaptopDot(dot: state.0); Text(state.1).font(.lab(.caption, .semibold)) }
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
-            Group {
-                if current { Color.clear }
-                else if span.state == .declined { Button(atOnce ? "Book again" : "Ask again", action: book).buttonStyle(.labPill(.plain, .small, fullWidth: true)) }
-                else { Button("Cancel") { asking = span }.buttonStyle(.labPill(.white, .small, fullWidth: true)) }
-            }
-            .frame(width: 124, height: 34)
-        }
-        .padding(.leading, 8).padding(.trailing, 10).frame(height: 72)
-        .labCard(corner: LabRadius.field)
     }
 }

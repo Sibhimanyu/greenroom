@@ -72,6 +72,8 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
     /// Key downs sent on. A key up goes only after its down, so the Esc or letter that ended drawing sends nothing.
     private var sentDown: Set<String> = []
     private var heldButton: (button: HostMouseButton, x: Double, y: Double)?
+    /// Where the last move went: a drag says where it ended before it lets go, even if that move was too soon to send.
+    private var lastMove: CGPoint?
     /// The pointer is on a bar or notice that lies over this view.
     private var covered = false
     private var picture: CGRect { pictureRect?() ?? bounds }
@@ -237,6 +239,10 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
         window?.makeFirstResponder(self)
         // A button let go on a black bar must still go up on the tester.
         guard let p = unit(event, clamped: action == .up) else { return }
+        if action == .up, heldButton != nil, lastMove != CGPoint(x: p.x, y: p.y), heldButton.map({ $0.x != p.x || $0.y != p.y }) == true {
+            onInput?(.move(x: p.x, y: p.y))
+        }
+        lastMove = nil
         heldButton = action == .down ? (b, p.x, p.y) : nil
         onInput?(.button(x: p.x, y: p.y, button: b, action: action))
     }
@@ -252,16 +258,19 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
         onPointer?(convert(event.locationInWindow, from: nil).y)
         applyCursor(at: event.locationInWindow)
         guard !mouseIsPointer, capture.captured, let p = unit(event), throttle.accept(t: event.timestamp, x: p.x, y: p.y) else { return }
+        lastMove = CGPoint(x: p.x, y: p.y)
         onInput?(.move(x: p.x, y: p.y))
     }
 
     override func mouseMoved(with event: NSEvent) { move(event) }
     override func mouseDragged(with event: NSEvent) { drag(event) }
     override func rightMouseDragged(with event: NSEvent) { drag(event) }
+    override func otherMouseDragged(with event: NSEvent) { drag(event) }
 
     /// A drag that leaves the picture stays at its edge.
     private func drag(_ event: NSEvent) {
         guard capture.captured, !swallowUp, let p = unit(event, clamped: true), throttle.accept(t: event.timestamp, x: p.x, y: p.y) else { return }
+        lastMove = CGPoint(x: p.x, y: p.y)
         onInput?(.move(x: p.x, y: p.y))
     }
 

@@ -27,7 +27,7 @@ struct LabServerLaptop: Equatable, Decodable {
 
 /// Why a laptop cannot be used, or why its session is no more. The screens word these.
 enum LabLaptopProblem: Equatable {
-    case offline, notOnThisNetwork, busy, oldAgent, bookingOver, accessTaken, serverUnreachable
+    case offline, notOnThisNetwork, looking, localNetworkOff, busy, oldAgent, bookingOver, accessTaken, serverUnreachable
     case permissions([String])
     case failed
 }
@@ -112,20 +112,22 @@ enum LabLaptopRules {
     }
 
     /// What stands in the way of a lab laptop that has no session.
-    static func idleProblem(_ laptop: LabServerLaptop, nearby: Bool) -> LabLaptopProblem? {
+    static func idleProblem(_ laptop: LabServerLaptop, nearby: Bool, looking: Bool = false, refused: Bool = false) -> LabLaptopProblem? {
         switch laptop.why {
         case "offline": return .offline
         case "busy": return .busy
         case "old_agent": return .oldAgent
         case "permissions": return .permissions(laptop.missing ?? [])
-        default: return nearby ? nil : .notOnThisNetwork
+        // Never "elsewhere" while a browse has only just begun.
+        default: return nearby ? nil : refused ? .localNetworkOff : looking ? .looking : .notOnThisNetwork
         }
     }
 
     /// The lab's laptops, then those only paired. `nearby`: the ids Bonjour sees. `left`: what the last session of a row
     /// ended on, kept until the next try.
     static func rows(lab: [LabServerLaptop], paired: [LabPairedDevice], nearby: Set<String>,
-                     phases: [String: LabLaptopPhase], left: [String: LabLaptopProblem]) -> [LabLaptopRow] {
+                     phases: [String: LabLaptopPhase], left: [String: LabLaptopProblem], looking: Bool = false,
+                     refused: Bool = false) -> [LabLaptopRow] {
         var seen = Set<String>()
         var rows: [LabLaptopRow] = []
         for laptop in lab {
@@ -136,7 +138,7 @@ enum LabLaptopRules {
             row.phase = phases[id] ?? .idle
             row.nearby = nearby.contains(id)
             // A paired laptop connects on its own; what the server says is not in its way.
-            if own == nil { row.problem = left[id] ?? (row.phase == .idle ? idleProblem(laptop, nearby: row.nearby) : nil) }
+            if own == nil { row.problem = left[id] ?? (row.phase == .idle ? idleProblem(laptop, nearby: row.nearby, looking: looking, refused: refused) : nil) }
             rows.append(row)
         }
         for device in paired where !seen.contains(device.id) {

@@ -91,7 +91,8 @@ struct LabLaptopsView: View {
             return lines.isEmpty ? nil : LabBookingsSection(id: lab.place, title: title, bookings: lines)
         }
         if let first = running.first {
-            let line = [first.lab?.lab ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            let host = laptops.snapshot?.host.name ?? ""
+            let line = [first.lab?.lab ?? "", host.isEmpty ? "" : "hosted by \(host)", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
             v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
         // Sessions I am crew of and not in: join from here.

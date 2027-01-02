@@ -18,11 +18,12 @@
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const dayMonth = (d, now) => d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() === new Date(now).getFullYear() ? "" : " " + d.getFullYear());
-  // "Thu 31 Dec, 10:12"; short: "31 Dec". "" for nothing.
+  // "Thu 31 Dec, 10:12 AM"; short: "31 Dec". "" for nothing.
+  const W = typeof require === "function" ? require("../upload-words") : root.LabUpload;
   P.day = (ms, now, short) => {
     if (!(Number(ms) > 0)) return "";
     const d = new Date(Number(ms));
-    return short ? dayMonth(d, now) : DAYS[d.getDay()] + " " + dayMonth(d, now) + ", " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    return short ? dayMonth(d, now) : DAYS[d.getDay()] + " " + dayMonth(d, now) + ", " + W.time(ms);
   };
   P.speedWord = (r) => String(r) + "\u00d7";
   P.SPEEDS = [0.5, 1, 1.5, 2];
@@ -46,8 +47,12 @@
     .filter((n) => num(n.atMs) !== null && (n.timedFrom === takeName || n.timedFrom === "Take " + takeNo || (n.timedFrom === undefined && takeCount === 1)))
     .map((n, i) => {
       const tag = Object.hasOwn(TAG_NAME, n.tag) ? n.tag : "note";
-      return { id: text(n.id) || "note" + i, ms: Math.max(0, n.atMs), text: text(n.text, 2000), by: text(n.author, 80), tag, name: (tag !== "note" && tag !== "moment" && text(n.tagName, 40)) || TAG_NAME[tag] };
+      // `real`: it has an id of its own, so it can be asked to be deleted. `addedBy`: the marker of who added it on this page (LW12).
+      return { id: text(n.id) || "note" + i, real: !!text(n.id), addedBy: text(n.addedBy, 80), ms: Math.max(0, n.atMs), text: text(n.text, 2000), by: text(n.author, 80), tag, name: (tag !== "note" && tag !== "moment" && text(n.tagName, 40)) || TAG_NAME[tag] };
     }).sort(byTime);
+  // LW12: the owner deletes any note, somebody who can edit the ones they added. The server checks again.
+  P.mayDeleteNote = (note, { mine, canEdit, you }) => !!note.real && (!!mine || (!!canEdit && !!you && note.addedBy === you));
+  P.NOTE_MAX = 1000;
   // [{key, label, count}], "All" first. Empty when there is only one kind: a filter with one choice does nothing.
   P.noteFilters = (notes) => {
     const out = P.TAGS.map(([key]) => { const of = notes.filter((n) => n.tag === key); return of.length ? { key, label: of[of.length - 1].name, count: of.length } : null; }).filter(Boolean);
@@ -190,6 +195,28 @@
       inputOff: !!(j && j.inputOff),
     };
   };
+  // LW12: the three maps, always all three; one with nothing to draw says why and cannot be chosen.
+  // o: {heat (P.heat() or null), error ("" | "loading" | "large" | "failed"), gaze (P.gaze()), calibrated, web (recorded from the web)}
+  // -> [{key, label, ok, hint}]
+  P.heatModes = (o) => P.HEAT.map(([key, label]) => {
+    const out = (ok, hint) => ({ key, label, ok, hint });
+    if (key === "gaze") {
+      const g = o.gaze;
+      if (g && g.points.length) return out(true, "Where they looked. " + (g.error === null ? "Not calibrated, so not reliable" : "Error about " + Math.round(g.error) + "% of the width"));
+      if (o.error === "loading") return out(false, "Loading\u2026");
+      if (!o.calibrated) return out(false, "Eyes were not calibrated");
+      return out(false, o.web ? "Gaze is not worked out for recordings made on the web yet" : "Gaze has not been worked out for this recording");
+    }
+    if (o.error === "loading") return out(false, "Loading\u2026");
+    if (o.error === "large") return out(false, "Too large to draw here");
+    if (o.error || !o.heat) return out(false, o.error ? "Couldn\u2019t be loaded" : key === "clicks" ? "No clicks were recorded" : "The pointer was not recorded");
+    const n = o.heat[key].length;
+    if (!n) return out(false, key === "clicks" ? "No clicks were recorded" : "The pointer was not recorded");
+    return out(true, key === "clicks" ? n + (n === 1 ? " click" : " clicks") : "Where the pointer rested");
+  });
+  P.calibrated = (events) => events.some((e) => e.kind === "gaze.calibration");
+  // The page on screen at `ms` (a website test), or null.
+  P.placeAt = (places, ms) => places.find((p) => p.spans.some((s) => ms >= s[0] && ms < s[1])) || null;
   P.stayed = (place) => place.spans.reduce((n, s) => n + s[1] - s[0], 0);
   // Gaze (Take N.<Device>.gaze.json): parallel arrays; each sample weighs the seconds until the next, at most two.
   P.gaze = (s) => {

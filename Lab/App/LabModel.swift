@@ -12,32 +12,35 @@ import SwiftUI
 
 /// The main window's three places. Admin is a lab's owner's and admins' only.
 enum LabTab: String, CaseIterable, Identifiable {
-    case laptops, recordings, admin
+    case today, recordings, admin
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .laptops: return "Laptops"
+        case .today: return "Today"
         case .recordings: return "Recordings"
         case .admin: return "Admin"
         }
     }
 }
 
-/// The main window's sheets for labs and bookings.
+/// The main window's sheets for labs, bookings and paired laptops.
 enum LabAppSheet: Identifiable, Equatable {
-    case book(String?), myBookings, cancelRequest(String), refuse(String), leaveLab
+    case book(String?), cancelBooking(request: String, booking: String, what: String), cancelRequest(LabMyBooking), refuse(String), leaveLab
+    /// The laptops paired with this Mac by code (LA14).
+    case paired
     case start([LabStartLaptop])
     /// It is about the chosen lab, so it closes when that lab goes.
     var isOfTheLab: Bool {
         switch self {
-        case .book, .myBookings, .cancelRequest, .leaveLab, .start: return true
-        case .refuse: return false
+        case .book, .cancelBooking, .cancelRequest, .leaveLab, .start: return true
+        case .refuse, .paired: return false
         }
     }
     var id: String {
         switch self {
         case .book: return "book"
-        case .myBookings: return "bookings"
+        case .cancelBooking: return "cancelBooking"
+        case .paired: return "paired"
         case .cancelRequest: return "cancel"
         case .refuse: return "refuse"
         case .leaveLab: return "leave"
@@ -57,12 +60,16 @@ enum LabRecordingPrefs {
 
 @MainActor
 final class LabModel: ObservableObject {
-    @Published var tab: LabTab = .laptops { didSet { publishVisibility() } }
+    @Published var tab: LabTab = .today { didSet { publishVisibility() } }
     @Published var sheet: LabAppSheet?
+    /// The Admin page to open next ("Open laptops").
+    @Published var adminGoTo: LabAdminTab?
     /// The laptop the session window shows.
     @Published var shownMachine: String?
     /// What the start sheet asked for, until the recording has a name and the laptop can open a website.
     private var pendingName: String?
+    /// The running session's name, for "Live now".
+    var liveName: String { [pendingName, fleet.session?.title].compactMap { $0 }.first { !$0.isEmpty } ?? "Session" }
     private var pendingWebsite: (url: String, ids: Set<String>)?
     /// The toolbar search (recordings).
     @Published var search = ""
@@ -83,7 +90,31 @@ final class LabModel: ObservableObject {
     @Published private(set) var sessions: [LabSessionSummary] = []
     /// The session being looked at, nil for the Sessions grid.
     @Published var openSession: LabSessionSummary? { didSet { publishVisibility() } }
-    @Published var notice: String?
+    /// News for the Today page: how long it stays is `LabNoticeBoard`'s.
+    @Published private(set) var noticeBoard = LabNoticeBoard()
+    var notice: String? {
+        get { noticeBoard.text }
+        set {
+            guard let newValue else { return noticeBoard.clear() }
+            noticeBoard.say(newValue, now: LabTakeClock.hostNow())
+            LabAnnounce.post(newValue)
+            watchNotice()
+        }
+    }
+    private var noticeWatch: Task<Void, Never>?
+
+    func hoverNotice(_ over: Bool) { noticeBoard.hovered = over }
+
+    private func watchNotice() {
+        guard noticeWatch == nil else { return }
+        noticeWatch = Task { [weak self] in
+            while self?.noticeBoard.text != nil {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                self?.noticeBoard.tick(now: LabTakeClock.hostNow()) { _ in true }
+            }
+            self?.noticeWatch = nil
+        }
+    }
 
     let hub: LabDeviceHub
     let fleet: LabControlRoomModel
@@ -157,15 +188,15 @@ final class LabModel: ObservableObject {
         publishVisibility()
     }
 
-    /// The chosen lab is no longer there (deleted, or not mine any more): its page gives way to Laptops, with one line.
+    /// The chosen lab is no longer there (deleted, or not mine any more): its page gives way to Today, with one line.
     private func labGone(_ name: String) {
-        if tab == .admin { tab = .laptops }
+        if tab == .admin { tab = .today }
         if sheet?.isOfTheLab == true { sheet = nil }
         notice = LabLaptopsRules.goneLine(name)
     }
 
     private func publishVisibility() {
-        let showing = mainWindowVisible && tab == .laptops
+        let showing = mainWindowVisible && tab == .today
         if showing { hub.devicesOpened() }
         fleet.setGridVisible(showing)
     }
@@ -195,6 +226,13 @@ final class LabModel: ObservableObject {
         guard let name = pendingName else { return }
         pendingName = nil
         if sessionStore.rename(session.folderName, to: name) { reloadSessions() }
+    }
+
+    /// What is wrong with the session's website on this laptop, nil when it has none or it is open (CR44).
+    func websiteProblem(_ id: String) -> String? {
+        let test = fleet.web.tests[id]
+        return LabSessionRailRules.website(wanted: test != nil || pendingWebsite?.ids.contains(id) == true,
+                                           open: test?.state == .open, line: test == nil ? nil : fleet.web.line(id))
     }
 
     func openPendingWebsite(on id: String) {

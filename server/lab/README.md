@@ -17,7 +17,7 @@ limits and tables (five of recordings, seven of labs, four of live sessions). Gr
 | `appsail/recording-upload.js`, `recording-upload-rules.js` | a laptop's upload of a recording ([API-live.md](API-live.md), "Uploading") |
 | `appsail/upload-trial.js`, `upload-trial-run.js`, `upload-trial-rules.js`, `web/upload-trial/` | the trial of that permission (below). The run lives in one process |
 | `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
-| `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
+| `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab, by a create link only), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
 | `test/` | `npm test` here (runs `build.sh` first). `live-page.test.js` drives a headless Chrome with a throwaway profile and fake media devices (about a minute; skipped where there is no Chrome, `CHROME_PATH` to point at one) |
 
@@ -35,6 +35,7 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `GREENROOM_ORIGIN` | Greenroom's address in this environment: Connect and Account are sent there. Required |
 | `LAB_ORIGIN` | Lab's address, used in invitation mails. Unset: the request's own host. **The laptop agent needs it** (its host is part of what a laptop signs): unset, `/api/labs/agent/*` answers 503 |
 | `PURGE_SECRET` | secret for the scheduled purge. Unset: that route is off |
+| `CREATE_LINK_SECRET` | secret for making create links (LA11, below): a long random value, e.g. `openssl rand -hex 32`. Its own, not `PURGE_SECRET`, which sits in a console job. Unset: no link can be made, so no lab can be created. Links also need `LAB_PERMIT_KEY` and `LAB_ORIGIN` |
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
 | `LAB_PERMIT_KEY` | Ed25519 private key, PKCS#8 DER in base64 on one line, that signs live sessions' permissions: `openssl genpkey -algorithm ed25519 -outform DER \| base64`. One per environment, and keep it: joined laptops pin the public half, so a new key means joining them again. Unset: no session can be started (503) |
@@ -59,6 +60,18 @@ with `catalyst appsail:add --name greenroom-lab --source "$PWD/appsail" --stack 
 Then, in the console: make the tables below, add `<LAB_ORIGIN>/api/labs/upload-permission/callback` to the Zoho client's redirect addresses, and a scheduled job that sends `POST <LAB_ORIGIN>/api/internal/lab-purge` with the header
 `x-purge-secret: <PURGE_SECRET>` once a day. It empties Recently deleted after 30 days, settles WorkDrive edit grants and removes chat and notes that are safely with their recording (CR42). (Both also happen
 while the app has traffic.) Greenroom's `/api/internal/library-purge` does nothing for Lab.
+
+## Letting somebody create a lab (LA11)
+
+No page offers to create a lab. It is done with a link you make and send yourself:
+
+```
+server/lab/create-link.sh ada@example.com
+```
+
+It asks the Development server, with `LAB_ORIGIN` and `CREATE_LINK_SECRET` from `dev.env`, and prints only the link. The link is for that
+address (of `LAB_EMAIL_DOMAINS`), works once and ends after 7 days. It is not stored anywhere, so it cannot be taken back before it ends
+(short of changing `LAB_PERMIT_KEY`, which also means joining every laptop again). The server must be deployed with the same secret.
 
 ## The upload trial (CR40)
 
@@ -117,7 +130,7 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 
 | Table | Columns |
 |---|---|
-| `LabPlace` | `place` Varchar 32, `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
+| `LabPlace` | `place` Varchar 32 (unique: it keeps a create link to one lab also across two servers), `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
 | `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
 | `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying) |
 | `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
@@ -145,7 +158,8 @@ by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
 
 `/api/labs/live...` (live sessions: [API-live.md](API-live.md)); `/api/labs/...` (labs: the pages, and `/api/labs/agent/*` for the laptop agent, by signature only; every request and answer is in
 [API-labs.md](API-labs.md)); `/health`; `/api/lab/...` (the twins of `/api/library/`, plus `view`, `file` and `heat?take=&device=`: spec LW5, LW8); `GET /api/account/me`; `GET /api/workdrive/status`;
-`GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`.
+`GET|POST /api/workdrive/connect` (both lead to Greenroom); `GET /api/directory/search|recent|people`; `POST /api/internal/lab-purge`;
+`POST /api/internal/lab-create-link`.
 The Lab Mac app signs in here, on Lab's own page: `POST /api/account/link`, `GET /api/account/link/<code>`, `POST …/approve` (Lab's page `/app/link/`;
 only an account of `LAB_EMAIL_DOMAINS`, else 403 `labs_domain`) and `POST /api/account/devices/current/revoke`. The answers, limits and `DeviceLink` rows are
 `auth.js`'s, as on Greenroom's address; with more than one instance `LIVE_CACHE_SEGMENT` must be set or a sign-in can miss its link.

@@ -13,13 +13,9 @@ const noOverlap = (rows) => rows.forEach((a, i) => rows.slice(i + 1).forEach((b)
 async function twoHosts(skew) {
   const w = await world();
   const place = await lab(w), a = await joined(w, place, 'A');
-  // Only the owner and admins book at once (LA9).
-  for (const name of ['lin', 'sam']) {
-    must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: name + '@example.com', role: 'admin' }));
-    must(await w.call(name, 'POST', `/api/labs/${place}/accept`, {}));
-  }
+  // Only a booking an admin makes is held at once (LA9, LA13): `who` is who it is for.
   const other = await w.server({ skew });
-  const book = (server, who, starts, ends) => server.call(who, 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [{ starts, ends }] });
+  const book = (server, who, starts, ends) => server.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: who + '@example.com', laptops: [a.id], days: [{ starts, ends }] });
   return { w, other, book, place };
 }
 
@@ -86,7 +82,7 @@ test('finished bookings are marked ended after two weeks, and no list reads them
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A');
-    must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [{ starts: w.clock.now, ends: w.clock.now + HOUR }] }));
+    must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: 'sam@example.com', laptops: [a.id], days: [{ starts: w.clock.now, ends: w.clock.now + HOUR }] }));
     w.tick(15 * 24 * HOUR);
     must(await w.call('ada', 'GET', '/api/labs'));
     assert.equal(w.data('LabBooking')[0].state, 'ended');

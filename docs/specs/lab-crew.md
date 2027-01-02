@@ -142,6 +142,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
     - The Mac renews the permit on the control connection; 30 seconds after the last one ends the laptop closes every connection of that session. End, take-away and removal work as in a web session.
     - Everything of CR20 stays: the server cannot itself see or control a laptop. One use at a time: a web session, a permitted Mac or a paired Mac; the others hear busy.
   - Step 1: the Mac connects this way. Step 2: a Mac host and web crew in one session at once (today the laptop is held by one or the other).
+  - **Step 2, the design (2027-01-02).** There is one kind of session. The Mac app is one more page of it that happens to get its pictures another way.
+    - A linked Mac (device token) uses the same live API as the website for everything a session is: start with several laptops, state, crew, invites, knocks, roles, take-over, next tester, sections, notes, chat, record, stop, control, talk, end. The separate `mac` sessions of step 1 go away.
+    - Only pictures, sound, input, drawing and laptop controls go straight to each laptop, over the Mac's own connection. For it the Mac asks the session for a `mac` permit per laptop, with its certificate; the permit carries the person's role, and is renewed and taken back like a browser's.
+    - The laptop lets such a certificate in while its signed order says that session is on, whoever started it and from where. Browsers and Macs are equal members of it at the same time, in any mix: a Mac moderator in a web host's session, two Macs, or none.
+    - Who controls, talks, points or records is decided by the server's signed order for all of them alike. In a lab's session the laptop refuses a Mac's own recording and own control requests outside it.
+    - The laptop captures and encodes each picture once for all who can share it.
+    - Laptops paired by code outside a lab keep the old connection, unchanged. An older agent says it needs an update.
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).
@@ -191,3 +198,35 @@ Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at 
 - In full screen control, Laptop in the bar opens the same segment over the picture.
 - Shortcuts are listed in the Help menu (Mac) and under "?" (website).
 - **Newbie** (owner, 2027-01-02: "Don't do any major changes because of Newbie. We can build Newbie later"): Beta, Mac only. It keeps working as it is and is one row at the end of Test in the Mac app. Nothing else is designed, changed or held up for it.
+
+## CR48. The crew's voices are in the recording (owner, 2027-01-02: "on the website it won't record our voice. That is a problem")
+
+- While a laptop records, what a crew member says to the tester is saved too, from the website and the Mac app alike. Only while they hold to talk; never otherwise.
+- It is saved **on the tester's laptop**, from the voice that arrives there to be played: one clock, one set of files, one upload. Nothing on the speaker's own computer, nothing to line up or mix by hand.
+- One track per person, beside the tester's microphone and the laptop's sound, silent where they did not talk. The player plays all together and can turn each on or off. The laptop's own sound track does not hold them.
+- The laptop is never told a name (CR16): it files a track under the person's id, and the server puts the name in when the upload finishes.
+- Everybody in the crew is told once, by the Talk button: "Recorded while recording".
+- People the recording is shared with hear them. Recordings made on the host's Mac before keep their "Control room" track.
+
+## CR49. Private messages (owner, 2027-01-02; drawn and approved)
+
+- In Chat, "To" is Everyone at first, or one person of the crew. Any crew member can write to any other. Only those two see it; the host does not see others' private messages.
+- **Private messages are never saved:** not in the recording, in `chat.jsonl`, in WorkDrive, an export or a log. They are on the server only so they can be delivered, and their words are deleted when the session ends, for both.
+- The field says so while one is being written: "Private. Not saved, gone when the session ends." For Everyone: "The crew sees this. Saved with the recording. The tester never sees it."
+  While nothing records, the line for Everyone is "The crew sees this. Not recording, so it is not saved. The tester never sees it."
+  Drawings: `.context/controls-look/7` and `8`.
+- A private message looks different from the others and says to whom; a reply goes back to the same person. Changing session or closing Chat puts "To" back to Everyone.
+- The tester never sees any chat, and the laptop is never sent any (CR16).
+
+## CR50. Sound without a noticeable delay (owner, 2027-01-02: "the audio going back and forth seems delayed")
+
+Goal on one network, both ways, website and Mac app: under about 150 ms from mouth to ear in the middle of talking, never growing during a session, and the first word after pressing Talk is heard. Read in the code, not yet measured:
+- **Crew to tester:** the laptop holds up to 3 seconds of voice (`TalkRules.maxQueuedSeconds`), meant for while its speaker opens. What queued up then is played in full, so the rest of that talk stays that far behind. Nothing ever catches up.
+- **Tester to crew, Mac app:** up to 12 blocks may wait (`LabMonitorMix.maxPending`); after a hiccup it stays behind, because a microphone has no gaps.
+- **Website:** Talk waits for the microphone, then the server, then the laptop's next poll, one after the other, so the start is late or cut.
+
+To do:
+- Every player of live sound keeps a small target (about 60 ms, up to about 120 on a bad network) and catches up by leaving out silence first, then by playing slightly faster or dropping a little with a short fade. Never a backlog of seconds.
+- The speaker, the microphone and permission to talk are made ready at the same time, and ready before the press where that is possible without the microphone light being on all session.
+- Recordings keep every sample: catching up is only for live playing. CR48's tracks are saved from what arrives.
+- Measured, not guessed: the delay of each part is written to the log as numbers, and shown in the laptop's details. Bluetooth headphones add their own delay of 0.1 to 0.3 seconds, which Lab cannot remove; the crew is told when theirs are Bluetooth.

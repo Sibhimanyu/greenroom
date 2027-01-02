@@ -1,0 +1,36 @@
+/* A recording's row (docs/specs/lab-web.md LW12, drawings 5 and 6), on the ended page and in Recordings. Colours are app.css's and lab.css's. */
+.lb-rcs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+.lb-rc { display: grid; grid-template-columns: 132px minmax(0, 1fr) 300px 120px; align-items: center; gap: 18px; padding: 12px 16px 12px 12px; border-radius: 20px; background: var(--sand); min-height: 106px; }
+.lb-rc .th { position: relative; display: grid; place-items: center; width: 132px; aspect-ratio: 1.6; border-radius: 10px; overflow: hidden; background: #fff; color: var(--faint); }
+.lb-rc .th.q { opacity: .55; }
+.lb-rc .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.lb-rc .n { min-width: 0; }
+.lb-page .lb-rc h2, .lb-center .lb-rc h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+.lb-rc h2 a { text-decoration: none; color: inherit; }
+.lb-rc h2 a:hover { text-decoration: underline; }
+.lb-rc .n p { font-size: 14px; color: var(--faint); margin-top: 2px; overflow-wrap: anywhere; }
+.lb-up { font-size: 14.5px; line-height: 1.4; min-width: 0; }
+.lb-up .t { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lb-up .l { color: var(--faint); margin-top: 4px; }
+.lb-up.warn .t { color: var(--warn-text); }
+.lb-bar { height: 8px; border-radius: 8px; background: #fff; overflow: hidden; margin-top: 8px; }
+.lb-bar i { display: block; height: 100%; border-radius: 8px; background: var(--brand-green); transition: width .3s; }
+.lb-rc > :last-child { justify-self: end; }
+.lb-rc .btn { min-height: 44px; border-radius: 99px; }
+.lb-rc .btn.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+.lb-rc .btn .icon { width: 17px; height: 17px; }
+.lb-leaveit { color: var(--faint); margin-top: 18px; text-align: left; }
+@media (prefers-reduced-motion: reduce) { .lb-bar i { transition: none; } }
+
+@media (max-width: 760px) {
+  .lb-rc { grid-template-columns: 88px minmax(0, 1fr); gap: 10px 12px; padding: 12px; }
+  .lb-rc .th { width: 88px; align-self: start; }
+  .lb-rc .lb-up, .lb-rc > :last-child { grid-column: 1 / -1; }
+  .lb-rc.plain .lb-up { display: none; }
+  .lb-rc > :last-child { justify-self: stretch; }
+  .lb-rc > span:last-child { display: none; }
+  .lb-rc .btn { width: 100%; }
+}
+
+/* Recordings: the rows and the link under them keep the page heading's width. */
+.lb-recordings .lb-rcs, .lb-recordings .binlink { max-width: 1120px; margin-left: auto; margin-right: auto; }

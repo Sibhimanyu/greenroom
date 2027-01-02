@@ -64,9 +64,11 @@
         send({ type: "control.click", x: at.x, y: at.y, button, action: down ? "down" : "up", modifiers: modifiers || [] }, "keys");
         return true;
       },
+      // While a button is down this is a drag: its moves go on the ordered channel, so that none is lost or arrives after the release.
       move(p) {
         for (const b of buttons.keys()) buttons.set(b, p);
-        send({ type: "control.move", x: p.x, y: p.y }, "pointer");
+        const msg = { type: "control.move", x: p.x, y: p.y };
+        if (buttons.size) send(msg, "keys", "pointer"); else send(msg, "pointer");
       },
       scroll(p, dx, dy) { if (dx || dy) send({ type: "control.scroll", x: p.x, y: p.y, dx, dy }, "keys"); },
       // Repeated while anything is held: the laptop lets go of what is not listed, and of everything when these stop.
@@ -82,6 +84,26 @@
       forget() { keys.clear(); buttons.clear(); },
     };
     return h;
+  };
+
+  // Point (CR45, PROTOCOL.md 6.5): a dot on the laptop where this person points, never input. At most 30 moves a second, the newest.
+  I.POINT_EVERY = 34;
+  I.pointer = (send, o) => {
+    const now = (o && o.now) || (() => Date.now()), later = (o && o.later) || ((fn, ms) => setTimeout(fn, ms)), cancel = (o && o.cancel) || ((t) => clearTimeout(t));
+    let sent = -Infinity, next = null, timer = null, shown = false;
+    const stop = () => { if (timer !== null) cancel(timer); timer = null; next = null; };
+    const out = (p) => { sent = now(); shown = true; send({ type: "pointer.move", x: p.x, y: p.y }, "pointer"); };
+    return {
+      move(p) {
+        if (timer !== null) { next = p; return; }
+        const wait = I.POINT_EVERY - (now() - sent);
+        if (wait <= 0) return out(p);
+        next = p;
+        timer = later(() => { timer = null; const q = next; next = null; if (q) out(q); }, wait);
+      },
+      click(p) { stop(); shown = true; send({ type: "pointer.click", x: p.x, y: p.y }, "keys"); },
+      hide() { stop(); if (shown) { shown = false; send({ type: "pointer.hide" }, "keys"); } },
+    };
   };
 
   // The ways out of control, so that no key can keep somebody in: Control and Alt together with nothing else, or Escape held 1.5 s.

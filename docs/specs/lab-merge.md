@@ -2,6 +2,24 @@
 
 Asked for by the owner 2027-01-02. Not started. Two apps and two web apps in one repository, each built and released on its own.
 
+## The order (owner, 2027-01-02: "finish all this work", the architecture checks and their fixes, then "everything should be on main without interfering each other")
+This goes before the steps below where they differ.
+
+1. **Finish what runs now** and merge it: website (LA11, LA13, LA14, CR44, CR45), Mac app (the same), laptop (LA12, CR47, CR48, LA15). Player LW12 is merged.
+2. **Architecture first where the next work builds on it:** one owner for "who is using this laptop" in the agent; one owner for a session in the Mac app; the take apart from the control room model.
+3. **Build for both at once:** the side panel with private messages and the live heatmap (CR47, CR49); the Mac app in the same session as the web crew, recording on the laptop (CR39 step 2, CR46); the new player in the Mac app (LW12); LA15 and LA16 on the server and in the pages; app updates (LW13).
+4. **Architecture checks again** on the finished code (Matt Pocock's codebase-design and code-review), then everything on the "After it" list below and whatever is new is fixed. Nothing on it waits until after the merge any more, except what a check shows to be wrong or not worth it, which is said to the owner.
+5. **The split from Greenroom**, checked by itself:
+   - Greenroom builds, tests and releases with `Lab/`, `server/lab/` and `docs/lab/` taken away; Lab builds without `App/`, `Tests/` and the root project. Both are tried in a copy.
+   - Lab's server borrows modules from `server/questions` through `server/lab/build.sh` only. A change there runs Lab's tests and Greenroom's. What Greenroom gained for Lab is optional parameters and the header check, and with them unset it behaves as before.
+   - Each has its own version numbers, tags, update feed, keys, AppSail app, tables, workflows and release scripts; neither script touches the other's.
+   - Greenroom's recording fixes since Lab's copy (`Lab/scripts/shared-drift.sh`: 82 files changed) are read, and the ones Lab needs are taken over.
+6. **Compare web and Mac** page by page (lab-same.md) and show the owner.
+7. **The owner's first go:** Development, a new agent, the Mac app rebuilt, then the real try. What it turns up is fixed.
+8. **The merge** as below. **The owner's second go** before the push to main.
+
+2027-01-02: a trial merge with main has no conflicts.
+
 ## Before
 1. Architecture checks (codebase-design and code-review), read-only. What would hurt Greenroom, or cost much more to change after the merge, is fixed first; the rest goes on a list.
 2. The real try on one Mac laptop: join, session, recording, upload, playback. What it turns up is fixed.

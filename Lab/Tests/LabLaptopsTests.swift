@@ -27,61 +27,98 @@ final class LabLaptopsPlaceTests: XCTestCase {
     }
 
     func testWhichScreen() {
-        func screen(_ signedIn: Bool = true, loaded: Bool = true, failure: String? = nil, org: LabOrg?, _ mine: [LabRequestOfMine] = [], running: Bool = false) -> LabLaptopsScreen {
-            LabLaptopsRules.screen(signedIn: signedIn, loaded: loaded, failure: failure, org: org, spans: LabLaptopsRules.spans(mine), sessionRunning: running, now: now)
+        func screen(_ signedIn: Bool = true, loaded: Bool = true, failure: String? = nil, org: LabOrg?, running: Bool = false) -> LabLaptopsScreen {
+            LabLaptopsRules.screen(signedIn: signedIn, loaded: loaded, failure: failure, org: org, sessionRunning: running)
         }
         XCTAssertEqual(screen(false, org: nil), .signedOut)
         XCTAssertEqual(screen(loaded: false, org: nil), .loading)
         XCTAssertEqual(screen(loaded: false, failure: "No.", org: nil), .problem("No."))
         XCTAssertEqual(screen(org: nil), .noLab)
         XCTAssertEqual(screen(org: org(.none)), .noAccess)
-        guard case .waiting = screen(org: org(.none), [request("r", [("l0", now + hour, now + 2 * hour, .asked)])]) else { return XCTFail("waiting") }
-        XCTAssertEqual(screen(org: org(.host, laptops: 0)), .emptyLab)
-        XCTAssertEqual(screen(org: org(.host)), .noBooking)
-        XCTAssertEqual(screen(org: org(.host), [request("r", [("l0", now - hour, now + hour, .held)])]), .booked)
-        XCTAssertEqual(screen(org: org(.admin), running: true), .booked)
+        XCTAssertEqual(screen(org: org(.none), running: true), .host)
+        XCTAssertEqual(screen(org: org(.host)), .host)
+        XCTAssertEqual(screen(org: org(.admin)), .admin)
+        XCTAssertEqual(screen(org: org(.owner)), .admin)
     }
 
-    func testCardsNeverSayWho() {
-        var laptop = org(.host).laptops[0]
-        laptop.state = .inUse
-        laptop.freeAt = now + hour
-        let card = LabLaptopsRules.card(laptop, row: nil, mine: nil, canBook: false, now: now, calendar: utc)
-        XCTAssertEqual(card.state, "In use")
-        XCTAssertEqual(card.line, "MacBook Air \u{00B7} free from 12:00")
-        XCTAssertEqual(card.action, .none)
-        laptop.state = .free
-        XCTAssertEqual(LabLaptopsRules.card(laptop, row: nil, mine: nil, canBook: true, now: now).action, .book)
+    private func calendar(_ zone: String) -> Calendar { var c = utc; c.timeZone = TimeZone(identifier: zone)!; return c }
+    private func held(_ from: Double, _ to: Double) -> [LabSpan] { LabLaptopsRules.spans([request("r", [("l0", from, to, .held)])]) }
+
+    /// At 15:5x the page said "No booking today" under a booking at 16:00 of the same day.
+    func testABookingLaterTodayIsTodays() {
+        for zone in ["UTC", "Asia/Kolkata", "America/Los_Angeles", "Pacific/Kiritimati"] {
+            let c = calendar(zone)
+            let midnight = LabLaptopsRules.tomorrow(now, c)
+            let later = held(midnight - hour, midnight)
+            let cards = LabLaptopsRules.todayCards(later, laptops: org(.host).laptops, rows: [], now: midnight - hour - 600_000, calendar: c)
+            XCTAssertEqual(cards.map(\.action), [.cancel], zone)
+            XCTAssertEqual(cards.map(\.line), ["11:00\u{00A0}PM to midnight. You can start at 11:00\u{00A0}PM."], zone)
+            XCTAssertTrue(LabLaptopsRules.todayCards(held(midnight, midnight + hour), laptops: [], rows: [], now: midnight - 1, calendar: c).isEmpty, "tomorrow: \(zone)")
+            XCTAssertEqual(LabLaptopsRules.todayCards(held(midnight, midnight + hour), laptops: [], rows: [], now: midnight, calendar: c).count, 1, zone)
+        }
     }
 
-    func testTheServerSaysWhatMayBeStartedAtOnce() {
+    func testTheDayTurnsWhereThePersonIs() {
+        let kolkata = calendar("Asia/Kolkata")
+        // 11:00 UTC is 16:30 there; 19:00 UTC is already tomorrow.
+        let span = held(now + 8 * hour, now + 9 * hour)
+        XCTAssertTrue(LabLaptopsRules.today(span, now: now, calendar: kolkata).isEmpty)
+        XCTAssertEqual(LabLaptopsRules.today(span, now: now, calendar: utc).count, 1)
+        XCTAssertEqual(LabLaptopsRules.nothingLine(span, now: now, calendar: kolkata), "Next: L0, Fri 8 Jan, 12:30\u{00A0}AM to 1:30\u{00A0}AM.")
+        XCTAssertEqual(LabLaptopsRules.nothingLine([], now: now), "Ask for a laptop to run a test.")
+    }
+
+    private func server(_ id: String = "l0", ready: Bool = true) -> LabLaptopRow {
+        LabLaptopRow(id: "hub", name: "Lab-01", paired: false,
+                     lab: LabServerLaptop(place: "p", lab: "Lab", laptop: id, name: "Lab-01", kind: "MacBook Air", online: true,
+                                          ready: ready, why: "", until: 0, bonjour: ""))
+    }
+
+    func testARunningBookingCanBeStartedAndSaysWhyNot() {
+        let lab = org(.host)
+        func card(_ laptops: [LabOrgLaptop], _ rows: [LabLaptopRow]) -> LabTodayCard {
+            LabLaptopsRules.todayCards(held(now - hour, now + hour), laptops: laptops, rows: rows, now: now, calendar: utc)[0]
+        }
+        var row = server()
+        XCTAssertEqual(card(lab.laptops, [row]).tag, "Not reached yet", "it may not be started yet")
+        var missing = lab.laptops
+        missing[0].state = .notReady
+        missing[0].missing = ["accessibility"]
+        XCTAssertEqual(card(missing, [row]).tag, "Needs Accessibility on that laptop")
+        XCTAssertNotNil(card(missing, [row]).why)
+        row.problem = .notOnThisNetwork
+        XCTAssertEqual(card(lab.laptops, [row]).fix, .lookAgain)
+        XCTAssertFalse(card(lab.laptops, [row]).line.contains("Join its network"))
+        row.problem = .looking
+        XCTAssertEqual(card(lab.laptops, [row]).fix, .none)
+        XCTAssertEqual(card(lab.laptops, [row]).tag, "Looking for it on this network\u{2026}")
+    }
+
+    func testTheOwnerAndAdminsStartOnAFreeLaptopAndReadWhoHasItNext() {
         var lab = org(.admin)
-        lab.laptops[0].state = .free
-        lab.laptops[0].allowed = true
-        let row = LabLaptopRow(id: "hub", name: "Lab-01", paired: false,
-                               lab: LabServerLaptop(place: "p", lab: "Lab", laptop: "l0", name: "Lab-01", kind: "MacBook Air", online: true,
-                                                    ready: true, why: "", until: 0, bonjour: ""))
-        let free = LabLaptopsRules.card(lab.laptops[0], row: row, mine: nil, canBook: true, now: now)
-        XCTAssertEqual(free.action, .start)
-        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: true, cards: [free]), "Start on a free laptop now, or book one for later.")
-        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: true, cards: []), "Book a laptop for later.", "nothing to start")
-        XCTAssertEqual(LabLaptopsRules.noBookingLine(isAdmin: false, cards: [free]), "Ask for a time. It shows here once an admin says yes.")
         XCTAssertEqual(LabLaptopsRules.startable(lab, spans: [], now: now), ["l0"])
         lab.laptops[0].allowed = false
-        XCTAssertEqual(LabLaptopsRules.card(lab.laptops[0], row: row, mine: nil, canBook: true, now: now).action, .book)
         XCTAssertEqual(LabLaptopsRules.startable(lab, spans: [], now: now), [])
-        let booked = LabLaptopsRules.spans([request("r", [("l0", now - hour, now + hour, .held)])])
-        XCTAssertEqual(LabLaptopsRules.startable(lab, spans: booked, now: now), ["l0"])
+        XCTAssertEqual(LabLaptopsRules.startable(lab, spans: held(now - hour, now + hour), now: now), ["l0"])
+        func booking(_ id: String, _ who: String, _ from: Double) -> LabAdminBooking {
+            LabAdminBooking(booking: id, request: id, laptop: "l0", starts: from, ends: from + hour, state: "held",
+                            name: who.capitalized, email: "\(who)@example.com")
+        }
+        let day = [booking("a", "lin", now + 2 * hour), booking("b", "sam", now + 30 * hour)]
+        XCTAssertEqual(LabLaptopsRules.takenLater("l0", bookings: day, me: "ada@example.com", now: now, calendar: utc), "Lin has it from 1:00\u{00A0}PM")
+        XCTAssertNil(LabLaptopsRules.takenLater("l0", bookings: day, me: "lin@example.com", now: now, calendar: utc))
+        XCTAssertEqual(LabLaptopsRules.bookedToday(day, now: now, calendar: utc).map(\.booking), ["a"])
     }
 
-    func testALaptopWithoutAPermissionIsNotReadyAndNothingStarts() {
-        var laptop = org(.admin).laptops[0]
-        laptop.state = .notReady
-        laptop.missing = ["accessibility"]
-        let card = LabLaptopsRules.card(laptop, row: nil, mine: nil, canBook: true, now: now)
-        XCTAssertEqual(card.state, "Not ready")
-        XCTAssertEqual(card.still, "Needs Accessibility on that laptop")
-        XCTAssertEqual(card.action, .book, "another day stays possible")
+    func testALabOneHasNoRoleInSaysFreeOrInUseNeverWho() {
+        var laptop = org(.host).laptops[0]
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Nobody has it right now.")
+        laptop.state = .inUse
+        laptop.freeAt = now + hour
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00\u{00A0}PM today.")
+        laptop.asleep = true
+        laptop.name = "Lab-01"
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Lab-01 went to sleep. You can still ask for a later day.")
     }
 
     func testTimeLeftAndTheFiveMinutes() {

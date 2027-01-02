@@ -45,17 +45,34 @@ final class LabAdminRulesTests: XCTestCase {
     func testLaptopRows() throws {
         let l = try laptops()
         let rows = l.map { R.laptopRow($0, week: [], now: now) }
-        XCTAssertEqual(rows.map(\.tag.word), ["In use", "Online", "In use", "Offline", "Online"])
-        XCTAssertEqual(rows[0].now, "Meera, until 13:00. In a session now.")
-        XCTAssertEqual(rows[0].battery, 82)
-        XCTAssertTrue(rows[0].charging)
-        // Offline: no battery, and when it was last seen.
-        XCTAssertNil(rows[3].battery)
-        XCTAssertEqual(rows[3].seen, "2 hours ago")
-        XCTAssertEqual(rows[4].warn, "The battery is low. Plug it in.")
-        XCTAssertTrue(rows[4].lowBattery)
-        XCTAssertEqual(rows[4].now, "")
-        XCTAssertEqual(rows[1].now, "Free. No more bookings this week.")
+        XCTAssertEqual(rows.map(\.tag.word), ["In use", "Free", "Booked", "Offline", "Free"])
+        XCTAssertEqual(rows[0].line, "Meera, until 1:00\u{00A0}PM. In a session now. Battery 82%, charging")
+        XCTAssertTrue(rows[3].line.contains("Last seen 2 hours ago."), rows[3].line)
+        XCTAssertFalse(rows[3].line.contains("Battery"), "offline: no battery")
+        XCTAssertEqual(rows[4].warn, "The battery is low.")
+        XCTAssertEqual(rows.map(\.canStart), [false, true, false, false, true])
+    }
+
+    func testStartSessionWordsForAnAdmin() {
+        var lap = LabAdminLaptopInfo(laptop: "a", name: "Lab-01", online: true, state: "in_use")
+        lap.using = LabAdminUsing(name: "Ada", email: "ada@example.com", mine: false)
+        XCTAssertEqual(R.laptopRow(lap, week: [], now: now).line, "In use by Ada.")
+        lap.using = nil
+        lap.state = "free"
+        let later = LabAdminBooking(booking: "b", request: "r", laptop: "a", starts: now + 3_600_000, ends: now + 7_200_000,
+                                    state: "held", name: "Lin", email: "lin@example.com")
+        let row = R.laptopRow(lap, week: [later], now: now)
+        XCTAssertTrue(row.canStart)
+        XCTAssertTrue(row.line.hasPrefix("Lin has it from "), row.line)
+    }
+
+    func testALaptopThatWentToSleep() {
+        var lap = LabAdminLaptopInfo(laptop: "a", name: "Lab-01", online: true, state: "not_ready")
+        lap.asleep = true
+        let row = R.laptopRow(lap, week: [], now: now)
+        XCTAssertEqual(row.tag.word, "Asleep")
+        XCTAssertEqual(row.line, "Lab-01 went to sleep.")
+        XCTAssertFalse(row.canStart)
     }
 
     func testAnOfflineLowBatteryIsNotSaid() throws {
@@ -64,7 +81,7 @@ final class LabAdminRulesTests: XCTestCase {
         lap.battery = 10
         let row = R.laptopRow(lap, week: nil, now: now)
         XCTAssertEqual(row.warn, "")
-        XCTAssertNil(row.battery)
+        XCTAssertFalse(row.line.contains("Battery"))
     }
 
     func testLaptopPageBlocksActionsDuringSomebodysBooking() throws {
@@ -134,8 +151,8 @@ final class LabAdminRulesTests: XCTestCase {
         lap.missing = ["mic", "input"]
         let row = R.laptopRow(lap, week: [], now: now)
         XCTAssertEqual(row.tag.word, "Not ready")
-        XCTAssertEqual(row.warn, "Needs Microphone and Input Monitoring on that laptop.")
-        XCTAssertEqual(row.now, "")
+        XCTAssertEqual(row.warn, "", "said once")
+        XCTAssertEqual(row.line, "Needs Microphone and Input Monitoring on that laptop.")
     }
 
     func testWhatMayBePressedOnAPerson() {
@@ -166,7 +183,7 @@ final class LabAdminRulesTests: XCTestCase {
     }
 
     func testWhenAHostsBookingIs() {
-        XCTAssertEqual(R.hostWhen(next(starts: at(1, 4, 10), ends: at(1, 4, 13)), now: now), "Next: \(R.day(at(1, 4, 10), now: now)), 10:00 to 13:00")
+        XCTAssertEqual(R.hostWhen(next(starts: at(1, 4, 10), ends: at(1, 4, 13)), now: now), "Next: \(R.day(at(1, 4, 10), now: now)), 10:00\u{00A0}AM to 1:00\u{00A0}PM")
         XCTAssertEqual(R.hostWhen(next(starts: now - 1000, ends: now + 60_000, running: true), now: now), "Booked now, until \(R.time(now + 60_000))")
         XCTAssertEqual(R.hostLaptops(person(.host, laptops: ["a", "b"]), names: ["a": "Lab-01", "b": "Lab-02"]), "Lab-01 and Lab-02")
     }
@@ -176,7 +193,7 @@ final class LabAdminRulesTests: XCTestCase {
         let page: LabAdminHistoryPage = try decode(LabAdminSample.history)
         XCTAssertEqual(page.items.map(R.history), [
             "approved Meera on Lab-01 and Lab-02", "reset Lab-05. Done.", "locked Lab-05. Done.",
-            "scheduled Lab-02 and Lab-03 for Divya, Mon 4 to Tue 5 Jan, 14:00 to 17:00", "added Ravi as a host", "updated Lab-05. Done.", "added laptop Lab-04",
+            "scheduled Lab-02 and Lab-03 for Divya, Mon 4 to Tue 5 Jan, 2:00\u{00A0}PM to 5:00\u{00A0}PM", "added Ravi as a host", "updated Lab-05. Done.", "added laptop Lab-04",
         ])
         let given = LabAdminHistoryItem(at: now, who: "a@example.com", what: "given",
                                         about: LabAdminHistoryAbout(name: "Lin", laptops: ["Lab-01"], fromName: "Ravi"))
@@ -184,7 +201,7 @@ final class LabAdminRulesTests: XCTestCase {
         let changed = LabAdminHistoryItem(at: now, who: "a@example.com", what: "changed",
                                           about: LabAdminHistoryAbout(name: "Lin", laptops: ["Lab-02"], days: [LabSlot(starts: at(1, 5, 10), ends: at(1, 5, 12))],
                                                                       wasLaptops: ["Lab-01"], wasDays: [LabSlot(starts: at(1, 4, 10), ends: at(1, 4, 12))]))
-        XCTAssertEqual(R.history(changed), "changed a booking of Lin: now Lab-02, Tue 5 Jan, 10:00 to 12:00 (was Lab-01, Mon 4 Jan, 10:00 to 12:00)")
+        XCTAssertEqual(R.history(changed), "changed a booking of Lin: now Lab-02, Tue 5 Jan, 10:00\u{00A0}AM to 12:00\u{00A0}PM (was Lab-01, Mon 4 Jan, 10:00\u{00A0}AM to 12:00\u{00A0}PM)")
         let claimed = LabAdminHistoryItem(at: now, who: "a@example.com", what: "laptop_claimed", about: LabAdminHistoryAbout(name: "Lab-06"))
         XCTAssertEqual(R.history(claimed), "entered the code for Lab-06")
     }
@@ -201,7 +218,7 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertTrue(R.canCancel(b, now: now))
         XCTAssertFalse(R.isRunning(b, now: now))
         XCTAssertEqual(R.cancelWords(b, laptop: "Lab-02", me: "priya@example.com"),
-                       "Ravi: Lab-02, Fri 1 Jan, 10:00 to 12:00. They get an email, and somebody else can then book the time.")
+                       "Ravi: Lab-02, Fri 1 Jan, 10:00\u{00A0}AM to 12:00\u{00A0}PM. They get an email, and somebody else can then book the time.")
         XCTAssertTrue(R.cancelWords(b, laptop: "Lab-02", me: "RAVI@example.com").hasPrefix("Your booking: "))
         b.starts = at(12, 31, 10)
         b.ends = at(12, 31, 12)

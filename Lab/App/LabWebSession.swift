@@ -127,7 +127,7 @@ final class LabWebSession: ObservableObject {
     private func end(_ id: String, as state: LabWebState, saying reason: String? = nil) {
         tests[id]?.state = state
         log.testEnded(device: id)
-        if let line = line(id), let tile = fleet.tile(id) { fleet.notice = "\(tile.label): \(reason.map { "\(line). \($0)" } ?? line)" }
+        if let line = line(id), let tile = fleet.tile(id) { fleet.say("\(tile.label): \(reason.map { "\(line). \($0)" } ?? line)", about: id) }
         fleet.websiteChanged()
     }
 

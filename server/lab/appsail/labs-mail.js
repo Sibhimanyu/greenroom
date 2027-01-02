@@ -2,10 +2,18 @@
 // The emails of labs, in the look every Greenroom email shares (mail-layout.js). Pure: -> {subject, text, html}.
 const ML = require('./mail-layout');
 
-// "Tue 23 Dec 2026, 3:00 pm IST to 5:00 pm IST", in the time zone of whoever's page asked for the mail.
+// A time of day as Lab writes it everywhere (docs/specs/lab-same.md): Greenroom's words with "PM" in capitals kept on the same line, and a day's end as "midnight".
+function timeText(ms, tz, end) {
+  return ML.whenText(ms, tz).replace(/(\d{1,2}:\d\d) ([ap])m/, (_, t, half) => {
+    const time = t + '\u00a0' + half.toUpperCase() + 'M';
+    return (t === '11:59' && half === 'p') || (end && t === '12:00' && half === 'a') ? 'midnight' : time;
+  });
+}
+
+// "Tue 23 Dec 2026, 3:00 PM IST to 5:00 PM IST", in the time zone of whoever's page asked for the mail.
 function whenLines(rows, tz) {
   const slots = [...new Set(rows.map((r) => {
-    const from = ML.whenText(r.starts, tz), to = ML.whenText(r.ends, tz);
+    const from = timeText(r.starts, tz), to = timeText(r.ends, tz, true);
     const day = from.slice(0, from.indexOf(',') + 1);
     return from + ' to ' + (to.startsWith(day) ? to.slice(day.length + 1) : to);
   }))];

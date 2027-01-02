@@ -24,7 +24,7 @@
     const n = Math.max(0, Math.floor(Number(sec) || 0)), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, "0");
     return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
   };
-  R.timeOfDay = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  R.timeOfDay = (ms) => (root.LabRules || require("../lab-rules.js")).time(ms);
   R.recordedFor = (rec, now) => (rec.state === "on" && rec.since ? R.clock((now - rec.since) / 1000) : "");
 
   // ---- one laptop as this person sees it
@@ -39,18 +39,17 @@
     : l.finishing === "removed" ? l.name + " was removed from the lab." : "");
   R.leftWords = (x) => x.name + (x.access ? " left: access to it ended" : x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
 
-  // Where a finished recording is on its way to WorkDrive (CR40). take: {owner: {email, name}, upload: {state, percent?, why?, recording?}}.
+  // Where a finished recording is on its way to WorkDrive (CR40), in one line; the words are upload-words.js's, as on the ended page.
+  // take: {owner: {email, name}, laptopName, upload: {state, percent?, why?, offline?, seen?, removed?, recording?}}.
   // -> {words, bad?, link? (the recording page), allow? (offer the button)}
   R.upload = (take, email) => {
-    const u = take.upload || { state: "waiting" }, mine = take.owner.email === email, who = mine ? "you" : R.first(take.owner);
+    const u = take.upload || { state: "waiting" }, mine = take.owner.email === email;
     const whose = mine ? "your" : R.first(take.owner) + "’s";
     if (u.state === "done") return u.recording ? { words: "Uploaded", link: "/session/?id=" + encodeURIComponent(u.recording) } : { words: "Uploaded to " + whose + " WorkDrive" };
-    if (u.state === "uploading") return { words: "Uploading " + (u.percent || 0) + "%" };
-    if (u.state === "problem" && u.why === "workdrive") return { words: "Not uploaded: " + who + " must connect WorkDrive again. It stays on the laptop until then.", bad: true };
-    if (u.state === "problem" && u.why === "permission") return { words: "Not uploaded: " + who + " must allow uploads. It stays on the laptop until then.", bad: true, ...(mine ? { allow: true } : {}) };
-    if (u.state === "problem" && u.why === "stalled") return { words: "Upload paused. Keep the laptop switched on and connected.", bad: true };
-    if (u.state === "problem") return { words: "The upload did not finish. The laptop tries again by itself.", bad: true };
-    return { words: "Waiting to upload" };
+    const W = typeof require === "function" ? require("../upload-words") : root.LabUpload;
+    const o = { laptop: take.laptopName || "", mine, owner: mine ? "" : R.first(take.owner), now: Date.now() };
+    const w = W.words(u, o);
+    return { words: W.line(u, o), ...(w.warn ? { bad: true } : {}), ...(mine && w.need === "permission" ? { allow: true } : {}) };
   };
 
   // control: "mine" | "theirs" | "none"
@@ -73,7 +72,8 @@
   // A laptop of a running session that has not been heard from, and an order to record it has not confirmed.
   R.UNANSWERED = 20000;
   R.CHECK = "Check that it is awake and has internet.";
-  R.lost = (l) => l.name + " has not been heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "");
+  R.lost = (l) => (l.asleep ? (root.LabRules || require("../lab-rules.js")).asleep(l.name)
+    : l.name + " has not been heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : ""));
   R.unanswered = (l, now) => l.rec.state === "starting" && now - l.rec.asked >= R.UNANSWERED;
   R.notRecording = (l) => "Not recording: " + l.name + " has not answered";
 
@@ -86,7 +86,7 @@
     if (s === "on") return { words: "Stop recording", disabled: false, stop: true, on: false };
     return { words: "Record", disabled: !l.connected || !!l.finishing, stop: false, on: true };
   };
-  // Its camera is refused or not there, and nothing records yet: the lobby offers to record without it (9d).
+  // Its camera is refused or not there, and nothing records yet: Record without camera is offered instead of Record.
   R.noCamera = (l, state) => l.rec.state === "off" && (state.camera === "denied" || state.camera === "missing");
   // "Record both" (CR21): the laptops that could start now, when there is more than one.
   R.recordAll = (laptops) => {
@@ -102,8 +102,29 @@
     return { words: "Hold to talk to " + l.name, disabled: false };
   };
 
-  // The lobby until something has been recorded anywhere.
-  R.inLobby = (snap) => snap.laptops.length > 0 && snap.laptops.every((l) => l.rec.state === "off" && !l.rec.take) && !(snap.left || []).length;
+  // CR44: only what is wrong with a laptop is said, beside its name on the picture. state: what the laptop says of itself over its connection.
+  // -> [{text, ask: the permission to ask for on it, or "", what: words for the Ask button's name}]
+  R.wrong = (l, state, website) => {
+    const out = [], say = (text, ask, what) => out.push({ text, ask: ask || "", what: what || "" });
+    // The laptop's connection says nothing of these two, so the server's word is shown. `askable` is empty for an agent before 0.1.15.
+    for (const [key, name] of [["accessibility", "Accessibility"], ["input", "Input Monitoring"]]) if ((l.missing || []).includes(key)) say(name + " is not allowed", (l.askable || []).includes(key) ? key : "", name);
+    const bad = (key) => state[key] !== undefined && state[key] !== "ok" && state[key] !== true;
+    const denied = (key) => (state[key] === "denied" ? key : "");
+    if (bad("screen")) say("Screen recording is not allowed", denied("screen"), "screen recording");
+    if (website && bad("browser")) say("Test website is not open");
+    if (bad("camera")) say(state.camera === "denied" ? "Camera is not allowed" : state.camera === "missing" ? "No camera found" : "Camera is not ready", denied("camera"), "the camera");
+    if (bad("mic")) say(state.mic === "denied" ? "Microphone is not allowed" : "Microphone is not ready", denied("mic"), "the microphone");
+    return out;
+  };
+  // A laptop in the narrow column: its dot (ready, recording, lost), what is said beside its name, and that in words.
+  R.tile = (l, now) => {
+    if (l.asleep) return { dot: "off", since: 0, word: "Asleep", said: R.lost(l) };
+    if (!l.connected) return { dot: "off", since: 0, word: "Lost", said: l.lostAt ? "Lost since " + R.timeOfDay(l.lostAt) : "Lost" };
+    if (l.rec.state === "off") return { dot: "g", since: 0, word: "", said: "Not recording" };
+    if (l.rec.state === "on") return { dot: "r", since: l.rec.since || 0, word: "", said: "Recording" };
+    const word = R.unanswered(l, now) ? "No answer" : l.rec.state === "starting" ? "Starting…" : "Saving…";
+    return { dot: "r", since: 0, word, said: word };
+  };
 
   R.roleTag = (you) => (you.role === "moderator" ? "You are a moderator: watch, talk, write" : you.role === "operator" ? "You are an operator" : "");
 
@@ -117,8 +138,13 @@
     if (open && open.ask && R.control(open, you.email) === "mine") return { kind: "ask", key: "ask:" + open.laptop + open.ask.email, person: open.ask, title: R.first(open.ask) + " asks for control of " + open.name, words: "You have it now. Nothing changes until you answer." };
     const words = open ? R.finishing(open) || R.problem(open) : "";
     if (words && !skip.has(words)) return { kind: "note", key: words, title: words, words: "" };
+    // A laptop with little room left, whichever is open. Closed once, it stays closed however the figure moves.
+    const full = (snap.laptops || []).find((l) => l.freeBytes !== undefined && !skip.has("disk:" + l.laptop));
+    if (full) return { kind: "note", key: "disk:" + full.laptop, title: R.lowDisk(full), words: "" };
     return null;
   };
+
+  R.lowDisk = (l) => l.name + " has " + (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
 
   R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
 
@@ -143,10 +169,10 @@
     return out;
   };
 
-  R.crewLine = (c, snap, lobby) => {
+  R.crewLine = (c, snap) => {
     const role = R.roleName(c.role);
-    if (lobby) return role + (c.here ? ", here" : ", not yet");
-    return c.role === "host" && snap.host.away ? role + ", away" : role;
+    if (c.role === "host") return snap.host.away ? role + ", away" : role;
+    return c.here ? role : role + ", not here";
   };
 
   // ---- chat and notes (CR17)
@@ -161,8 +187,9 @@
   R.notePlaceholder = (kind, l, now) => (kind === "chat" ? "Message the crew" : l && R.recordedFor(l.rec, now) ? "Add a note at " + R.recordedFor(l.rec, now) : "Add a note");
 
   // ---- the start page
-  R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
-  R.laptopLine = (l) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : ""].filter(Boolean).join(" · ");
+  R.why = (why) => ({ asleep: "Went to sleep", busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
+  R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + (root.LabRules || require("../lab-rules.js")).end(l.until) : "",
+    l.next && new Date(l.next.starts).toDateString() === new Date(now).toDateString() ? l.next.name + " has it from " + R.timeOfDay(l.next.starts) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
     if (!o.laptops.length) return "Choose at least one laptop.";
     if (o.laptops.length > 10) return "At most 10 laptops.";
@@ -176,6 +203,7 @@
     const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
     const who = R.list(names), one = names.length === 1;
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
+    if (body.code === "asleep") return who + " went to sleep.";
     if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
     if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";

@@ -230,7 +230,7 @@ test('stream limits are Lab’s own: a full Lab never answers 429 to Greenroom',
   s.drive.hold = true;
   const open = [];
   const ask = async (packages, ticket) => { const r = await packages.stream({ sessionId: p.id, ticket, range: 'bytes=0-', req: {} }); open.push(r); return r.status; };
-  for (let i = 0; i < 6; i++) assert.equal(await ask(s.lab.packages, lab), 206);
+  for (let i = 0; i < 12; i++) assert.equal(await ask(s.lab.packages, lab), 206);
   assert.equal(await ask(s.lab.packages, lab), 429);
   for (let i = 0; i < 4; i++) assert.equal(await ask(s.packages, green), 206, 'Greenroom keeps all four');
   assert.equal(await ask(s.packages, green), 429);

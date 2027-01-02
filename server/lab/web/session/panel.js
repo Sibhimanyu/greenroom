@@ -1,13 +1,17 @@
-// The panel beside the picture: Notes, Transcript, Activity and Heatmap. A tab is there only when the take has something for it, the panel
-// closes and opens again, and every row jumps the video. All recording text is put in as text.
+// The panel beside the picture: Notes, Transcript, Heatmap and Activity. Notes is always first, empty or not (LW12); the others are there when
+// the take has something for them. The panel closes and opens again, and every note and row jumps the video. What lies under the list (the
+// box for a new note, the map's buttons) is the tab's own node, left in place between draws so that typing and focus stay. All recording text
+// is put in as text.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, Sh = window.GreenroomShell, P = window.LabPlayerRules, el = S.el;
 
-  // o: {seek(ms), viewer, owner, onTab(tab), onClose(closed)}
+  // o: {seek(ms), viewer, owner, onTab(tab), onClose(closed)}. A tab: {id, label, foot?: node, notes + mayDelete(note) + remove(note, button) +
+  // empty | lines | activity | node()}
   window.LabPanel = (o) => {
     const node = el("aside", { class: "rp-panel", "aria-label": "About this recording" });
-    let tabs = [], cur = null, closed = false, body = null, rows = [], at = -2, follow = null, filter = "all", ms = 0;
+    const top = el("div", { class: "rp-ptop" }), body = el("div", { class: "rp-body", role: "tabpanel", id: "rp-body" }), foot = el("div", { class: "rp-foot" });
+    let tabs = [], cur = null, closed = false, rows = [], at = -2, follow = null, filter = "all", ms = 0;
 
     const button = (label, cls, run, attrs) => { const b = el("button", Object.assign({ type: "button", class: cls }, attrs || {}), label); b.addEventListener("click", () => run(b)); return b; };
 
@@ -18,7 +22,7 @@
       at = i;
       rows.forEach((r, k) => { if (k === i) r.node.setAttribute("aria-current", "true"); else r.node.removeAttribute("aria-current"); r.node.classList.toggle("now", k === i); });
       // Keep the row in sight, without moving the page and never under the person's own hand.
-      if (i >= 0 && body && !body.matches(":hover") && !body.contains(document.activeElement) && body.scrollHeight > body.clientHeight + 4) {
+      if (i >= 0 && !body.matches(":hover") && !body.contains(document.activeElement) && body.scrollHeight > body.clientHeight + 4) {
         const n = rows[i].node, top = n.offsetTop - body.offsetTop;
         if (first || top < body.scrollTop || top + n.offsetHeight > body.scrollTop + body.clientHeight) body.scrollTop = Math.max(0, top - body.clientHeight / 2);
       }
@@ -37,10 +41,18 @@
         out.push(el("div", { class: "rp-chips", role: "group", "aria-label": "Show" }, ...filters.map((f) => button(f.label + " " + f.count, "rp-chip", () => { filter = f.key; draw(); const b = node.querySelector(".rp-chips [aria-pressed=true]"); if (b) b.focus(); }, { "aria-pressed": String(f.key === filter) }))));
       }
       out.push(el("p", { class: "rp-taskline", hidden: true }));
-      out.push(rowList(tab.notes.filter((n) => filter === "all" || n.tag === filter), (n) => button([
-        el("span", { class: "m" }, el("b", null, P.clock(n.ms)), el("span", { class: "rp-tag tag-" + n.tag }, n.name), n.by ? el("span", null, n.by) : null),
-        n.text ? el("span", { class: "t" }, n.text) : null,
-      ].filter(Boolean).reduce((f, k) => { f.append(k); return f; }, document.createDocumentFragment()), "rp-note", jump(n))));
+      if (!tab.notes.length) out.push(el("p", { class: "rp-empty" }, tab.empty));
+      else {
+        const box = el("ul", { class: "rp-rows" });
+        for (const n of tab.notes.filter((x) => filter === "all" || x.tag === filter)) {
+          const b = button("", "rp-note", jump(n), { "data-note": n.id });
+          b.append(el("span", { class: "m" }, el("b", null, P.clock(n.ms)), n.by ? el("span", null, n.by) : null, n.tag === "note" ? null : el("span", { class: "rp-tag tag-" + n.tag }, n.name)),
+            n.text ? el("span", { class: "t" }, n.text) : el("span", { class: "sr" }, n.name));
+          rows.push({ row: n, node: b });
+          box.append(el("li", tab.mayDelete(n) ? { class: "own" } : null, b, tab.mayDelete(n) ? button(Sh.icon("x"), "rp-del", (x) => tab.remove(n, x), { "aria-label": "Delete the note at " + P.clock(n.ms), title: "Delete" }) : null));
+        }
+        out.push(box);
+      }
       return out;
     }
     function transcript(tab) {
@@ -65,7 +77,7 @@
     const render = { notes, transcript, activity, heat: (tab) => [tab.node()] };
 
     function focusTab() { const b = node.querySelector("[role=tab][aria-selected=true]"); if (b) b.focus(); }
-    function choose(id, focus) { cur = id; draw(); if (focus) focusTab(); o.onTab(active()); }
+    function choose(id, focus) { cur = id; draw(); body.scrollTop = 0; if (focus) focusTab(); o.onTab(active()); }
     function setClosed(v, focus) {
       closed = v; draw(); o.onClose(closed); o.onTab(active());
       if (focus) { const b = node.querySelector(closed ? ".rp-open" : "[role=tab][aria-selected=true]"); if (b) b.focus(); }
@@ -73,7 +85,7 @@
     const active = () => (closed ? null : cur);
 
     function draw() {
-      rows = []; at = -2; body = null;
+      rows = []; at = -2;
       node.classList.toggle("closed", closed);
       if (!tabs.length) return node.replaceChildren();
       if (closed) return node.replaceChildren(button(Sh.icon("chev"), "rp-x rp-open", () => setClosed(false, true), { "aria-label": "Open the panel" }));
@@ -86,10 +98,16 @@
         e.preventDefault(); e.stopPropagation();
         choose(tabs[(tabs.findIndex((t) => t.id === cur) + step + tabs.length) % tabs.length].id, true);
       });
-      body = el("div", { class: "rp-body", role: "tabpanel", id: "rp-body", "aria-labelledby": "rp-tab-" + cur },
-        o.viewer && cur === tabs[0].id ? el("p", { class: "rp-plain" }, "You can watch and read. Keys and page details are for people who can edit.") : null,
-        ...render[cur](tab));
-      node.replaceChildren(el("div", { class: "rp-ptop" }, bar, button(Sh.icon("x"), "rp-x", () => setClosed(true, true), { "aria-label": "Close the panel" })), body);
+      // The list and the foot stay the same nodes: only what is in them changes, so a box being typed in is not taken out of the page.
+      if (node.firstChild !== top) node.replaceChildren(top, body, foot);
+      const barHad = top.contains(document.activeElement);
+      top.replaceChildren(bar, button(Sh.icon("x"), "rp-x", () => setClosed(true, true), { "aria-label": "Close the panel" }));
+      if (barHad) focusTab();
+      body.setAttribute("aria-labelledby", "rp-tab-" + cur);
+      const scrolled = body.scrollTop;
+      body.replaceChildren(...[o.viewer && cur === tabs[0].id ? el("p", { class: "rp-plain" }, "You can watch and read. Keys and page details are for people who can edit.") : null, ...render[cur](tab)].filter(Boolean));
+      body.scrollTop = scrolled;
+      if (foot.firstChild !== (tab.foot || null)) foot.replaceChildren(...(tab.foot ? [tab.foot] : []));
       mark(); if (follow) taskLine(follow);
     }
     function taskLine(task) { const n = node.querySelector(".rp-taskline"); if (n) { n.hidden = !task; n.textContent = task ? window.LabPlayerRules.sectionWords(task, ". ") : ""; } }
@@ -98,7 +116,6 @@
       node,
       get tab() { return active(); },
       get closed() { return closed; },
-      // tabs: [{id, label, notes | lines | activity | node()}]
       set(list) { tabs = list; draw(); o.onTab(active()); },
       redraw: draw,
       update(t, task) { ms = t; mark(); if (task !== follow) { follow = task; taskLine(task); } },

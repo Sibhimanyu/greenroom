@@ -10,9 +10,10 @@ enum ConnectionsRules {
     enum Service: String, CaseIterable {
         case workdrive, youtube, zoom
         var title: String { switch self { case .zoom: "Zoom"; case .youtube: "YouTube"; case .workdrive: "WorkDrive" } }
-        /// Only WorkDrive is used by Lab, and only it has Connect (LW2).
-        var usedByLab: Bool { self == .workdrive }
     }
+
+    /// The connectors Lab lists. The others are still read, so that adding one here brings it back.
+    static let shown: [Service] = [.workdrive]
 
     // MARK: What the server sends
 
@@ -51,7 +52,6 @@ enum ConnectionsRules {
 
     // MARK: Words
 
-    static let notUsed = "Not used by Lab"
 
     /// One line under a connector the account holds but Lab does not use.
     static let cannotCheck = "Can\u{2019}t check right now"

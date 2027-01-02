@@ -35,7 +35,7 @@ enum LayerRules {
         "The \(layer) layer stopped (\(reason)); the recording and the other files carry on."
     }
 
-    static let lowDiskSentence = "The layers stopped because under 2 GB of disk is left; the recording carries on."
+    static let lowDiskSentence = "The layers stopped because this Mac has under 2 GB left; the recording carries on."
 }
 
 /// Where a take's layers live (R3).

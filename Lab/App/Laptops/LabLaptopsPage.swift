@@ -1,76 +1,70 @@
 //
 //  LabLaptopsPage.swift
 //
-//  The Laptops place as drawn (drawings 03 to 08 and 37): my booking on top, the lab's laptops below, and the screens for
-//  signed out, no access, waiting for an answer and an empty lab. It draws values and calls actions; `LabLaptopsView`
-//  binds them to the model. Someone without access sees names and free or in use, never who.
+//  Today (docs/specs/lab-admin.md LA13, LA14), with what the website's page has, in the app's own look: for somebody with
+//  bookings their cards, all their bookings and their recordings; for the owner and admins their running sessions, who has
+//  booked today and their recordings; for somebody without a role the lab's laptops to ask for. This Mac and paired
+//  laptops are not here: they are in the account menu. It draws values and calls actions; `LabLaptopsView` binds them.
 //
 import SwiftUI
 
-struct LabHeroValues: Equatable {
-    var tag = "Your booking, now"
-    var title: String
-    var subtitle: String
-    /// "1 h 20 min"; nil when there is no booking behind a running session.
-    var left: String?
-    var progress: Double = 0
-    var next: String?
-    var button = "Start session"
-    /// Why Start cannot be pressed.
-    var why: String?
-    /// The running session's laptop, whose picture is live.
-    var machine: String?
-    var badge = ""
-}
-
-struct LabMiniValues: Equatable, Identifiable {
+/// A running session, or a booking somebody has today.
+struct LabTodayRow: Equatable, Identifiable {
     var id: String
     var name: String
     var line: String
-    var action: String
-    var why: String?
 }
 
 struct LabLaptopsValues {
     var screen: LabLaptopsScreen
     var labName = ""
-    var hero: LabHeroValues?
-    /// The lab's laptops that are not on top.
-    var cards: [LabLaptopCard] = []
-    var paired: [LabMiniValues] = []
-    var thisMac: LabMiniValues?
-    var isAdmin = false
-    var hasBookings = false
+    /// "Saturday 2 January"
+    var date = ""
+    var cards: [LabTodayCard] = []
+    var nothing = ""
+    var bookings: [LabMyBooking] = []
+    var recordings: [LabRecordingCard] = []
+    /// The lab's laptops, for somebody who may ask for them.
+    var laptops: [LabOrgLaptop] = []
+    /// My running sessions, for the owner and admins.
+    var running: [LabTodayRow] = []
+    /// nil: could not be read.
+    var bookedToday: [LabTodayRow]? = []
+    var canLeave = false
     var offers: [LabOffer] = []
     var signingIn = false
     var signInProblem: String?
     var notice: String?
+    var now: Double = 0
 }
 
 struct LabLaptopsActions {
     var signIn: () -> Void = {}
     /// The laptop to choose in the form, or none.
-    var book: (String?) -> Void = { _ in }
-    var myBookings: () -> Void = {}
-    var cancelRequest: (String) -> Void = { _ in }
-    var openAdmin: () -> Void = {}
-    /// The laptop to have chosen, or none.
-    var start: (String?) -> Void = { _ in }
+    var ask: (String?) -> Void = { _ in }
+    /// The laptop to have chosen.
+    var start: (LabTodayCard) -> Void = { _ in }
+    var lookAgain: () -> Void = {}
+    var openSystemSettings: () -> Void = {}
     var openMachine: (String) -> Void = { _ in }
-    var openMini: (String) -> Void = { _ in }
-    var miniMenu: (String) -> [LabMenuRow] = { _ in [] }
+    var cancelCard: (LabTodayCard) -> Void = { _ in }
+    var cancelBooking: (LabMyBooking) -> Void = { _ in }
+    var openLaptops: () -> Void = {}
+    var openRecording: (String) -> Void = { _ in }
+    var allRecordings: () -> Void = {}
+    var appearRecording: (String) -> Void = { _ in }
+    var leave: () -> Void = {}
     var retry: () -> Void = {}
     var accept: (String) -> Void = { _ in }
     var refuse: (String) -> Void = { _ in }
+    var hoverNotice: (Bool) -> Void = { _ in }
     var dismissNotice: () -> Void = {}
-    /// The live picture of a machine, when there is one.
-    var picture: (String) -> AnyView? = { _ in nil }
 }
 
 struct LabLaptopsPage: View {
     let values: LabLaptopsValues
     var actions = LabLaptopsActions()
-    static let wide: CGFloat = 1368
+    static let wide: CGFloat = 1120
 
     var body: some View {
         GeometryReader { geo in
@@ -82,7 +76,7 @@ struct LabLaptopsPage: View {
                 }
                 .frame(maxWidth: Self.wide, alignment: .leading)
                 .padding(.horizontal, compact ? 20 : 24)
-                .padding(.bottom, 20)
+                .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -112,6 +106,7 @@ struct LabLaptopsPage: View {
             .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 8)
             .labCard(corner: LabRadius.field)
             .padding(.bottom, 10)
+            .onHover(perform: actions.hoverNotice)
         }
     }
 
@@ -120,79 +115,235 @@ struct LabLaptopsPage: View {
         case .signedOut: signedOut(compact: compact)
         case .loading: waitingCard(height: height) { ProgressView().controlSize(.large); Text("Loading your lab\u{2026}").foregroundStyle(LabColor.muted) }
         case .problem(let words):
-            heading(compact: compact, book: false)
+            heading("Today", values.date, compact: compact)
             waitingCard(height: height) {
                 circle("wifi.exclamationmark")
                 Text(words).multilineTextAlignment(.center).frame(maxWidth: 420)
                 Button("Try again", action: actions.retry).buttonStyle(.labPill(.main))
             }
-            also(compact: compact)
         case .noLab:
-            heading(compact: compact, book: false)
+            heading("Today", values.date, compact: compact)
             waitingCard(height: height) {
                 circle("laptopcomputer")
                 Text("There is no lab yet.").labHeading(.sheet)
             }
-            also(compact: compact)
-        case .noAccess:
-            heading(compact: compact, book: false)
-            lead(title: "Ask to use \(values.labName)", sub: "An admin reads your request and answers by email.", button: "Ask for access")
-            list(book: false)
-            HStack(spacing: 12) {
-                minis
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 24)
-        case .waiting(let span):
-            heading(compact: compact, book: false)
-            waiting(span, height: height)
-            also(compact: compact)
-        case .emptyLab:
-            heading(compact: compact, book: false)
-            waitingCard(height: height) {
-                circle("laptopcomputer", size: 144)
-                Text("\(values.labName) has no laptops yet").labHeading(.sheet)
-                Text(values.isAdmin ? "Add the first one in Admin, with the laptop next to you." : "Its admins add them.").foregroundStyle(LabColor.muted)
-                if values.isAdmin { Button("Open Admin", action: actions.openAdmin).buttonStyle(.labPill(.main)) }
-            }
-            also(compact: compact)
-        case .noBooking:
-            heading(compact: compact, book: false)
-            lead(title: "No booking today", sub: values.hero?.next ?? LabLaptopsRules.noBookingLine(isAdmin: values.isAdmin, cards: values.cards),
-                 button: bookTitle)
-            if values.hasBookings { Button("My bookings", action: actions.myBookings).buttonStyle(.plain).labLink().padding(.top, 14) }
-            list(book: true)
-            also(compact: compact)
-        case .booked:
-            heading(compact: compact, book: true)
-            if let hero = values.hero { heroView(hero, compact: compact) }
-            if !values.cards.isEmpty {
-                sectionTitle("In the lab", "\(values.cards.count) more").padding(.top, compact ? 14 : 22)
-                cardGrid(compact: compact)
-            }
-            also(compact: compact)
+        case .noAccess: noAccess(compact: compact)
+        case .host: host(compact: compact)
+        case .admin: admin(compact: compact)
         }
     }
 
-    private func heading(compact: Bool, book: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text("Laptops").font(.lab(size: compact ? 24 : 30, .semibold)).tracking(-0.8).accessibilityAddTraits(.isHeader)
+    private func heading(_ title: String, _ sub: String, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.lab(size: compact ? 24 : 30, .semibold)).tracking(-0.8).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if !sub.isEmpty { Text(sub).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(.top, compact ? 0 : 8).padding(.bottom, compact ? 12 : 18)
+    }
+
+    private func section(_ title: String, link: String? = nil, top: CGFloat = 28, press: @escaping () -> Void = {}) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).labHeading(.section).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if book {
-                if values.hasBookings {
-                    Button("My bookings", action: actions.myBookings).buttonStyle(.labPill(.quiet, compact ? .medium : .large))
-                }
-                Button { actions.book(nil) } label: { LabIconLabel(title: bookTitle, symbol: "calendar") }
-                    .buttonStyle(.labPill(.quiet, compact ? .medium : .large))
-            }
+            if let link { Button(link, action: press).buttonStyle(.plain).labLink() }
         }
-        .frame(minHeight: 44)
-        .padding(.top, compact ? 0 : 4).padding(.bottom, compact ? 10 : 14)
+        .padding(.horizontal, 2).padding(.top, top).padding(.bottom, 12)
     }
 
-    /// The owner and admins book at once; everybody else asks (LA9).
-    private var bookTitle: String { values.isAdmin ? "Book a laptop" : "Ask for a laptop" }
-    private var bookWord: String { values.isAdmin ? "Book" : "Ask" }
+    private var box: some View {
+        Image(systemName: "laptopcomputer").labIcon(18)
+            .frame(width: 44, height: 44).background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
+    private func tag(_ words: String, _ dot: LabDot) -> some View { LabLaptopBadge(dot: dot, words: words) }
+
+    private func row<A: View>(_ name: String, _ line: String, tag: (String, LabDot)? = nil, boxed: Bool = true,
+                              @ViewBuilder _ acts: () -> A) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                if boxed { box }
+                named(name, line).frame(minWidth: 220, maxWidth: 420, alignment: .leading)
+                if let tag { self.tag(tag.0, tag.1).frame(maxWidth: 320, alignment: .leading) }
+                Spacer(minLength: 8)
+                acts()
+            }
+            // A narrow window: the tag goes under the name.
+            HStack(spacing: 16) {
+                if boxed { box }
+                VStack(alignment: .leading, spacing: 6) {
+                    named(name, line)
+                    if let tag { self.tag(tag.0, tag.1) }
+                }
+                Spacer(minLength: 8)
+                acts()
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .labCard()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func named(_ name: String, _ line: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).font(.lab(.heading, .semibold)).lineLimit(1).truncationMode(.middle).help(name)
+            if !line.isEmpty { Text(line).font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    /// My running session, as the website lists it above everything.
+    @ViewBuilder private var liveNow: some View {
+        if !values.running.isEmpty {
+            section("Live now", top: 0)
+            VStack(spacing: 10) {
+                ForEach(values.running) { session in
+                    row(session.name, session.line, tag: ("You host", .free)) {
+                        Button("Open") { actions.openMachine(session.id) }.buttonStyle(.labPill(.main))
+                            .accessibilityLabel("Open \(session.name)")
+                    }
+                }
+            }
+            .padding(.bottom, 16)
+        }
+    }
+
+    // MARK: Somebody who books
+
+    @ViewBuilder private func host(compact: Bool) -> some View {
+        heading("Today", values.date, compact: compact)
+        liveNow
+        if values.cards.isEmpty {
+            lead
+        } else {
+            VStack(spacing: 10) {
+                ForEach(values.cards) { card in
+                    row(card.name, card.line, tag: (card.tag, card.dot)) { button(card) }
+                }
+            }
+        }
+        if !values.bookings.isEmpty {
+            section("My bookings")
+            VStack(spacing: 8) {
+                ForEach(values.bookings) { booking in
+                    row(booking.names, [booking.when, booking.scheduledBy].filter { !$0.isEmpty }.joined(separator: "\n"),
+                        tag: (booking.tag, booking.dot), boxed: false) {
+                        if booking.canCancel {
+                            Button("Cancel") { actions.cancelBooking(booking) }.buttonStyle(.labPill(.white, .small))
+                                .accessibilityLabel("Cancel \(booking.names), \(booking.when)")
+                        }
+                    }
+                }
+            }
+        }
+        recordings(compact: compact)
+        if values.canLeave {
+            Button("Leave \(values.labName)", action: actions.leave).buttonStyle(.plain).labLink()
+                .frame(maxWidth: .infinity).padding(.top, 28)
+        }
+    }
+
+    @ViewBuilder private func button(_ card: LabTodayCard) -> some View {
+        switch card.action {
+        case .none: EmptyView()
+        case .start:
+            if card.fix == .lookAgain {
+                Button("Try again", action: actions.lookAgain).buttonStyle(.labPill(.white))
+            } else if card.fix == .systemSettings {
+                Button("Open System Settings", action: actions.openSystemSettings).buttonStyle(.labPill(.white))
+            }
+            Button { actions.start(card) } label: { LabIconLabel(title: "Start session", symbol: "play") }
+                .buttonStyle(.labPill(.main)).unavailable(because: card.why).help(card.why ?? "Start a session")
+        case .cancel:
+            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
+        }
+    }
+
+    private var lead: some View {
+        let none = values.laptops.isEmpty
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Nothing booked today").font(.lab(size: 24, .semibold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
+                Text(none ? "\(values.labName) has no laptops yet." : values.nothing).foregroundStyle(LabColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            if !none {
+                Button { actions.ask(nil) } label: { LabIconLabel(title: "Ask for a laptop", symbol: "calendar") }.buttonStyle(.labPill(.main))
+            }
+        }
+        .padding(.horizontal, 32).padding(.vertical, 28)
+        .labCard(corner: LabRadius.panel)
+    }
+
+    // MARK: The owner and admins
+
+    @ViewBuilder private func admin(compact: Bool) -> some View {
+        heading("Today", values.date, compact: compact)
+        liveNow
+        section("Booked today", link: "Open laptops", press: actions.openLaptops)
+        if let booked = values.bookedToday {
+            if booked.isEmpty {
+                Text("Nobody has booked a laptop today.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(booked) { booking in row(booking.name, booking.line) { EmptyView() } }
+                }
+            }
+        } else {
+            Text("Couldn\u{2019}t read today\u{2019}s bookings.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
+        }
+        recordings(compact: compact)
+    }
+
+    // MARK: Recordings
+
+    @ViewBuilder private func recordings(compact: Bool) -> some View {
+        section("My recordings", link: values.recordings.isEmpty ? nil : "All recordings", press: actions.allRecordings)
+        if values.recordings.isEmpty {
+            Text("Recordings of your sessions show here.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
+        } else {
+            let columns = compact ? 3 : 4
+            HStack(alignment: .top, spacing: compact ? 12 : 16) {
+                ForEach(values.recordings.prefix(columns)) { card in
+                    LabRecordingCardView(card: card, narrow: compact, open: { actions.openRecording(card.id) },
+                                         upload: { actions.openRecording(card.id) })
+                        .frame(maxWidth: .infinity)
+                        .onAppear { actions.appearRecording(card.id) }
+                }
+                ForEach(0..<max(0, columns - values.recordings.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        }
+    }
+
+    // MARK: Somebody without a role
+
+    @ViewBuilder private func noAccess(compact: Bool) -> some View {
+        let n = values.laptops.count
+        HStack(alignment: .bottom, spacing: 12) {
+            heading(values.labName, n == 0 ? "No laptops yet." : "\(n) \(n == 1 ? "laptop" : "laptops"). Pick one, or ask for several at once.", compact: compact)
+            Spacer(minLength: 8)
+            if n > 0 {
+                Button("Ask to use laptops") { actions.ask(nil) }.buttonStyle(.labPill(.main)).padding(.bottom, compact ? 12 : 18)
+            }
+        }
+        VStack(spacing: 8) {
+            ForEach(values.bookings) { request in
+                row(request.asked ? "Waiting for an answer" : "Declined", "\(request.names), \(request.when)", boxed: false) {
+                    if request.asked {
+                        Button("Cancel request") { actions.cancelBooking(request) }.buttonStyle(.labPill(.white, .small))
+                    }
+                }
+            }
+            ForEach(values.laptops) { laptop in
+                let state: (String, LabDot) = laptop.state == .free ? ("Free now", .free) : laptop.state == .inUse ? ("In use", .busy) : ("Not ready", .away)
+                row(laptop.name, [laptop.kind, LabLaptopsRules.freeLine(laptop, now: values.now)].joined(separator: " \u{00B7} "), tag: state) {
+                    Button("Ask to use") { actions.ask(laptop.laptop) }.buttonStyle(.labPill(.white, .small))
+                        .accessibilityLabel("Ask to use \(laptop.name)")
+                }
+            }
+        }
+    }
 
     private func circle(_ symbol: String, size: CGFloat = 120) -> some View {
         Image(systemName: symbol).labIcon(size * 0.4, .light)
@@ -215,12 +366,6 @@ struct LabLaptopsPage: View {
             Button(values.signingIn ? "Signing in\u{2026}" : "Sign in", action: actions.signIn).buttonStyle(.labPill(.main))
                 .unavailable(because: values.signingIn ? "Finish signing in, in your browser." : nil)
             Text(values.signInProblem ?? "Your browser opens to sign you in.").font(.lab(.small)).foregroundStyle(LabColor.muted)
-            if let mac = values.thisMac {
-                HStack { mini(mac, symbol: "laptopcomputer"); Spacer() }.padding(.top, 8)
-            }
-            if !values.paired.isEmpty {
-                HStack(spacing: 12) { ForEach(values.paired) { mini($0, symbol: nil) }; Spacer() }
-            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -235,267 +380,12 @@ struct LabLaptopsPage: View {
         .accessibilityHidden(true)
     }
 
-    // MARK: No booking, no access, waiting
-
-    private func lead(title: String, sub: String, button: String) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.lab(size: 24, .semibold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
-                Text(sub).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            Button { actions.book(nil) } label: { LabIconLabel(title: button, symbol: "calendar") }.buttonStyle(.labPill(.main))
-        }
-        .padding(.horizontal, 36).padding(.vertical, 32)
-        .labCard(corner: LabRadius.panel)
-        .padding(.top, 8)
-    }
-
-    private func sectionTitle(_ title: String, _ count: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title).labHeading(.section).accessibilityAddTraits(.isHeader)
-            Text(count).font(.lab(.small)).foregroundStyle(LabColor.muted)
-        }
-        .padding(.horizontal, 2).padding(.bottom, 10)
-    }
-
-    private func list(book: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionTitle(values.labName, values.cards.count == 1 ? "1 laptop" : "\(values.cards.count) laptops").padding(.bottom, -8)
-            ForEach(values.cards) { card in
-                HStack(spacing: 14) {
-                    Image(systemName: "laptopcomputer").labIcon(18)
-                        .frame(width: 44, height: 44).background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(card.name).font(.lab(.heading, .semibold)).lineLimit(1)
-                        Text(card.kind).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
-                    }
-                    .frame(width: 220, alignment: .leading)
-                    stateTag(card).frame(width: 190, alignment: .leading)
-                    Text(card.line == card.kind ? "" : String(card.line.drop { $0 != "\u{00B7}" }.dropFirst(2)))
-                        .font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
-                    Spacer(minLength: 8)
-                    if book, card.action == .book { Button(bookWord) { actions.book(card.id) }.buttonStyle(.labPill(.white, .small)) }
-                    if card.action == .start { Button("Start") { press(card) }.buttonStyle(.labPill(.white, .small)) }
-                }
-                .padding(.horizontal, 16).frame(minHeight: 72)
-                .labCard()
-                .accessibilityElement(children: .contain)
-            }
-        }
-        .padding(.top, 28)
-    }
-
-    private func stateTag(_ card: LabLaptopCard) -> some View {
-        HStack(spacing: 6) {
-            LabLaptopDot(dot: card.dot)
-            Text(card.state).font(.lab(.caption, .semibold)).lineLimit(1)
-        }
-        .padding(.horizontal, 9).padding(.vertical, 3)
-        .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
-    }
-
-    private func waiting(_ span: LabSpan, height: CGFloat) -> some View {
-        waitingCard(height: height) {
-            circle("clock")
-            Text("Waiting for an answer").labHeading(.sheet)
-            Text("\(values.labName)\u{2019}s admins have your request. You get an email when they answer.")
-                .foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
-            HStack(alignment: .top, spacing: 56) {
-                fact("Laptops", LabLaptopsRules.names(span.names))
-                fact("Dates", values.hero?.next ?? LabLaptopsRules.day(span.starts))
-                fact("Hours each day", LabLaptopsRules.hours(span))
-            }
-            .padding(.horizontal, 32).padding(.vertical, 18)
-            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
-            .padding(.vertical, 10)
-            Button("Cancel request") { actions.cancelRequest(span.request) }.buttonStyle(.labPill(.white))
-        }
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.lab(.caption)).foregroundStyle(LabColor.muted)
-            Text(value).font(.lab(.body, .semibold))
-        }
-    }
-
-    // MARK: My booking on top
-
-    private func heroView(_ hero: LabHeroValues, compact: Bool) -> some View {
-        let height: CGFloat = compact ? 214 : 276
-        return HStack(spacing: compact ? 20 : 32) {
-            ZStack(alignment: .bottomLeading) {
-                if let machine = hero.machine, let picture = actions.picture(machine) {
-                    LabColor.stageDark
-                    picture
-                } else {
-                    LabStill(symbol: "laptopcomputer", words: "You see its screen once the session starts.", fill: LabColor.quietDeep)
-                }
-                if !hero.badge.isEmpty { LabLaptopBadge(dot: .free, words: hero.badge).padding(10) }
-            }
-            .frame(width: height * 16 / 9, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            VStack(alignment: .leading, spacing: compact ? 7 : 10) {
-                LabLaptopBadge(dot: .free, words: hero.tag)
-                Text(hero.title).font(.lab(size: compact ? 24 : 34, .semibold)).tracking(-1).lineLimit(2).minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text(hero.subtitle).font(.lab(compact ? .small : .body)).foregroundStyle(LabColor.muted).lineLimit(1)
-                if let left = hero.left {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(left).font(.lab(size: compact ? 18 : 24, .semibold)).tracking(-0.7)
-                            Text("left").foregroundStyle(LabColor.muted)
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(LabColor.quietDeep)
-                                Capsule().fill(LabColor.live).frame(width: geo.size.width * hero.progress)
-                            }
-                        }
-                        .frame(height: 6)
-                        .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: 420, alignment: .leading)
-                    .padding(.vertical, compact ? 2 : 8)
-                }
-                Button { actions.start(nil) } label: { LabIconLabel(title: hero.button, symbol: "play") }
-                    .buttonStyle(.labPill(.main))
-                    .unavailable(because: hero.why)
-                if let why = hero.why { Text(why).font(.lab(.small)).foregroundStyle(LabColor.amber).lineLimit(2) }
-                if let next = hero.next, !compact {
-                    Label(next, systemImage: "calendar").font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1).padding(.top, 6)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, compact ? 12 : 18)
-        }
-        .padding(compact ? 10 : 14)
-        .labCard(corner: compact ? LabRadius.card : LabRadius.panel)
-    }
-
-    // MARK: The lab's other laptops
-
-    private func cardGrid(compact: Bool) -> some View {
-        let columns = compact ? 4 : min(4, max(3, values.cards.count))
-        let rows = stride(from: 0, to: values.cards.count, by: columns).map { Array(values.cards[$0..<min($0 + columns, values.cards.count)]) }
-        return VStack(spacing: compact ? 12 : 16) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: compact ? 12 : 16) {
-                    ForEach(row) { card($0, compact: compact) }
-                    ForEach(0..<(columns - row.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                }
-            }
-        }
-    }
-
-    private func card(_ card: LabLaptopCard, compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomLeading) {
-                if card.action == .open, let machine = card.machine, let picture = actions.picture(machine) {
-                    LabColor.stageDark
-                    picture
-                } else {
-                    LabStill(symbol: card.symbol, words: compact ? "" : card.still, fill: LabColor.quietDeep)
-                }
-                LabLaptopBadge(dot: card.dot, words: card.state).padding(compact ? 6 : 10)
-            }
-            .aspectRatio(2, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: compact ? LabRadius.thumb : 16, style: .continuous))
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(card.name).font(.lab(.heading, .semibold)).lineLimit(1)
-                    Text(card.line).font(.lab(compact ? .caption : .small)).foregroundStyle(LabColor.muted).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if !compact { cardButton(card) }
-            }
-            .frame(minHeight: compact ? 40 : 56)
-            .padding(.horizontal, compact ? 6 : 10)
-        }
-        .padding(compact ? 6 : 8)
-        .frame(maxWidth: .infinity)
-        .labCard(corner: compact ? LabRadius.field : LabRadius.card)
-        // The smallest window has no room for the button: the card itself is pressed.
-        .contentShape(Rectangle())
-        .onTapGesture { if compact { press(card) } }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction { press(card) }
-    }
-
-    @ViewBuilder private func cardButton(_ card: LabLaptopCard) -> some View {
-        switch card.action {
-        case .none: EmptyView()
-        case .book: Button(bookWord) { press(card) }.buttonStyle(.labPill(.white, .small))
-        case .start: Button("Start") { press(card) }.buttonStyle(.labPill(.white, .small))
-        case .open: Button("Open") { press(card) }.buttonStyle(.labPill(.white, .small))
-        }
-    }
-
-    private func press(_ card: LabLaptopCard) {
-        switch card.action {
-        case .none: break
-        case .book: actions.book(card.id)
-        case .start: actions.start(card.machine)
-        case .open: if let machine = card.machine { actions.openMachine(machine) }
-        }
-    }
-
-    // MARK: Also on this Mac
-
-    @ViewBuilder private func also(compact: Bool) -> some View {
-        if values.thisMac != nil || !values.paired.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Rectangle().fill(LabColor.line).frame(height: 1)
-                HStack(spacing: 12) {
-                    if !compact { Text("Also on this Mac").font(.lab(.small, .semibold)).foregroundStyle(LabColor.muted).padding(.trailing, 4) }
-                    minis
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.top, compact ? 12 : 18)
-        }
-    }
-
-    private var minis: some View {
-        // Many paired laptops scroll sideways.
-        ScrollView(.horizontal) {
-            HStack(spacing: 12) {
-                ForEach(values.paired) { mini($0, symbol: nil) }
-                if let mac = values.thisMac { mini(mac, symbol: "laptopcomputer") }
-            }
-        }
-        .scrollIndicators(.never)
-        .scrollBounceBehavior(.basedOnSize)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func mini(_ mini: LabMiniValues, symbol: String?) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                LabColor.surface
-                if symbol == nil, let picture = actions.picture(mini.id) { picture }
-                else { Image(systemName: symbol ?? "laptopcomputer").labIcon(16) }
-            }
-            .frame(width: 64, height: 42).clipShape(Capsule()).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(mini.name).font(.lab(.small, .semibold)).lineLimit(1)
-                Text(mini.line).font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1)
-            }
-            Button(mini.action) { actions.openMini(mini.id) }.buttonStyle(.labPill(.white, .small)).unavailable(because: mini.why)
-        }
-        .padding(.leading, 8).padding(.trailing, 6).frame(height: 56)
-        .labCard(corner: 28)
-        .labContextMenu(name: mini.name) { actions.miniMenu(mini.id) }
-        .accessibilityElement(children: .contain)
-    }
 }
 
 // MARK: Parts
 
 struct LabLaptopDot: View {
-    let dot: LabLaptopCard.Dot
+    let dot: LabDot
     var body: some View {
         Circle().fill(dot == .free ? LabColor.live : dot == .busy ? LabColor.timeDot : dot == .warning ? LabColor.amber : LabColor.muted)
             .frame(width: 8, height: 8).accessibilityHidden(true)
@@ -503,7 +393,7 @@ struct LabLaptopDot: View {
 }
 
 struct LabLaptopBadge: View {
-    let dot: LabLaptopCard.Dot
+    let dot: LabDot
     let words: String
     var body: some View {
         HStack(spacing: 6) {

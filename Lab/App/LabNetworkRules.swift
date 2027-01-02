@@ -51,7 +51,7 @@ enum LabNetworkRules {
         report.locked && !isAllowed(report, now: now) ? "lock.fill" : "lock.open"
     }
 
-    private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    private static func clock(_ date: Date) -> String { LabTime.words(date) }
 
     /// Allow while locked, Lock now while allowed, neither on a machine whose lab turned the lock off.
     static func lockRequest(_ report: LabNetworkReport, now: Date) -> (title: String, request: LabNetworkRequest)? {

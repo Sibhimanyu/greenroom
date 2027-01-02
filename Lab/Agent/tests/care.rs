@@ -935,7 +935,8 @@ async fn the_real_server_and_the_real_agent() {
 
     // ---- joining: a code, typed by an admin, and a yes on the laptop ----
     let mut agent = start("0.1.0").await;
-    let (status, made) = server.admin("POST", "/api/labs", Some(json!({ "name": "Design lab" }))).await;
+    let link = server.page("/test/link").await["link"].clone();
+    let (status, made) = server.admin("POST", "/api/labs", Some(json!({ "name": "Design lab", "link": link }))).await;
     assert_eq!(status, 200, "{made}");
     let lab_at = format!("/api/labs/{}", made["place"].as_str().unwrap());
     let laptops = format!("{lab_at}/laptops");

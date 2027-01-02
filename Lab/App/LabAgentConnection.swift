@@ -60,7 +60,7 @@ enum LabDeviceSignal: Equatable {
     case interrupted(name: String, code: String?)
     case resumed(name: String)
     /// The device put its own network back (`device.notice` `network_restored` or `network_switched_back`).
-    case networkRestored(detail: String, offSeconds: Int?)
+    case networkRestored(detail: String, offSeconds: Int?, ageSeconds: Int? = nil)
     /// The device accepted take control (R39): input may flow now.
     case controlStarted
     /// The device refused take control; the sentence says why.

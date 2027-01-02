@@ -16,13 +16,32 @@ struct LabSectionsBar: View {
     var floating = false
     /// Inside a container that draws its own surface (the session window's row).
     var bare = false
+    /// The session window has Add section in its controls and the current section on the picture (CR44).
+    enum Part { case all, add, current }
+    var part: Part = .all
     static let height: CGFloat = 56
     static let floatingHeight: CGFloat = 52
     @State private var surface = UUID()
 
     var body: some View {
         if fleet.showsSections(for: tile) {
-            content
+            switch part {
+            case .all: content
+            case .add:
+                addButton.labCardPopover(isPresented: naming, name: "Section name", above: true) { LabSectionNameCard(fleet: fleet) }
+            case .current:
+                if !run.isEmpty || fleet.sectionTiles.count > 1 {
+                    HStack(spacing: 8) {
+                        if let now = run.running { current(now) }
+                        menu
+                    }
+                    .padding(.leading, 12).padding(.trailing, 4).frame(height: 40)
+                    .background(LabColor.surface, in: Capsule())
+                    .labCardPopover(isPresented: naming, name: "Section name") { LabSectionNameCard(fleet: fleet) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Sections for \(tile.label)")
+                }
+            }
         }
     }
 
@@ -58,11 +77,11 @@ struct LabSectionsBar: View {
             HStack(spacing: 8) {
                 Image(systemName: "plus").labIcon(12, .semibold)
                 Text("Add section")
-                if !tile.captured { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
+                if !tile.captured, part != .add { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
             }
             .fixedSize()
         }
-        .buttonStyle(.labPill(.quiet, floating ? .medium : .large))
+        .buttonStyle(.labPill(.quiet, part == .add ? .large : floating ? .medium : .large))
         .unavailable(because: why)
         .help(why ?? "Add section: begins one now, and you name it. Your tester does not see it.")
         if tile.captured || why != nil { button } else { button.keyboardShortcut(LabShortcuts.section.keyboard) }
@@ -72,21 +91,21 @@ struct LabSectionsBar: View {
         let time = LabConsoleRules.clock(ms: max(0, fleet.clockMs - Int((now.from * 1000).rounded())))
         return HStack(spacing: 10) {
             Button { fleet.renameSection(now.id, on: tile, surface: surface) } label: {
-                Text(now.name).font(.lab(floating ? .body : .title, .semibold)).lineLimit(1).truncationMode(.tail)
+                Text(now.name).font(.lab(part == .current ? .small : floating ? .body : .title, .semibold)).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: floating ? 360 : nil, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("\(now.name)\nPress to rename")
             .accessibilityHint("Renames the section")
-            Text(time).font(.lab(floating ? .body : .title, .semibold)).foregroundStyle(LabColor.muted).monospacedDigit()
+            Text(time).font(.lab(part == .current ? .small : floating ? .body : .title, .semibold)).foregroundStyle(LabColor.muted).monospacedDigit()
                 .lineLimit(1).fixedSize()
                 .accessibilityLabel("Time in this section, \(time)")
         }
     }
 
     private var menu: some View {
-        LabMenuButton(name: "Sections", above: floating, rows: { fleet.sectionRows(on: tile, surface: surface) }) {
+        LabMenuButton(name: "Sections", above: floating && part != .current, rows: { fleet.sectionRows(on: tile, surface: surface) }) {
             Image(systemName: "chevron.down").labIcon(11, .bold).frame(width: 32, height: 32)
                 .background(LabColor.quiet, in: Circle()).contentShape(Circle())
         }

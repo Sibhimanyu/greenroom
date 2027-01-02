@@ -142,6 +142,7 @@ final class LabFullScreenView: NSView {
     private var spaceTalking = false
     private var resign: NSObjectProtocol?
     private weak var model: LabControlRoomModel?
+    private let exit: () -> Void
     private let picture: NSHostingView<LabPictureView>
     private let bar: NSHostingView<LabFullScreenBar>
     private let notice = NSHostingView(rootView: LabFullScreenNotice(text: LabEscapeHold.hint))
@@ -173,6 +174,7 @@ final class LabFullScreenView: NSView {
         drawBar = NSHostingView(rootView: LabFullScreenDrawBar(model: tile.annotation, done: { [weak model, weak tile] in
             MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } }
         }))
+        self.exit = exit
         bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
         marked = NSHostingView(rootView: LabMarkPill(fleet: model))
         sections = NSHostingView(rootView: AnyView(LabSectionsBar(fleet: model, tile: tile, floating: true).labBase()))
@@ -347,6 +349,10 @@ final class LabFullScreenView: NSView {
         let old = mode
         guard old != next || capture.viewOnly != (next != .control) else { return }
         mode = next   // first: releasing the keyboard below must not count as leaving
+        // CR45: control ending, or refused, goes back to View and leaves full screen (the window says why).
+        if LabFullScreenRules.closes(from: old, to: next), !newbie.isShown {
+            DispatchQueue.main.async { [exit] in exit() }
+        }
         if next == .control { releaseSpaceTalk() }   // Space is theirs now; its release would not be heard
         capture.viewOnly = next != .control
         switch LabFullScreenRules.captureChange(from: old, to: next) {
@@ -548,10 +554,10 @@ struct LabFullScreenBar: View {
             LabBarDivider()
             if model.canPoint(tile) {
                 Button { model.setPointing(!tile.pointing, on: tile) } label: {
-                    LabBarLabel("Pointer", symbol: "cursorarrow.rays", keys: tile.inControl ? nil : "P", on: tile.pointing)
+                    LabBarLabel("Point", symbol: "cursorarrow.rays", keys: tile.inControl ? nil : "L", on: tile.pointing)
                 }
                 .help(tile.inControl ? (tile.pointing ? "Use its mouse again" : "Point without clicking. Your keys still go to it.")
-                                     : "Point at its screen; a click says look here. Nothing is clicked there. (P)")
+                                     : "Point at its screen; a click says look here. Nothing is clicked there. (L)")
                 .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
             if model.offers(.draw, on: tile.id) {
@@ -565,7 +571,7 @@ struct LabFullScreenBar: View {
                 EmptyView()
             } else if tile.inControl {
                 Button { model.setControl(false, on: tile) } label: { LabBarLabel("End control", symbol: "xmark.circle", main: true) }
-                    .help("Give up its keyboard and mouse. Full screen stays.")
+                    .help("Give up its keyboard and mouse, and leave full screen.")
             } else if tile.controlPending {
                 Button { model.setControl(false, on: tile) } label: { LabBarLabel("Cancel request", symbol: "xmark.circle") }
             } else {
@@ -573,13 +579,11 @@ struct LabFullScreenBar: View {
                 Button { model.setControl(true, on: tile) } label: { LabBarLabel("Take control", symbol: "keyboard") }
                     .unavailable(because: why).help(why ?? "Use its keyboard and mouse")
             }
-            if model.offers(.talk, on: tile.id) {
-                LabBarDivider()
-                talk
-                listen
-            }
+            if model.offers(.talk, on: tile.id) || model.offers(.listen, on: tile.id) { LabBarDivider() }
+            if model.offers(.listen, on: tile.id) { listen }
+            if model.offers(.talk, on: tile.id) { talk }
             LabBarDivider()
-            Button(action: exit) { LabBarLabel("Exit", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
+            Button(action: exit) { LabBarLabel("Exit full screen", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
                 .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
         .buttonStyle(.plain)

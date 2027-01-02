@@ -13,6 +13,7 @@
 !labs-care.js
 !labs-care-rules.js
 !labs-codes.js
+!labs-links.js
 !labs-mail.js
 !labs-rules.js
 !labs-store.js
@@ -23,6 +24,7 @@
 !live-mac.js
 !live-permit.js
 !static-rules.js
+!recording-notes.js
 !recording-upload.js
 !recording-upload-rules.js
 !upload-grant.js

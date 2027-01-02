@@ -72,7 +72,7 @@ enum LabDeviceViewRules {
         f.calendar = calendar
         f.timeZone = calendar.timeZone
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "d MMM, HH:mm"
-        return "Session, " + f.string(from: now)
+        f.dateFormat = "d MMM"
+        return "Session, " + f.string(from: now) + ", " + LabTime.fileWords(now, calendar: calendar)
     }
 }

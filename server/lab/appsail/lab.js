@@ -12,6 +12,7 @@ const { Readable, Transform } = require('node:stream');
 const R = require('./packages-rules');
 const { makeRecordingList } = require('./recording-list');
 const LR = require('./lab-rules');
+const { makeRecordingNotes, markOf } = require('./recording-notes');
 const H = require('./lab-heat-rules');
 const LS = require('./library-sync-rules');
 const SM = require('./share-mail');
@@ -28,11 +29,12 @@ const { mayUseLabs, labDomains } = require('./lab-who');
 const API = '/api/lab';
 const PAGE = '/session/';   // on Lab's own address (LAB_ORIGIN)
 const KEY = 'lab-preview-hmac';
-// A Lab page plays up to five things at once (screen, camera, mic, computer sound, control room), so one person may hold six. The instance has
-// 512 MB (app-config.json) and a stream is a backpressured pipe holding a few hundred KB, so twelve, with the data files below, stay far inside
+// A Lab page plays up to five things at once (screen, camera, mic, computer sound, control room) and a track for each crew voice (CR48, up to
+// seventeen, though a test has a few), so one person may hold twelve. The instance has
+// 512 MB (app-config.json) and a stream is a backpressured pipe holding a few hundred KB, so twenty-four, with the data files below, stay far inside
 // it. Lab is its own app, so none of this is counted against Greenroom's streams.
-const STREAMS_PER_USER = 6;
-const STREAMS_TOTAL = 12;
+const STREAMS_PER_USER = 12;
+const STREAMS_TOTAL = 24;
 const FILES_PER_USER = 8;          // data files are fetched several at once, and are small
 const FILES_TOTAL = 16;
 const CLEANING_TOTAL = 2;          // a log being cleaned is held whole in memory (MAX_LOG_BYTES each)
@@ -60,6 +62,7 @@ const manifestOf = async (files, read) => {
 
 function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = addressOf(env), notifyOwner = null, live = null }) {
   const recordings = makeRecordingList({ live, clock });
+  const notes = makeRecordingNotes({ workdrive, fetch, clock });
   const labLib = (req) => makeLabLib(libFor(req));
   const grants = makeGrants({ libFor: labLib, tokenFor: (userId, req) => workdrive.tokenFor(userId, req), fetch, clock });
   const packages = makePackages({
@@ -99,7 +102,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const pkg = v.cloud ? await copies.of(row.id) : null;
     const base = summary(row, mine, role, now);
     const length = num(v.cloud && v.cloud.lengthSeconds) || Math.max(0, Math.round((base.ended - base.started) / 1000)) || 0;
-    const upload = v.hasPackage ? null : recordings.upload(pkg);
+    const upload = v.hasPackage ? null : await recordings.upload(req, pkg);
     return {
       ...base, ...(length ? { length } : {}), ...await recordings.about(req, pkg), ...(upload ? { upload } : {}), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
       ...(v.cloud ? { cloud: v.cloud } : {}), ...(mine ? { sharedCount: await access.sharedCount(row.id, me) } : {}),
@@ -112,6 +115,18 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     await packages.recheckGone({ lib, req, entries: sessions.map((s, i) => ({ out: s, row: () => found[i].row })) });
     sessions.sort((a, b) => b.started - a.started);
     // Apart from `sessions`, so that a page or an app that does not know of them never offers to open one.
+    let waiting = [];
+    try { waiting = await recordings.waiting({ lib, req, me }); } catch (e) { console.error('lab waiting list failed', e && e.code ? e.code : 'unknown'); }
+    return out(200, { sessions, waiting });
+  }
+  // Only what a page that already has the list is waiting for (API-live.md "The list of recordings").
+  async function onWay({ lib, access, me, now, req }, ids) {
+    const sessions = [];
+    for (const id of [...new Set(String(ids).split(',').filter((x) => ID_RE.test(x)))].slice(0, 30)) {
+      const row = await rowOf(lib, id);
+      const grant = row && !LS.isTrashed(row) ? await access.grantFor(row, me) : null;
+      if (grant) sessions.push(await decorate({ lib, access, me, row, role: grant.role, now, req }));
+    }
     let waiting = [];
     try { waiting = await recordings.waiting({ lib, req, me }); } catch (e) { console.error('lab waiting list failed', e && e.code ? e.code : 'unknown'); }
     return out(200, { sessions, waiting });
@@ -229,9 +244,25 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   async function sweepNow(req) { const purged = await purge(req, 25); await sweepGrants(req); return purged; }
 
   // ---- what the Lab page plays and reads (LW5, LW6)
+  // The first note added to a recording makes its file: a listing from a moment before does not have it yet.
+  async function withNotes(ctx, files, json) {
+    if (!json || json.notes !== 'notes.jsonl' || files.some((f) => f.path === 'notes.jsonl')) return files;
+    const pkg = await makeCloudCopies({ lib: ctx.lib }).live(ctx.row.id);
+    return pkg ? files.concat(await notes.missing(ctx.row.owner_id, pkg.folder_id, ctx.req)) : files;
+  }
+  // A note added to, or deleted from, the finished recording (LW12).
+  async function writeNote(ctx, noteId) {
+    const pkg = await makeCloudCopies({ lib: ctx.lib }).live(ctx.row.id);
+    if (!pkg || !pkg.folder_id) return err(404, 'Nothing is uploaded yet.', 'no_package');
+    // Asked of the row itself: an access token may still be at hand after the owner disconnected.
+    if (ctx.grant.canEdit && !(await ctx.lib.select('WorkDriveLink', { user_id: String(ctx.row.owner_id) })).length) return err(409, 'The owner of this recording has to connect WorkDrive again before notes can be saved.', 'host_workdrive');
+    const x = { req: ctx.req, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
+    return noteId === null ? notes.add(x, ctx.body) : notes.remove(x, noteId);
+  }
   async function view(ctx) {
-    return packages.openCopy(ctx, async ({ files, read, address }) => {
-      const json = await manifestOf(files, read);
+    return packages.openCopy(ctx, async ({ files: listed, read, address }) => {
+      const json = await manifestOf(listed, read);
+      const files = await withNotes(ctx, listed, json);
       const plan = LR.parse(json, files);
       if (!plan) return err(404, 'This recording has nothing to show here yet.', 'no_view');
       const isPrivate = ctx.grant.canEdit ? () => false : LR.restricted(json);
@@ -247,13 +278,14 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       // JSON leaves out whatever is undefined: a missing thing is left out, never null.
       const takes = plan.takes.map((t) => ({
         no: t.no, name: t.name, seconds: t.seconds, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
+        voices: t.voices && t.voices.map((v) => { const m = soundOf(v); return m && { name: v.name, ...m }; }).filter(Boolean),
         devices: t.devices.map((d) => {
           const kept = Object.fromEntries(Object.entries(d.data || {}).map(([k, f]) => [k, data(f)]).filter(([, v]) => v));
           return { name: d.name, screen: media(d.screen, 'v'), camera: media(d.camera, 'v'), mic: soundOf(d.mic), sound: soundOf(d.sound), data: Object.keys(kept).length ? kept : undefined, tasks: d.tasks };
         }),
       }));
       if (unsigned) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
-      return out(200, JSON.parse(JSON.stringify({ takes, notes: data(plan.notes), canEdit: ctx.grant.canEdit })));
+      return out(200, JSON.parse(JSON.stringify({ takes, notes: data(plan.notes), canEdit: ctx.grant.canEdit, you: markOf(ctx.row.id, ctx.me.userId) })));
     });
   }
 
@@ -262,8 +294,9 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   const busy = () => ({ status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error: 'Too many files at once. Try again in a moment.' })]), done() {}, stream: true });
   // One data file named by lab-web.json, from the owner's WorkDrive: {stream, status, headers, body, done} or an ordinary {status, body}.
   async function file(ctx, path) {
-    return packages.openCopy(ctx, async ({ files, read, fetchFile }) => {
-      const json = await manifestOf(files, read);
+    return packages.openCopy(ctx, async ({ files: listed, read, fetchFile }) => {
+      const json = await manifestOf(listed, read);
+      const files = path === 'notes.jsonl' ? await withNotes(ctx, listed, json) : listed;
       const plan = LR.parse(json, files);
       const f = plan && typeof path === 'string' && LR.named(plan).get(path.normalize('NFC'));
       if (!f) return err(404, 'not found');
@@ -420,7 +453,8 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       const parts = (m[2] || '').split('/').filter(Boolean);
       if (!parts.length) {
         if (method !== 'GET') return err(405, 'method not allowed');
-        return String(query.trashed) === '1' ? await listTrashed({ lib, me, req, now }) : await list({ lib, access, me, now, req });
+        if (String(query.trashed) === '1') return await listTrashed({ lib, me, req, now });
+        return query.onway !== undefined ? await onWay({ lib, access, me, now, req }, query.onway) : await list({ lib, access, me, now, req });
       }
       const id = parts[0];
       if (!ID_RE.test(id)) return err(404, 'not found');
@@ -462,6 +496,12 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         return await packages.handle(method, parts.slice(2), ctx);
       }
       if (what === 'preview' && parts.length === 2) return method === 'GET' ? await packages.preview(ctx) : err(405, 'method not allowed');
+      if (what === 'notes' && (parts.length === 2 || parts.length === 3)) {
+        const noteId = parts.length === 3 ? parts[2] : null;
+        if (method !== (noteId === null ? 'POST' : 'DELETE')) return err(405, 'method not allowed');
+        const g = writeGate(me, headers); if (g) return g;
+        return LS.isTrashed(row) ? trashed() : await writeNote(ctx, noteId);
+      }
       if (what === 'view' && parts.length === 2) return method === 'GET' ? await view(ctx) : err(405, 'method not allowed');
       if (what === 'heat' && parts.length === 2) return method === 'GET' ? await heat(ctx) : err(405, 'method not allowed');
       if (what === 'file' && parts.length === 2) return method === 'GET' ? await file(ctx, query.path) : err(405, 'method not allowed');

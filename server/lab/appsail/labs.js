@@ -22,6 +22,9 @@ const err = (status, error, code, extra = {}) => out(status, { error, code, ...e
 const ok = (body = { ok: true }) => out(200, body);
 const notFound = () => err(404, 'not found', 'not_found');
 const bad = (error) => err(400, error, 'bad_request');
+const badLink = () => err(403, 'This link does not work. Ask for a new one.', 'link');
+// LA13: the owner and admins have no bookings.
+const isAnAdmin = (name) => err(409, `${name} is an admin and can use any free laptop.`, 'is_admin');
 const ownerOnly = () => err(403, 'Only the owner of the lab can do that.', 'owner_only');
 const wrongMethod = () => err(405, 'method not allowed', 'method');
 const theOwner = () => err(409, 'The owner cannot be changed or removed.', 'owner');
@@ -32,7 +35,7 @@ const { num } = L;
 const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
-function makeLabs({ auth, store, care, codes, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
+function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -66,8 +69,18 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
   const laptopsOf = (v, placeId) => v.lib.select('LabLaptop', { place: placeId, state: 'linked' });
   const namesOf = (laptops) => { const m = new Map(laptops.map((l) => [l.laptop, l.name])); return (id) => m.get(id) || ''; };
 
+  // LA13, for the owner and admins: who is on a laptop with no booking behind it, and who has it next. `found`: the session holding it.
+  function forAdmins(found, own, me, now, people = new Map()) {
+    const s = found && found.s;
+    const next = own.filter((b) => num(b.starts) > now).sort(bySoonest)[0];
+    return {
+      ...(s && !own.some((b) => num(b.starts) <= now && num(b.ends) > now) ? { using: { name: (s.crew.get(s.starter.email) || {}).name || '', email: s.starter.email, since: s.started, mine: s.starter.email === me } } : {}),
+      ...(next ? { next: { ...slot(next), name: next.name || people.get(next.email) || '', email: next.email } } : {}),
+    };
+  }
+
   // ---- the list, and a new lab
-  async function list({ v, me, now }) {
+  async function list({ v, me, who: ctxWho, now }) {
     const places = await v.places();
     const mine = await v.memberships(me);
     const labs = [], offers = [];
@@ -79,13 +92,13 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
       const admin = L.roleOf(place, member);
       const role = admin || (booked.length ? 'host' : '');
       // A session may hold a laptop with no booking behind it (an admin's, or one running over): it is in use all the same.
-      const busy = new Set();
+      const busy = new Map();
       const linked = await laptopsOf(v, place.place);
-      for (const l of linked) if (await live.holds(v, place.place, l.laptop)) busy.add(l.laptop);
+      for (const l of linked) { const found = await live.holds(v, place.place, l.laptop); if (found) busy.set(l.laptop, found); }
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
         const state = L.laptopState(l, own, now);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role === 'host' ? Math.max(...booked.map((b) => num(b.ends))) : 0, laptops });
@@ -95,17 +108,37 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     return ok({ me: { email: me.email, name: me.name }, labs, offers });
   }
 
-  async function create({ v, me, body, now }) {
+  // LA11: a lab is made from a create link only, by the address it was made for, once. Its id is the link's, so that a used link finds its
+  // lab, also a deleted one. -> the id, or '' for a link that is not good for this person now.
+  async function newPlace({ v, who, body, now }) {
+    const link = links.read(body.link, now);
+    if (!link || link.email !== who) return '';
+    return (await v.lib.select('LabPlace', { place: link.place })).length ? '' : link.place;
+  }
+  const checkLink = async (ctx) => ok({ good: !!(await newPlace(ctx)) });
+  async function create(ctx) {
+    const { v, me, body, now } = ctx;
+    if (!(await newPlace(ctx))) return badLink();
     const name = L.clean(body.name, L.NAME_MAX);
     if (!name) return bad('Give the lab a name.');
-    return v.lock('create:' + me.userId, () => open(v, me, name, now));
+    return v.lock('create:' + me.userId, async () => {
+      const id = await newPlace(ctx);   // read again: the same link may just have been used
+      return id ? open(v, me, id, name, now) : badLink();
+    });
   }
-  async function open(v, me, name, now) {
+  async function open(v, me, id, name, now) {
     if ((await v.places()).filter((p) => String(p.owner_id) === me.userId).length >= MAX_OWNED) {
       return err(429, `You already have ${MAX_OWNED} labs, which is the most one person can have. Delete one to make another.`, 'too_many');
     }
-    const id = L.newId(), email = L.lower(me.email);
+    const email = L.lower(me.email);
     const made = await v.lib.insert('LabPlace', { place: id, name, owner_id: me.userId, owner_email: email, created: now, state: 'open' });
+    // Another server may have used the link in the same moment: the row written first stays, any other takes itself back.
+    const rows = await v.lib.select('LabPlace', { place: id });
+    const order = (id) => BigInt(String(id).replace(/\D/g, ''));   // a ROWID, or 'm<n>' for a row kept in memory
+    if (rows.some((p) => order(p.id) < order(made.id))) {
+      await v.lib.remove('LabPlace', made.id);
+      return badLink();
+    }
     try {
       await v.lib.insert('LabMember', { place: id, email, user_id: me.userId, name: L.clean(me.name, L.NAME_MAX), role: 'owner', offered: 'none', laptops: '[]', until: 0, added_by: email, updated: now });
     } catch (e) {
@@ -146,8 +179,15 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
   const namesByEmail = async (v, placeId) => new Map((await v.members(placeId)).filter((m) => m.name).map((m) => [m.email, m.name]));
   const scheduled = (b, people) => (b.scheduled_by ? { scheduledBy: b.scheduled_by, scheduledByName: people.get(b.scheduled_by) || '' } : {});
 
+  // The name to refuse a booking with when it would be the owner's or an admin's, else ''.
+  async function adminNamed(v, place, email, userId, name = '') {
+    const admin = (await v.members(place.place)).find((m) => (m.email === email || (!!userId && String(m.user_id) === String(userId))) && L.roleOf(place, m));
+    return admin ? admin.name || name || email : '';
+  }
+
   async function ask(ctx) {
     const { v, me, place, body, now } = ctx;
+    if (L.isAdmin(ctx.role)) return isAnAdmin((ctx.member && ctx.member.name) || L.clean(me.name, L.NAME_MAX) || ctx.who);
     const wanted = L.parseLaptops(body.laptops);
     if (wanted.error) return bad(wanted.error);
     if (!wanted.value.length) return bad('Choose at least one laptop.');
@@ -160,20 +200,6 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     const request = L.newId(), name = namesOf(all);
     const names = wanted.value.map(name);
     const rowsFor = (laptop) => days.value.map((d) => bookingRow(ctx, request, laptop, d, about));
-
-    if (L.isAdmin(ctx.role)) {
-      const held = [], taken = [];
-      for (const laptop of wanted.value) {
-        const r = await v.hold(laptop, rowsFor(laptop).map((x) => ({ ...x, decided_by: ctx.who })));
-        if (r.held) held.push(...r.held); else taken.push(...r.taken.map((t) => ({ laptop, ...t })));
-      }
-      if (taken.length) {                                    // all of it or none
-        for (const b of held) await v.lib.remove('LabBooking', b.id);
-        return takenAnswer(taken);
-      }
-      await v.record(place.place, ctx.who, 'booked', { request, laptops: names });
-      return ok({ request, state: 'held', rows: held.map(rowOut) });
-    }
 
     const waiting = (await v.bookingsOf(me, { place: place.place, state: 'asked' })).filter((b) => num(b.ends) > now);
     if (new Set(waiting.map((b) => b.request)).size >= MAX_WAITING) return err(429, 'You have many requests waiting here. Wait for an answer, or cancel one.', 'too_many');
@@ -263,6 +289,8 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
       }
       const asker = pick.rows[0];
       if (!mayUseLabs(asker.email, domains())) return err(409, 'That person may no longer use labs.', 'not_waiting');
+      const admin = await adminNamed(v, place, asker.email, asker.user_id, asker.name);
+      if (admin) return isAnAdmin(admin);
       const name = namesOf(await laptopsOf(v, place.place));
       const held = [], notHeld = [];
       for (const laptop of pick.laptops) {
@@ -334,6 +362,8 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
 
     return v.lock('people:' + place.place, async () => {
       const person = await personFor(v, place.place, email);
+      const admin = await adminNamed(v, place, email, person.user_id, person.name);
+      if (admin) return isAnAdmin(admin);
       const by = email === ctx.who ? '' : ctx.who;
       const request = L.newId();
       const held = [];
@@ -385,6 +415,8 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
       if (rows.some((b) => num(b.starts) <= now)) return err(409, 'This booking is running now, so it cannot be changed.', 'running');
       const first = rows[0];
       if (!mayUseLabs(first.email, domains())) return bad('That person may no longer use labs.');
+      const admin = await adminNamed(v, place, first.email, first.user_id, first.name);
+      if (admin) return isAnAdmin(admin);
       const person = { email: first.email, name: first.name || '', user_id: first.user_id || (await personFor(v, place.place, first.email)).user_id };
       const about = body.about === undefined ? first.about || '' : L.clean(body.about, L.ABOUT_MAX);
       const key = (laptop, d) => laptop + ':' + num(d.starts) + ':' + num(d.ends);
@@ -443,6 +475,8 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
       const from = { email: rows[0].email, name: rows[0].name || '' };
       if (from.email === email) return err(409, 'It is their booking already.', 'same');
       const person = await personFor(v, place.place, email);
+      const admin = await adminNamed(v, place, email, person.user_id, person.name);
+      if (admin) return isAnAdmin(admin);
       const by = email === ctx.who ? '' : ctx.who;
       const next = L.newId();
       const moved = [];
@@ -497,13 +531,14 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
 
   // ---- laptops
   // What the list and the laptop's own page both say about one. `newest` is '' when it cannot be read: then nothing is behind.
-  function laptopOut(l, held, newest, me, now, people) {
+  function laptopOut(l, held, newest, me, now, people, found = null) {
     const own = held.filter((b) => b.laptop === l.laptop);
     const running = own.find((b) => num(b.starts) <= now && num(b.ends) > now);
     const health = C.readHealth(l.health), isBehind = C.behind(l.version, newest);
     return {
       laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
-      state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
+      state: found && L.laptopState(l, own, now) === 'free' ? 'in_use' : L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
+      ...forAdmins(found, own, me, now, people),
       // null: nothing said yet. false: its agent is too old to take requests.
       care: health ? health.care === 1 : null, behind: isBehind, problem: C.problemOf(health, isBehind), session: !!(health && health.session) && L.online(l, now),
       ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running), ...scheduled(running, people) } } : {}),
@@ -522,10 +557,12 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     const newest = await care.latest(now);
     const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
     const people = await namesByEmail(v, place.place);
-    const list = linked.map((l) => {
+    const list = [];
+    for (const l of linked) {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      return { ...laptopOut(l, held, newest, who, now, people), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) };
-    }).sort((a, b) => a.name.localeCompare(b.name));
+      list.push({ ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...batteryOf(l, now), requests: mine.map((r) => ({ verb: r.verb, state: r.state })) });
+    }
+    list.sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))
       .filter((j) => (j.state === 'claimed' || j.state === 'refused') && num(j.expires) > now)
       .map((j) => ({ join: joinId(j.fingerprint), name: j.name, kind: j.kind || '', os: j.os || '', state: j.state, expires: num(j.expires) }));
@@ -548,7 +585,7 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     const health = C.readHealth(l.health);
     const next = held.filter((b) => b.laptop === l.laptop && num(b.starts) > now).sort(bySoonest)[0];
     return ok({
-      laptop: laptopOut(l, held, newest, who, now, people),
+      laptop: laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)),
       newest,
       health: health && health.care === 1 ? health : null,
       healthAt: health && health.care === 1 ? num(l.health_ms) : 0,
@@ -832,6 +869,7 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
   async function routeTo(ctx, parts) {
     const { method } = ctx;
     if (!parts.length) return method === 'GET' ? list(ctx) : method === 'POST' ? create(ctx) : wrongMethod();
+    if (parts.length === 1 && parts[0] === 'link') return method === 'POST' ? checkLink(ctx) : wrongMethod();
 
     ctx.place = await ctx.v.place(parts[0]);
     if (!ctx.place) return notFound();

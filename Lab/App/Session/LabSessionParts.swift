@@ -16,9 +16,6 @@ struct LabSessionSwitch: Equatable, Identifiable {
 struct LabSessionHeader<Extra: View>: View {
     var title: String
     var subtitle: String
-    /// Two laptops share the window.
-    var laptops: [LabSessionSwitch] = []
-    var chosen: Binding<String> = .constant("")
     @ViewBuilder var mode: Extra
     var trailing: AnyView
 
@@ -30,52 +27,9 @@ struct LabSessionHeader<Extra: View>: View {
             }
             .help("\(title)\n\(subtitle)")
         } center: {
-            if laptops.count > 1 {
-                LabSegmented("Laptop", selection: chosen, options: laptops.map(\.id)) { id in
-                    HStack(spacing: 6) {
-                        Text(laptops.first { $0.id == id }?.name ?? "")
-                        Circle().fill(laptops.first { $0.id == id }?.live == true ? LabColor.live : LabColor.muted).frame(width: 7, height: 7)
-                    }
-                }
-                .fixedSize()
-            }
             mode
         } trailing: {
             trailing
-        }
-    }
-}
-
-/// "Recording 12:40" and its pause.
-struct LabSessionClock: View {
-    let ms: Int
-    let paused: Bool
-    let starting: Bool
-    var narrow = false
-    let pauseOrResume: () -> Void
-    var canPause = true
-
-    var body: some View {
-        let words = starting ? "Starting" : paused ? "Paused" : "Recording"
-        HStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Circle().fill(paused ? LabColor.muted : LabColor.timeDot).frame(width: 8, height: 8)
-                Text(narrow ? LabConsoleRules.clock(ms: ms) : starting ? words : "\(words) \(LabConsoleRules.clock(ms: ms))")
-                    .font(.lab(.small, .semibold)).monospacedDigit().lineLimit(1)
-            }
-            .foregroundStyle(paused ? LabColor.ink : LabColor.red)
-            .padding(.horizontal, 16).frame(height: 38)
-            .background(paused ? LabColor.quiet : LabColor.redSoft, in: Capsule())
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(words) \(LabConsoleRules.clock(ms: ms))")
-            if canPause {
-                Button(action: pauseOrResume) {
-                    Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill").labelStyle(.iconOnly).labIcon(13, .semibold)
-                }
-                .buttonStyle(.labPill(.quiet, .medium, round: true))
-                .help(paused ? "Resume the recording (\u{2318}P)" : "Pause the recording (\u{2318}P)")
-            }
         }
     }
 }
@@ -109,70 +63,99 @@ struct LabSessionControlValues {
     var listening = false
     var drawing = false
     var pointing = false
-    var talkWhy: String?
     var listenWhy: String?
     var drawWhy: String?
     var pointWhy: String?
+    /// The tester's name: typed before the first recording, shown after.
+    var tester = ""
+    var testerFixed = false
     var recorded = false
     var recordWhy: String?
     /// While connecting: everything faded.
     var faded = false
-    var compact = false
 }
 
+/// The row under the picture, the same as the website's (CR45): Hold to talk, Listen, Draw, Point, "\u{2026}"; at the right
+/// the tester's name and Record, or Add section and Stop recording.
 struct LabSessionControls: View {
     let values: LabSessionControlValues
-    /// The talk button needs the pointer going down and up, so it is the real control's.
-    var talk: AnyView
+    /// The talk button needs the pointer going down and up, so it is the real control's. `true`: only its picture.
+    var talk: (Bool) -> AnyView
+    var testerName: Binding<String> = .constant("")
     var listen: () -> Void = {}
     var draw: () -> Void = {}
     var point: () -> Void = {}
+    var addSection: AnyView = AnyView(EmptyView())
     var more: () -> [LabMenuRow] = { [] }
     var record: () -> Void = {}
     var stop: () -> Void = {}
-
     var body: some View {
-        HStack(spacing: values.compact ? 6 : 10) {
-            if values.talk { talk }
+        // Measured from the room given, never from the row itself, which would push the window wider than it is.
+        GeometryReader { geo in
+            row(compact: geo.size.width < (values.recorded ? 1040 : 880))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .frame(height: 52)
+    }
+
+    private func row(compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 10) {
+            if values.talk { talk(compact) }
             if values.listen {
                 button(values.listening ? "Listening" : "Listen", "headphones", values.listening ? .on : .quiet, values.listenWhy,
-                       help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", action: listen)
+                       help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", compact: compact, action: listen)
                     .accessibilityAddTraits(values.listening ? .isSelected : [])
             }
             if values.draw {
-                button("Draw", "pencil", values.drawing ? .on : .quiet, values.drawWhy, help: "Draw on its screen", action: draw)
+                button("Draw", "pencil", values.drawing ? .on : .quiet, values.drawWhy, help: "Draw on its screen", compact: compact, action: draw)
                     .accessibilityAddTraits(values.drawing ? .isSelected : [])
             }
             if values.point {
-                button("Point", "cursorarrow", values.pointing ? .on : .quiet, values.pointWhy, help: "Show it where you point (L)", action: point)
+                button("Point", "cursorarrow", values.pointing ? .on : .quiet, values.pointWhy, help: "Show it where you point (L)", compact: compact, action: point)
                     .accessibilityAddTraits(values.pointing ? .isSelected : [])
             }
             LabMenuButton(name: "More", above: true, rows: more) { LabSessionControl(title: nil, symbol: "ellipsis", round: true) }
                 .buttonStyle(.plain)
                 .unavailable(because: values.faded ? "Not connected yet." : nil)
                 .help("More").accessibilityLabel("More")
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
+            tester(compact: compact)
             if values.recorded {
-                Button(action: stop) { LabSessionControl(title: values.compact ? "Stop" : "Stop recording", symbol: nil, look: .stop) }
-                    .buttonStyle(.plain).help("Stop the recording (\u{2318}.)")
+                addSection
+                Button(action: stop) {
+                    LabSessionControl(title: compact ? nil : "Stop recording", symbol: compact ? "stop.fill" : nil, look: .stop, round: compact)
+                }
+                .buttonStyle(.plain).help("Stop the recording (\u{2318}.)").accessibilityLabel("Stop recording")
             } else {
                 Button(action: record) {
-                    HStack(spacing: 8) {
-                        Circle().fill(LabColor.timeDot).frame(width: 9, height: 9)
-                        Text("Record").font(.lab(.body, .semibold))
-                    }
-                    .padding(.horizontal, 22).frame(height: 52).background(LabColor.quiet, in: Capsule()).contentShape(Capsule())
+                    LabSessionControl(title: compact ? nil : "Record", symbol: compact ? "record.circle" : nil, look: .main, round: compact)
                 }
                 .buttonStyle(.plain)
-                .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)")
+                .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
             }
         }
-        .frame(height: 52)
+    }
+
+    @ViewBuilder private func tester(compact: Bool) -> some View {
+        if !values.tester.isEmpty || !values.testerFixed {
+            Group {
+                if values.testerFixed { Text(values.tester).lineLimit(1) }
+                else {
+                    TextField("Tester\u{2019}s name", text: testerName).textFieldStyle(.plain)
+                        .accessibilityLabel("Tester\u{2019}s name")
+                }
+            }
+            .font(.lab(.body))
+            .padding(.horizontal, 16).frame(width: compact ? 132 : 150, height: 52, alignment: .leading)
+            .background(LabColor.quiet, in: Capsule())
+            .help(values.testerFixed ? values.tester : "Saved with the recording. Chosen before the first one.")
+            .opacity(values.faded ? 0.45 : 1).disabled(values.faded)
+        }
     }
 
     private func button(_ title: String, _ symbol: String, _ look: LabSessionControl.Look, _ why: String?, help: String,
-                        action: @escaping () -> Void) -> some View {
-        Button(action: action) { LabSessionControl(title: values.compact ? nil : title, symbol: symbol, look: look, round: values.compact) }
+                        compact: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { LabSessionControl(title: compact ? nil : title, symbol: symbol, look: look, round: compact) }
             .buttonStyle(.plain)
             .unavailable(because: why).help(why ?? help)
             .accessibilityLabel(title)
@@ -202,6 +185,7 @@ struct LabSessionSidePanel: View {
     var mark: (LabTag) -> Void = { _ in }
     var submit: (String) -> Bool = { _ in true }
     var began: () -> Void = {}
+    var close: (() -> Void)? = nil
 
     @State private var draft = ""
 
@@ -221,7 +205,15 @@ struct LabSessionSidePanel: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text("Notes").font(.lab(.heading, .semibold)).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Notes").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                if let close {
+                    Button(action: close) { Image(systemName: "xmark").labIcon(11, .semibold) }
+                        .buttonStyle(.labPill(.plain, .mini, round: true)).help("Close camera and notes").accessibilityLabel("Close camera and notes")
+                }
+            }
+            .padding(.horizontal, 4)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -331,7 +323,9 @@ struct LabSessionFailed: View {
 
     static func title(_ laptop: String, _ problem: LabLaptopProblem?) -> String {
         switch problem {
-        case .notOnThisNetwork: return "\(laptop) is not on this network"
+        case .notOnThisNetwork: return "This Mac can\u{2019}t find \(laptop) on this network"
+        case .looking: return "Looking for \(laptop) on this network\u{2026}"
+        case .localNetworkOff: return "Greenroom Lab may not look for \(laptop)"
         case .offline: return "\(laptop) is switched off or asleep"
         case .busy: return "Somebody else is using \(laptop)"
         case .oldAgent: return "\(laptop) needs an update"
@@ -346,7 +340,8 @@ struct LabSessionFailed: View {
 
     private var steps: [String] {
         switch problem {
-        case .notOnThisNetwork: return ["Join the same Wi-Fi as the laptop.", "Check that the laptop is open and awake.", "Allow Greenroom Lab under Local Network in System Settings."]
+        case .notOnThisNetwork: return ["Check that both are on the same Wi-Fi.", "Check that the laptop is open and awake."]
+        case .localNetworkOff: return ["Allow Greenroom Lab under Local Network in System Settings."]
         case .offline: return ["Check that the laptop is open, awake and charged.", "Check that it is on the Wi-Fi."]
         case .oldAgent: return ["Ask a lab admin to update it, in Admin."]
         case .serverUnreachable: return ["Check this Mac\u{2019}s internet connection."]
@@ -379,7 +374,7 @@ struct LabSessionFailed: View {
                 }
             }
             HStack(spacing: 10) {
-                if problem == .notOnThisNetwork { Button("Open System Settings", action: openSettings).buttonStyle(.labPill(.white)) }
+                if problem == .localNetworkOff { Button("Open System Settings", action: openSettings).buttonStyle(.labPill(.white)) }
                 if let retry { Button("Try again", action: retry).buttonStyle(.labPill(.white)) }
             }
             .padding(.top, 8)

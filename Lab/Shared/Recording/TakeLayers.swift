@@ -292,11 +292,11 @@ final class TakeLayers {
         lock.lock()
         guard !lowDiskLogged else { lock.unlock(); return }
         lowDiskLogged = true
-        if screenStats.failure == nil { screenStats.failure = "under 2 GB of disk is left" }
+        if screenStats.failure == nil { screenStats.failure = "this Mac has under 2 GB left" }
         lock.unlock()
         log(LayerRules.lowDiskSentence)
         screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
-        camera1.stop(reason: "under 2 GB of disk is left"); camera2.stop(reason: "under 2 GB of disk is left")
+        camera1.stop(reason: "this Mac has under 2 GB left"); camera2.stop(reason: "this Mac has under 2 GB left")
     }
 
     // MARK: Numbers for the cost line and the harness

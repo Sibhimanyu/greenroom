@@ -53,12 +53,13 @@
 
     // ---- the form
     function form() {
+      // LA13: the owner and admins book nothing.
+      if (lab.role === "owner" || lab.role === "admin") return c.replaceChildren(U.empty("laptop", "You can use any free laptop", "You are an admin of " + lab.name + ", so there is nothing to book. Start a session from Admin, Laptops.", U.link("Open laptops", "/admin/?place=" + U.enc(place) + "&tab=laptops", "primary")));
       if (!lab.laptops.length) return c.replaceChildren(U.empty("laptop", "No laptops yet", "There is nothing to ask for in " + lab.name + " yet.", back()));
       const now = Date.now();
       const choices = lab.laptops.map((p, i) => {
         const wanted = q.get("laptop") ? q.get("laptop") === p.laptop : lab.laptops.length === 1 && i === 0;
         const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing)].filter(Boolean).join(". ")));
-        x.input.addEventListener("change", words);
         return { p, ...x };
       });
       let tomorrow = L.addDays(L.dayStart(now), 1);
@@ -70,15 +71,8 @@
       const send = el("button", { class: "btn primary", type: "submit" }, "Send request");
       const h = el("h1", null), sub = el("p", { class: "lb-muted" });
       const picked = () => choices.filter((x) => x.input.checked).map((x) => x.p);
-      // Only the owner and admins book free time at once (LA9); everyone else asks.
-      const direct = () => (lab.role === "owner" || lab.role === "admin") && picked().length > 0;
-      function words() {
-        const d = direct();
-        h.textContent = (d ? "Book laptops in " : "Ask to use ") + lab.name;
-        sub.textContent = d ? "You can book free time yourself." : "An admin reads this and answers by email.";
-        send.textContent = d ? "Book" : "Send request";
-      }
-      words();
+      h.textContent = "Ask to use " + lab.name;
+      sub.textContent = "An admin reads this and answers by email.";
       const f = el("form", { novalidate: true, class: "lb-mid lb-ask" }, el("div", null, h, sub),
         el("div", { class: "lb-card pad" },
           el("fieldset", null, el("legend", { class: "label" }, "Laptops"), el("div", { class: "lb-choices" }, ...choices.map((x) => x.node))),
@@ -95,7 +89,7 @@
         if (laps.length > 20) return fail("Ask for 20 laptops at most.");
         const d = L.days(from.value(), to.value(), hours.start(), hours.end(), Date.now());
         if (d.error) return fail(d.error);
-        if (!direct() && !about.value.trim()) { about.focus(); return fail("Say what you are testing, so an admin can decide."); }
+        if (!about.value.trim()) { about.focus(); return fail("Say what you are testing, so an admin can decide."); }
         send.disabled = true;
         const r = await U.call(ctx.me, "/" + U.enc(place) + "/requests", "POST", { laptops: laps.map((p) => p.laptop), days: d.days, about: about.value.trim(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
         if (r.status === 200) { history.replaceState(null, "", here + "&request=" + U.enc(r.body.request)); return status(r.body.request, r.body.mail); }

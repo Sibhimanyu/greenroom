@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../appsail/labs-care-rules');
-const { world, lab, joined, slot, must, emailOf, HOUR, DAY } = require('./helpers-labs');
+const { world, lab, joined, slot, must, emailOf, HOUR, DAY, linkFor } = require('./helpers-labs');
 
 const MIN = 60000;
 const HEALTH = { permissions: { screen: true, camera: true, mic: true, accessibility: true, input: true }, battery: 82, charging: true, disk_free: 164e9, session: false };
@@ -178,13 +178,14 @@ test('a session on the laptop or somebody else’s booking: an update waits, the
 test('the admin’s own booking does not stop their request; another admin’s does', async () => {
   const { w, at, here, ask } = await set();
   try {
+    // LA13: an admin books nothing any more; one they hold from before becoming one still counts.
+    must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('ada').replace('ada', 'grace'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 0.01)] }));
     must(await w.call('ada', 'POST', at + '/people', { email: emailOf('grace'), role: 'admin' }));
     must(await w.call('grace', 'POST', at + '/accept', {}));
-    must(await w.call('ada', 'POST', at + '/requests', { laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 0.01)] }));
     w.tick(MIN);
     await here();
-    assert.deepEqual(await status(ask('lock', 'grace')), [409, 'in_use']);
-    const id = must(await ask('lock')).id;
+    assert.deepEqual(await status(ask('lock')), [409, 'in_use']);
+    const id = must(await ask('lock', 'grace')).id;
     assert.deepEqual((await here()).do, { id, name: 'lock' });
   } finally { await w.close(); }
 });
@@ -237,7 +238,7 @@ test('only an owner or admin of this lab: not a host, not another lab’s admin,
   const { w, at, mine, here, ask } = await set();
   try {
     must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('lin'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 100)] }));
-    const other = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two' })).place;
+    const other = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two', link: linkFor(w, 'grace') })).place;
     const id = must(await ask('update')).id;
     const calls = [['GET', mine], ['POST', mine + '/care', { verb: 'lock' }], ['DELETE', `${mine}/care/${id}`, {}], ['POST', at + '/care/update-all', {}]];
     for (const who of ['lin', 'grace', 'sam']) {

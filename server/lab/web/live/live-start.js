@@ -58,7 +58,7 @@
         el("h2", { class: "lv-h" }, laptops.some((l) => l.until) ? "Laptops booked now" : "Laptops you can use now"),
         laptops.length ? el("ul", { class: "lv-people" }, ...laptops.map((l) => {
           const box = U.check("lv-pick" + (l.ready ? "" : " off"), chosen.has(l.laptop), "Use " + l.name,
-            U.named(l.name, [R.laptopLine(l), window.LabRules.needs(l.missing) || R.why(l.why)].filter(Boolean).join(" · ")), U.tag(l.online ? "Online" : "Not connected", l.online ? "g" : "off", "sand"));
+            U.named(l.name, [R.laptopLine(l), window.LabRules.needs(l.missing) || R.why(l.why)].filter(Boolean).join(" · ")), U.tag(l.asleep ? "Asleep" : l.online ? "Online" : "Not connected", l.online && !l.asleep ? "g" : "off", "sand"));
           box.input.disabled = !l.ready;
           box.input.setAttribute("data-k", "lap" + l.laptop);
           box.input.addEventListener("change", () => { if (box.input.checked) chosen.add(l.laptop); else chosen.delete(l.laptop); msg.textContent = ""; });
@@ -83,7 +83,9 @@
         return false;
       }
       laptops = r.body.laptops || []; workdrive = r.body.workdrive !== false; uploads = r.body.uploads !== false;
-      if (first) for (const l of laptops.filter((l) => l.ready).slice(0, 10)) chosen.add(l.laptop);
+      // From Admin, Laptops (or Today) with one laptop named, that one is chosen and no other (LA13).
+      const asked = new URLSearchParams(location.search).get("laptop"), ready = laptops.filter((l) => l.ready);
+      if (first) for (const l of ready.some((l) => l.laptop === asked) ? ready.filter((l) => l.laptop === asked) : ready.slice(0, 10)) chosen.add(l.laptop);
       first = false; drawLaptops(); return true;
     }
 

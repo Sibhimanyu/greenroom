@@ -1,8 +1,8 @@
 //
 //  LabLaptopsRules.swift
 //
-//  What the Laptops place shows (docs/specs/lab-web.md LW10, drawings 03 to 11): which of its screens, my booking on
-//  top, each laptop's card, the dates a booking form asks for, and the words. Foundation only.
+//  What Today shows (docs/specs/lab-admin.md LA13, LA14): which of its screens, my bookings of today and all of mine,
+//  what an admin reads of the lab's day, the dates a booking form asks for, and the words. Foundation only.
 //
 import Foundation
 
@@ -29,38 +29,56 @@ enum LabLaptopsScreen: Equatable {
     case problem(String)
     /// No lab anywhere yet.
     case noLab
+    /// No role here: the lab's laptops, to ask for.
     case noAccess
-    case waiting(LabSpan)
-    case emptyLab
-    /// With access and no booking now.
-    case noBooking
-    /// With my booking, or a running session, on top.
-    case booked
+    /// With a booking, now or not: my own day.
+    case host
+    /// The owner or an admin, who books nothing: the lab's day.
+    case admin
 }
 
-/// A laptop as its card or row says it.
-struct LabLaptopCard: Equatable, Identifiable {
-    enum Dot: Equatable { case free, busy, away, warning }
+enum LabDot: Equatable { case free, busy, away, warning }
+
+/// One of my bookings of today, on one laptop.
+struct LabTodayCard: Equatable, Identifiable {
     enum Action: Equatable {
-        case none, book
+        /// In a session: it is opened from "Live now".
+        case none
         /// Mine now, no session yet.
         case start
-        /// A session is running or starting.
-        case open
+        /// Later today.
+        case cancel
     }
+    /// What can be done about why it cannot start.
+    enum Fix: Equatable { case none, lookAgain, systemSettings }
+    var fix: Fix = .none
     var id: String
+    /// The server's id of the laptop.
+    var laptop: String
     var name: String
-    var kind: String
-    var dot: Dot
-    var state: String
-    /// Under the name: the kind, and when it is free.
     var line: String
-    /// On the still picture.
-    var still: String
-    var symbol: String
+    var tag: String
+    var dot: LabDot
     var action: Action
-    /// The hub's id, when this laptop can be opened.
+    /// Why Start cannot be pressed.
+    var why: String?
+    /// The hub's id, when this Mac knows the laptop.
     var machine: String?
+    var request: String
+    var booking: String
+}
+
+/// A request of mine that is not over, as "My bookings" lists it.
+struct LabMyBooking: Equatable, Identifiable {
+    var id: String
+    var names: String
+    var when: String
+    var tag: String
+    var dot: LabDot
+    var scheduledBy: String = ""
+    var held: Bool
+    var asked: Bool
+    var canCancel: Bool { held || asked }
 }
 
 enum LabLaptopsRules {
@@ -85,66 +103,177 @@ enum LabLaptopsRules {
 
     static func next(_ spans: [LabSpan], now: Double) -> LabSpan? { spans.first { $0.state == .held && $0.starts > now } }
 
-    static func screen(signedIn: Bool, loaded: Bool, failure: String?, org: LabOrg?, spans: [LabSpan], sessionRunning: Bool, now: Double) -> LabLaptopsScreen {
+    static func screen(signedIn: Bool, loaded: Bool, failure: String?, org: LabOrg?, sessionRunning: Bool) -> LabLaptopsScreen {
         guard signedIn else { return .signedOut }
         if !loaded { return failure.map(LabLaptopsScreen.problem) ?? .loading }
         guard let org else { return .noLab }
-        let running = sessionRunning || !current(spans, now: now).isEmpty
-        if org.role == .none && !running {
-            if let asked = spans.first(where: { $0.state == .asked }) { return .waiting(asked) }
-            return .noAccess
-        }
-        if running { return .booked }
-        return org.laptops.isEmpty ? .emptyLab : .noBooking
+        if org.role.isAdmin { return .admin }
+        return org.role == .none && !sessionRunning ? .noAccess : .host
     }
 
-    /// The laptops I may start on now: those of my booking of now first, then what the server says I may use at once.
+    /// The laptops I may start on now: those of my booking of now first, then what the server says I may use (for the
+    /// owner and admins, who book nothing: every free one).
     static func startable(_ org: LabOrg?, spans: [LabSpan], now: Double) -> [String] {
         let booked = current(spans, now: now).flatMap(\.laptops)
         let free = (org?.laptops ?? []).filter { $0.allowed && !booked.contains($0.laptop) }.map(\.laptop)
         return booked + free
     }
 
-    // MARK: Cards
+    // MARK: Today
 
-    /// `row`: what this Mac knows of the laptop (only for those it may use). `mine`: my booking of it now.
-    static func card(_ laptop: LabOrgLaptop, row: LabLaptopRow?, mine: LabSpan?, canBook: Bool, now: Double,
-                     calendar: Calendar = .current) -> LabLaptopCard {
-        var card = LabLaptopCard(id: laptop.laptop, name: laptop.name, kind: laptop.kind, dot: .free, state: "Free now", line: laptop.kind,
-                                 still: "Nobody is using it", symbol: "laptopcomputer", action: canBook ? .book : .none, machine: nil)
-        let until = laptop.freeAt > now ? "free from \(clock(laptop.freeAt, calendar))" : nil
-        if let row, row.phase != .idle {
-            card.dot = .free; card.state = row.phase == .connected ? "In your session" : "Connecting"
-            card.still = "Your session"; card.action = .open; card.machine = row.id
-        } else if case let needs = LabPlatformCopy.needs(missing: laptop.missing), !needs.isEmpty, laptop.state != .inUse {
-            // Nothing starts on it; another day can still be booked.
-            card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
-            card.still = needs; card.line = "\(laptop.kind) \u{00B7} \(needs)"
-        } else if let mine {
-            card.dot = .free; card.state = "Yours now"; card.line = "\(laptop.kind) \u{00B7} yours until \(clock(mine.ends, calendar))"
-            card.still = "Yours until \(clock(mine.ends, calendar))"; card.action = .start; card.machine = row?.id
-            if let problem = row?.problem { apply(problem, to: &card) }
-        } else if laptop.state == .inUse {
-            card.dot = .busy; card.state = "In use"; card.still = "Somebody is using it"; card.symbol = "person"
-            if let until { card.line = "\(laptop.kind) \u{00B7} \(until)" }
-        } else if laptop.state == .notReady {
-            card.dot = .away; card.state = "Offline"; card.still = "Switched off or asleep"; card.symbol = "moon"
-        } else if laptop.allowed, let row, row.lab != nil {
-            // No booking of now, and the server says it is mine to use at once: the owner or an admin (LA9).
-            card.action = .start; card.machine = row.id
-            if let problem = row.problem { apply(problem, to: &card) }
-        } else if row?.problem == .notOnThisNetwork {
-            card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
-            card.still = "Join its network to use it from this Mac"; card.line = "\(laptop.kind) \u{00B7} free now"
-        }
-        return card
+    /// The first moment of tomorrow.
+    static func tomorrow(_ now: Double, _ calendar: Calendar = .current) -> Double {
+        let start = calendar.startOfDay(for: date(now))
+        return milliseconds(calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400))
     }
 
-    /// Under "No booking today". "Start" is only spoken of while a free laptop below has it.
-    static func noBookingLine(isAdmin: Bool, cards: [LabLaptopCard]) -> String {
-        guard isAdmin else { return "Ask for a time. It shows here once an admin says yes." }
-        return cards.contains { $0.action == .start && $0.dot == .free }
-            ? "Start on a free laptop now, or book one for later." : "Book a laptop for later."
+    /// Held, not over, and begun before the day ends: running now or later today.
+    static func today(_ spans: [LabSpan], now: Double, calendar: Calendar = .current) -> [LabSpan] {
+        let end = tomorrow(now, calendar)
+        return spans.filter { $0.state == .held && $0.ends > now && $0.starts < end }
+    }
+
+    /// An end: "4:00 PM", or with its day when that is not today. Midnight belongs to the day it ends.
+    static func moment(_ ms: Double, now: Double, _ calendar: Calendar = .current) -> String {
+        isToday(ms - 1, now: now, calendar) ? until(ms, calendar) : "\(until(ms, calendar)) on \(day(ms - 1, calendar))"
+    }
+
+    /// One card for each laptop of each booking of today.
+    static func todayCards(_ spans: [LabSpan], laptops: [LabOrgLaptop], rows: [LabLaptopRow], now: Double,
+                           calendar: Calendar = .current) -> [LabTodayCard] {
+        today(spans, now: now, calendar: calendar).flatMap { span in
+            span.laptops.enumerated().map { i, id in
+                let org = laptops.first { $0.laptop == id }
+                let row = rows.first { $0.lab?.laptop == id }
+                let name = i < span.names.count && !span.names[i].isEmpty ? span.names[i] : org?.name ?? "Laptop"
+                let asleep = org?.asleep == true
+                let needs = asleep ? "\(name) went to sleep" : LabPlatformCopy.needs(missing: org?.missing)
+                var card = LabTodayCard(id: "\(span.bookings[i])", laptop: id, name: name, line: "", tag: "Booked", dot: .free,
+                                        action: .cancel, machine: row?.id, request: span.request, booking: span.bookings[i])
+                guard span.starts <= now else {
+                    let from = clock(span.starts, calendar)
+                    card.line = "\(from) to \(moment(span.ends, now: now, calendar)). You can start at \(from)."
+                    if !needs.isEmpty { card.line += " \(needs)." }
+                    return card
+                }
+                card.line = "Yours until \(moment(span.ends, now: now, calendar))"
+                if asleep { card.line += ". \(needs)." }
+                card.tag = "Ready"
+                card.action = .start
+                if let row, row.phase != .idle {
+                    card.action = .none
+                    card.tag = "In a session"
+                    card.dot = .busy
+                    return card
+                }
+                func block(_ tag: String, _ dot: LabDot, _ why: String) { card.tag = tag; card.dot = dot; card.why = why }
+                if asleep {
+                    block("Asleep", .away, needs)
+                } else if !needs.isEmpty {
+                    block(needs, .warning, needs)
+                } else if row?.problem == .looking {
+                    block(words(.looking), .away, words(.looking))
+                } else if row?.problem == .notOnThisNetwork {
+                    let said = "This Mac can\u{2019}t find it on this network. Check both are on the same Wi-Fi and the laptop is awake."
+                    block("Not found on this network", .warning, said)
+                    card.line += ". " + said
+                    card.fix = .lookAgain
+                } else if row?.problem == .localNetworkOff {
+                    let said = words(.localNetworkOff)
+                    block("Local Network is off", .warning, said)
+                    card.line += ". " + said
+                    card.fix = .systemSettings
+                } else if let problem = row?.problem {
+                    let said = words(problem)
+                    block(said, problem == .busy ? .busy : problem == .offline ? .away : .warning, said)
+                } else if org?.state == .notReady {
+                    block("Not connected", .away, "\(name) is not connected.")
+                } else if row == nil || (row?.paired == false && row?.canStart == false) {
+                    block("Not reached yet", .away, "\(name) can\u{2019}t be reached yet.")
+                }
+                return card
+            }
+        }
+    }
+
+    /// Under "Nothing booked today": the next booking, else the way to one.
+    static func nothingLine(_ spans: [LabSpan], now: Double, calendar: Calendar = .current) -> String {
+        let end = tomorrow(now, calendar)
+        guard let next = spans.first(where: { $0.state == .held && $0.starts >= end }) else { return "Ask for a laptop to run a test." }
+        return "Next: \(names(next.names)), \(day(next.starts, calendar)), \(clock(next.starts, calendar)) to \(until(next.ends, calendar))."
+    }
+
+    /// Every request of mine that is not over, as the website lists them.
+    static func myBookings(_ mine: [LabRequestOfMine], calendar: Calendar = .current) -> [LabMyBooking] {
+        mine.compactMap { request in
+            guard !request.rows.isEmpty else { return nil }
+            let asked = request.rows.contains { $0.state == .asked }, held = request.rows.contains { $0.state == .held }
+            var seen = Set<String>()
+            let laptops = request.rows.compactMap(\.laptopName).filter { !$0.isEmpty && seen.insert($0).inserted }
+            let by = request.rows.first { $0.scheduledBy?.isEmpty == false }
+            var booking = LabMyBooking(id: request.request, names: names(laptops), when: range(request.rows, calendar),
+                                       tag: asked ? "Waiting" : held ? "Booked" : "Declined",
+                                       dot: asked ? .warning : held ? .free : .busy, held: held, asked: asked)
+            if let by { booking.scheduledBy = "Scheduled by \(by.scheduledByName.flatMap { $0.isEmpty ? nil : $0 } ?? by.scheduledBy ?? "")" }
+            return booking
+        }
+    }
+
+    /// "Mon 4 to Fri 8 Jan, 9:00 to 17:00"
+    static func range(_ rows: [LabBookingRow], _ calendar: Calendar = .current) -> String {
+        var days: [Date] = []
+        for day in rows.map({ calendar.startOfDay(for: date($0.starts)) }).sorted() where days.last != day { days.append(day) }
+        guard let first = days.first, let last = days.last else { return "" }
+        func short(_ d: Date) -> String { text(milliseconds(d), "EEE d", calendar) }
+        func month(_ d: Date) -> String { text(milliseconds(d), "MMM", calendar) }
+        let dates: String
+        if days.count == 1 {
+            dates = "\(short(first)) \(month(first))"
+        } else if zip(days, days.dropFirst()).allSatisfy({ calendar.date(byAdding: .day, value: 1, to: $0) == $1 }) {
+            dates = short(first) + (month(first) == month(last) ? "" : " " + month(first)) + " to \(short(last)) \(month(last))"
+        } else if days.count > 5 {
+            dates = "\(days.count) days between \(short(first)) \(month(first)) and \(short(last)) \(month(last))"
+        } else {
+            dates = days.enumerated().map { i, d in
+                short(d) + (i == days.count - 1 || month(days[i + 1]) != month(d) ? " " + month(d) : "")
+            }.joined(separator: ", ")
+        }
+        var hours: [String] = []
+        for row in rows {
+            let h = "\(clock(row.starts, calendar)) to \(until(row.ends, calendar))"
+            if !hours.contains(h) { hours.append(h) }
+        }
+        return dates + ", " + (hours.count > 1 ? "different each day" : hours.first ?? "")
+    }
+
+    /// Under a laptop of a lab one has no role in (the website's words).
+    static func freeLine(_ laptop: LabOrgLaptop, now: Double, calendar: Calendar = .current) -> String {
+        if laptop.asleep == true { return "\(laptop.name) went to sleep. You can still ask for a later day." }
+        if laptop.state == .inUse {
+            guard laptop.freeAt > now else { return "Being used now." }
+            let today = isToday(laptop.freeAt - 1, now: now, calendar) ? " today" : ""
+            return "Free from \(moment(laptop.freeAt, now: now, calendar))\(today)."
+        }
+        if laptop.state == .notReady {
+            let needs = LabPlatformCopy.needs(missing: laptop.missing)
+            return (needs.isEmpty ? "Switched off or offline" : needs) + ". You can still ask for a later day."
+        }
+        return "Nobody has it right now."
+    }
+
+    // MARK: The lab's day (the owner and admins, LA13)
+
+    /// Every booking held for today that is not over.
+    static func bookedToday(_ bookings: [LabAdminBooking], now: Double, calendar: Calendar = .current) -> [LabAdminBooking] {
+        let end = tomorrow(now, calendar)
+        return bookings.filter { $0.state == "held" && $0.ends > now && $0.starts < end }.sorted { ($0.starts, $0.booking) < ($1.starts, $1.booking) }
+    }
+
+    /// "Lin has it from 16:00": somebody else's booking of this laptop, later today.
+    static func takenLater(_ laptop: String, bookings: [LabAdminBooking], me: String, now: Double, calendar: Calendar = .current) -> String? {
+        bookedToday(bookings, now: now, calendar: calendar)
+            .first { $0.laptop == laptop && $0.starts > now && $0.email.lowercased() != me.lowercased() }
+            .map { "\($0.who) has it from \(clock($0.starts, calendar))" }
     }
 
     // MARK: A lab that stops being there while the app is open
@@ -157,21 +286,12 @@ enum LabLaptopsRules {
 
     static func goneLine(_ name: String) -> String { "\(name) is no longer available." }
 
-    private static func apply(_ problem: LabLaptopProblem, to card: inout LabLaptopCard) {
-        card.still = words(problem)
-        switch problem {
-        case .offline: card.dot = .away; card.state = "Offline"; card.symbol = "moon"
-        case .notOnThisNetwork: card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
-        case .busy: card.dot = .busy; card.state = "In use"; card.symbol = "person"
-        case .oldAgent: card.dot = .warning; card.state = "Needs an update"; card.symbol = "arrow.down.circle"
-        case .bookingOver, .accessTaken, .serverUnreachable, .failed, .permissions: card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
-        }
-    }
-
     static func words(_ problem: LabLaptopProblem) -> String {
         switch problem {
         case .offline: return "Switched off or asleep"
-        case .notOnThisNetwork: return "Join its network to use it from this Mac"
+        case .notOnThisNetwork: return "This Mac can\u{2019}t find it on this network. Check both are on the same Wi-Fi and the laptop is awake."
+        case .looking: return "Looking for it on this network\u{2026}"
+        case .localNetworkOff: return "Local Network is off for Greenroom Lab in System Settings."
         case .busy: return "Somebody else is using it"
         case .oldAgent: return "Its Lab agent needs an update"
         case .bookingOver: return "Your booking is over"
@@ -203,11 +323,13 @@ enum LabLaptopsRules {
         return f.string(from: date(ms))
     }
 
-    static func clock(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "HH:mm", calendar) }
+    static func clock(_ ms: Double, _ calendar: Calendar = .current) -> String { LabTime.words(date(ms), calendar: calendar) }
+    /// A time something ends: a day's end is "midnight".
+    static func until(_ ms: Double, _ calendar: Calendar = .current) -> String { LabTime.words(date(ms), calendar: calendar, end: true) }
     static func day(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "EEE d MMM", calendar) }
     static func weekday(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "EEE", calendar) }
     static func dayNumber(_ ms: Double, _ calendar: Calendar = .current) -> String { text(ms, "d", calendar) }
-    static func hours(_ span: LabSpan, _ calendar: Calendar = .current) -> String { "\(clock(span.starts, calendar)) to \(clock(span.ends, calendar))" }
+    static func hours(_ span: LabSpan, _ calendar: Calendar = .current) -> String { "\(clock(span.starts, calendar)) to \(until(span.ends, calendar))" }
     static func isToday(_ ms: Double, now: Double, _ calendar: Calendar = .current) -> Bool { calendar.isDate(date(ms), inSameDayAs: date(now)) }
 
     /// "1 h 20 min", rounded up so the last minute is not "0 min".
@@ -262,11 +384,11 @@ enum LabLaptopsRules {
         return out.isEmpty ? .problem("That time is already over.") : .ok(out)
     }
 
-    static func clockWords(minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60 % 24, minutes % 60) }
+    static func clockWords(minutes: Int) -> String { LabTime.words(minutes: minutes) }
 
     /// Which laptops are in the way, and when, under the server's sentence.
     static func takenLines(_ taken: [LabTakenSlot], name: (String) -> String, calendar: Calendar = .current) -> [String] {
-        taken.prefix(4).map { "\(name($0.laptop ?? "")) \(day($0.starts, calendar)), \(clock($0.starts, calendar)) to \(clock($0.ends, calendar))" }
+        taken.prefix(4).map { "\(name($0.laptop ?? "")) \(day($0.starts, calendar)), \(clock($0.starts, calendar)) to \(until($0.ends, calendar))" }
     }
 
     static func mailNote(_ mail: String?) -> String? { mail == "not_sent" ? "Done, but the email could not be sent. Tell the admins yourself." : nil }

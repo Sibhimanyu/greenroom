@@ -25,7 +25,22 @@ function makePermits({ env = process.env } = {}) {
     return payload + '.' + crypto.sign(null, Buffer.from(TAG + '\n' + payload, 'utf8'), priv).toString('base64url');
   }
 
-  return { ready: !!priv, kid, publicKey: pub ? pub.toString('base64') : '', sign };
+  // Something of ours that comes back to us (a create link, labs-links.js): signed under `tag`, which nothing else may use. '' with no key.
+  function seal(tag, fields) {
+    if (!priv) return '';
+    const payload = Buffer.from(JSON.stringify(fields), 'utf8').toString('base64url');
+    return payload + '.' + crypto.sign(null, Buffer.from(tag + '\n' + payload, 'utf8'), priv).toString('base64url');
+  }
+  function unseal(tag, token) {
+    const found = typeof token === 'string' && token.length <= 1000 && /^([\w-]+)\.([\w-]{86})$/.exec(token);
+    if (!found || !priv) return null;
+    try {
+      if (!crypto.verify(null, Buffer.from(tag + '\n' + found[1], 'utf8'), crypto.createPublicKey(priv), Buffer.from(found[2], 'base64url'))) return null;
+      return JSON.parse(Buffer.from(found[1], 'base64url').toString('utf8'));
+    } catch (_) { return null; }
+  }
+
+  return { ready: !!priv, kid, publicKey: pub ? pub.toString('base64') : '', sign, seal, unseal };
 }
 
 module.exports = { makePermits, TAG, LIFE_MS };

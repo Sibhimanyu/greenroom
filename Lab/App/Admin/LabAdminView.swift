@@ -14,10 +14,12 @@ struct LabAdminView: View {
     var events = LabAdminEvents()
     /// "Lab settings" in the lab menu: opens that dialog, then turns itself off.
     var settings: Binding<Bool> = .constant(false)
+    /// The page to open next: "Open laptops" on Today.
+    var goTo: Binding<LabAdminTab?> = .constant(nil)
 
     var body: some View {
         // Another lab is another Admin: nothing of the last one stays.
-        LabAdminHost(lab: LabAdminLab(place: lab.place, name: lab.name, role: lab.role, myEmail: ""), client: client, events: events, settings: settings)
+        LabAdminHost(lab: LabAdminLab(place: lab.place, name: lab.name, role: lab.role, myEmail: ""), client: client, events: events, settings: settings, goTo: goTo)
             .id(lab.place + " " + lab.role.rawValue)
     }
 }
@@ -26,9 +28,11 @@ private struct LabAdminHost: View {
     @StateObject private var model: LabAdminModel
 
     @Binding private var settings: Bool
+    @Binding private var goTo: LabAdminTab?
 
-    init(lab: LabAdminLab, client: LabLabsClient, events: LabAdminEvents, settings: Binding<Bool>) {
+    init(lab: LabAdminLab, client: LabLabsClient, events: LabAdminEvents, settings: Binding<Bool>, goTo: Binding<LabAdminTab?>) {
         _settings = settings
+        _goTo = goTo
         _model = StateObject(wrappedValue: LabAdminModel(lab: lab, client: client, events: events))
     }
 
@@ -38,6 +42,12 @@ private struct LabAdminHost: View {
             .task {
                 await model.identify()
                 if model.tab != .requests { await model.loadRequests() }
+            }
+            .task(id: goTo) {
+                guard let tab = goTo else { return }
+                goTo = nil
+                model.tab = tab
+                if tab == .laptops { await model.open(laptop: nil) }
             }
             .task(id: settings) {
                 guard settings else { return }

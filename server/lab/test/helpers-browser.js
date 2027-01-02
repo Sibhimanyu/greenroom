@@ -52,8 +52,10 @@ async function browser() {
     await call('Runtime.enable'); await call('Log.enable'); await call('Page.enable'); await call('Network.enable');
     if (who) await call('Network.setExtraHTTPHeaders', { headers: { 'x-test-user': who } });
     await call('Network.setBlockedURLs', { urls: ['*heresay*'] });
+    p.signIn = (name) => call('Network.setExtraHTTPHeaders', { headers: name ? { 'x-test-user': name } : {} });
     p.size = (w, h, mobile = w < 700) => call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
     await p.size(width, height);
+    p.zone = (timezoneId) => call('Emulation.setTimezoneOverride', { timezoneId });
     p.eval = async (code) => {
       const r = await call('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true });
       if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception || {}).description || r.exceptionDetails.text);
@@ -69,9 +71,9 @@ async function browser() {
         await sleep(100);
       }
     };
-    p.text = () => p.eval('document.body.innerText');
+    p.text = () => p.eval("document.body.innerText.replace(/\\u00a0/g, ' ')");   // times of day hold a no-break space
     // The button (or tab, or choice) with these words or this name. `within`: a selector.
-    const find = (label, within) => `[...document.querySelectorAll(${JSON.stringify((within ? within + ' ' : '') + 'button, ' + (within ? within + ' ' : '') + 'a.btn')})].find((b) => !b.disabled && b.getClientRects().length && ((b.getAttribute('aria-label') || '') === ${JSON.stringify(label)} || b.innerText.trim() === ${JSON.stringify(label)}))`;
+    const find = (label, within) => `[...document.querySelectorAll(${JSON.stringify((within ? within + ' ' : '') + 'button, ' + (within ? within + ' ' : '') + 'a.btn')})].find((b) => !b.disabled && b.getClientRects().length && ((b.getAttribute('aria-label') || '').replace(/\\u00a0/g, ' ') === ${JSON.stringify(label)} || b.innerText.replace(/\\u00a0/g, ' ').trim() === ${JSON.stringify(label)}))`;
     p.click = async (label, within = '') => { await p.until('!!' + find(label, within)); await p.eval(find(label, within) + '.click()'); };
     p.has = (label, within = '') => p.eval('!!' + find(label, within));
     p.mouse = (type, x, y, more = {}) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });

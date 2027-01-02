@@ -81,6 +81,9 @@ extension LabFullScreenRules {
         return hasScreen ? nil : "There is no picture to show yet."
     }
 
+    /// Ending control, by any route, and a refusal leave full screen (CR45).
+    static func closes(from old: LabFullScreenMode, to new: LabFullScreenMode) -> Bool { new == .view && old != .view }
+
     /// What the keyboard capture does on a change of mode: true starts it, false ends it, nil leaves it.
     static func captureChange(from old: LabFullScreenMode, to new: LabFullScreenMode) -> Bool? {
         if new == .control, old != .control { return true }
@@ -96,12 +99,14 @@ extension LabFullScreenRules {
         switch LabShortcuts.machineKey(letter) {
         case .talk: return .talk
         case .listen: return .listen
+        case .pointer where !drawing: return .pointer
         default: break
         }
         if drawing { return .pass }
         switch letter.lowercased() {
         case "p": return .pointer
         case "d": return .draw
+        case "f": return .exit
         default: return .drop
         }
     }

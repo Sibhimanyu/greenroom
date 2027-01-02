@@ -213,6 +213,8 @@ enum LabStreamRules {
         var listening = false
         var talking = false
         var gridVisible = false
+        /// Its small picture is in the session window's column (CR44).
+        var column = false
         /// Gaze is calibrated or being calibrated: it is read from the camera all the while.
         var gaze = false
         /// Stopped for a moment so an update or the set-up window can run (the agent refuses both during a session).
@@ -226,7 +228,7 @@ enum LabStreamRules {
         if i.recording { return .full }
         if i.suspended { return nil }
         if i.windowOpen || i.listening || i.gaze || i.website { return .full }
-        return i.gridVisible || i.talking ? .preview : nil
+        return i.gridVisible || i.talking || i.column ? .preview : nil
     }
 }
 

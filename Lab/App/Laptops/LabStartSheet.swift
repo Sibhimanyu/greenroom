@@ -13,12 +13,16 @@ struct LabStartLaptop: Identifiable, Equatable {
     var line: String
     /// Why it cannot be used now.
     var why: String?
+    /// Who has it later today (LA13).
+    var note: String? = nil
 }
 
 struct LabStartSheet: View {
     let laptops: [LabStartLaptop]
     let start: (_ name: String, _ website: String, _ ids: [String]) -> Void
     let cancel: () -> Void
+    /// Given when a laptop was not found.
+    var lookAgain: (() -> Void)? = nil
 
     @State private var name: String
     @State private var website: String
@@ -27,7 +31,8 @@ struct LabStartSheet: View {
     static let nameLimit = 80
 
     init(laptops: [LabStartLaptop], name: String = "", website: String = "",
-         start: @escaping (String, String, [String]) -> Void, cancel: @escaping () -> Void) {
+         start: @escaping (String, String, [String]) -> Void, cancel: @escaping () -> Void, lookAgain: (() -> Void)? = nil) {
+        self.lookAgain = lookAgain
         self.laptops = laptops; self.start = start; self.cancel = cancel
         _name = State(initialValue: name)
         _website = State(initialValue: website)
@@ -40,7 +45,7 @@ struct LabStartSheet: View {
         if case .refused(let why) = LabWebLink.check(site) { return why }
         return nil
     }
-    private var why: String? { chosen.isEmpty ? "Choose a laptop." : siteProblem }
+    private var why: String? { laptops.contains { chosen.contains($0.id) && $0.why == nil } ? siteProblem : "Choose a laptop." }
 
     var body: some View {
         LabDialog(title: "Start a session", width: 520) {
@@ -55,6 +60,7 @@ struct LabStartSheet: View {
                 }
                 labelled("Laptops") {
                     ForEach(laptops) { pick($0) }
+                    if let lookAgain { Button("Try again", action: lookAgain).buttonStyle(.labPill(.quiet, .small)) }
                 }
             }
         } buttons: {
@@ -82,7 +88,7 @@ struct LabStartSheet: View {
                 LabCheck(on: on)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(laptop.name).font(.lab(.small, .semibold)).lineLimit(1)
-                    Text(laptop.why ?? laptop.line).font(.lab(.caption)).foregroundStyle(laptop.why == nil ? LabColor.muted : LabColor.amber).lineLimit(1)
+                    Text(laptop.why ?? laptop.note ?? laptop.line).font(.lab(.caption)).foregroundStyle(laptop.why == nil && laptop.note == nil ? LabColor.muted : LabColor.amber).lineLimit(2).help(laptop.why ?? "")
                 }
                 Spacer(minLength: 8)
             }

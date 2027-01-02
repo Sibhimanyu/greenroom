@@ -189,7 +189,7 @@ struct LabRecordingsView: View {
         let shown = LabRecordingsRules.filter(rows, scope: scope, query: model.search)
         let now = Date()
         let groups = LabRecordingsRules.groups(shown, now: now).map { group in
-            (title: group.title, cards: group.rows.map { card($0, now: now) })
+            (title: group.title, cards: group.rows.map { model.recordingCard($0, now: now) })
         }
         func row(_ id: String) -> LabRecording? { rows.first { $0.id == id } }
         return LabRecordingsPage(
@@ -200,23 +200,9 @@ struct LabRecordingsView: View {
             upload: { id in row(id).map(model.uploadPressed) },
             menu: { id in row(id).map(menu) ?? [] },
             retry: account.signedIn && store.problem != nil ? { Task { await store.load() } } : nil,
-            showLaptops: { model.tab = .laptops },
+            showLaptops: { model.tab = .today },
             showDeleted: { store.openTrash() },
             appear: { id in if let copy = row(id)?.cloud, row(id)?.local == nil { Task { await store.loadPicture(copy) } } })
-    }
-
-    private func card(_ r: LabRecording, now: Date) -> LabRecordingCard {
-        var card = LabRecordingCard(id: r.id, recording: r, subtitle: LabRecordingsRules.subtitle(r, now: now),
-                                    duration: r.length.flatMap { $0 > 0 ? LabRecordingsRules.clock(seconds: $0) : nil })
-        if let local = r.local {
-            let detail = model.details[local.folderName]
-            card.images = detail?.images ?? []
-            card.deviceCount = local.deviceCount
-            card.loaded = detail != nil
-        } else if let picture = store.pictures[r.id] {
-            card.images = [picture]
-        }
-        return card
     }
 
     private func menu(_ r: LabRecording) -> [LabMenuRow] {
@@ -225,5 +211,22 @@ struct LabRecordingsView: View {
         if model.canShare(r) { first.append(LabMenuRow("Share\u{2026}") { model.share(r) }) }
         if let local = r.local { first.append(LabMenuRow("Show in Finder") { model.showInFinder(local) }) }
         return LabMenuRules.groups([first, model.uploadItems(r)] + model.commonItems(r) { deleting = r })
+    }
+}
+
+extension LabModel {
+    /// A recording as its card draws it.
+    func recordingCard(_ r: LabRecording, now: Date) -> LabRecordingCard {
+        var card = LabRecordingCard(id: r.id, recording: r, subtitle: LabRecordingsRules.subtitle(r, now: now),
+                                    duration: r.length.flatMap { $0 > 0 ? LabRecordingsRules.clock(seconds: $0) : nil })
+        if let local = r.local {
+            let detail = details[local.folderName]
+            card.images = detail?.images ?? []
+            card.deviceCount = local.deviceCount
+            card.loaded = detail != nil
+        } else if let picture = recordings.pictures[r.id] {
+            card.images = [picture]
+        }
+        return card
     }
 }

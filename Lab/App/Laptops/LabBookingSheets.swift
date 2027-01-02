@@ -65,6 +65,7 @@ struct LabBookingSheet: View {
     var body: some View {
         LabDialog(title: "Book a laptop", width: 760) {
             VStack(alignment: .leading, spacing: 16) {
+                if asking { Text("An admin reads this and answers by email.").font(.lab(.small)).foregroundStyle(LabColor.muted) }
                 VStack(alignment: .leading, spacing: 6) {
                     label("Laptops in \(lab)")
                     // Two columns as on the website; a long list scrolls.
@@ -114,8 +115,15 @@ struct LabBookingSheet: View {
     private func label(_ text: String) -> some View { Text(text).font(.lab(.small, .semibold)) }
 
     private var choices: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 2), spacing: 8) {
-            ForEach(laptops) { pick($0) }
+        // Rows of two, both as tall as the taller one.
+        VStack(spacing: 8) {
+            ForEach(Array(stride(from: 0, to: laptops.count, by: 2)), id: \.self) { i in
+                HStack(spacing: 8) {
+                    pick(laptops[i])
+                    if i + 1 < laptops.count { pick(laptops[i + 1]) } else { Color.clear.frame(maxWidth: .infinity, maxHeight: 0) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -132,7 +140,7 @@ struct LabBookingSheet: View {
                 Spacer(minLength: 4)
                 LabCheck(on: on)
             }
-            .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
+            .padding(.leading, 8).padding(.trailing, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
             .background(on ? LabColor.surface : LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous))
             .overlay { if on { RoundedRectangle(cornerRadius: LabRadius.field, style: .continuous).strokeBorder(LabColor.act, lineWidth: 2) } }
             .contentShape(Rectangle())

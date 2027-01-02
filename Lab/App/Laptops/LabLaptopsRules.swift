@@ -443,9 +443,9 @@ enum LabLaptopsRules {
 
     /// The line under a laptop's name on the booking form, as the website writes it.
     static func bookingLine(_ laptop: LabOrgLaptop) -> String {
-        [laptop.kind, LabPlatformCopy.needs(missing: laptop.missing), laptop.onBattery == true ? LabWords.onBattery : ""]
-            .map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }
-            .filter { !$0.isEmpty }.joined(separator: ". ")
+        let parts = [laptop.kind, LabPlatformCopy.needs(missing: laptop.missing), laptop.onBattery == true ? LabWords.onBattery : ""].filter { !$0.isEmpty }
+        // One full stop between the parts; the last keeps its own, as on the website.
+        return parts.enumerated().map { i, part in i < parts.count - 1 && part.hasSuffix(".") ? String(part.dropLast()) : part }.joined(separator: ". ")
     }
 
     static func clockWords(minutes: Int) -> String { LabTime.words(minutes: minutes) }

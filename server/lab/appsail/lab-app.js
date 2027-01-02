@@ -184,7 +184,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
       if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
       const r = await permission.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
       if (!r.redirect) return json(res, r.status, r.body, r.headers);
-      res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      res.writeHead(r.status, { ...r.headers, Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
       return res.end();
     }
     if (trial && trial.mine(p)) {

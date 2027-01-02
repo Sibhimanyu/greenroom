@@ -11,6 +11,7 @@ const D = require('./lab-drive');
 const LR = require('./lab-rules');
 const U = require('./recording-upload-rules');
 const { makeLocks } = require('./labs-store');
+const { makeShared } = require('./lab-shared');
 
 const MAX_TEXT = 1000;
 const MAX_NOTES = 2000;
@@ -30,7 +31,7 @@ const linesOf = (text) => text.split('\n').filter((l) => l !== '');
 const joined = (lines) => lines.map((l) => l + '\n').join('');
 
 function makeRecordingNotes({ workdrive, fetch = globalThis.fetch, clock = Date.now }) {
-  const lock = makeLocks();
+  const lock = makeLocks(), shared = makeShared({ clock });
 
   async function drive(owner, req) {
     const { t, problem } = await D.tokenOf(workdrive, owner, req);
@@ -87,7 +88,9 @@ function makeRecordingNotes({ workdrive, fetch = globalThis.fetch, clock = Date.
   // One change. edit(lines, take) -> {lines, changed, answer}; done(lines) -> is the change there?
   async function change(x, takeNo, edit, done) {
     const folder = String(x.pkg.folder_id);
-    return lock(String(x.row.id), async () => {
+    // One writer at a time: in this instance, then among all of them.
+    const alone = (fn) => lock(String(x.row.id), () => shared.holding(x.lib, 'notes:' + x.row.id, fn));
+    return alone(async () => {
       const d = await drive(String(x.row.owner_id), x.req);
       let files = await d.list(folder);
       const webFile = files.find((f) => f.name === LR.MANIFEST);

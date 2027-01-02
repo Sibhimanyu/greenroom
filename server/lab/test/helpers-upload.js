@@ -142,6 +142,9 @@ async function fakeZoho(options = {}) {
 
 const PEOPLE = { 'ada@example.com': '1', 'vic@example.com': '3', 'out@other.example': '4' };
 
+// What the browser holds after the callback.
+const withCode = (cookie, back) => [cookie, (back.headers.get('set-cookie') || '').split(';')[0]].filter(Boolean).join('; ');
+
 async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {}) {
   let ahead = 0;
   const clock = () => Date.now() + ahead;
@@ -159,8 +162,16 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
   const server = http.createServer(made.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const h = { z, fake, trial: made.modules.trial, later: (ms) => { ahead += ms; } };
-  h.call = async (method, url, { as = 'ada@example.com', body, cookie, headers = { 'x-greenroom': '1' } } = {}) => {
-    const res = await globalThis.fetch('http://127.0.0.1:' + server.address().port + url, { method, redirect: 'manual', headers: { 'x-test-user': as, ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const others = [];
+  // One more server over the same tables and the same pretend Zoho; `on` of call() takes what this answers.
+  h.server = async () => {
+    const more = http.createServer(makeLabApp({ storeFor: () => store, auth, env, fetch, clock, trialOptions: { send: makeHttp({ rewrite: z.rewrite, headStart: 20 }), unit: UNIT, sleep, ...trial } }).handler);
+    await new Promise((r) => more.listen(0, '127.0.0.1', r));
+    others.push(more);
+    return more;
+  };
+  h.call = async (method, url, { as = 'ada@example.com', body, cookie, headers = { 'x-greenroom': '1' }, on = server } = {}) => {
+    const res = await globalThis.fetch('http://127.0.0.1:' + on.address().port + url, { method, redirect: 'manual', headers: { 'x-test-user': as, ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let json = null; try { json = JSON.parse(text); } catch (_) { /* a page */ }
     return { status: res.status, headers: res.headers, body: json, text };
@@ -172,8 +183,9 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
     const state = new URL(s.body.url).searchParams.get('state'), cookie = s.headers.get('set-cookie').split(';')[0];
     const q = new URLSearchParams({ state, code: 'the-code', location: 'in', 'accounts-server': 'https://accounts.zoho.in', ...query });
     const back = await h.call('GET', '/api/labs/upload-permission/callback?' + q, { as, cookie, headers: {} });
-    const finish = await h.call('POST', '/api/labs/upload-permission/finish', { as, cookie });
-    return { ...finish, start: s, state, cookie, back };
+    const both = withCode(cookie, back);
+    const finish = await h.call('POST', '/api/labs/upload-permission/finish', { as, cookie: both });
+    return { ...finish, start: s, state, cookie, back, both };
   };
   h.run = async (body = {}) => {
     const r = await h.call('POST', '/api/labs/upload-trial/run', { body });
@@ -182,8 +194,8 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
     return (await h.call('GET', '/api/labs/upload-trial')).body.results;
   };
   h.port = () => server.address().port;
-  h.close = async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); await z.close(); };
+  h.close = async () => { for (const s of [server, ...others]) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } await z.close(); };
   return h;
 }
 
-module.exports = { app, fakeZoho, ENV, UNIT, CHUNK, SECRETS };
+module.exports = { app, withCode, fakeZoho, ENV, UNIT, CHUNK, SECRETS };

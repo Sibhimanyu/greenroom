@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
 const { makeLeaving } = require('./labs-leaving');
+const { makeShared } = require('./lab-shared');
 const { joinId } = require('./labs-codes');
 
 const BODY_MAX = 8192;
@@ -19,6 +20,7 @@ const JOINS_A_MINUTE = 10;         // per address
 const MAX_JOINING = 500;           // codes live at once
 const NONCES_MAX = 50000;
 const HEX64 = /^[0-9a-f]{64}$/;
+const POLLS = ['live', 'signal', 'joined'];
 const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
 const WAKE_AHEAD_MS = 7 * 24 * 3600 * 1000;
 
@@ -29,6 +31,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
+  const shared = makeShared({ clock });
   const nonces = new Map();        // fingerprint:nonce -> until
   const laptops = new Map();       // laptop id -> {row, linked, until}: a laptop in a session asks every second
   async function laptopRow(v, id, now) {
@@ -84,10 +87,14 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
       if (!body || typeof body !== 'object') return badRequest();
       if (Math.abs(now - Number(time)) > L.SKEW_MS) return err(401, 'This computer’s clock is wrong. Set it and try again.', 'clock');
 
-      // Checks the signature with a key and uses up the nonce: null when both are right, else the answer.
-      const refused = (key, fingerprint) => {
+      // Checks the signature with a key and uses up the nonce: null when both are right, else the answer. This instance remembers every
+      // nonce; one of a call that changes something is also written where the other instances see it. The polls are not: they come every
+      // second, and one played again writes nothing new.
+      const refused = async (key, fingerprint) => {
         if (!key || !L.signatureOk(key.key, { host, method, path, time, nonce, body: raw }, signature)) return err(401, 'bad signature', 'signature');
-        return fresh(fingerprint + ':' + nonce, now) ? null : err(401, 'used before', 'replay');
+        const used = fingerprint + ':' + nonce;
+        const ok = fresh(used, now) && (POLLS.includes(what) || await shared.once(v.lib, used, 2 * L.SKEW_MS));
+        return ok ? null : err(401, 'used before', 'replay');
       };
       const v = store(req);
 
@@ -95,7 +102,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         const key = L.parseKey(body.key);
         const name = L.clean(body.name, L.NAME_MAX);
         if (!key || body.fingerprint !== key.fingerprint || !name) return badRequest();
-        const no = refused(key, key.fingerprint);
+        const no = await refused(key, key.fingerprint);
         if (no) return no;
         if (!codes.ready) return err(503, 'Labs are not available yet.', 'not_ready');
         if (!allow('join:' + ip, JOINS_A_MINUTE, now)) return err(429, 'Too many calls.', 'slow_down');
@@ -125,7 +132,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         return await v.lock('join:' + fingerprint, async () => {
           const row = (await v.lib.select('LabJoin', { fingerprint }))[0];
           if (!row) return what === 'joined' ? answer(200, { state: 'expired' }) : gone();
-          const no = refused(L.parseKey(row.public_key), fingerprint);
+          const no = await refused(L.parseKey(row.public_key), fingerprint);
           if (no) return no;
           const live = num(row.expires) > now;
           const place = live && row.place ? await v.place(row.place) : null;
@@ -143,7 +150,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
       if (often) {
         const known = L.isId(body.laptop) ? await laptopRow(v, body.laptop, now) : null;
         if (!known) return err(404, 'not found', 'not_found');
-        const no = refused(L.parseKey(known.row.public_key), known.row.fingerprint);
+        const no = await refused(L.parseKey(known.row.public_key), known.row.fingerprint);
         if (no) return no;
         if (!known.linked) return answer(200, { state: 'removed' });
         if (what === 'live') return answer(200, { state: 'linked', ...(await live.agentLive(v, known.row, body)) });
@@ -154,7 +161,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
       // here, did, leave, upload: a laptop that is in a lab, or was. Rows are never deleted, so an id that is not there is not one of ours.
       const laptop = L.isId(body.laptop) ? await v.one('LabLaptop', { laptop: body.laptop }) : null;
       if (!laptop) return err(404, 'not found', 'not_found');
-      const no = refused(L.parseKey(laptop.public_key), laptop.fingerprint);
+      const no = await refused(L.parseKey(laptop.public_key), laptop.fingerprint);
       if (no) return no;
       const linked = laptop.state === 'linked' && !!(await v.place(laptop.place));
       if (!linked) return answer(200, { state: 'removed' });

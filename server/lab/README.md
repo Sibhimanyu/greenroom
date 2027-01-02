@@ -78,7 +78,7 @@ address (of `LAB_EMAIL_DOMAINS`), works once and ends after 7 days. It is not st
 Tries, with junk files, whether a "create files only" permission lets a laptop upload straight to the host's WorkDrive.
 
 1. In the Zoho API console, the client of `ZOHO_CLIENT_ID`: add the redirect address `<LAB_ORIGIN>/api/labs/upload-permission/callback`.
-2. In `dev.env`: `LAB_ORIGIN`, `LAB_UPLOAD_TRIAL=1`, and the settings above. Deploy to Development. One instance only.
+2. In `dev.env`: `LAB_ORIGIN`, `LAB_UPLOAD_TRIAL=1`, and the settings above. Deploy to Development. One instance only (the trial keeps its permission in memory).
 3. Open `<LAB_ORIGIN>/upload-trial/`, signed in, with WorkDrive connected: **Allow uploads**, approve on Zoho's page, then **Run with the
    70-minute wait** (or **Run the trial**, without it), and **Copy results**. Keep the page open until it says Done.
 
@@ -146,6 +146,10 @@ No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY`
 [API-live.md](API-live.md) has the columns, types and why. **Make all four before deploying**: the labs pages now ask who holds each laptop, so
 without them Production answers 503 on `GET /api/labs` too. Three columns must be ticked **Is Unique** (two people pressing at once are told apart
 by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
+
+`LabLiveSlot` also keeps what server instances must agree on (`lab-shared.js`, no new column): a laptop's used signatures
+(`live_id` `nonce`, one row for every signed call but the polls, about one a minute for each laptop, cleared after 10 minutes) and the
+lock on a recording's notes (`live_id` `lock`, gone when the note is written). So it is needed for joining a laptop too.
 
 | Table | Columns |
 |---|---|

@@ -257,7 +257,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     if (!pkg || !pkg.folder_id) return err(404, 'Nothing is uploaded yet.', 'no_package');
     // Asked of the row itself: an access token may still be at hand after the owner disconnected.
     if (ctx.grant.canEdit && !(await D.connected(ctx.lib, ctx.row.owner_id))) return err(409, 'The owner of this recording has to connect WorkDrive again before notes can be saved.', 'host_workdrive');
-    const x = { req: ctx.req, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
+    const x = { req: ctx.req, lib: ctx.lib, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
     return noteId === null ? notes.add(x, ctx.body) : notes.remove(x, noteId);
   }
   async function view(ctx) {

@@ -540,6 +540,10 @@ answers every agent request 503 `not_ready`; it never takes the host from the re
 | 429 | `slow_down` | too many calls from this address |
 | 503 | `not_ready`, `unavailable` | try again later |
 
+A used nonce is remembered for 10 minutes. Every call but the polls (`live`, `signal`, `joined`) has it written to `LabLiveSlot` too,
+so it is refused by every server instance. The polls come every second and are remembered by the instance that took them: one played
+again writes nothing new, and what it is answered is of use only with the laptop's key.
+
 ## `POST /api/labs/agent/join`
 
 ```json

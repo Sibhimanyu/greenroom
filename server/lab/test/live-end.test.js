@@ -38,7 +38,7 @@ test('ending during a recording: at once, the laptop is told to stop, the crew a
     assert.deepEqual([end.reason, end.takes.length, end.takes[0].ended - end.takes[0].started > 0], ['host', 1, true]);
     must(await w.call('ada', 'GET', `${s.L}/${s.id}/log`));
     assert.equal(w.data('LabLive')[0].state, 'ended');
-    assert.equal(w.data('LabLiveSlot').length, 0);
+    assert.equal(w.data('LabLiveSlot').filter((r) => r.live_id !== 'nonce').length, 0);
     must(await s.start('ada'));
   } finally { await w.close(); }
 });

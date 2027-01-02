@@ -432,8 +432,9 @@ A "create files only" WorkDrive permission beside the main connection, asked for
 | `POST /finish` | `{"ok": true}`: checks it is the connected WorkDrive account, and stores it. 409 `other_account`, 410 `expired`, 502 `refused` |
 
 The refresh token is stored encrypted (`LabUploadPermission`, README). The permission is removed when next looked at (and by the daily purge) once
-that person's WorkDrive is disconnected, reconnected or another account. Zoho is not asked to revoke it. The state of a consent under way is in
-one server's memory: with several servers, `finish` may answer `expired` and the press is made again.
+that person's WorkDrive is disconnected, reconnected or another account. Zoho is not asked to revoke it. A consent under way is kept by the browser,
+encrypted (`WORKDRIVE_TOKEN_KEY`): the `state` Zoho gives back, a cookie that ties it to this browser, and a second cookie with Zoho's
+code between the callback and `finish`. Any server instance takes any step; Zoho takes a code once.
 
 ### The laptop: `POST /api/labs/agent/upload`
 

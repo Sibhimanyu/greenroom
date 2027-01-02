@@ -24,7 +24,7 @@ test('a web start and a Mac start that fail leave no session open and the laptop
       const back = noLog(w);
       assert.equal((await start()).status, 503);
       back();
-      assert.deepEqual([open(w), w.data('LabLiveSlot')], [[], []]);
+      assert.deepEqual([open(w), w.data('LabLiveSlot').filter((r) => r.live_id !== 'nonce')], [[], []]);
     }
     must(await s.start('ada'));
   } finally { await w.close(); }

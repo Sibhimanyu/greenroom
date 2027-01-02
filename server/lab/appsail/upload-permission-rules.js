@@ -24,6 +24,12 @@ function authUrl({ accounts, clientId, origin, state, kind }) {
 const hashOf = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 // Lax: the browser sends it when Zoho leads back here, and on no other site's requests.
 const cookie = (value, secure, maxAge = STATE_MS / 1000) => `${COOKIE}=${value}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+const codeCookie = (value, secure, maxAge = 120) => `${COOKIE}_code=${value}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+// Zoho's code on its way from the callback to finish, sealed.
+function codeOf(headers) {
+  const m = new RegExp('(?:^|;\\s*)' + COOKIE + '_code=([A-Za-z0-9_.-]{20,2000})(?:;|$)').exec(String((headers && headers.cookie) || ''));
+  return m ? m[1] : '';
+}
 function cookieOf(headers) {
   const m = new RegExp('(?:^|;\\s*)' + COOKIE + '=([A-Za-z0-9_-]{20,100})(?:;|$)').exec(String((headers && headers.cookie) || ''));
   return m ? m[1] : '';
@@ -31,4 +37,4 @@ function cookieOf(headers) {
 // The scope names Zoho says a token holds; anything else in that field is dropped.
 const scopesIn = (text) => String(text || '').split(/[\s,]+/).filter((s) => /^(WorkDrive|ZohoFiles|ZohoCliq|ZohoMail)(\.[A-Za-z]+){1,4}$/.test(s)).slice(0, 12);
 
-module.exports = { SCOPES, SCOPES_BYTES, COOKIE, BASE, STATE_MS, GRANT_MS, originOf, redirectUri, authUrl, hashOf, cookie, cookieOf, scopesIn };
+module.exports = { SCOPES, SCOPES_BYTES, COOKIE, BASE, STATE_MS, GRANT_MS, originOf, redirectUri, authUrl, hashOf, cookie, cookieOf, codeCookie, codeOf, scopesIn };

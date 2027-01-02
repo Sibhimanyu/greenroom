@@ -40,6 +40,30 @@ final class LabLiveModelsTests: XCTestCase {
         XCTAssertEqual(LabLiveRules.unread(all + [m(6, "note"), m(7, from: "me@example.com")], after: 2, me: "me@example.com"), 2)
     }
 
+    func testWhatEachRoleSeesAndMayChange() {
+        XCTAssertEqual(LabLiveRules.panels(.moderator), [.crew, .heatmap])
+        XCTAssertEqual(LabLiveRules.panels(.operating), LabPanelTab.allCases)
+        XCTAssertEqual(LabLiveRules.panels(nil), LabPanelTab.allCases)
+        let host = LabLiveSnapshot.You(email: "me@example.com", role: .host)
+        func crew(_ email: String, starter: Bool = false) -> LabLiveCrew { LabLiveCrew(email: email, name: "n", role: .moderator, starter: starter) }
+        XCTAssertTrue(LabLiveRules.mayChange(crew("a@example.com"), you: host))
+        XCTAssertFalse(LabLiveRules.mayChange(crew("me@example.com"), you: host))
+        XCTAssertFalse(LabLiveRules.mayChange(crew("a@example.com", starter: true), you: host))
+        XCTAssertFalse(LabLiveRules.mayChange(crew("a@example.com"), you: .init(email: "me@example.com", role: .operating)))
+    }
+
+    func testChatAndNotesAreWorded() {
+        XCTAssertEqual(LabLiveRules.chatLine(private: true), "Private. Not saved, gone when the session ends.")
+        XCTAssertEqual(LabLiveRules.note("missed it", tag: "Bug"), "Bug: missed it")
+        XCTAssertEqual(LabLiveRules.note("", tag: "Bug"), "Bug")
+        var m = LabLiveMessage(n: 1, kind: "chat", text: "", email: "a@example.com", name: "Ravi", at: 0)
+        XCTAssertNil(LabLiveRules.privately(m, me: "me@example.com"))
+        m.private = true
+        m.to = LabLivePerson(email: "me@example.com", name: "Me")
+        XCTAssertEqual(LabLiveRules.privately(m, me: "me@example.com"), "Private to you")
+        XCTAssertEqual(LabLiveRules.privately(m, me: "a@example.com"), "Private to Me")
+    }
+
     func testASnapshotAsTheServerSendsIt() throws {
         let text = """
         {"session":"a1","place":"0f","lab":"Northside Lab","name":"Checkout test","website":"https://shop.example.com","started":1798700000000,

@@ -33,6 +33,8 @@ struct LabLaptopsView: View {
         }
     }
 
+    private static let join = "join:"
+
     // MARK: Values
 
     private func values(date: Date) -> LabLaptopsValues {
@@ -60,6 +62,11 @@ struct LabLaptopsView: View {
             let line = [org?.name ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
             v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
+        // Sessions I am crew of and not in: join from here.
+        v.running += laptops.others.filter { $0.session != laptops.sessionID }.map { s in
+            LabTodayRow(id: Self.join + s.session, name: s.name,
+                        line: [s.lab, "hosted by \(s.host)", s.laptops.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+        }
         let names = Dictionary((org?.laptops ?? []).map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
         v.bookedToday = labs.weekBookings.map { week in
             LabLaptopsRules.bookedToday(week, now: now).map { booking in
@@ -81,7 +88,14 @@ struct LabLaptopsView: View {
         a.start = { card in
             if let machine = card.machine { model.start(first: machine, open: openWindow) }
         }
-        a.openMachine = { openWindow.machine($0, model: model) }
+        a.openMachine = { id in
+            guard id.hasPrefix(Self.join) else { return openWindow.machine(id, model: model) }
+            Task {
+                await laptops.join(String(id.dropFirst(Self.join.count)))
+                if let first = laptops.snapshot?.laptops.first.flatMap({ laptops.rowID($0.laptop) }) { openWindow.machine(first, model: model) }
+                else { model.notice = laptops.refused ?? "No laptop of that session is connected now." }
+            }
+        }
         a.lookAgain = { model.hub.lookAgain() }
         a.openSystemSettings = LabSystemSettings.openLocalNetwork
         a.cancelCard = { model.sheet = .cancelBooking(request: $0.request, booking: $0.booking, what: "\($0.name), \($0.line)") }

@@ -11,12 +11,14 @@ import SwiftUI
 struct LabSidePanel<Content: View>: View {
     @Binding var tab: LabPanelTab
     var close: (() -> Void)?
+    /// A moderator has no Test or Laptop.
+    var tabs = LabPanelTab.allCases
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 2) {
-                ForEach(LabPanelTab.allCases) { segment($0) }
+                ForEach(tabs) { segment($0) }
             }
             .padding(4)
             .background(LabColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -111,11 +113,18 @@ private struct LabPanelSwitch: View {
     var body: some View {
         Toggle(title, isOn: Binding(get: { on }, set: set))
             .toggleStyle(.labSwitch).font(.lab(.small, .semibold))
+            .opacity(why == nil ? 1 : 0.7)
             .unavailable(because: why).help(why ?? title)
     }
 }
 
 // MARK: Test
+
+struct LabTestServer {
+    var tester: String
+    var rename: (String) -> Void
+    var next: () -> Void
+}
 
 struct LabTestPanel: View {
     @ObservedObject var fleet: LabControlRoomModel
@@ -124,7 +133,10 @@ struct LabTestPanel: View {
     var tester: String
     var newbieWhy: String?
     var newbie: () -> Void
+    /// In a lab's session the tester is the server's: named and changed there.
+    var server: LabTestServer?
 
+    @State private var changing = false
     @State private var renaming = false
     @State private var draft = ""
 
@@ -140,8 +152,20 @@ struct LabTestPanel: View {
                         } else {
                             Text(tester).font(.lab(.heading, .semibold)).lineLimit(1).help(tester)
                             Spacer(minLength: 4)
-                            Button("Rename") { draft = fleet.testerNames[tile.id] ?? ""; renaming = true }
+                            Button("Rename") { draft = server.map { $0.tester } ?? fleet.testerNames[tile.id] ?? ""; renaming = true }
                                 .buttonStyle(.labPill(.quiet, .small))
+                        }
+                    }
+                    if let server {
+                        if changing {
+                            Text("Closes this recording and starts clean for the next person.").font(.lab(.caption)).foregroundStyle(LabColor.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 6) {
+                                Button("Next tester") { changing = false; server.next() }.buttonStyle(.labPill(.main, .small))
+                                Button("Cancel") { changing = false }.buttonStyle(.labPill(.quiet, .small))
+                            }
+                        } else {
+                            LabPanelRow(title: "Next tester\u{2026}", detail: "Close this recording and start clean") { changing = true }
                         }
                     }
                 }
@@ -177,7 +201,12 @@ struct LabTestPanel: View {
     }
 
     private func save() {
-        fleet.renameTester(tile.id, to: draft)
+        if let server {
+            let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { server.rename(String(name.prefix(40))) }
+        } else {
+            fleet.renameTester(tile.id, to: draft)
+        }
         renaming = false
     }
 }
@@ -298,12 +327,12 @@ struct LabLaptopPanel: View {
         let levels = tile.levels
         let reported = controls.inputVolume ?? info?.inputVolume
         return LabPanelSection(title: "Sound") {
-            level("Volume", symbol: "speaker.wave.2", value: volume ?? levels?.volume, why: levels?.volume == nil ? LabLevelRules.noVolume : nil) { v, commit in
+            level("Volume", symbol: "speaker.wave.2", value: volume ?? levels?.volume, why: away ?? (levels?.volume == nil ? LabLevelRules.noVolume : nil)) { v, commit in
                 volume = commit ? nil : v
                 send(commit) { fleet.setVolume(v, muted: false, on: tile, commit: commit) }
             }
             if levels?.volume != nil {
-                LabPanelSwitch(title: "Mute", on: levels?.muted ?? false) { fleet.setVolume(tile.levels?.volume ?? 0, muted: $0, on: tile, commit: true) }
+                LabPanelSwitch(title: "Mute", on: levels?.muted ?? false, why: away) { fleet.setVolume(tile.levels?.volume ?? 0, muted: $0, on: tile, commit: true) }
             }
             if !target.hidden(.setInputVolume(0)) {
                 level("Microphone", symbol: "mic", value: input ?? reported,
@@ -338,7 +367,7 @@ struct LabLaptopPanel: View {
         let levels = tile.levels
         return LabPanelSection(title: "Screen") {
             level("Brightness", symbol: "sun.max", value: brightness ?? levels?.brightness,
-                  why: levels?.brightness == nil ? LabLevelRules.noBrightness : nil) { v, commit in
+                  why: away ?? (levels?.brightness == nil ? LabLevelRules.noBrightness : nil)) { v, commit in
                 brightness = commit ? nil : v
                 send(commit) { fleet.setBrightness(v, on: tile, commit: commit) }
             }
@@ -390,8 +419,19 @@ struct LabLaptopPanel: View {
     }
 
     @ViewBuilder private var battery: some View {
-        if let line = LabMachineInfoRules.batteryLine(percent: info?.batteryPercent, charging: info?.charging, onAC: nil) {
-            LabPanelSection(title: "Battery") { Text(line).font(.lab(.small, .semibold)) }
+        let line = LabMachineInfoRules.batteryLine(percent: info?.batteryPercent, charging: info?.charging, onAC: nil)
+        let modes = target.hidden(.powerMode("auto")) ? [] : LabPowerMode.offered(info?.powerModes)
+        if line != nil || !modes.isEmpty {
+            LabPanelSection(title: "Battery") {
+                if let line { Text(line).font(.lab(.small, .semibold)) }
+                if !modes.isEmpty {
+                    LabSegmented("Power mode", selection: Binding(get: { LabPowerMode(rawValue: info?.powerMode ?? "") ?? .auto },
+                                                                  set: { target.send(.powerMode($0.rawValue)) }),
+                                 options: modes, size: .small) { Text($0.title) }
+                        .fullWidth()
+                        .disabled(target.blocked(.powerMode("auto")) != nil)
+                }
+            }
         }
     }
 
@@ -434,7 +474,7 @@ struct LabLaptopPanel: View {
             button("Sleep", .sleep)
             button("Restart", .restart)
             LabMenuButton(name: "More power choices", above: true, rows: {
-                var rows = target.row("Sleep display", .displaySleep) + target.row("Log out\u{2026}", .logOut)
+                var rows = target.row("Wake screen", .displayWake) + target.row("Sleep display", .displaySleep) + target.row("Log out\u{2026}", .logOut)
                     + target.row("Shut down\u{2026}", .shutDown)
                 if !target.hidden(.keepAwake(true)) {
                     rows.append(.toggle("Keep awake during session", isOn: controls.keepAwake ?? info?.keepAwake ?? false,
@@ -461,7 +501,11 @@ struct LabLaptopPanel: View {
     private func level(_ title: String, symbol: String, value: Double?, why: String?, changed: @escaping (Double, Bool) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Label(title, systemImage: symbol).font(.lab(.small, .semibold)).frame(width: 112, alignment: .leading)
+                HStack(spacing: 6) {
+                    Image(systemName: symbol).frame(width: 18)
+                    Text(title).lineLimit(1)
+                }
+                .font(.lab(.small, .semibold)).frame(width: 112, alignment: .leading)
                 LabLevelSlider(value: value ?? 0, changed: changed).disabled(why != nil).accessibilityLabel("\(title) of \(tile.label)")
                 Text(value.map(LabLevelRules.percent) ?? "").font(.lab(.caption)).monospacedDigit().foregroundStyle(LabColor.muted)
                     .frame(width: 36, alignment: .trailing)

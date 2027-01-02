@@ -104,7 +104,7 @@ struct LabSessionControls: View {
 
     private func row(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 10) {
-            if values.talk { talk(compact) }
+            if values.talk { talk(compact).disabled(values.faded).opacity(values.faded ? 0.45 : 1) }
             if values.listen {
                 button(values.listening ? "Listening" : "Listen", "headphones", values.listening ? .on : .quiet, values.listenWhy,
                        help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", compact: compact, action: listen)
@@ -147,6 +147,7 @@ struct LabSessionControls: View {
                 }
                 .background(LabColor.quiet, in: Capsule())
                 .opacity(values.faded ? 0.45 : 1)
+                .disabled(values.faded)
             }
         }
     }
@@ -155,6 +156,7 @@ struct LabSessionControls: View {
                         compact: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) { LabSessionControl(title: compact ? nil : title, symbol: symbol, look: look, round: compact) }
             .buttonStyle(.plain)
+            .opacity(values.faded ? 0.7 : 1)
             .unavailable(because: why).help(why ?? help)
             .accessibilityLabel(title)
     }

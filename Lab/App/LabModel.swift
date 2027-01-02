@@ -70,7 +70,7 @@ final class LabModel: ObservableObject {
     /// The laptop the session window shows.
     var shownMachine: String? { get { live.shown } set { live.shown = newValue } }
     /// The running session's name, for "Live now".
-    var liveName: String { live.name(recorded: fleet.session?.title) }
+    var liveName: String { laptops.snapshot?.name ?? live.name(recorded: fleet.session?.title) }
     /// The toolbar search (recordings).
     @Published var search = ""
     /// The server's side of the Recordings place.
@@ -213,7 +213,7 @@ final class LabModel: ObservableObject {
 
     /// "Design lab · hosted by Ada", under the session's name.
     func sessionHost() -> String {
-        [labs.current?.name, cloud.account.profile.map { "hosted by \($0.name)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        [laptops.snapshot?.lab ?? labs.current?.name, (laptops.snapshot?.host.name ?? cloud.account.profile?.name).map { "hosted by \($0)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
     /// "Checkout test · Design lab".

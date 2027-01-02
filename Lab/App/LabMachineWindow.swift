@@ -48,10 +48,12 @@ private struct LabSessionRoot: View {
         .background(LabWindowReader(window: $window, willClose: { close() }))
         .labStopQuestion(fleet, in: .session)
         .background(Color.clear.sheet(isPresented: $ending) {
-            LabAskDialog(title: "End the session?",
-                         message: fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
+            let leaving = laptops.snapshot?.you.role.isHost == false
+            LabAskDialog(title: leaving ? "Leave the session?" : "End the session?",
+                         message: leaving ? "It goes on without you."
+                                : fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
                                                        : "The recording is stopped and saved first.",
-                         confirm: "End session", destructive: true, cancel: { ending = false }) { ending = false; end() }
+                         confirm: leaving ? "Leave" : "End session", destructive: true, cancel: { ending = false }) { ending = false; end() }
         })
         .onAppear { hold(shown) }
         .onChange(of: shown) { _, new in hold(new) }
@@ -139,7 +141,7 @@ private struct LabSessionRoot: View {
                     LabSessionControls(values: LabSessionControlValues(listenWhy: "Not connected yet.", drawWhy: "Not connected yet.",
                                                                        pointWhy: "Not connected yet.", recordWhy: "Not connected yet.", faded: true),
                                        talk: { compact in AnyView(LabSessionControl(title: compact ? nil : "Hold to talk", symbol: "mic", look: .main,
-                                                                                    round: compact).opacity(0.45)) })
+                                                                                    round: compact)) })
                 }
                 LabSidePanel(tab: .constant(.crew)) { LabSessionSidePanel(notes: [], writing: false, clock: "") }
                     .disabled(true).frame(width: 340)
@@ -166,6 +168,7 @@ private struct LabMachineContent: View {
     @ObservedObject var hub: LabDeviceHub
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var tile: LabTile
+    @ObservedObject private var laptops: LabLaptopSessions
     @ObservedObject private var actions: LabActions
     let switches: [LabSessionSwitch]
     let chosen: Binding<String>
@@ -195,6 +198,7 @@ private struct LabMachineContent: View {
          chosen: Binding<String>, endSession: @escaping () -> Void) {
         self.model = model; self.hub = hub; self.fleet = fleet; self.tile = tile
         self.actions = model.actions
+        self.laptops = model.laptops
         self.live = model.live
         self.switches = switches; self.chosen = chosen; self.endSession = endSession
         _controls = StateObject(wrappedValue: LabMachineControls(hub: hub, fleet: fleet, id: tile.id))
@@ -400,8 +404,8 @@ private struct LabMachineContent: View {
                     .multilineTextAlignment(.center).lineLimit(2).frame(maxWidth: 360).help(LabThisMac.why)
             }
         }, trailing: AnyView(HStack(spacing: 10) {
-            if hub.offers(.control, on: tile.id) { modeSwitcher }
-            Button(action: endSession) { Text("End session").foregroundStyle(LabColor.red) }
+            if hub.offers(.control, on: tile.id), drives { modeSwitcher }
+            Button(action: endSession) { Text(laptops.snapshot?.you.role.isHost == false ? "Leave" : "End session").foregroundStyle(LabColor.red) }
                 .buttonStyle(.labPill(.quiet, .medium))
             Button { showPanel.toggle() } label: { Image(systemName: "sidebar.right").labIcon(14) }
                 .buttonStyle(.labPill(.quiet, .medium, round: true))
@@ -528,11 +532,11 @@ private struct LabMachineContent: View {
 
     private var sessionControls: some View {
         LabSessionControls(values: LabSessionControlValues(
-            talk: hub.offers(.talk, on: tile.id), listen: hub.offers(.listen, on: tile.id), draw: hub.offers(.draw, on: tile.id),
-            point: hub.offers(.pointer, on: tile.id), listening: !tile.muted, drawing: tile.drawing, pointing: tile.pointing,
-            listenWhy: away, drawWhy: tile.hasScreen ? nil : "There is no picture to draw on yet.",
+            talk: hub.offers(.talk, on: tile.id), listen: hub.offers(.listen, on: tile.id), draw: hub.offers(.draw, on: tile.id) && drives,
+            point: hub.offers(.pointer, on: tile.id) && drives, listening: !tile.muted, drawing: tile.drawing, pointing: tile.pointing,
+            listenWhy: away, drawWhy: away ?? (tile.hasScreen ? nil : "There is no picture to draw on yet."),
             pointWhy: tile.pointing ? nil : fleet.pointerBlockReason(for: tile),
-            recorded: tile.recorded, recordWhy: fleet.recordBlockReason([tile.id])),
+            recorded: tile.recorded, recordWhy: away ?? fleet.recordBlockReason([tile.id]), faded: away != nil && !tile.recorded),
             talk: { compact in AnyView(talk(compact)) },
             listen: { fleet.setMuted(!tile.muted, on: tile) },
             draw: { fleet.setDrawing(!tile.drawing, on: tile) },
@@ -576,17 +580,39 @@ private struct LabMachineContent: View {
     // MARK: Beside the screen (CR47)
 
     private var sidePanel: some View {
-        LabSidePanel(tab: $live.panel, close: { showPanel = false }) {
-            switch live.panel {
-            case .crew: crew
+        let tabs = LabLiveRules.panels(laptops.snapshot?.you.role)
+        let tab = tabs.contains(live.panel) ? live.panel : .crew
+        return LabSidePanel(tab: $live.panel, close: { showPanel = false }, tabs: tabs) {
+            switch tab {
+            case .crew:
+                if let snapshot = laptops.snapshot, let laptop = laptops.laptopID(tile.id), snapshot.laptops.contains(where: { $0.laptop == laptop }) {
+                    LabCrewPanel(sessions: laptops, snapshot: snapshot, laptop: laptop,
+                                 tagNames: LabTag.named.map { ($0, tagNames.name($0)) })
+                } else {
+                    crew
+                }
             case .test:
-                LabTestPanel(fleet: fleet, tile: tile, actions: actions, tester: tester, newbieWhy: newbieWhy) { sheet = .newbie }
+                LabTestPanel(fleet: fleet, tile: tile, actions: actions, tester: inSession?.tester ?? tester, newbieWhy: newbieWhy,
+                             newbie: { sheet = .newbie }, server: testServer)
             case .heatmap:
                 LabHeatPanel(fleet: fleet, tile: tile) { controls.send(.askPermission(.inputMonitoring)) }
             case .laptop:
                 if showInspector { details } else { laptop }
             }
         }
+    }
+
+    /// A moderator watches, listens, talks, writes and sees the heatmap (CR47).
+    private var drives: Bool { laptops.snapshot?.you.role.mayDrive ?? true }
+
+    /// This laptop as the lab's session has it.
+    private var inSession: LabLiveLaptop? { laptops.laptop(row: tile.id) }
+
+    private var testServer: LabTestServer? {
+        guard let l = inSession, laptops.snapshot?.you.role.mayDrive == true else { return nil }
+        return LabTestServer(tester: l.tester ?? "",
+                             rename: { name in Task { await laptops.say("tester", ["laptop": .text(l.laptop), "label": .text(name)]) } },
+                             next: { Task { await laptops.say("next", ["laptop": .text(l.laptop), "round": .number(Double(l.round ?? 0))]) } })
     }
 
     private var tester: String {

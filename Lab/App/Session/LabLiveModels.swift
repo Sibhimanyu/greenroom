@@ -211,6 +211,33 @@ struct LabMacPermit: Decodable, Equatable {
 }
 
 enum LabLiveRules {
+    /// The line under the chat field (CR49).
+    static func chatLine(private isPrivate: Bool) -> String {
+        isPrivate ? "Private. Not saved, gone when the session ends." : "The crew sees this. Saved with the recording. The tester never sees it."
+    }
+
+    /// A note with one of the Mac's tags, as words the whole crew reads.
+    static func note(_ text: String, tag: String?) -> String {
+        guard let tag else { return text }
+        return text.isEmpty ? tag : tag + ": " + text
+    }
+
+    /// "Private to Priya", "Ravi, private to you".
+    static func privately(_ m: LabLiveMessage, me: String) -> String? {
+        guard m.private == true else { return nil }
+        return m.email == me ? "Private to \(m.to?.name ?? "one person")" : "Private to you"
+    }
+
+    /// Whether the host may change or remove this person: never the starter, never themselves.
+    static func mayChange(_ person: LabLiveCrew, you: LabLiveSnapshot.You) -> Bool {
+        you.role.isHost && person.starter != true && person.email != you.email
+    }
+
+    /// Which of the side panel's segments a role has (CR47).
+    static func panels(_ role: LabLiveRole?) -> [LabPanelTab] {
+        role == .moderator ? [.crew, .heatmap] : LabPanelTab.allCases
+    }
+
     /// A session id goes into a route.
     static func isID(_ s: String) -> Bool { !s.isEmpty && s.count <= 40 && s.allSatisfy { $0.isASCII && ($0.isNumber || $0.isLetter) } }
 

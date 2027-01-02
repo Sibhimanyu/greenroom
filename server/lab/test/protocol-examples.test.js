@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const I = require('../web/live/live-input.js');
 const K = require('../web/live/live-link.js');
+const H = require('../web/live/live-heat.js');
 const { studio, here, opened, must } = require('./helpers-live');
 
 const file = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../Lab/Agent/protocol-examples', name), 'utf8'));
@@ -135,4 +136,17 @@ test('the server signs permits as the examples show them', async (t) => {
   const signed = opened(asked.permit);
   assert.deepStrictEqual(shape(signed), shape(mac.permit.payload));
   assert.strictEqual(signed.kind, mac.permit.payload.kind);
+});
+
+test('the heatmap takes every heat example the laptop may send, and they draw', () => {
+  const examples = back.good.filter((m) => m.type.startsWith('heat.'));
+  assert.deepStrictEqual(examples.map((m) => m.type), ['heat.state', 'heat.sum', 'heat.sum.clicks', 'heat.point', 'heat.click', 'heat.reset']);
+  const h = H.state();
+  for (const m of examples.slice(0, -1)) assert.strictEqual(H.take(h, m, 0), true, m.type);
+  const drawn = H.layers(h, 'all', 0);
+  assert.strictEqual(h.input, 'ok');
+  assert.strictEqual(drawn.clicks.length, 2);
+  assert.strictEqual(drawn.pointer.length, 1, 'the sum’s cell and the point on it are one');
+  assert.strictEqual(H.take(h, examples.at(-1), 0), true);
+  assert.deepStrictEqual(H.layers(h, 'all', 0), { clicks: [], pointer: [] });
 });

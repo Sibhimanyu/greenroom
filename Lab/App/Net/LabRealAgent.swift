@@ -646,10 +646,10 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
         case .network(let report):
             // A refused switch leaves the link up; only one that moves the machine drops it.
             updateSnapshot { $0.network = report }
-        case let .notice(kind, detail, offSeconds):
+        case let .notice(kind, detail, offSeconds, age):
             if LabResumeRules.networkKinds.contains(kind) { switching = false }
             log("device.notice \(kind): \(detail)")
-            if LabResumeRules.networkKinds.contains(kind) { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds), device: deviceID) }
+            if LabResumeRules.networkKinds.contains(kind) { sink?.labSignal(.networkRestored(detail: detail, offSeconds: offSeconds, ageSeconds: age), device: deviceID) }
         case .updateProgress(let step): if let step = LabUpdateStep(rawValue: step) { onUpdate?(.progress(step)) }
         case .updateFailed(let reason): onUpdate?(.failed(reason))
         case let .webState(testID, state, reason):

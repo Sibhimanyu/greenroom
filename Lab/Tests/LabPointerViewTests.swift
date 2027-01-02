@@ -192,7 +192,7 @@ final class LabPointerViewTests: XCTestCase {
         view.tearDown()
     }
 
-    func testTakingAndEndingControlStaysInFullScreen() async throws {
+    func testEndingControlLeavesFullScreen() async throws {
         let tile = fleet.tiles[0]
         tile.stream = .full
         let (view, window) = fullScreen(tile)
@@ -217,7 +217,7 @@ final class LabPointerViewTests: XCTestCase {
         XCTAssertEqual(view.mode, .view)
         XCTAssertFalse(view.capture.isCaptured)
         XCTAssertTrue(view.capture.viewOnly)
-        XCTAssertEqual(exits, 0, "ending control goes back to viewing, not out")
+        XCTAssertEqual(exits, 1, "ending control goes back to View and leaves full screen (CR45)")
         view.tearDown()
     }
 
@@ -272,14 +272,14 @@ final class LabPointerViewTests: XCTestCase {
         XCTAssertEqual(exits, 0)
         XCTAssertFalse(agent.sent.contains { if case .controlInput = $0 { return true }; return false }, "nothing went to the tester")
 
-        // Ending control while drawing leaves you drawing, still in full screen.
+        // Ending control while drawing leaves you drawing, and full screen (CR45).
         fleet.setDrawing(true, on: tile)
         fleet.setControl(false, on: tile)
         try await settle(window)
         XCTAssertEqual(view.mode, .view)
         XCTAssertTrue(tile.drawing)
         XCTAssertTrue(hit(view, middle) is AnnotationCanvasView)
-        XCTAssertEqual(exits, 0)
+        XCTAssertEqual(exits, 1)
         view.tearDown()
     }
 }

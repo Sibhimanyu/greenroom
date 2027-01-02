@@ -220,6 +220,8 @@ struct LabOpenURLSheet: View {
 struct LabToastView: View {
     let toast: LabToast
     var ask: ((LabToast.Ask) -> Void)? = nil
+    var close: (() -> Void)? = nil
+    var hover: ((Bool) -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -227,8 +229,10 @@ struct LabToastView: View {
             if let offer = toast.ask, let ask {
                 LabAskButton(machine: offer.machine, permission: offer.permission, why: nil) { ask(offer) }
             }
+            if let close { LabNoticeClose(close: close) }
         }
         .labPill()
+        .onHover { hover?($0) }
     }
 
     private var message: some View {

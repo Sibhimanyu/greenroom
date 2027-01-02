@@ -45,17 +45,25 @@ final class LabAdminRulesTests: XCTestCase {
     func testLaptopRows() throws {
         let l = try laptops()
         let rows = l.map { R.laptopRow($0, week: [], now: now) }
-        XCTAssertEqual(rows.map(\.tag.word), ["In use", "Online", "In use", "Offline", "Online"])
-        XCTAssertEqual(rows[0].now, "Meera, until 13:00. In a session now.")
-        XCTAssertEqual(rows[0].battery, 82)
-        XCTAssertTrue(rows[0].charging)
-        // Offline: no battery, and when it was last seen.
-        XCTAssertNil(rows[3].battery)
-        XCTAssertEqual(rows[3].seen, "2 hours ago")
+        XCTAssertEqual(rows.map(\.tag.word), ["Booked", "Free", "Booked", "Not ready", "Free"])
+        XCTAssertEqual(rows[0].line, "Meera, until 13:00. Plugged in")
+        XCTAssertTrue(rows[3].line.contains("Last seen 2 hours ago."), rows[3].line)
+        XCTAssertFalse(rows[3].line.contains("Battery"), "offline: no battery")
         XCTAssertEqual(rows[4].warn, "The battery is low. Plug it in.")
-        XCTAssertTrue(rows[4].lowBattery)
-        XCTAssertEqual(rows[4].now, "")
-        XCTAssertEqual(rows[1].now, "Free. No more bookings this week.")
+        XCTAssertEqual(rows.map(\.canStart), [false, true, false, false, true])
+    }
+
+    func testStartSessionWordsForAnAdmin() {
+        var lap = LabAdminLaptopInfo(laptop: "a", name: "Lab-01", online: true, state: "in_use")
+        lap.using = LabAdminUsing(name: "Ada", email: "ada@example.com", mine: false)
+        XCTAssertEqual(R.laptopRow(lap, week: [], now: now).line, "In use by Ada.")
+        lap.using = nil
+        lap.state = "free"
+        let later = LabAdminBooking(booking: "b", request: "r", laptop: "a", starts: now + 3_600_000, ends: now + 7_200_000,
+                                    state: "held", name: "Lin", email: "lin@example.com")
+        let row = R.laptopRow(lap, week: [later], now: now)
+        XCTAssertTrue(row.canStart)
+        XCTAssertTrue(row.line.hasPrefix("Lin has it from "), row.line)
     }
 
     func testAnOfflineLowBatteryIsNotSaid() throws {
@@ -64,7 +72,7 @@ final class LabAdminRulesTests: XCTestCase {
         lap.battery = 10
         let row = R.laptopRow(lap, week: nil, now: now)
         XCTAssertEqual(row.warn, "")
-        XCTAssertNil(row.battery)
+        XCTAssertFalse(row.line.contains("Battery"))
     }
 
     func testLaptopPageBlocksActionsDuringSomebodysBooking() throws {
@@ -74,7 +82,7 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertTrue(page.restartAgent)
         XCTAssertEqual(page.update, "Update")
         XCTAssertEqual(page.health.last, .init(label: "Battery", value: "14%, not charging", good: false, warn: true))
-        XCTAssertEqual(page.healthSummary, "164 GB free disk space.")
+        XCTAssertEqual(page.healthSummary, "\(data.laptop.name) has 164 GB left.")
         data.laptop.now = LabAdminNow(booking: "b", name: "Ravi", email: "ravi@example.com", mine: false, starts: at(12, 31, 10), ends: at(12, 31, 13))
         page = R.laptopPage(data, now: now)
         XCTAssertEqual(page.actions, [])
@@ -134,8 +142,8 @@ final class LabAdminRulesTests: XCTestCase {
         lap.missing = ["mic", "input"]
         let row = R.laptopRow(lap, week: [], now: now)
         XCTAssertEqual(row.tag.word, "Not ready")
-        XCTAssertEqual(row.warn, "Needs Microphone and Input Monitoring on that laptop.")
-        XCTAssertEqual(row.now, "")
+        XCTAssertEqual(row.warn, "", "said once")
+        XCTAssertEqual(row.line, "Needs Microphone and Input Monitoring on that laptop.")
     }
 
     func testWhatMayBePressedOnAPerson() {

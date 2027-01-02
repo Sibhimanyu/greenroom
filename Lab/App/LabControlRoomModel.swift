@@ -335,11 +335,52 @@ final class LabControlRoomModel: ObservableObject {
     @Published private(set) var takes: [String] = []
     /// Notes written in the running take, with the machine each is about (a device id), in order.
     @Published private(set) var noteTags: [UUID: String] = [:]
+    /// Who is testing on each laptop, as typed before the first recording (CR44).
+    @Published var testerNames: [String: String] = [:]
+    private func testerName(_ id: String) -> String { (testerNames[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+
     /// Intent to control, set by a card or the menu bar and taken by the machine window (value: fill the screen).
     @Published var controlRequests: [String: Bool] = [:]
     @Published private(set) var storageLine: StorageEstimateRules.Line?
-    /// One calm line (a problem, the disk, a recording saved).
-    @Published var notice: String?
+    /// One calm line (a problem, the disk, a recording saved): how long each stays is `LabNoticeBoard`'s.
+    @Published private(set) var noticeBoard = LabNoticeBoard()
+    var notice: String? {
+        get { noticeBoard.text }
+        set { if let newValue { say(newValue) } else { noticeBoard.clear() } }
+    }
+    /// The clock notices are timed on. Tests pass their own.
+    var noticeNow: () -> Double = { LabTakeClock.hostNow() }
+
+    func say(_ text: String, about device: String? = nil, hold: LabNoticeHold? = nil) {
+        let was = noticeBoard.text
+        noticeBoard.say(text, device: device, hold: hold, now: noticeNow())
+        if was != text, noticeSaid != text { announce(text) }
+        noticeSaid = text
+    }
+    private var noticeSaid: String?
+
+    func closeNotice() { noticeBoard.close() }
+    func hoverNotice(_ over: Bool) { noticeBoard.hovered = over }
+    func dropNews() { noticeBoard.dropNews() }
+    /// A laptop's session is over: nothing about it is told again.
+    func forgetNotices(of device: String) { noticeBoard.sessionEnded(device) }
+
+    func tickNotices() {
+        guard noticeBoard.text != nil else { return }
+        var next = noticeBoard
+        next.tick(now: noticeNow(), holds: stillHolds)
+        if next != noticeBoard { noticeBoard = next }
+        if noticeBoard.text == nil { noticeSaid = nil }
+    }
+
+    private func stillHolds(_ hold: LabNoticeHold) -> Bool {
+        switch hold {
+        case let .resuming(device, source): return tile(device)?.resuming[source] != nil
+        case .silent(let device): return tile(device)?.silentSeconds != nil
+        case .away(let devices): return state.isRunning && devices.contains { tile($0).map { $0.linkIsDown || !$0.isConnected || $0.silentSeconds != nil } ?? false }
+        case .disk: return LabStorageRules.watchdog(freeBytes: freeBytes()) != .ok
+        }
+    }
     /// A take has been saved: its name, its session folder and the recorded device folder names (the app writes it down).
     var onTakeSaved: ((String, URL, [String]) -> Void)?
     @Published private(set) var takeNotes: [ScreenroomNote] = []
@@ -408,6 +449,8 @@ final class LabControlRoomModel: ObservableObject {
     private var bag = Set<AnyCancellable>()
     /// The connection each linked tile holds, so a re-paired device (a new agent) is linked again.
     private var connected: [String: ObjectIdentifier] = [:]
+    /// When each laptop last connected, on the notices' clock.
+    private var connectedAt: [String: Double] = [:]
     private let fullScreen = LabFullScreenController()
     private var recordedIDs = Set<String>()
     private var opened = false
@@ -517,6 +560,7 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     private func release(_ tile: LabTile) {
+        forgetNotices(of: tile.id)
         let conn = connection(of: tile)
         conn?.send(.sessionStop)
         conn?.disconnect()
@@ -527,6 +571,14 @@ final class LabControlRoomModel: ObservableObject {
     func setGridVisible(_ visible: Bool) {
         guard visible != gridVisible else { return }
         gridVisible = visible
+        applyStreams()
+    }
+
+    /// The laptops in a session window's column: each sends its small picture.
+    private(set) var columnIDs: Set<String> = []
+    func setColumn(_ ids: Set<String>) {
+        guard ids != columnIDs else { return }
+        columnIDs = ids
         applyStreams()
     }
 
@@ -565,6 +617,7 @@ final class LabControlRoomModel: ObservableObject {
         i.listening = !tile.muted
         i.talking = tile.talking
         i.gridVisible = gridVisible
+        i.column = columnIDs.contains(tile.id)
         i.gaze = tile.gaze.isActive
         i.website = web.holds(tile.id)
         i.suspended = hub.isUpdating(tile.id) || (suspended[tile.id].map { $0 > Date() } ?? false)
@@ -644,7 +697,7 @@ final class LabControlRoomModel: ObservableObject {
         var draft = LabSessionDraft()
         draft.name = LabDeviceViewRules.defaultSessionName(now: Date())
         draft.deviceIDs = recording.map(\.id)
-        draft.testerLabels = Dictionary(uniqueKeysWithValues: recording.map { ($0.id, $0.label) })
+        draft.testerLabels = Dictionary(uniqueKeysWithValues: recording.map { ($0.id, testerName($0.id).isEmpty ? $0.label : testerName($0.id)) })
         draft.recordCamera = chosen.recordCamera
         switch store.create(draft, devices: hub.machines) {
         case .success(let summary):
@@ -847,7 +900,7 @@ final class LabControlRoomModel: ObservableObject {
         wipeMarks(on: tile, why: "link lost")
         if tile.drawing { tile.annotation.tool = tool }
         tile.awaitingAccessibility = nil
-        if tile.inControl || tile.controlPending { notice = "Control of \(tile.label) ended: the link was lost." }
+        if tile.inControl || tile.controlPending { say("Control of \(tile.label) ended: the link was lost.", about: tile.id) }
         endControl(on: tile, sendToDevice: false)
         forgetResuming(tile)
     }
@@ -858,8 +911,8 @@ final class LabControlRoomModel: ObservableObject {
     }
 
     private func forgetResuming(_ source: String, on tile: LabTile) {
-        guard let code = tile.resuming.removeValue(forKey: source) else { return }
-        if notice == LabResumeRules.interrupted(machine: tile.label, source: source, code: code) { notice = nil }
+        guard tile.resuming.removeValue(forKey: source) != nil else { return }
+        noticeBoard.drop(.resuming(device: tile.id, source: source))
     }
 
     /// A machine that stops answering is logged at the moment it was last heard; the take goes on.
@@ -888,7 +941,7 @@ final class LabControlRoomModel: ObservableObject {
         guard tile.silentSeconds != nil else { return false }
         if !tile.inputPauseTold {
             tile.inputPauseTold = true
-            notice = "\(tile.label) isn\u{2019}t responding; input paused"
+            say("\(tile.label) isn\u{2019}t responding; input paused", about: tile.id, hold: .silent(device: tile.id))
         }
         return true
     }
@@ -935,7 +988,7 @@ final class LabControlRoomModel: ObservableObject {
     @discardableResult
     func askPermission(_ permission: SetupPermission, on tile: LabTile) async -> LabCommandResult {
         let result = await hub.run(.askPermission(permission), on: tile.id)
-        notice = LabAskRules.words(result, permission: permission, name: tile.label, family: hub.family(for: tile.id))
+        say(LabAskRules.words(result, permission: permission, name: tile.label, family: hub.family(for: tile.id)), about: tile.id)
         return result
     }
 
@@ -968,7 +1021,7 @@ final class LabControlRoomModel: ObservableObject {
         defer { tellRecording() }
         switch signal {
         case .sessionStreams(let streams): sessionStreams[device] = Set(streams)
-        case .connected: tile.problem = nil; linkUp(tile)
+        case .connected: tile.problem = nil; connectedAt[device] = noticeNow(); linkUp(tile)
         case .streaming(let preview):
             linkUp(tile)
             // A new full session says again whether there is a camera.
@@ -992,17 +1045,22 @@ final class LabControlRoomModel: ObservableObject {
             // No problem on the tile: the last picture stays while it starts again.
             if name == "screen" { tile.problem = nil }
             tile.resuming[name] = code ?? ""
-            notice = LabResumeRules.interrupted(machine: tile.label, source: name, code: code)
+            say(LabResumeRules.interrupted(machine: tile.label, source: name, code: code), about: device, hold: .resuming(device: device, source: name))
             log(LabEventRules.captureStopped(source: name, code: code, at: nowMs(), device: device))
         case .resumed(let name):
             // Also how a source comes back after a refused permission was allowed again.
             if name == "screen" { tile.problem = nil }
             tile.lostSources.remove(name)
-            notice = LabResumeRules.resumed(machine: tile.label, source: name, stoppedCode: tile.resuming.removeValue(forKey: name))
+            noticeBoard.drop(.resuming(device: device, source: name))
+            say(LabResumeRules.resumed(machine: tile.label, source: name, stoppedCode: tile.resuming.removeValue(forKey: name)), about: device)
             log(LabEventRules.captureResumed(source: name, at: nowMs(), device: device))
-        case let .networkRestored(detail, offSeconds):
-            notice = LabResumeRules.networkRestored(machine: tile.label, detail: detail, offSeconds: offSeconds)
-            log(LabEventRules.networkRestored(detail: detail, offSeconds: offSeconds, at: nowMs(), device: device))
+        case let .networkRestored(detail, offSeconds, age):
+            if LabLateNotice.shows(age: age, sinceConnect: connectedAt[device].map { noticeNow() - $0 }) {
+                say(LabResumeRules.networkRestored(machine: tile.label, detail: detail, offSeconds: offSeconds), about: device)
+            }
+            if let at = LabLateNotice.logMs(age: age, nowMs: nowMs()) {
+                log(LabEventRules.networkRestored(detail: detail, offSeconds: offSeconds, at: at, device: device))
+            }
         case .source(let name, let connected, let detail):
             forgetResuming(name, on: tile)
             if connected {
@@ -1010,7 +1068,7 @@ final class LabControlRoomModel: ObservableObject {
             } else if name == "screen" || name == "helper" {
                 tile.problem = detail
             } else if let detail {
-                notice = detail
+                say(detail, about: device)
             }
             let returned = connected && tile.lostSources.remove(name) != nil
             if !connected { tile.lostSources.insert(name) }
@@ -1029,7 +1087,7 @@ final class LabControlRoomModel: ObservableObject {
             let fullScreen = tile.wantsFullScreen
             tile.controlPending = false
             tile.wantsFullScreen = false
-            notice = why
+            say(why, about: device)
             if let missing {
                 tile.deniedPermission = missing
                 if missing == .accessibility { tile.awaitingAccessibility = fullScreen }
@@ -1085,6 +1143,7 @@ final class LabControlRoomModel: ObservableObject {
         if talkTarget != nil { talkLevel = LabAudioRules.meter(db: router.talkDB()); checkTalkLinks(now: host) }
         refreshStorage()
         refreshRoundTrips()
+        tickNotices()
         trimHeat(nowMs: Int((host * 1000).rounded()))
     }
 
@@ -1199,14 +1258,14 @@ final class LabControlRoomModel: ObservableObject {
     func record(_ ids: [String]) {
         guard recordBlockReason(ids) == nil else { notice = recordBlockReason(ids); return }
         // Under this the layers stop at once and the take would hold no picture, so it does not start.
-        if LabStorageRules.watchdog(freeBytes: freeBytes()) == .stop { notice = LabStorageRules.noSpaceToRecordSentence; return }
+        if LabStorageRules.watchdog(freeBytes: freeBytes()) == .stop { say(LabStorageRules.noSpaceToRecordSentence, hold: .disk); return }
         // The ones not responding or reconnecting are in the take too, and join when they are back.
         let recording = ids.compactMap(tile).filter { isAnswering($0) || $0.silentSeconds != nil }
         ended = nil
         madeSessionForStart = session == nil
         guard createSessionIfNeeded(recording) else { return }
         recordedIDs = Set(recording.map(\.id))
-        clockMs = 0; takeNotes = []; notice = nil; noteTags = [:]
+        clockMs = 0; takeNotes = []; dropNews(); noteTags = [:]
         for tile in tiles { tile.recentClicks = []; tile.recorded = recordedIDs.contains(tile.id) }
         startPressed = LabTakeClock.hostNow()
         state = .starting
@@ -1302,7 +1361,7 @@ final class LabControlRoomModel: ObservableObject {
             lines.append("\(who) \(away.count == 1 ? "isn\u{2019}t" : "aren\u{2019}t") responding. \(away.count == 1 ? "It joins" : "They join") the recording when back.")
         }
         if !lines.isEmpty {
-            notice = lines.joined(separator: " ")
+            say(lines.joined(separator: " "), hold: late.isEmpty && !away.isEmpty ? .away(devices: away.map(\.id)) : nil)
             LabLog.log(lines.joined(separator: " "))
         }
         reloadTakes()
@@ -1597,7 +1656,7 @@ final class LabControlRoomModel: ObservableObject {
     private func leaveTake(_ tile: LabTile) {
         guard let recorder, let clock else { return }
         let id = tile.id
-        if talkTarget != nil, talkIDs.contains(id) { dropFromTalk(tile); notice = nil }
+        if talkTarget != nil, talkIDs.contains(id) { dropFromTalk(tile); dropNews() }
         if tile.inControl || tile.controlPending { setControl(false, on: tile) }
         if !tile.linkIsDown { log(LabEventRules.device(connected: false, reason: "left the recording", at: nowMs(), device: id)) }
         if sectionNaming?.refs.contains(where: { $0.device == id }) == true { finishSectionNaming() }
@@ -1754,12 +1813,12 @@ final class LabControlRoomModel: ObservableObject {
 
     private func storage(_ level: LabStorageRules.Watchdog) {
         switch level {
-        case .ok: break
-        case .low: notice = "Disk space is getting low. A take of this size needs a few GB."
+        case .ok: noticeBoard.drop(.disk)
+        case .low: say(LabStorageRules.lowSentence(freeBytes: freeBytes()), hold: .disk)
         case .stop:
             guard state.isRunning else { return }
             stop(reason: "disk full")
-            notice = LabStorageRules.stoppedForDiskSentence
+            say(LabStorageRules.stoppedForDiskSentence, hold: .disk)
         }
     }
 
@@ -1863,7 +1922,7 @@ final class LabControlRoomModel: ObservableObject {
         let talkable = ids.compactMap(tile).filter { hub.offers(.talk, on: $0.id) }
         let picked = talkable.filter(isAnswering)
         guard !picked.isEmpty else {
-            if let silent = talkable.first(where: { $0.silentSeconds != nil }) { notice = "\(silent.label) isn\u{2019}t responding." }
+            if let silent = talkable.first(where: { $0.silentSeconds != nil }) { say("\(silent.label) isn\u{2019}t responding.", about: silent.id) }
             return
         }
         let target = picked.count == 1 ? picked[0].id : LabEventRules.allTarget
@@ -1907,7 +1966,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private func dropFromTalk(_ tile: LabTile) {
         guard talkIDs.contains(tile.id) else { return }
-        notice = "Talk to \(tile.label) stopped because it isn\u{2019}t responding."
+        say("Talk to \(tile.label) stopped because it isn\u{2019}t responding.", about: tile.id)
         LabLog.log("talk dropped: \(tile.label) [\(tile.id)]")
         if talkIDs.count == 1 { endTalk(); return }
         talkIDs.remove(tile.id)
@@ -1968,7 +2027,7 @@ final class LabControlRoomModel: ObservableObject {
     func identify(_ tile: LabTile) {
         guard hub.offers(.identify, on: tile.id) else { return }
         logMachine(.machineIdentify, on: tile.id)
-        if !hub.identify(id: tile.id, testerLabel: tile.label) { notice = "Identify is not available yet. Check that \(tile.label)\u{2019}s laptop is the one you mean by its name: \(tile.device.name)." }
+        if !hub.identify(id: tile.id, testerLabel: tile.label) { say("Identify is not available yet. Check that \(tile.label)\u{2019}s laptop is the one you mean by its name: \(tile.device.name).", about: tile.id) }
     }
 
     /// Off-screen renders: sets what a live fleet would have learned from the agents. Not used by the app.
@@ -2010,7 +2069,7 @@ final class LabControlRoomModel: ObservableObject {
     /// A new full session shows the main screen again: ask for the chosen one.
     private func showChosen(_ display: UInt32, on tile: LabTile) async {
         let result = await selectDisplay(display, on: tile)
-        if !result.ok { notice = result.reason }
+        if !result.ok, let why = result.reason { say(why, about: tile.id) }
     }
 
     // MARK: Full screen

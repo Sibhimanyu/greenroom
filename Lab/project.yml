@@ -279,6 +279,8 @@ targets:
       # M2 pure rules (the tests' subjects) and the shims and shared files they reach
       - path: App/LabEventRules.swift
       - path: App/LabResumeRules.swift
+      - path: App/LabNoticeRules.swift
+      - path: App/Session/LabSessionRailRules.swift
       - path: App/LabNetworkRules.swift
       - path: App/LabEventStore.swift
       - path: App/LabSectionRules.swift
@@ -564,6 +566,7 @@ targets:
       - path: App/Recordings/LabRecordingActivity.swift
       # Lab laptops without a pairing code (CR39)
       - path: App/LabLaptopRules.swift
+      - path: App/Net/LabBrowseRules.swift
       - path: App/LabLaptopSessions.swift
       - path: Shared/Account/AccountRules.swift
       - path: Shared/Account/ConnectionsRules.swift

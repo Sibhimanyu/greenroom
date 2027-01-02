@@ -116,7 +116,7 @@ private func key(_ k: String, _ modifiers: LabChord.Modifier...) -> LabChord { L
 enum LabShortcuts {
     // MARK: Everywhere
     static let help = LabShortcut(id: "help", group: .everywhere, title: "Keyboard shortcuts", chords: [key("/", .command)], places: LabPlace.menus)
-    static let book = LabShortcut(id: "book", group: .everywhere, title: "Book a laptop", chords: [key("n", .command)], places: LabPlace.menus)
+    static let book = LabShortcut(id: "book", group: .everywhere, title: "Ask for a laptop", chords: [key("n", .command)], places: LabPlace.menus)
     static let search = LabShortcut(id: "search", group: .everywhere, title: "Search, in the main window", chords: [key("f", .command)], places: LabPlace.mainWindow)
     static let talk = LabShortcut(id: "talk", group: .everywhere, title: "Talk to the connected laptops", chords: [key("rightOption")], hold: true,
                                   places: [.grid, .sessionList, .player, .machine, .drawing, .fullScreen])
@@ -136,7 +136,9 @@ enum LabShortcuts {
     static let talkMachine = LabShortcut(id: "talkMachine", group: .machine, title: "Talk to this laptop", chords: [key("space")], hold: true, places: [.machine])
     static let listen = LabShortcut(id: "listen", group: .machine, title: "Listen, or stop listening", chords: [key("m")], places: [.machine])
     static let draw = LabShortcut(id: "draw", group: .machine, title: "Draw on its screen", chords: [key("d")], places: [.machine])
-    static let pointer = LabShortcut(id: "pointer", group: .machine, title: "Point at its screen", chords: [key("p")], places: [.machine])
+    static let pointer = LabShortcut(id: "pointer", group: .machine, title: "Point at its screen", chords: [key("l"), key("p")], places: [.machine])
+    static let fullScreenLetter = LabShortcut(id: "fullScreenLetter", group: .machine, title: "Full screen, while viewing", chords: [key("f")],
+                                              places: [.machine, .fullScreen])
     static let fullScreen = LabShortcut(id: "fullScreen", group: .machine, title: "Full screen, in and out", chords: [key("f", .control, .command)],
                                         places: [.machine, .drawing, .inControl, .fullScreen, .fullScreenControl])
     static let inspector = LabShortcut(id: "inspector", group: .machine, title: "Show or hide the laptop's details", chords: [key("i", .option, .command)],
@@ -159,7 +161,7 @@ enum LabShortcuts {
                                              places: [.fullScreen, .fullScreenControl])
     static let fullScreenTalk = LabShortcut(id: "fullScreenTalk", group: .fullScreen, title: "Talk to this laptop, while viewing", chords: [key("space")], hold: true, places: [.fullScreen])
     static let fullScreenListen = LabShortcut(id: "fullScreenListen", group: .fullScreen, title: "Listen, or stop listening, while viewing", chords: [key("m")], places: [.fullScreen])
-    static let fullScreenPointer = LabShortcut(id: "fullScreenPointer", group: .fullScreen, title: "Point at its screen, while viewing", chords: [key("p")], places: [.fullScreen])
+    static let fullScreenPointer = LabShortcut(id: "fullScreenPointer", group: .fullScreen, title: "Point at its screen, while viewing", chords: [key("l"), key("p")], places: [.fullScreen])
     static let fullScreenDraw = LabShortcut(id: "fullScreenDraw", group: .fullScreen, title: "Draw on its screen, while viewing", chords: [key("d")], places: [.fullScreen])
 
     // MARK: Session player
@@ -177,7 +179,7 @@ enum LabShortcuts {
     static let all: [LabShortcut] = [
         help, book, search, talk, settings,
         recordAll, pause, stop, section, tags, mark,
-        talkMachine, listen, draw, pointer, fullScreen, inspector, releaseKeyboard, drawInControl,
+        talkMachine, listen, draw, pointer, fullScreenLetter, fullScreen, inspector, releaseKeyboard, drawInControl,
         drawTools, drawRest, drawUndo, drawDone,
         leaveFullScreen, fullScreenTalk, fullScreenListen, fullScreenPointer, fullScreenDraw,
         playPause, skipBack, skipForward, previousMoment, nextMoment, stepSecond, tester, backToSessions,

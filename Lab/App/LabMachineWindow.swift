@@ -78,26 +78,33 @@ private struct LabSessionRoot: View {
 
     /// Only the shown laptop is held open, and a left one is let go of: no control, no AI run going unseen.
     private func hold(_ id: String?) {
+        var listening = false
         if let old = held, old != id {
+            listening = fleet.tile(old)?.muted == false
             if let tile = fleet.tile(old), tile.inControl { fleet.setControl(false, on: tile) }
             LabNewbie.shared.pauseRun(on: old)
             fleet.windowClosed(old)
         }
         held = id
         if let id { fleet.windowOpened(id) }
+        if listening, let id, let tile = fleet.tile(id), tile.isConnected { fleet.setMuted(false, on: tile) }
+        fleet.setColumn(ids.count > 1 ? Set(ids) : [])
     }
 
     private func close() {
+        fleet.dropNews()
         if let held {
             LabNewbie.shared.stopRun(on: held)
             fleet.windowClosed(held)
         }
         held = nil
+        fleet.setColumn([])
         fleet.stopThisMac()
     }
 
     private func end() {
         if fleet.state.canStop { fleet.stopWithoutAsking() }
+        ids.forEach { fleet.forgetNotices(of: $0) }
         let lab = laptops.rows.filter { ids.contains($0.id) && $0.lab != nil && $0.phase != .idle }.map(\.id)
         window?.close()
         model.sessionEnded()
@@ -112,7 +119,7 @@ private struct LabSessionRoot: View {
         let problem = row?.problem
         let connecting = row?.phase == .starting || row?.phase == .connecting || (fleet.tile(id) != nil && problem == nil)
         return VStack(spacing: 0) {
-            LabSessionHeader(title: label, subtitle: model.sessionSubtitle(), laptops: switches, chosen: chosen, mode: { EmptyView() },
+            LabSessionHeader(title: label, subtitle: model.sessionSubtitle(), mode: { EmptyView() },
                              trailing: AnyView(HStack(spacing: 10) {
                                  // Others may still be recording while this one is gone.
                                  LabRecordingControls(model: model, fleet: fleet, place: .session)
@@ -125,6 +132,7 @@ private struct LabSessionRoot: View {
                              }))
             LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
+                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, chosen: chosen) }
                 VStack(spacing: 10) {
                     ZStack {
                         RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous).fill(LabColor.stageDark)
@@ -135,9 +143,10 @@ private struct LabSessionRoot: View {
                                                 : { laptops.dismiss(id); Task { await laptops.refresh(); await laptops.start(id) } })
                         }
                     }
-                    LabSessionControls(values: LabSessionControlValues(talkWhy: nil, listenWhy: "Not connected yet.", drawWhy: "Not connected yet.",
+                    LabSessionControls(values: LabSessionControlValues(listenWhy: "Not connected yet.", drawWhy: "Not connected yet.",
                                                                        pointWhy: "Not connected yet.", recordWhy: "Not connected yet.", faded: true),
-                                       talk: AnyView(LabSessionControl(title: "Hold to talk", symbol: "mic", look: .main).opacity(0.45)))
+                                       talk: { compact in AnyView(LabSessionControl(title: compact ? nil : "Hold to talk", symbol: "mic", look: .main,
+                                                                                    round: compact).opacity(0.45)) })
                 }
                 LabSessionSidePanel(camera: nil, tester: "", notes: [], writing: false, clock: "").frame(width: 340)
             }
@@ -221,9 +230,9 @@ private struct LabMachineContent: View {
             header
             LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
+                if !switches.isEmpty { LabSessionColumn(fleet: fleet, laptops: switches, chosen: chosen) }
                 VStack(spacing: 10) {
-                    stage
-                    sections
+                    stageCard
                     sessionControls
                 }
                 if showInspector {
@@ -253,7 +262,7 @@ private struct LabMachineContent: View {
             }
         }
         .background { shortcuts }
-        .navigationSubtitle(subtitle)
+        .navigationSubtitle(model.sessionSubtitle())
         .background(LabWindowReader(window: $window, willClose: {}))
         // Minimised, Stop is out of sight: the run waits.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { note in
@@ -354,7 +363,7 @@ private struct LabMachineContent: View {
         guard let fullScreen = fleet.controlRequests[tile.id], tile.isConnected else { return }
         fleet.controlRequests[tile.id] = nil
         guard controlWhy == nil else { return }
-        fleet.takeControl(of: tile, fullScreen: fullScreen)
+        startControl(fullScreen: fullScreen)
     }
 
     // MARK: Keys that are not menu keys (never while the tester has the keyboard: the capture view takes them first)
@@ -368,6 +377,7 @@ private struct LabMachineContent: View {
             if down { if away == nil { fleet.talkDown([tile.id], source: .key) } } else { fleet.talkUp(.key) }
             return .handled
         }
+        if down, press.characters.lowercased() == "f" { fleet.toggleFullScreen(tile, on: window?.screen); return .handled }
         guard down, let key else { return .ignored }
         switch key {
         case .listen: fleet.setMuted(!tile.muted, on: tile)
@@ -391,54 +401,31 @@ private struct LabMachineContent: View {
 
     private var mode: Binding<LabMachineMode> {
         Binding(get: { tile.inControl || tile.controlPending ? .control : .view }, set: { new in
-            if new == .view { fleet.setControl(false, on: tile) }
-            else {
-                let preference = LabControlOpens(rawValue: UserDefaults.standard.string(forKey: LabControlOpens.key) ?? "") ?? .fullScreen
-                fleet.takeControl(of: tile, fullScreen: LabControlOpens.opensFullScreen(preference, optionHeld: NSEvent.modifierFlags.contains(.option)))
-            }
+            if new == .view { return fleet.setControl(false, on: tile) }
+            let preference = LabControlOpens(rawValue: UserDefaults.standard.string(forKey: LabControlOpens.key) ?? "") ?? .fullScreen
+            startControl(fullScreen: LabControlOpens.opensFullScreen(preference, optionHeld: NSEvent.modifierFlags.contains(.option)))
         })
     }
 
+    /// Full screen opens at the press, and closes again if control is refused (CR45).
+    private func startControl(fullScreen: Bool) {
+        fleet.takeControl(of: tile, fullScreen: fullScreen)
+        if fullScreen, tile.controlPending { fleet.openFullScreen(tile, on: window?.screen) }
+    }
+
     private var header: some View {
-        LabSessionHeader(title: tile.label, subtitle: subtitle, laptops: switches, chosen: chosen, mode: {
-            if hub.offers(.control, on: tile.id) { modeSwitcher }
-            else {
-                // The one line saying what is not here, where View | Control would be.
+        LabSessionHeader(title: tile.label, subtitle: model.sessionSubtitle(), mode: {
+            // The one line saying what is not here, where View | Control would be missed.
+            if !hub.offers(.control, on: tile.id) {
                 Text(LabThisMac.why).font(.lab(.caption)).foregroundStyle(LabColor.muted)
                     .multilineTextAlignment(.center).lineLimit(2).frame(maxWidth: 360).help(LabThisMac.why)
             }
         }, trailing: AnyView(HStack(spacing: 10) {
-            inputWarning
-            if fleet.state != .idle {
-                LabSessionClock(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, narrow: narrow,
-                                pauseOrResume: { fleet.pauseOrResume() }, canPause: fleet.state.isRunning)
-            }
-            Button { showPanel = showInspector ? true : !showPanel; showInspector = false } label: {
-                Label("Notes panel", systemImage: "sidebar.right").labelStyle(.iconOnly).labIcon(15)
-            }
-            .buttonStyle(.labPill(.quiet, .medium, round: true))
-            .help(showPanel ? "Hide the camera and notes" : "Show the camera and notes")
-            let fullWhy = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen, inControl: tile.inControl)
-            Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: {
-                Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right").labelStyle(.iconOnly).labIcon(14)
-            }
-            .buttonStyle(.labPill(.quiet, .medium, round: true))
-            .unavailable(because: fullWhy).help(fullWhy ?? "Full screen (\u{2303}\u{2318}F)")
+            if hub.offers(.control, on: tile.id) { modeSwitcher }
             Button(action: endSession) { Text("End session").foregroundStyle(LabColor.red) }
                 .buttonStyle(.labPill(.quiet, .medium))
             LabAccountButton(cloud: model.cloud)
         }))
-    }
-
-    /// A recorded laptop that sends no clicks or pointer: said now, while it can still be fixed.
-    @ViewBuilder private var inputWarning: some View {
-        let missing = fleet.recordedWithoutInput
-        if !missing.isEmpty, !narrow {
-            let names = missing.map(\.label).formatted(.list(type: .and))
-            Button { fleet.askForInput(missing) } label: { LabInputWarningLabel(names: names) }
-                .buttonStyle(.plain)
-                .help("\(names): clicks and pointer are not being recorded. Click to ask there for Input Monitoring.")
-        }
     }
 
     private var modeSwitcher: some View {
@@ -450,15 +437,71 @@ private struct LabMachineContent: View {
         .fixedSize()
     }
 
-    private var subtitle: String {
-        let state = state
-        let other: String?
-        switch state {
-        case .recording, .starting: other = tile.silentSeconds == nil ? nil : (tile.isConnected ? "Not responding" : "Reconnecting")
-        case .running: other = nil
-        default: other = state.word
+    // MARK: Beside the name, on the picture (CR44): only what is wrong
+
+    private var stageCard: some View {
+        VStack(spacing: 8) {
+            chips.padding(.horizontal, 12).padding(.top, 12)
+                .zIndex(1)
+            stage
         }
-        return [model.sessionSubtitle(), other, fleet.web.line(tile.id)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        .background(LabColor.stageDark)
+        .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+    }
+
+    private var chips: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    LabStageChip(text: tile.label)
+                    if hub.offers(.control, on: tile.id) {
+                        LabStageChip(text: LabSessionRailRules.control(inControl: tile.inControl, pending: tile.controlPending, other: facts.controlledBy))
+                    }
+                    problems
+                }
+            }
+            Spacer(minLength: 0)
+            if let laptop = model.labLaptopID(tile.id), let next = model.takenLater(laptop) { LabStageChip(text: next, look: .warn) }
+            LabSectionsBar(fleet: fleet, tile: tile, part: .current)
+            if fleet.state != .idle { recordingChip }
+        }
+    }
+
+    private var recordingChip: some View {
+        let words = fleet.state == .starting ? "Starting" : fleet.state == .paused ? "Paused" : "Recording"
+        let running = fleet.state.isRunning
+        return LabStageChip(text: fleet.state == .starting ? words : "\(words) \(LabConsoleRules.clock(ms: fleet.clockMs))",
+                            look: fleet.state == .paused ? .plain : .red,
+                            help: running ? (fleet.state == .paused ? "Resume the recording (\u{2318}P)" : "Pause the recording (\u{2318}P)") : nil,
+                            action: running ? { fleet.pauseOrResume() } : nil)
+    }
+
+    @ViewBuilder private var problems: some View {
+        switch state {
+        case .running, .inUse, .updateAvailable, .recording, .starting:
+            if tile.silentSeconds != nil { LabStageChip(text: tile.isConnected ? "Not responding" : "Reconnecting", look: .warn) }
+        default:
+            LabStageChip(text: state.word, look: .warn)
+        }
+        if tile.isConnected {
+            let inputSaid = fleet.inputUnavailable(tile) && (tile.recorded || tile.heatMode == .clicks || tile.heatMode == .pointer)
+            let missing = hub.missingPermissions(for: tile.id)
+            ForEach(LabSessionRailRules.notReady(missing.map(\.name), inputSaid: inputSaid, inputName: SetupPermission.inputMonitoring.name),
+                    id: \.name) { item in
+                if let p = missing.first(where: { $0.name == item.name }) {
+                    let can = controls.blocked(.askPermission(p)) == nil
+                    LabStageChip(text: item.words, look: .warn, button: can ? "Ask" : nil, help: "Shows a prompt on \(tile.label)",
+                                 action: can ? { controls.send(.askPermission(p)) } : nil)
+                }
+            }
+        }
+        if let website = model.websiteProblem(tile.id) { LabStageChip(text: website, look: .warn) }
+        // Another laptop being recorded without its clicks: said here too, while it can still be fixed.
+        let others = fleet.recordedWithoutInput.filter { $0.id != tile.id }
+        if !others.isEmpty {
+            let names = others.map(\.label).formatted(.list(type: .and))
+            LabStageChip(text: "\(names): clicks are not recorded", look: .warn, button: "Ask") { fleet.askForInput(others) }
+        }
     }
 
     // MARK: The screen and under it
@@ -473,11 +516,10 @@ private struct LabMachineContent: View {
                 .focusable().focused($focused).focusEffectDisabled()
                 .onKeyPress(phases: [.down, .up]) { press in handle(press) }
         }
-        .clipShape(RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
         .overlay(alignment: .top) { ending }
         .overlay(alignment: .bottom) {
             if let toast = actions.toast {
-                LabToastView(toast: toast, ask: { actions.send(.askPermission($0.permission), on: [$0.machineID]) })
+                LabToastView(toast: toast, ask: { actions.send(.askPermission($0.permission), on: [$0.machineID]) }, close: { actions.dismissToast() })
                     .onTapGesture { actions.dismissToast() }.help("Click to dismiss").padding(12)
             }
         }
@@ -493,27 +535,20 @@ private struct LabMachineContent: View {
         }
     }
 
-    @ViewBuilder private var sections: some View {
-        if fleet.showsSections(for: tile) {
-            LabSectionsBar(fleet: fleet, tile: tile, narrow: narrow, bare: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(LabColor.quiet)
-                .clipShape(Capsule())
-        }
-    }
-
     private var sessionControls: some View {
-        let words = { (why: String?) in why }
-        return LabSessionControls(values: LabSessionControlValues(
+        LabSessionControls(values: LabSessionControlValues(
             talk: hub.offers(.talk, on: tile.id), listen: hub.offers(.listen, on: tile.id), draw: hub.offers(.draw, on: tile.id),
             point: hub.offers(.pointer, on: tile.id), listening: !tile.muted, drawing: tile.drawing, pointing: tile.pointing,
-            talkWhy: words(away), listenWhy: words(away), drawWhy: tile.hasScreen ? nil : "There is no picture to draw on yet.",
-            pointWhy: tile.pointing ? nil : fleet.pointerBlockReason(for: tile), recorded: tile.recorded,
-            recordWhy: fleet.recordBlockReason([tile.id]), compact: narrow),
-            talk: AnyView(talk),
+            listenWhy: away, drawWhy: tile.hasScreen ? nil : "There is no picture to draw on yet.",
+            pointWhy: tile.pointing ? nil : fleet.pointerBlockReason(for: tile),
+            tester: fleet.testerNames[tile.id] ?? "", testerFixed: fleet.session != nil,
+            recorded: tile.recorded, recordWhy: fleet.recordBlockReason([tile.id])),
+            talk: { compact in AnyView(talk(compact)) },
+            testerName: Binding(get: { fleet.testerNames[tile.id] ?? "" }, set: { fleet.testerNames[tile.id] = $0 }),
             listen: { fleet.setMuted(!tile.muted, on: tile) },
             draw: { fleet.setDrawing(!tile.drawing, on: tile) },
             point: { fleet.setPointing(!tile.pointing, on: tile) },
+            addSection: AnyView(LabSectionsBar(fleet: fleet, tile: tile, part: .add)),
             more: moreRows,
             record: { model.record(recordable) },
             stop: { fleet.askToStop(in: .session) })
@@ -526,10 +561,10 @@ private struct LabMachineContent: View {
     }
 
     /// Not a `Button`: it needs the mouse going down and up.
-    private var talk: some View {
+    private func talk(_ compact: Bool) -> some View {
         LabTalkButton(fleet: fleet, ids: [tile.id], reason: away, fills: false) { talking in
-            LabSessionControl(title: narrow ? nil : talking ? "Talking" : "Hold to talk", symbol: talking ? "mic.fill" : "mic",
-                              look: talking ? .on : .main, round: narrow)
+            LabSessionControl(title: compact ? nil : talking ? "Talking" : "Hold to talk", symbol: talking ? "mic.fill" : "mic",
+                              look: talking ? .on : .main, round: compact)
         }
     }
 
@@ -550,7 +585,8 @@ private struct LabMachineContent: View {
                 fleet.submitNote(text, startedAt: noteStartedAt, device: tile.id)
                 return fleet.noteBlockReason == nil
             },
-            began: { noteStartedAt = fleet.noteStart() })
+            began: { noteStartedAt = fleet.noteStart() },
+            close: { showPanel = false })
     }
 
     private var notes: [LabSessionNote] {
@@ -563,9 +599,14 @@ private struct LabMachineContent: View {
     // MARK: More (drawing 16): everything else, one press away
 
     private func moreRows() -> [LabMenuRow] {
+        var live: [LabMenuRow] = []
+        if fleet.state.isRunning {
+            live.append(LabMenuRow(fleet.state == .paused ? "Resume recording" : "Pause recording") { fleet.pauseOrResume() })
+        }
+        live.append(.toggle("Camera and notes", isOn: showPanel && !showInspector) { showPanel = $0; showInspector = false })
         var first: [LabMenuRow] = []
         let ready = tile.gaze.isReady
-        first.append(LabMenuRow(ready ? "Recalibrate gaze (Experimental)" : "Calibrate gaze (Experimental)", id: "gaze",
+        first.append(LabMenuRow(ready ? "Recalibrate eyes (Experimental)" : "Calibrate eyes (Experimental)", id: "gaze",
                                 unavailable: fleet.gazeBlockReason(for: tile), help: "The tester follows nine dots, about 15 seconds") { fleet.calibrateGaze(on: tile) })
         if ready {
             first.append(.toggle("Gaze dot (Experimental)", isOn: tile.showGazeDot) { tile.showGazeDot = $0 })
@@ -618,7 +659,7 @@ private struct LabMachineContent: View {
         var keys = LabMenuRow("Keyboard shortcuts") { openWindow(id: LabShortcutsView.windowID) }
         keys.keys = LabShortcuts.help.keys
         view += [details, full, keys]
-        return LabMenuRules.groups([first, machine, view])
+        return LabMenuRules.groups([live, first, machine, view])
     }
 
     private func heatRows() -> [LabMenuRow] {
@@ -677,6 +718,8 @@ struct LabMachineScreen: View {
     var newbie = LabNewbieViewState()
     @Environment(\.displayScale) private var displayScale
     @State private var gazeSettled = false
+    /// Standing notices closed by hand: they come back only after going away.
+    @State private var closedNotices: Set<String> = []
     /// The screen's area, to keep the notices under the pens.
     @State private var area = CGSize.zero
     @AppStorage("labCaptureHintShown") private var hintShown = false
@@ -742,23 +785,30 @@ struct LabMachineScreen: View {
 
     private var topNotices: some View {
         VStack(spacing: 6) {
-            LabNoticeStrip(notices: noticed.notices,
+            LabNoticeStrip(notices: noticed.notices.filter { !closedNotices.contains($0.id) && $0.id != "permission" && $0.id != "otherHost" },
                            stopControlWhy: tile.inControl || tile.controlPending ? nil : "You are not in control.",
                            stopControl: { fleet.setControl(false, on: tile) },
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake,
                            askInput: { controls.send(.askPermission(.inputMonitoring)) },
-                           ask: { controls.send(.askPermission($0)) })
+                           ask: { controls.send(.askPermission($0)) },
+                           close: { closedNotices.insert($0.id) })
+                .onChange(of: noticed.notices.map(\.id)) { _, now in closedNotices.formIntersection(now) }
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
             LabMarkPill(fleet: fleet)
             gazeNotice
-            if let toast = controls.toast { LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }) }
+            if let toast = controls.toast {
+                LabToastView(toast: toast, ask: { controls.send(.askPermission($0.permission)) }, close: { controls.toast = nil })
+            }
             if let denied = tile.deniedPermission {
                 LabToastView(toast: LabToast(text: fleet.notice ?? LabPlatformCopy.refused(denied, controls.hub.family(for: tile.id), machine: tile.label), failed: true,
                                              ask: controls.blocked(.askPermission(denied)) == nil
                                                 ? .init(machineID: tile.id, machine: tile.label, permission: denied) : nil),
-                             ask: { controls.send(.askPermission($0.permission)) })
-            } else if let notice = fleet.notice { floatingText(notice) }
+                             ask: { controls.send(.askPermission($0.permission)) },
+                             close: { tile.deniedPermission = nil; fleet.closeNotice() }, hover: { fleet.hoverNotice($0) })
+            } else if let notice = fleet.notice {
+                LabNoticePill(text: notice, close: { fleet.closeNotice() }, hover: { fleet.hoverNotice($0) })
+            }
             // Hints are under the toolbar with the notices, never over the tester's Dock.
             hint
             windowHint

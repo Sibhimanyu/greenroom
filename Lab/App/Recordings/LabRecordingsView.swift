@@ -130,7 +130,7 @@ struct LabRecordingsPage: View {
             Text("No recordings yet").labHeading(.page)
             Text("Sessions you record show up here, and so do the ones people share with you.")
                 .foregroundStyle(LabColor.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Button("Go to Laptops", action: showLaptops).buttonStyle(.labPill(.main))
+            Button("Go to Today", action: showLaptops).buttonStyle(.labPill(.main))
             if showsDeleted {
                 Button(action: showDeleted) { Text("Recently deleted").underline(true, pattern: .solid).font(.lab(.small)) }
                     .buttonStyle(.plain).foregroundStyle(LabColor.muted).padding(.top, 8)

@@ -85,6 +85,9 @@ struct LabBookingRow: Decodable, Equatable, Identifiable {
     var ends: Double
     /// Absent in a new request's answer, which says it once.
     var state: State?
+    /// The owner or an admin who made this booking for its person (LA8).
+    var scheduledBy: String? = nil
+    var scheduledByName: String? = nil
     var id: String { booking }
 }
 

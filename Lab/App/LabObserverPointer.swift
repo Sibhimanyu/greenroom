@@ -155,7 +155,7 @@ struct LabPointerButton: View {
             LabToolLabel("Pointer", "cursorarrow.rays", on: tile.pointing)
         }
         .unavailable(because: why.map { "Pointer: \($0)" })
-        .help(why.map { "Pointer: \($0)" } ?? (tile.pointing ? "Stop pointing (P)" : "Point at its screen; a click says look here. Nothing is clicked there. (P)"))
+        .help(why.map { "Pointer: \($0)" } ?? (tile.pointing ? "Stop pointing (L)" : "Point at its screen; a click says look here. Nothing is clicked there. (L)"))
         .accessibilityAddTraits(tile.pointing ? .isSelected : [])
     }
 }

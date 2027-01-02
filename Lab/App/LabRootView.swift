@@ -1,7 +1,7 @@
 //
 //  LabRootView.swift
 //
-//  The main window (docs/specs/lab-web.md LW10): no sidebar. The top bar (the lab, Laptops | Recordings | Admin) over the
+//  The main window (docs/specs/lab-web.md LW10): no sidebar. The top bar (the lab, Today | Recordings | Admin) over the
 //  chosen place. The Trash's Undo floats at the bottom.
 //
 import SwiftUI
@@ -59,6 +59,7 @@ struct LabRootView: View {
 
 /// The top bar and the chosen place.
 private struct LabRootContent: View {
+    @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
     @ObservedObject var labs: LabLabsStore
@@ -66,26 +67,45 @@ private struct LabRootContent: View {
     @State private var labSettings = false
 
     private var isAdmin: Bool { labs.current?.role.isAdmin == true }
-    private var tab: LabTab { model.tab == .admin && !isAdmin ? .laptops : model.tab }
+    private var tab: LabTab { model.tab == .admin && !isAdmin ? .today : model.tab }
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
             LabTakeEndedBanner(model: model, fleet: fleet)
             switch tab {
-            case .laptops:
-                LabLaptopsView(model: model, fleet: fleet, hub: model.hub, labs: labs, laptops: model.laptops, account: model.cloud.account)
+            case .today:
+                LabLaptopsView(model: model, labs: labs, laptops: model.laptops, account: model.cloud.account, cloud: model.cloud,
+                               recordings: model.recordings)
             case .recordings:
                 if let session = model.openSession { LabSessionPage(model: model, session: session) }
                 else if let opened = model.openCloud.flatMap({ id in model.recordingRows().first { $0.id == id } }) {
                     LabCloudRecordingPage(model: model, recording: opened).id(opened.id)
                 } else { LabRecordingsView(model: model) }
             case .admin:
-                if let org = labs.current { LabAdminView(lab: org, client: labs.client, events: adminEvents, settings: $labSettings).id(org.place) }
+                if let org = labs.current { LabAdminView(lab: org, client: labs.client, events: adminEvents, settings: $labSettings,
+                                 goTo: $model.adminGoTo).id(org.place)
+                        // Today is not on screen to read what this Mac may start on.
+                        .task { while !Task.isCancelled { await model.laptops.refresh(); await labs.refresh(); try? await Task.sleep(nanoseconds: 30_000_000_000) } } }
             }
         }
         .background(LabColor.surface)
         .sheet(item: $model.sheet) { LabAppSheetView(sheet: $0, model: model, labs: labs) }
+        .environment(\.labAccountExtras, accountExtras)
+    }
+
+    /// This Mac and the paired laptops are in the account menu, not on a page (LA14).
+    private var accountExtras: [LabAccountExtra] {
+        var rows: [LabAccountExtra] = []
+        if let state = model.hub.thisMac?.state, state != .notIncluded {
+            rows.append(LabAccountExtra(title: "Test on this Mac", symbol: "laptopcomputer") { [openWindow, model] in
+                openWindow.machine(LabThisMac.id, model: model)
+            })
+        }
+        if !model.pairedLaptops.isEmpty {
+            rows.append(LabAccountExtra(title: "Paired laptops", symbol: "dot.radiowaves.left.and.right") { [model] in model.sheet = .paired })
+        }
+        return rows
     }
 
     /// What Admin changes that the top bar shows.
@@ -93,7 +113,11 @@ private struct LabRootContent: View {
         LabAdminEvents(requestCount: { [labs] in labs.setWaiting($0) },
                        renamed: { [labs] _ in Task { await labs.refresh() } },
                        left: { [labs] in labs.willLeave($0) },
-                       gone: { [labs, model] in model.tab = .laptops; Task { await labs.refresh() } })
+                       gone: { [labs, model] in model.tab = .today; Task { await labs.refresh() } },
+                       start: { [openWindow, model] laptop in model.startLabLaptop(laptop, open: openWindow) },
+                       startWhy: { [model] laptop in model.startWhy(laptop) },
+                       lookAgain: { [model] in model.hub.lookAgain() },
+                       takenLater: { [model] laptop in model.takenLater(laptop) })
     }
 
     private var topBar: some View {
@@ -142,7 +166,7 @@ private struct LabRootContent: View {
     }
 }
 
-/// Laptops | Recordings | Admin.
+/// Today | Recordings | Admin.
 struct LabPageSwitcher: View {
     @ObservedObject var model: LabModel
 
@@ -154,7 +178,7 @@ struct LabPageSwitcher: View {
 
         var body: some View {
             let admin = labs.current?.role.isAdmin == true
-            LabSegmented("Page", selection: $model.tab, options: admin ? LabTab.allCases : [.laptops, .recordings]) { tab in
+            LabSegmented("Page", selection: $model.tab, options: admin ? LabTab.allCases : [.today, .recordings]) { tab in
                 HStack(spacing: 6) {
                     Text(tab.title)
                     if tab == .admin, labs.waiting > 0 {

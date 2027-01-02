@@ -26,9 +26,13 @@ struct LabAdminCalendarView: View {
             }
             if model.laptops.isEmpty {
                 LabAdminEmpty(symbol: "laptopcomputer", title: "No laptops yet", text: "This lab has no laptops yet.")
+            } else if busy(days).isEmpty {
+                Text("No bookings this week.").foregroundStyle(LabColor.muted)
+                Spacer(minLength: 0)
             } else {
                 GeometryReader { space in
-                    let row = max(78, (space.size.height - 38 - 8 * CGFloat(model.laptops.count)) / CGFloat(model.laptops.count))
+                    let shown = busy(days)
+                    let row = max(78, min(160, (space.size.height - 38 - 8 * CGFloat(shown.count)) / CGFloat(shown.count)))
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
                             Color.clear.frame(width: 104, height: 38)
@@ -36,7 +40,7 @@ struct LabAdminCalendarView: View {
                         }
                         ScrollView {
                             VStack(spacing: 8) {
-                                ForEach(model.laptops) { lap in
+                                ForEach(shown) { lap in
                                     HStack(alignment: .top, spacing: 8) {
                                         VStack(alignment: .leading, spacing: 0) {
                                             Text(lap.name).font(.lab(.body, .semibold)).lineLimit(1)
@@ -53,8 +57,20 @@ struct LabAdminCalendarView: View {
                         .scrollBounceBehavior(.basedOnSize)
                     }
                 }
+                let idle = model.laptops.filter { lap in !busy(days).contains { $0.laptop == lap.laptop } }.map(\.name)
+                if !idle.isEmpty {
+                    Text("\(LabAdminRules.list(idle)) \(idle.count == 1 ? "has" : "have") no bookings this week.")
+                        .font(.lab(.small)).foregroundStyle(LabColor.muted)
+                }
             }
         }
+    }
+
+    /// Only a laptop with a booking in the week has a row.
+    private func busy(_ days: [LabMs]) -> [LabAdminLaptopInfo] {
+        guard let first = days.first, let last = days.last else { return [] }
+        let end = LabAdminRules.addDays(last, 1)
+        return model.laptops.filter { lap in model.bookings.contains { $0.laptop == lap.laptop && $0.starts < end && $0.ends > first } }
     }
 
     private func go(_ week: LabMs) { Task { await model.show(week: week) } }

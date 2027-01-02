@@ -34,8 +34,7 @@ A laptop that **said it is going to sleep** is asleep (`asleep` above); one that
 heard: `lost`, with ` since 4:12 PM` after it when known, and `not_heard` the line under it. The short tags are `Asleep`
 and `Not heard`; the server's refusal is "The laptop has not been heard. Check that it is awake and has internet."
 Admin's list of laptops, outside a session, says `Offline` and `Last seen`.
-`permissions` is shown with the two missing ones of the example; the names are macOS's own: Screen Recording, Camera,
-Microphone, Accessibility, Input Monitoring.
+`permissions` is shown with the two missing ones of the example.
 
 | key | words |
 |---|---|
@@ -47,6 +46,19 @@ Microphone, Accessibility, Input Monitoring.
 | disk_full | The disk is almost full. |
 | ends_in_10 | The booking of {name} ends in 10 minutes. |
 | ends_in_2 | The booking of {name} ends in 2 minutes. |
+
+## Permission names
+
+macOS's own names, spelt this way everywhere a permission is named, in both apps: in Admin, in the session, on the Ask
+button and in sentences ("Screen Recording is off.", "Input Monitoring is not allowed").
+
+| key | words |
+|---|---|
+| permission_screen | Screen Recording |
+| permission_camera | Camera |
+| permission_mic | Microphone |
+| permission_accessibility | Accessibility |
+| permission_input | Input Monitoring |
 
 ## Starting a session (website and Mac)
 

@@ -30,7 +30,7 @@
   // ---- one laptop as this person sees it
   const PROBLEM = {
     disk: "its disk is nearly full", camera: "the camera is not allowed or not found", mic: "the microphone is not allowed or not found",
-    screen: "screen recording is not allowed", permission: "a permission is missing on the laptop", no_answer: "the laptop did not answer", other: "something went wrong on the laptop",
+    screen: "Screen Recording is not allowed", permission: "a permission is missing on the laptop", no_answer: "the laptop did not answer", other: "something went wrong on the laptop",
   };
   R.problem = (laptop) => (laptop.rec.problem ? "The recording on " + laptop.name + " stopped or did not start: " + (PROBLEM[laptop.rec.problem] || PROBLEM.other) + "." : "");
   R.finishing = (l) => (l.finishing === "freed" && l.access ? "Access to " + l.name + " has ended. Its recording is saved first, then it leaves."
@@ -111,10 +111,10 @@
     if (l.locked) say(L.locked(l.name).replace(/\.$/, ""));
     if (l.screenOff) { say("Screen is off"); out[out.length - 1].wake = true; }
     // The laptop's connection says nothing of these two, so the server's word is shown. `askable` is empty for an agent before 0.1.15.
-    for (const [key, name] of [["accessibility", "Accessibility"], ["input", "Input Monitoring"]]) if ((l.missing || []).includes(key)) say(name + " is not allowed", (l.askable || []).includes(key) ? key : "", name);
+    for (const key of ["accessibility", "input"]) if ((l.missing || []).includes(key)) say(L.permission(key) + " is not allowed", (l.askable || []).includes(key) ? key : "", L.permission(key));
     const bad = (key) => state[key] !== undefined && state[key] !== "ok" && state[key] !== true;
     const denied = (key) => (state[key] === "denied" ? key : "");
-    if (bad("screen")) say("Screen recording is not allowed", denied("screen"), "screen recording");
+    if (bad("screen")) say(L.permission("screen") + " is not allowed", denied("screen"), L.permission("screen"));
     if (website && bad("browser")) say("Test website is not open");
     if (bad("camera")) say(state.camera === "denied" ? "Camera is not allowed" : state.camera === "missing" ? "No camera found" : "Camera is not ready", denied("camera"), "the camera");
     if (bad("mic")) say(state.mic === "denied" ? "Microphone is not allowed" : "Microphone is not ready", denied("mic"), "the microphone");

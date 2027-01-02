@@ -88,7 +88,7 @@
   // ---- laptops
   const STATES = { free: { word: "Free now", dot: "g" }, in_use: { word: "In use", dot: "r" }, not_ready: { word: "Not ready", dot: "off" } };
   L.state = (state) => STATES[state] || STATES.not_ready;
-  // LA10: the permissions a laptop does not have, named as macOS names them.
+  // LA10: every permission is named as macOS names it (docs/specs/lab-words.md). This is the one place they are spelt.
   const PERMISSION = { screen: "Screen Recording", camera: "Camera", mic: "Microphone", accessibility: "Accessibility", input: "Input Monitoring" };
   L.permission = (k) => PERMISSION[k] || "";
   L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
@@ -179,16 +179,15 @@
   L.verb = VERB;
 
   const PROBLEMS = {
-    screen: "Screen recording is off.", camera: "Camera is off.", mic: "Microphone is off.", accessibility: "Accessibility is off.", input: "Input monitoring is off.",
+    ...Object.fromEntries(Object.keys(PERMISSION).map((k) => [k, PERMISSION[k] + " is off."])),
     update: "The last update did not work.", disk: "The disk is almost full.", battery: "The battery is low.",
   };
   L.problem = (code) => PROBLEMS[code] || "";
 
-  const PERMISSIONS = [["screen", "Screen recording"], ["camera", "Camera"], ["mic", "Microphone"], ["accessibility", "Accessibility"], ["input", "Input monitoring"]];
   // Only what the laptop reports is shown: a PC has other permissions.
   L.health = (h) => {
     const p = (h && h.permissions) || {};
-    const items = PERMISSIONS.filter(([k]) => typeof p[k] === "boolean").map(([k, label]) => ({ label, on: p[k] }));
+    const items = Object.keys(PERMISSION).filter((k) => typeof p[k] === "boolean").map((k) => ({ label: PERMISSION[k], on: p[k] }));
     const lines = [];
     if (h && typeof h.battery === "number") lines.push(h.battery + "% battery" + (h.charging === true ? ", charging" : h.charging === false ? ", not charging" : "") + ".");
     if (h && typeof h.disk_free === "number") lines.push(Math.floor(h.disk_free / 1e9) + " GB free disk space.");

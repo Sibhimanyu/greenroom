@@ -70,7 +70,7 @@ test('an admin row says battery and charging while the laptop is online, and not
   assert.strictEqual(row({}).battery, '');
   const away = row({ online: false, state: 'not_ready', battery: 4, problem: 'battery', seen: NOW - 3600e3 });
   assert.deepStrictEqual([away.tag.word, away.battery, away.warn, away.line], ['Offline', '', '', 'Last seen 1 hour ago.']);
-  assert.strictEqual(row({ online: false, problem: 'screen' }).warn, 'Screen recording is off.');
+  assert.strictEqual(row({ online: false, problem: 'screen' }).warn, 'Screen Recording is off.');
   const session = row({ session: true });
   assert.deepStrictEqual([session.tag.word, session.line], ['In use', 'In a session now.']);
 });
@@ -191,7 +191,7 @@ test('health shows only what the laptop reports', () => {
 });
 
 test('a row of the list says what is wrong or going on, and Update all says who goes when', () => {
-  assert.deepStrictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, problem: 'screen' }, NOW).warn, 'Screen recording is off.');
+  assert.deepStrictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, problem: 'screen' }, NOW).warn, 'Screen Recording is off.');
   assert.strictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, requests: [{ verb: 'update', state: 'started' }] }, NOW).line, 'No bookings coming up. Updating now.');
   const rows = [lap({ name: 'A' }), lap({ name: 'B', online: false }), lap({ name: 'C', session: true }), lap({ name: 'D', care: false }), lap({ name: 'E', behind: false }), lap({ name: 'F', requests: [req('update', 'waiting')] })];
   assert.deepStrictEqual(L.updatable(rows).map((p) => p.name), ['A', 'B', 'C']);

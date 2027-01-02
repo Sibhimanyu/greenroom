@@ -221,7 +221,8 @@
         const gb = (n) => (typeof n === "number" ? Math.floor(n / 1e9) + " GB free" : "");
         body.append(el("dl", { class: "lb-facts plain" }, ...fact("Model", info.model_name || l.kind), ...fact("System", info.os_version), ...fact("Chip", info.chip), ...fact("Disk", gb(info.disk_free_bytes))));
         const st = (c && c.link.laptopState) || {};
-        const rows = [["screen", "Screen Recording"], ["camera", "Camera"], ["mic", "Microphone"], ["accessibility", "Accessibility"], ["input", "Input Monitoring"]].map(([k, name]) => {
+        const rows = ["screen", "camera", "mic", "accessibility", "input"].map((k) => {
+          const name = window.LabRules.permission(k);
           const missing = (l.missing || []).includes(k) || st[k] === "denied";
           if (!missing && st[k] === undefined) return null;
           return el("li", { class: "lb-split" }, el("span", null, name), el("span", { class: "lv-pair" }, el("span", { class: "lb-sub" }, missing ? "Off" : "On"),

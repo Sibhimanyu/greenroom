@@ -40,7 +40,7 @@ test('heatmap, laptop commands and a private message', { timeout: 90000 }, async
   await press('restart');
   await sleep(200);
   assert.deepEqual((await sent('command')).map((m) => m.name), ['power.lock'], 'restart asks first');
-  await ada.click('Restart', 'dialog');
+  await ada.click('Restart Lab-01', 'dialog');
   await sleep(300);
   const restart = (await sent('command')).at(-1);
   assert.deepEqual([restart.name, restart.confirm.length >= 8], ['power.restart', true]);

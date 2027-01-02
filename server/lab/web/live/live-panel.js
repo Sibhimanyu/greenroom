@@ -6,6 +6,8 @@
   // The Mac app's standard preset (LabPresets.swift), and what "Put the laptop back" undoes of it.
   const PREPARE = { quit_apps: true, skip_unsaved: true, dnd: true, volume: 0.5, brightness: 0.8, hide_desktop_icons: true, keep_awake: true };
   const PUT_BACK = { dnd_off: true, release_keep_awake: true, show_desktop_icons: true };
+  // Behind the arrow beside Restart, in the Mac's order.
+  const MORE = [["power.display_wake", "Wake screen"], ["power.display_sleep", "Sleep display"], ["power.log_out", "Log out\u2026"], ["power.shutdown", "Shut down\u2026"], ["power.keep_awake", "Keep awake during session"]];
   const POWER = [["low", "Low power"], ["auto", "Automatic"], ["high", "High power"]];
 
   // o: {name(), lap(), conn() -> the link's record or undefined, role(), redraw(), next(lap, opener), rename(lap), delay(opener)}
@@ -132,8 +134,8 @@
       const dark = has("display.appearance") && !!info.appearance, night = has("display.night_shift") && info.night_shift !== undefined, bt = m.bluetooth !== undefined;
       const modes = has("power.mode") && Array.isArray(info.power_modes) ? POWER.filter(([v]) => info.power_modes.includes(v)) : [];
       const power = ["lock", "sleep", "restart"].filter((v) => has("power." + v));
-      const wake = has("power.display_wake"), keys = !!o.keys();
-      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, info.os_version, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, wake, keys, has("apps.open_url"), has("apps.open")]);
+      const extra = MORE.filter(([name]) => has(name)).map(([name]) => name), keys = !!o.keys(), clip = has("clipboard.set") || has("clipboard.get");
+      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, info.os_version, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, extra, keys, clip, has("clipboard.set"), has("clipboard.get"), info.keep_awake, has("apps.open_url"), has("apps.open")]);
       P.patch(node, key, () => {
         const sound = [
           vol ? slider("volume", "sound", "Volume", (v) => setVolume(v, false)) : null,
@@ -169,13 +171,11 @@
           some(links) ? card("Connections", ...links) : null,
           battery || modes.length ? card(battery || "Power", modes.length ? el("div", { class: "lb-seg small", role: "group", "aria-label": "Power mode" }, ...modes.map(([v, label]) =>
             P.btn(label, "lv-segbtn" + (info.power_mode === v ? " on" : ""), "power" + v, () => command("power.mode", { mode: v }), { "aria-pressed": String(info.power_mode === v) }))) : null) : null,
-          card("", has("apps.open_url") || has("apps.open") ? line("open", "Open a website or app", (b) => openDialog(b)) : null, keys ? line("keys", "Keys and text", (b) => keysDialog(b)) : null, line("details", "Details and permissions", (b) => details(b))),
-          power.length || wake ? el("div", { class: "lv-power" }, ...power.map((v) => P.btn(v === "lock" ? "Lock" : v === "sleep" ? "Sleep" : "Restart", "white", v, (b) => {
+          card("", has("apps.open_url") || has("apps.open") ? line("open", "Open a website or app", (b) => openDialog(b)) : null, keys ? line("keys", keysTitle(), (b) => keysDialog(b)) : null, line("details", "Details and permissions", (b) => details(b))),
+          power.length || extra.length ? el("div", { class: "lv-power" }, ...power.map((v) => P.btn(v === "lock" ? "Lock" : v === "sleep" ? "Sleep" : "Restart", "white", v, (b) => {
             if (v === "lock") return command("power.lock", {});
-            const recording = o.lap().rec.state !== "off";
-            U.confirm({ title: (v === "sleep" ? "Put " + l.name + " to sleep?" : "Restart " + l.name + "?"), words: recording ? "It is recording. Stop the recording first; the laptop refuses until then." : v === "sleep" ? "You lose it until somebody there wakes it." : "Everything open on it closes, and work that is not saved may be lost.", yes: v === "sleep" ? "Sleep" : "Restart", opener: b,
-              run: () => { command("power." + v, v === "restart" ? { confirm: K.newId() } : {}); return ""; } });
-          })), wake ? more() : null) : null,
+            askPower("power." + v, b);
+          })), extra.length ? more(extra, !!info.keep_awake) : null) : null,
         ];
       });
       // Values move without the sliders being made again.
@@ -188,13 +188,73 @@
       }
     }
 
-    // The Mac's small arrow beside Restart, with what this laptop answers over a web session.
-    function more() {
-      const menu = Sh.choiceMenu({ label: "More power choices", current: null, alignRight: true, items: [{ value: "wake", label: "Wake screen" }], onPick: () => command("power.display_wake", {}) });
+    // The Mac's questions (LabConfirmRules), asked before anything that ends what the tester is doing.
+    function askPower(name, opener) {
+      const n = o.name(), recording = o.lap().rec.state !== "off";
+      const [title, words, yes] = {
+        "power.sleep": ["Put " + n + " to sleep?", "Its picture and sound stop until it wakes.", "Sleep"],
+        "power.restart": ["Restart " + n + "?", "Unsaved work on it may be lost.", "Restart " + n],
+        "power.shutdown": ["Shut down " + n + "?", "Unsaved work on it may be lost. It then cannot be reached from here until somebody turns it on.", "Shut down " + n],
+        "power.log_out": ["Log out of " + n + "?", "Apps with unsaved work may hold it up. It then cannot be reached from here until somebody logs in.", "Log out " + n],
+      }[name];
+      U.confirm({ title, words: recording ? "It is recording. Stop the recording first; the laptop refuses until then." : words, yes, opener,
+        run: () => { command(name, name === "power.sleep" ? {} : { confirm: K.newId() }); return ""; } });
+    }
+    // The Mac's small arrow beside Restart.
+    function more(offered, awake) {
+      const menu = Sh.choiceMenu({ label: "More power choices", current: awake ? "power.keep_awake" : null, alignRight: true,
+        items: MORE.filter(([name]) => offered.includes(name)).map(([value, label]) => ({ value, label })),
+        onPick: (it) => {
+          if (it.value === "power.shutdown" || it.value === "power.log_out") return askPower(it.value, menu.host.querySelector("button"));
+          if (it.value !== "power.keep_awake") return command(it.value, {});
+          const c = live(), info = said("info");
+          if (!c || !info) return command(it.value, { on: !awake });
+          c.info = Object.assign({}, info, { keep_awake: !awake }); o.redraw();
+          command(it.value, { on: !awake }, (r, x2) => { if (!r.ok && x2.info) { x2.info = Object.assign({}, x2.info, { keep_awake: awake }); o.redraw(); } });
+        } });
       menu.host.classList.add("lv-powermore");
       menu.host.querySelector("button").setAttribute("data-k", "powermore");
       return menu.host;
     }
+
+    // ---- the clipboard. Its words are handed straight on: never kept, shown or logged.
+    const keysTitle = () => (has("clipboard.set") || has("clipboard.get") ? "Keys, text and clipboard" : "Keys and text");
+    function sendText(text) {
+      const why = window.LiveRules.clipboard(text), n = o.name();
+      if (why) return Sh.toast(why, true);
+      command("clipboard.set", { text }, (r) => { if (r.ok) Sh.toast("Your clipboard is now on " + n + "."); });
+    }
+    function sendClipboard(opener) {
+      // A browser may not let the page read it: then it is pasted in.
+      const paste = () => U.dialog("Send clipboard", (body, close) => {
+        const box = el("textarea", { class: "field", rows: "4", autocomplete: "off", spellcheck: "false", "aria-label": "What to send" });
+        body.append(el("p", null, "Your browser did not let Lab read your clipboard. Paste it here."), box,
+          el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), U.btn("Send", "primary", () => { const text = box.value; close(); sendText(text); })));
+        setTimeout(() => box.focus(), 0);
+      }, opener);
+      if (!navigator.clipboard || !navigator.clipboard.readText) return paste();
+      navigator.clipboard.readText().then(sendText, paste);
+    }
+    function getClipboard(opener) {
+      const n = o.name();
+      command("clipboard.get", {}, (r) => {
+        if (!r.ok) return;
+        const text = typeof r.text === "string" ? r.text : "";
+        if (!text) return Sh.toast(n + "\u2019s clipboard has no text.");
+        const done = () => Sh.toast("Copied " + n + "\u2019s clipboard to this computer.");
+        // Some browsers copy only on a press, and the answer comes after one.
+        const press = () => U.dialog("Get clipboard", (body, close) => {
+          body.append(el("p", null, n + "\u2019s clipboard is here. Press Copy to put it on this computer."),
+            el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), U.btn("Copy", "primary", () => {
+              close();
+              navigator.clipboard.writeText(text).then(done, () => Sh.toast("Your browser did not let Lab copy it.", true));
+            })));
+        }, opener);
+        if (!navigator.clipboard || !navigator.clipboard.writeText) return Sh.toast("Your browser does not let Lab copy.", true);
+        navigator.clipboard.writeText(text).then(done, press);
+      });
+    }
+
     // Keys a browser cannot send by being pressed, to the laptop one has control of. Nothing of it is logged here.
     // Keys go only while this page still has control.
     function press(strokes) {
@@ -219,10 +279,12 @@
     }
     function keysDialog(opener) {
       const info = said("info") || {};
-      U.dialog("Keys and text", (body, close) => {
+      U.dialog(keysTitle(), (body, close) => {
         body.append(el("ul", { class: "lv-apps" }, ...window.LiveRules.keys(/windows|linux/i.test(info.os_version || "")).map((k) => el("li", null,
           P.btn([el("span", null, k.title), el("span", { class: "lb-sub" }, k.symbols)], "white lv-key", "key", () => { close(); press([k]); }, { "aria-label": k.title })))),
-          el("div", { class: "lb-actions" }, U.btn("Type text\u2026", "soft", () => { close(); typeDialog(opener); })));
+          el("div", { class: "lb-actions" }, U.btn("Type text\u2026", "soft", () => { close(); typeDialog(opener); }),
+            has("clipboard.set") ? U.btn("Send clipboard", "soft", () => { close(); sendClipboard(opener); }) : null,
+            has("clipboard.get") ? U.btn("Get clipboard", "soft", () => { close(); getClipboard(opener); }) : null));
       }, opener);
     }
 

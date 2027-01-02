@@ -309,6 +309,8 @@
   // -> {strokes: [{key, modifiers}], why: "" or what stops it}. The text is never kept or logged.
   const PLAIN = "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`";
   const SHIFTED = { "!": "1", "@": "2", "#": "3", $: "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", _: "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",", ">": ".", "?": "/", "~": "`" };
+  // Why this cannot be sent as a clipboard, or "" (the agent takes 64 KB).
+  R.clipboard = (text) => (!text ? "Your clipboard has no text to send." : new TextEncoder().encode(text).length > 65536 ? "Your clipboard is over 64 KB, too large to send." : "");
   R.typed = (text) => {
     const strokes = [], cannot = [], chars = Array.from(String(text || "").replace(/\r\n?/g, "\n"));
     for (const c of chars) {

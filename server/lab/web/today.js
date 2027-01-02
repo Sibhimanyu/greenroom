@@ -28,9 +28,40 @@
       const weeks = await Promise.all(run.map((l) => U.api("/" + U.enc(l.place) + "/calendar?from=" + L.dayStart(Date.now()))));
       booked = {};
       weeks.forEach((r, i) => { booked[run[i].place] = r.status === 200 ? r.body.bookings || [] : null; });
-      if (labs.length) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
+      if (labs.length) sessions = await recorded();
       ctx.bar.setLab(labs.length === 1 ? labs[0].name : "");
     }
+
+    // Mine, with those still only on their laptop (LW12: from the moment one stops). null: they could not be read.
+    async function recorded() {
+      const r = await S.api("/api/lab/sessions");
+      if (r.status !== 200) return null;
+      const waiting = (r.body.waiting || []).map((x) => Object.assign({ length: x.ended > x.started ? (x.ended - x.started) / 1000 : 0 }, x));
+      return (r.body.sessions || []).filter((x) => x.mine).concat(waiting);
+    }
+    const latest = () => [...(sessions || [])].sort((a, b) => b.started - a.started).slice(0, 3);
+
+    // While one of the three is on its way, only that part of the page is read again, as the Recordings list does.
+    let timer = 0;
+    function follow() {
+      clearTimeout(timer);
+      const onWay = latest().filter((s) => s.upload);
+      if (!onWay.length) return;
+      timer = setTimeout(async () => {
+        if (document.hidden) return;   // coming back reads the whole page
+        const before = JSON.stringify(shown()), got = await recorded();
+        if (got) sessions = got;
+        const old = c.querySelector('section[aria-label="My recordings"]');
+        if (old && before !== JSON.stringify(shown())) {
+          const focused = old.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null, made = recordings(Date.now());
+          old.replaceWith(made);
+          const again = focused && made.querySelector('a[href="' + focused + '"]');
+          if (again) again.focus({ preventScroll: true });
+        }
+        follow();
+      }, onWay.some((s) => window.LabUpload.moving(s.upload)) ? 5000 : 30000);
+    }
+    const shown = () => latest().map((s) => [s.id, s.title, !!s.upload && words(s, Date.now()).title]);
 
     // ---- an admin or the owner role waiting for my yes
     function offerCard(o) {
@@ -143,23 +174,28 @@
           el("div", { class: "acts" }, U.link("Open", "/live/?id=" + U.enc(s.session), "white small"))))));
     }
     function recordings(now) {
-      const list = [...(sessions || [])].sort((a, b) => b.started - a.started).slice(0, 3);
+      const list = latest();
       return el("section", { class: "lb-block", "aria-label": "My recordings" },
         el("div", { class: "lb-blockhead" }, el("h3", null, "My recordings"), sessions && sessions.length ? el("a", { class: "lb-plain", href: "/recordings/" }, "All recordings") : null),
         sessions === null ? el("p", { class: "lb-muted" }, "Couldn’t read your recordings. Reload to try again.")
           : !list.length ? el("p", { class: "lb-muted" }, "Recordings of your sessions show here.")
           : el("ul", { class: "lb-recs" }, ...list.map((s) => {
-            const th = el("div", { class: "th" }, U.icon("film"));
-            const src = L.thumb(s);
+            // One that is still only on its laptop has no page of its own: its row in Recordings is where it can be deleted.
+            const waiting = s.mine === undefined;
+            // Where the picture will be, the Mac card's words.
+            const coming = s.upload ? (s.upload.state === "uploading" && !s.upload.offline && !s.upload.removed ? (s.device ? "Coming from " + s.device : "Coming soon") : "The picture comes with the upload") : "";
+            const th = el("div", { class: "th" }, coming ? el("b", null, coming) : U.icon("film"));
+            const src = !s.upload && L.thumb(s);
             if (src) { const img = el("img", { alt: "", loading: "lazy", src }); img.addEventListener("error", () => img.remove()); th.append(img); }
             if (L.length(s)) th.append(el("em", null, L.length(s)));
-            return el("li", null, el("a", { href: "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, L.recLine(s, now)),
+            return el("li", null, el("a", { href: waiting ? "/recordings/" : "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, L.recLine(s, now)),
               s.upload ? uploading(s, now) : null));
           })));
     }
-    // Where its upload is, with the bar of Recordings' rows once a piece has arrived.
+    // The state, in the words of its row in Recordings, with the bar once a piece has arrived.
+    const words = (s, now) => window.LabUpload.words(s.upload, { laptop: s.device || "", mine: true, owner: "", now });
     function uploading(s, now) {
-      const w = window.LabUpload.words(s.upload, { laptop: s.device || "", mine: s.mine !== false, owner: String((s.owner && s.owner.name) || "").split(/\s+/)[0], now });
+      const w = words(s, now);
       let bar = null;
       if (w.percent !== null) {
         bar = el("span", { class: "lb-bar", role: "progressbar", "aria-label": "Uploaded", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(w.percent) }, el("i"));
@@ -205,6 +241,7 @@
       }
       c.replaceChildren(...parts.filter(Boolean));
       c.classList.toggle("lb-first", !labs.length);
+      follow();
     }
 
     c.append(U.loading());

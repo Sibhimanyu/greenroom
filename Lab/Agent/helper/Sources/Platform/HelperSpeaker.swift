@@ -25,6 +25,7 @@ final class HelperSpeaker: TalkPlaying {
     private let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
     private let lock = NSLock()
     private var queuedFrames = 0
+    private var stats = TalkStats()
     private var micConverter: AVAudioConverter?
     private var tapInstalled = false
 
@@ -65,6 +66,7 @@ final class HelperSpeaker: TalkPlaying {
 
     private func deliverMic(_ buffer: AVAudioPCMBuffer, when: AVAudioTime, onMic: ([Float], Double) -> Void) {
         let frames = Int(buffer.frameLength)
+        lock.lock(); stats.micChunkMs = max(stats.micChunkMs, Int(Double(frames) * 1000 / max(buffer.format.sampleRate, 1))); lock.unlock()
         guard let converter = micConverter, frames > 0, let channels = buffer.floatChannelData,
               let mono = AVAudioPCMBuffer(pcmFormat: converter.inputFormat, frameCapacity: buffer.frameLength), let into = mono.floatChannelData,
               let out = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: AVAudioFrameCount(Double(frames) * 48_000 / buffer.format.sampleRate) + 64) else { return }
@@ -84,25 +86,39 @@ final class HelperSpeaker: TalkPlaying {
 
     func play(opus packet: Data) {
         guard let engine, let player, let decoder else { return }
-        let samples = decoder.decode(packet)
-        guard !samples.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let ch = buffer.floatChannelData else { return }
+        var samples = decoder.decode(packet)
+        guard !samples.isEmpty else { return }
         // The engine stops itself when the audio route changes (headphones in or out).
         if !engine.isRunning {
             do { try engine.start() } catch { return }
             lock.lock(); queuedFrames = 0; lock.unlock()
         }
+        // Catching up (CR50): what waits stays small. Only playing; the recording is made from what arrives.
         lock.lock()
-        let room = TalkRules.accepts(queuedFrames: queuedFrames)
-        if room { queuedFrames += samples.count }
+        let plan = TalkRules.plan(queuedFrames: queuedFrames, block: samples)
+        stats.took(queuedFrames: queuedFrames, frames: samples.count, plan: plan)
         lock.unlock()
-        if !room { return }
+        switch plan {
+        case .all: break
+        case .skip: return
+        case .shorter(let n): samples = TalkRules.shortened(samples, by: n)
+        }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let ch = buffer.floatChannelData else { return }
+        lock.lock(); queuedFrames += samples.count; lock.unlock()
         samples.withUnsafeBufferPointer { ch[0].update(from: $0.baseAddress!, count: samples.count) }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         let n = samples.count
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        player.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
             self?.lock.lock(); self?.queuedFrames -= n; self?.lock.unlock()
         }
         if !player.isPlaying { player.play() }
+    }
+
+    func takeStats() -> TalkStats {
+        lock.lock(); defer { lock.unlock() }
+        let out = stats
+        stats = TalkStats()
+        return out
     }
 
     func stop() {

@@ -1,10 +1,56 @@
 import XCTest
 
 final class HelperTalkRulesTests: XCTestCase {
-    func testTheQueueHoldsWhatArrivesWhileTheSpeakerOpens() {
-        XCTAssertTrue(TalkRules.accepts(queuedFrames: 0))
-        XCTAssertTrue(TalkRules.accepts(queuedFrames: 48_000 * 2), "two seconds of backlog after a slow start is kept")
-        XCTAssertFalse(TalkRules.accepts(queuedFrames: 48_000 * 4))
+    private let word = [Float](repeating: 0.3, count: 960)
+    private let quiet = [Float](repeating: 0, count: 960)
+
+    /// A made-up queue: 20 ms arrive while 20 ms play, after `backlog` blocks that came at once. Returns what still waits
+    /// (frames) after each block, and what was played.
+    private func run(backlog: Int, then: [[Float]]) -> (waiting: [Int], played: Int) {
+        var queued = 0, played = 0, waiting: [Int] = []
+        for (i, block) in (Array(repeating: word, count: backlog) + then).enumerated() {
+            if i >= backlog { queued = max(0, queued - 960) }
+            let plan = TalkRules.plan(queuedFrames: queued, block: block)
+            var out = block.count
+            if case .skip = plan { out = 0 }
+            if case .shorter(let n) = plan { out = TalkRules.shortened(block, by: n).count }
+            queued += out
+            played += out
+            waiting.append(queued)
+        }
+        return (waiting, played)
+    }
+
+    func testALateOpeningKeepsTheFirstWordAndCatchesUp() {
+        XCTAssertEqual(TalkRules.plan(queuedFrames: 0, block: quiet), .all)
+        let r = run(backlog: 50, then: Array(repeating: word, count: 200))      // a second queued, then talk with no pause
+        XCTAssertGreaterThan(r.waiting[49], 48_000 / 2, "nothing of what was said while opening is thrown away")
+        XCTAssertLessThanOrEqual(r.waiting.last!, Int(TalkRules.highSeconds * 48_000) + 960, "the mark, and the block in hand")
+        XCTAssertLessThan(r.waiting[49 + 150], 48_000 / 5, "caught up within three seconds of talk")
+    }
+
+    func testSilenceGoesFirstAndAHiccupIsMadeUp() {
+        XCTAssertEqual(TalkRules.plan(queuedFrames: 48_000, block: quiet), .skip)
+        XCTAssertEqual(TalkRules.plan(queuedFrames: 48_000 / 10, block: word), .all, "a bad network may keep this much")
+        let r = run(backlog: 15, then: Array(repeating: quiet, count: 20))
+        XCTAssertLessThanOrEqual(r.waiting.last!, Int(TalkRules.targetSeconds * 48_000) + 960)
+    }
+
+    func testALongTalkNeverGrows() {
+        let r = run(backlog: 1, then: Array(repeating: word, count: 3_000))
+        XCTAssertLessThanOrEqual(r.waiting.max()!, 960)
+        XCTAssertEqual(r.played, 3_001 * 960, "nothing is touched when nothing waits")
+        XCTAssertEqual(TalkRules.plan(queuedFrames: 48_000 * 4, block: word), .skip)
+    }
+
+    func testShorteningCrossFadesTheMiddle() {
+        let ramp = (0..<960).map { Float($0) / 960 }
+        let out = TalkRules.shortened(ramp, by: 192)
+        XCTAssertEqual(out.count, 768)
+        XCTAssertEqual(out.first, 0)
+        XCTAssertEqual(out.last, ramp.last)
+        XCTAssertFalse(zip(out, out.dropFirst()).contains { abs($1 - $0) > 0.01 }, "no step to click on")
+        XCTAssertEqual(TalkRules.shortened(ramp, by: 0), ramp)
     }
 
     func testSilentOutput() {

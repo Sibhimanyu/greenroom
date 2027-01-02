@@ -115,6 +115,57 @@ pub const TALK_LINGER_SECONDS: f64 = 8.0;
 pub const TALK_LATE_SECONDS: f64 = 0.5;
 /// Voice waiting to be played past this is dropped.
 pub const TALK_MAX_QUEUED_SECONDS: f64 = 3.0;
+/// CR50, as on the Mac (`TalkRules`): past the target silence is left out, past `HIGH` voice is shortened by a fifth,
+/// past `FAR` by a third.
+pub const TALK_TARGET_SECONDS: f64 = 0.06;
+pub const TALK_HIGH_SECONDS: f64 = 0.12;
+pub const TALK_FAR_SECONDS: f64 = 0.6;
+const TALK_SILENT_LEVEL: f32 = 0.01;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TalkPlay {
+    All,
+    Skip,
+    /// Play it with this many samples taken out of its middle.
+    Shorter(usize),
+}
+
+/// What to do with a block when `queued` samples already wait. With nothing waiting everything plays.
+pub fn talk_plan(queued: usize, block: &[f32]) -> TalkPlay {
+    let seconds = queued as f64 / 48_000.0;
+    if seconds > TALK_MAX_QUEUED_SECONDS {
+        return TalkPlay::Skip;
+    }
+    if seconds <= TALK_TARGET_SECONDS {
+        return TalkPlay::All;
+    }
+    let level = (block.iter().map(|s| s * s).sum::<f32>() / block.len().max(1) as f32).sqrt();
+    if level < TALK_SILENT_LEVEL {
+        TalkPlay::Skip
+    } else if seconds > TALK_FAR_SECONDS {
+        TalkPlay::Shorter(block.len() / 3)
+    } else if seconds > TALK_HIGH_SECONDS {
+        TalkPlay::Shorter(block.len() / 5)
+    } else {
+        TalkPlay::All
+    }
+}
+
+/// `block` without `remove` samples of its middle, cross-faded so nothing clicks.
+pub fn shortened(block: &[f32], remove: usize) -> Vec<f32> {
+    let fade = (block.len().saturating_sub(remove) / 2).min(240);
+    if remove == 0 || fade == 0 {
+        return block.to_vec();
+    }
+    let cut = (block.len() - remove - fade) / 2;
+    let mut out = block[..cut].to_vec();
+    out.extend((0..fade).map(|i| {
+        let t = (i + 1) as f32 / (fade + 1) as f32;
+        block[cut + i] * (1.0 - t) + block[cut + remove + i] * t
+    }));
+    out.extend(&block[cut + remove + fade..]);
+    out
+}
 pub const TALK_SILENT_WORDS: &str = "The sound is muted or at zero, so the control room cannot be heard. Turn the volume up.";
 
 /// The camera and microphone privacy switches (the registry's ConsentStore `Value`s): any "Deny" wins, nothing said

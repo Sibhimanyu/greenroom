@@ -59,6 +59,8 @@ final class HelperController {
     private var speakerWantedEchoCancellation = false
     private var speakerClose: DispatchWorkItem?
     private var talkOffAt = -Double.infinity
+    /// When the speaker was last asked for, until the first voice arrives (the log's numbers, CR50).
+    private var talkAskedAt: TimeInterval?
     private let talkLingerSeconds: Double
     private var micFromSpeaker = false
     private var session: Session?
@@ -166,6 +168,10 @@ final class HelperController {
                 guard let (stream, wire) = HelperFraming.unwrapMedia(b), stream == .talk else { return }
                 let late = ProcessInfo.processInfo.systemUptime - self.talkOffAt < TalkRules.lateAudioSeconds
                 if self.talkOn || late, let header = WifiCamWire.parseFrameHeader(wire), header.kind == .opus {
+                    if let asked = self.talkAskedAt {
+                        self.talkAskedAt = nil
+                        self.log("talk: first voice \(Int((ProcessInfo.processInfo.systemUptime - asked) * 1000)) ms after the speaker was asked for")
+                    }
                     self.speaker?.play(opus: wire.dropFirst(WifiCamWire.FrameHeader.payloadOffset))
                 }
             }
@@ -866,6 +872,9 @@ final class HelperController {
         let sp = speaker ?? platform.makeSpeaker()
         speaker = sp
         let s = session
+        let asked = ProcessInfo.processInfo.systemUptime
+        talkAskedAt = asked
+        defer { log("talk: speaker ready in \(Int((ProcessInfo.processInfo.systemUptime - asked) * 1000)) ms, echo cancellation \(micFromSpeaker || speakerOpen == .echoCancelled ? "on" : "off")") }
         let outcome = sp.start(voiceProcessing: echoCancelled, onMic: echoCancelled ? { [weak self] samples, host in
             if let s { self?.onMicSamples(samples, host, session: s, fromSpeaker: true) }
         } : nil)
@@ -877,7 +886,12 @@ final class HelperController {
 
     private func closeSpeaker() {
         speakerClose?.cancel(); speakerClose = nil
-        if speakerOpen != nil { speaker?.stop() }
+        if speakerOpen != nil {
+            if let t = speaker?.takeStats(), t != TalkStats() {
+                log("talk: at most \(t.mostQueuedMs) ms waiting, \(t.leftOutMs) ms of quiet left out, shortened by \(t.shortenedMs) ms, microphone pieces \(t.micChunkMs) ms")
+            }
+            speaker?.stop()
+        }
         speakerOpen = nil; micFromSpeaker = false
     }
 

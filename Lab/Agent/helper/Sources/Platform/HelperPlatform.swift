@@ -100,7 +100,13 @@ protocol TalkPlaying: AnyObject {
     func start(voiceProcessing: Bool, onMic: (([Float], Double) -> Void)?) -> TalkStart
     /// One Opus packet from the control room.
     func play(opus packet: Data)
+    /// The numbers since the last call.
+    func takeStats() -> TalkStats
     func stop()
+}
+
+extension TalkPlaying {
+    func takeStats() -> TalkStats { TalkStats() }
 }
 
 /// The permissions and the window that asks for them. One per helper (not per connection).

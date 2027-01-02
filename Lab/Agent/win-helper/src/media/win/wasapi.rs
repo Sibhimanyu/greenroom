@@ -206,6 +206,11 @@ impl Speaker for Output {
 
 impl Drop for Output {
     fn drop(&mut self) {
+        let b = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
+        if b.most_queued > 0 {
+            eprintln!("talk: at most {} ms waiting, {} ms of quiet left out, shortened by {} ms", b.most_queued / 48, b.left_out / 48, b.cut / 48);
+        }
+        drop(b);
         self.stop.store(true, Ordering::SeqCst);
     }
 }

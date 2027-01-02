@@ -472,6 +472,8 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
 .lb-recs li { display: flex; }
 .lb-recs li > a { flex: 1; min-width: 0; padding: 8px; border-radius: 24px; background: var(--sand); }
 .lb-recs .th { aspect-ratio: 16 / 9; border-radius: 16px; background: var(--sand-deep); }
+.lb-recs .th b { padding: 0 8px 24px; text-align: center; font-size: 13px; line-height: 1.25; font-weight: 600; color: var(--muted); }   /* above the length */
+@media (max-width: 480px) { .lb-recs .th b { font-size: 11px; } }
 .lb-recs .lb-name, .lb-recs .lb-sub { margin: 0 8px; }
 .lb-recs .lb-name { margin-top: 10px; }
 .lb-recs .lb-sub:last-child { margin-bottom: 4px; }

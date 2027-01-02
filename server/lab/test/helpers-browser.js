@@ -133,7 +133,11 @@ window.fake = { got: [], peers: new Map(), heard: 0 };
     pc.ondatachannel = (e) => {
       const c = e.channel;
       peer.channels[c.label] = c;
-      c.onmessage = (m) => window.fake.got.push({ channel: c.label, conn, msg: JSON.parse(m.data) });
+      c.onmessage = (m) => {
+        const msg = JSON.parse(m.data), result = msg.type === 'command' && (peer.extra.results || {})[msg.name];
+        window.fake.got.push({ channel: c.label, conn, msg });
+        if (result) c.send(JSON.stringify(Object.assign({ type: 'command.result', request_id: msg.request_id, ok: true }, result)));
+      };
       if (c.label === 'keys') {
         const hello = () => { c.send(JSON.stringify({ type: 'ready', caps: peer.extra.caps || ['draw', 'undo', 'calibrate', 'ask'], commands: peer.extra.commands || [] })); if (peer.extra.levels) c.send(JSON.stringify(Object.assign({ type: 'device.levels' }, peer.extra.levels))); c.send(JSON.stringify(Object.assign({ type: 'state', screen: 'ok', browser: 'ok', camera: 'ok', mic: 'ok', speaking: false }, peer.extra.state || {}))); };
         if (c.readyState === 'open') hello(); else c.onopen = hello;

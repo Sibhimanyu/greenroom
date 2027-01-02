@@ -204,7 +204,7 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
         Arc::new(move || *stop.borrow() || shared.usage(shared.session.lock().unwrap().as_ref(), |u| u.uploads_wait()))
     };
     let tool = shared.cfg.record_tool.clone().map(|p| Arc::new(crate::record::HelperTool::new(p)) as Arc<dyn crate::record::MediaTool>);
-    let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy);
+    let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy.clone());
     #[cfg(debug_assertions)]
     let uploader = match shared.cfg.record_faults.zoho.get() {
         Some(base) => uploader.via(base.clone()),
@@ -212,6 +212,11 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
     };
     let mut uploader = Some(uploader);
     let mut awake = None;
+    let finish_every = match shared.cfg.record_faults.finish_again_ms.load(Ordering::SeqCst) {
+        0 => FINISH_AGAIN,
+        ms => Duration::from_millis(ms),
+    };
+    let mut finished = Instant::now();
     loop {
         let mut again = false;
         tokio::select! {
@@ -230,7 +235,15 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
         } else if awake.is_none() {
             awake = Some(crate::awake::hold_system());
         }
+        // A take a full disk stopped is finished once there is room, not only at the next start.
+        let finish = (finished.elapsed() >= finish_every).then(|| (shared.recorder.clone(), busy.clone()));
+        if finish.is_some() {
+            finished = Instant::now();
+        }
         uploader = crate::lab::off_runtime(move || {
+            if let Some((recorder, _)) = finish.filter(|(_, busy)| !busy()) {
+                recorder.finish_pending();
+            }
             u.step();
             u
         })
@@ -239,6 +252,7 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
 }
 
 const UPLOAD_LOOK: Duration = Duration::from_secs(5);
+const FINISH_AGAIN: Duration = Duration::from_secs(60);
 const NETWORK_LOOK: Duration = Duration::from_secs(5);
 /// In looks: a minute.
 const ANNOUNCE_EVERY: u32 = 12;

@@ -91,6 +91,7 @@ async fn helper(state: &StateDir) -> tokio::task::JoinHandle<()> {
 
 async fn start(state: &StateDir) -> (RunningAgent, tokio::task::JoinHandle<()>) {
     let mut cfg = AgentConfig::loopback(state.clone());
+    cfg.record_faults.finish_again_ms.store(200, std::sync::atomic::Ordering::SeqCst);
     cfg.bind.addr.set_port(0);
     cfg.lab = Some(Arc::new(LabClient::system()));
     let agent = agent::start(cfg).await.unwrap();
@@ -138,4 +139,21 @@ async fn a_take_cut_by_an_agent_restart_keeps_its_mark_and_goes_up() {
     until("sent", || script.lock().unwrap().asked.iter().any(|(p, b)| p == lab::UPLOAD_PATH && b["take"] == 3 && b["do"] == "start")).await;
     agent.shutdown().await;
     second.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_take_left_unfinished_is_finished_without_a_restart() {
+    let (url, public, _script) = server();
+    let dir = tempfile::Builder::new().prefix("rf").tempdir_in("/tmp").unwrap();
+    let state = StateDir::new(dir.path());
+    std::fs::write(state.lab_file(), json!({"v": 1, "laptop": "lp_1", "lab": "Lab", "server": url, "permit_key": public}).to_string()).unwrap();
+    let (agent, helper) = start(&state).await;
+    // As a full disk leaves it: the raw copy, and no summary.
+    let session = state.recordings_dir().join("s2");
+    std::fs::create_dir_all(session.join("raw/Take 1")).unwrap();
+    let meta = json!({"session": "s2", "take": 1, "title": null, "device_name": "Mac", "device_id": "d", "zero_us": 0, "wall_ms": 0, "input_on": true});
+    std::fs::write(session.join("raw/Take 1/meta.json"), meta.to_string()).unwrap();
+    until("finished", || session.join("takes/Take 1.json").exists()).await;
+    agent.shutdown().await;
+    helper.abort();
 }

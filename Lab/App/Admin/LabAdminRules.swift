@@ -277,7 +277,7 @@ enum LabAdminRules {
         "not_installed": "The agent on the laptop is not installed as a service. Run the install command there.",
         "no_helper": "The helper app is not running on the laptop. Restart the laptop, or open Greenroom Lab Helper there.",
         "unknown": "The agent does not know this request yet. Update it first.",
-        "unsigned": LabWords.unsignedUpdate,
+        "signature": LabWords.unsignedUpdate,
     ]
 
     struct Note: Equatable {

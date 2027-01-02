@@ -154,7 +154,8 @@ pub(crate) mod tests {
         }"##,
         )
         .unwrap();
-        let source = include_str!("protocol.rs");
+        // A Windows checkout ends its lines with CR LF.
+        let source = include_str!("protocol.rs").replace("\r\n", "\n");
         let messages = &source[source.find("pub enum Message {").expect("the enum")..];
         let messages = &messages[..messages.find("\n}\n").expect("its end")];
         messages

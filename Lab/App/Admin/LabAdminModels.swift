@@ -96,6 +96,7 @@ struct LabAdminLaptopInfo: Codable, Equatable, Identifiable {
     var now: LabAdminNow?
     /// A session holds it and no booking runs now (LA13).
     var using: LabAdminUsing? = nil
+    var asleep: Bool? = nil
     var id: String { laptop }
 }
 

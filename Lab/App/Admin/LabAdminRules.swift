@@ -197,44 +197,39 @@ enum LabAdminRules {
 
     /// `week`: this week's bookings, or nil when they could not be read. `me`: my address.
     static func laptopRow(_ lap: LabAdminLaptopInfo, week: [LabAdminBooking]?, me: String = "", now: LabMs) -> LaptopRow {
-        let session = lap.session == true
+        // The website's row, part for part (`lab-rules.js`, adminLaptop).
+        let session = lap.session == true, asleep = lap.asleep == true
         let needs = LabPlatformCopy.needs(missing: lap.missing)
-        // A missing permission is said with the others, not alone as the first.
-        let other = (!lap.online && lap.problem == "battery") || (lap.missing ?? []).contains(lap.problem ?? "") ? "" : problem(lap.problem, laptop: lap.name)
-        var said: [String] = []
-        var warn = [other].filter { !$0.isEmpty }.joined(separator: " ")
-        let tag: Tag
-        var canStart = false
         let mine = lap.now.map { $0.mine == true || (!me.isEmpty && $0.email.lowercased() == me.lowercased()) } ?? false
+        let ready = lap.online && needs.isEmpty && !asleep
+        let taken = session || (lap.now == nil && lap.state == "in_use")
+        let tag = asleep ? Tag(word: "Asleep", dot: .off) : !needs.isEmpty ? Tag(word: "Not ready", dot: .off)
+            : taken ? Tag(word: "In use", dot: .busy) : lap.now != nil ? Tag(word: "Booked", dot: .amber)
+            : lap.online ? Tag(word: "Free", dot: .live) : Tag(word: "Offline", dot: .off)
+        // A missing permission is said in the line, and an offline laptop's battery is old news.
+        let warn = (!lap.online && lap.problem == "battery") || (lap.missing ?? []).contains(lap.problem ?? "") ? "" : problem(lap.problem, laptop: lap.name)
+        var said: [String] = []
         if let n = lap.now {
-            tag = Tag(word: "Booked", dot: .amber)
             var when = until(n.ends, now)
             if when.hasSuffix(" today") { when.removeLast(" today".count) }
             said.append("\(n.who), until \(when).")
-            if !needs.isEmpty { warn = [needs + ".", warn].filter { !$0.isEmpty }.joined(separator: " ") }
-            canStart = mine && needs.isEmpty && lap.online
-        } else if session || lap.state == "in_use" {
-            tag = Tag(word: "In use", dot: .busy)
-            if let u = lap.using { said.append("In use by \(u.name.flatMap { $0.isEmpty ? nil : $0 } ?? u.email).") }
-        } else if !needs.isEmpty {
-            tag = Tag(word: "Not ready", dot: .off)
-            said.append(needs + ".")
-        } else if !lap.online {
-            tag = Tag(word: "Not ready", dot: .off)
-            said.append("Switched off or offline.")
-            said.append(lap.seen.map { $0 > 0 ? "Last seen " + ago($0, now: now) + "." : "Not seen yet." } ?? "Not seen yet.")
-        } else {
-            tag = Tag(word: "Free", dot: .live)
-            canStart = true
-            let next = week?.filter { $0.laptop == lap.laptop && $0.state == "held" && $0.starts > now }.min { $0.starts < $1.starts }
-            if let next {
-                said.append(dayStart(next.starts) == dayStart(now) ? "\(next.who) has it from \(time(next.starts))."
-                                                                  : "Next: \(next.who), \(day(next.starts)), \(time(next.starts)).")
-            }
+        }
+        if !needs.isEmpty { said.append(needs + ".") }
+        if let u = lap.using { said.append("In use by \(u.name.flatMap { $0.isEmpty ? nil : $0 } ?? u.email).") }
+        else if session { said.append("In a session now.") }
+        if asleep { said.append("\(lap.name) went to sleep.") }
+        else if !lap.online { said.append(lap.seen.map { $0 > 0 ? "Last seen " + ago($0, now: now) + "." : "Not seen yet." } ?? "Not seen yet.") }
+        let next = week?.filter { $0.laptop == lap.laptop && $0.state == "held" && $0.starts > now }.min { $0.starts < $1.starts }
+        if let next, ready || taken {
+            said.append(dayStart(next.starts) == dayStart(now) ? "\(next.who) has it from \(time(next.starts))."
+                                                              : "Next: \(next.who), \(day(next.starts, now: now)), \(time(next.starts)).")
+        } else if ready, lap.now == nil, !taken {
+            said.append("No bookings coming up.")
         }
         let open = lap.requests?.first { $0.state == "started" } ?? lap.requests?.first
         if let open { said.append(open.state == "started" ? verb(open.verb).doing + " now." : verb(open.verb).cap + " waiting.") }
-        if lap.online, let battery = lap.battery { said.append(lap.charging == true ? "Plugged in" : "Battery \(Int(battery))%") }
+        if lap.online, let battery = lap.battery { said.append("Battery \(Int(battery))%" + (lap.charging == true ? ", charging" : "")) }
+        let canStart = ready && !session && (lap.now != nil ? mine : lap.state != "in_use")
         return LaptopRow(tag: tag, line: said.joined(separator: " "), warn: warn, canStart: canStart)
     }
 
@@ -250,7 +245,7 @@ enum LabAdminRules {
         var warn: Bool
     }
     /// Only what the laptop reports is shown: a PC has other permissions.
-    static func health(_ h: LabAdminHealth?, laptop: String) -> (items: [HealthItem], summary: String) {
+    static func health(_ h: LabAdminHealth?) -> (items: [HealthItem], summary: String) {
         var items = permissions.compactMap { key, label -> HealthItem? in
             guard let on = h?.permissions?[key] else { return nil }
             return HealthItem(label: label, value: on ? "On" : "Off", good: on, warn: !on)
@@ -261,7 +256,7 @@ enum LabAdminRules {
             items.append(HealthItem(label: "Battery", value: "\(Int(battery))%" + charging, good: false, warn: low))
         }
         var lines: [String] = []
-        if let free = h?.disk_free { lines.append("\(laptop) has \(Int(free / 1e9)) GB left.") }
+        if let free = h?.disk_free { lines.append("\(Int(free / 1e9)) GB free disk space.") }
         if h?.session == true { lines.append("A session is running.") }
         return (items, lines.joined(separator: " "))
     }
@@ -376,17 +371,18 @@ enum LabAdminRules {
 
         let needs = LabPlatformCopy.needs(missing: lap.missing)
         let tag = started.map { Tag(word: verb($0.verb).doing, dot: .amber, amber: true) }
-            ?? (lap.state == "in_use" ? Tag(word: "In use", dot: .busy) : !needs.isEmpty ? Tag(word: "Not ready", dot: .off) : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off))
+            ?? (lap.state == "in_use" ? Tag(word: "In use", dot: .busy) : lap.asleep == true ? Tag(word: "Asleep", dot: .off) : !needs.isEmpty ? Tag(word: "Not ready", dot: .off) : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off))
         let when: String
-        if let n = lap.now { when = "Booked until " + until(n.ends, now) }
+        if lap.asleep == true { when = "\(lap.name) went to sleep" }
+        else if let n = lap.now { when = "Booked until " + until(n.ends, now) }
         else if !lap.online { when = (lap.seen ?? 0) > 0 ? "Last seen " + at(lap.seen!, now) + ", " + ago(lap.seen!, now: now) : "Not seen yet" }
-        else if let next = page.next { when = "next: \(person(next.name, next.email)), \(day(next.starts, now: now)), \(time(next.starts))" }
+        else if let next = page.next { when = "Next booking: \(person(next.name, next.email)), \(day(next.starts, now: now)), \(time(next.starts))" }
         else { when = "No bookings coming up" }
         let sub = [lap.kind, lap.os, when].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
 
         let using = lap.now.map { n in
             Using(title: n.mine == true ? "You have it booked" : "\(n.who) is using it",
-                  line: "Until \(until(n.ends, now))." + (session ? " A session is running." : ""), name: n.who)
+                  line: "Today, until \(end(n.ends))." + (session ? " A session is running." : ""), name: n.who)
         }
 
         let waits = booked ? "the booking ends" : session ? "the session ends" : !lap.online ? "it is back" : ""
@@ -429,7 +425,7 @@ enum LabAdminRules {
                                  text: (waits.isEmpty ? "It installs the next time the laptop checks in." : "It installs when \(waits).")
                                     + (waitingUpdate.expires.map { " It is given up on \(day($0, now: now)) at \(time($0))." } ?? "")))
         }
-        let h = health(page.health, laptop: lap.name)
+        let h = health(page.health)
         return LaptopPage(
             tag: tag, sub: sub, using: using, progress: progress, queued: queued, update: update, words: words, blocked: blocked,
             blockedTitle: started != nil ? "Actions wait" : "Actions", restartAgent: agent && blocked.isEmpty,

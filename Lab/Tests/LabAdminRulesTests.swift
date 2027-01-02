@@ -45,8 +45,8 @@ final class LabAdminRulesTests: XCTestCase {
     func testLaptopRows() throws {
         let l = try laptops()
         let rows = l.map { R.laptopRow($0, week: [], now: now) }
-        XCTAssertEqual(rows.map(\.tag.word), ["Booked", "Free", "Booked", "Not ready", "Free"])
-        XCTAssertEqual(rows[0].line, "Meera, until 1:00\u{00A0}PM. Plugged in")
+        XCTAssertEqual(rows.map(\.tag.word), ["In use", "Free", "Booked", "Offline", "Free"])
+        XCTAssertEqual(rows[0].line, "Meera, until 1:00\u{00A0}PM. In a session now. Battery 82%, charging")
         XCTAssertTrue(rows[3].line.contains("Last seen 2 hours ago."), rows[3].line)
         XCTAssertFalse(rows[3].line.contains("Battery"), "offline: no battery")
         XCTAssertEqual(rows[4].warn, "The battery is low. Plug it in.")
@@ -66,6 +66,15 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertTrue(row.line.hasPrefix("Lin has it from "), row.line)
     }
 
+    func testALaptopThatWentToSleep() {
+        var lap = LabAdminLaptopInfo(laptop: "a", name: "Lab-01", online: true, state: "not_ready")
+        lap.asleep = true
+        let row = R.laptopRow(lap, week: [], now: now)
+        XCTAssertEqual(row.tag.word, "Asleep")
+        XCTAssertEqual(row.line, "Lab-01 went to sleep.")
+        XCTAssertFalse(row.canStart)
+    }
+
     func testAnOfflineLowBatteryIsNotSaid() throws {
         var lap = try laptops()[3]
         lap.problem = "battery"
@@ -82,7 +91,7 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertTrue(page.restartAgent)
         XCTAssertEqual(page.update, "Update")
         XCTAssertEqual(page.health.last, .init(label: "Battery", value: "14%, not charging", good: false, warn: true))
-        XCTAssertEqual(page.healthSummary, "\(data.laptop.name) has 164 GB left.")
+        XCTAssertEqual(page.healthSummary, "164 GB free disk space.")
         data.laptop.now = LabAdminNow(booking: "b", name: "Ravi", email: "ravi@example.com", mine: false, starts: at(12, 31, 10), ends: at(12, 31, 13))
         page = R.laptopPage(data, now: now)
         XCTAssertEqual(page.actions, [])

@@ -11,9 +11,10 @@ enum LabTime {
     /// Between the time and AM/PM, so a line never breaks there.
     static let space = "\u{00A0}"
 
-    /// A time of a day, in minutes after its midnight. 1440 is that day's end; `end` says that 0 is one too.
+    /// A time of a day, in minutes after its midnight. 1440 is that day's end, and so is 23:59, the last the hours lists
+    /// offer (as on the website); `end` says that 0 is one too.
     static func words(minutes: Int, end: Bool = false) -> String {
-        if minutes == 24 * 60 || (end && minutes % (24 * 60) == 0) { return "midnight" }
+        if minutes == 24 * 60 || minutes == 24 * 60 - 1 || (end && minutes % (24 * 60) == 0) { return "midnight" }
         let m = ((minutes % (24 * 60)) + 24 * 60) % (24 * 60)
         let hour = m / 60 % 12
         return "\(hour == 0 ? 12 : hour):" + String(format: "%02d", m % 60) + space + (m < 12 * 60 ? "AM" : "PM")

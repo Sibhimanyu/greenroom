@@ -141,13 +141,13 @@ struct LabLaptopsPage: View {
         .padding(.top, compact ? 0 : 8).padding(.bottom, compact ? 12 : 18)
     }
 
-    private func section(_ title: String, link: String? = nil, press: @escaping () -> Void = {}) -> some View {
+    private func section(_ title: String, link: String? = nil, top: CGFloat = 28, press: @escaping () -> Void = {}) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).labHeading(.section).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if let link { Button(link, action: press).buttonStyle(.plain).labLink() }
         }
-        .padding(.horizontal, 2).padding(.top, 28).padding(.bottom, 12)
+        .padding(.horizontal, 2).padding(.top, top).padding(.bottom, 12)
     }
 
     private var box: some View {
@@ -192,10 +192,27 @@ struct LabLaptopsPage: View {
         }
     }
 
+    /// My running session, as the website lists it above everything.
+    @ViewBuilder private var liveNow: some View {
+        if !values.running.isEmpty {
+            section("Live now", top: 0)
+            VStack(spacing: 10) {
+                ForEach(values.running) { session in
+                    row(session.name, session.line, tag: ("You host", .free)) {
+                        Button("Open") { actions.openMachine(session.id) }.buttonStyle(.labPill(.main))
+                            .accessibilityLabel("Open \(session.name)")
+                    }
+                }
+            }
+            .padding(.bottom, 16)
+        }
+    }
+
     // MARK: Somebody who books
 
     @ViewBuilder private func host(compact: Bool) -> some View {
         heading("Today", values.date, compact: compact)
+        liveNow
         if values.cards.isEmpty {
             lead
         } else {
@@ -237,10 +254,6 @@ struct LabLaptopsPage: View {
             }
             Button { actions.start(card) } label: { LabIconLabel(title: "Start session", symbol: "play") }
                 .buttonStyle(.labPill(.main)).unavailable(because: card.why).help(card.why ?? "Start a session")
-        case .connecting:
-            Button("Connecting\u{2026}") { if let machine = card.machine { actions.openMachine(machine) } }.buttonStyle(.labPill(.main))
-        case .session:
-            Button("Go to session") { if let machine = card.machine { actions.openMachine(machine) } }.buttonStyle(.labPill(.main))
         case .cancel:
             Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
         }
@@ -267,16 +280,7 @@ struct LabLaptopsPage: View {
 
     @ViewBuilder private func admin(compact: Bool) -> some View {
         heading("Today", values.date, compact: compact)
-        if !values.running.isEmpty {
-            VStack(spacing: 10) {
-                ForEach(values.running) { session in
-                    row(session.name, session.line) {
-                        Button("Open") { actions.openMachine(session.id) }.buttonStyle(.labPill(.main))
-                            .accessibilityLabel("Open \(session.name)")
-                    }
-                }
-            }
-        }
+        liveNow
         section("Booked today")
         if let booked = values.bookedToday {
             if booked.isEmpty {

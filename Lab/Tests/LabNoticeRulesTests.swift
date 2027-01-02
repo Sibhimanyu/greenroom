@@ -61,6 +61,13 @@ final class LabNoticeRulesTests: XCTestCase {
         XCTAssertEqual(LabLateNotice.logMs(age: 5, nowMs: 30_000), 30_000)
     }
 
+    func testALaptopLowOnDiskIsNamedAsOnTheWebsite() {
+        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 8_400_000_000), "Lab-01 has 8 GB left")
+        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 500_000_000), "Lab-01 has under 1 GB left")
+        XCTAssertNil(LabLaptopDisk.words("Lab-01", freeBytes: 10_000_000_001))
+        XCTAssertNil(LabLaptopDisk.words("Lab-01", freeBytes: nil))
+    }
+
     func testLowDiskSaysWhoseDisk() {
         XCTAssertEqual(LabStorageRules.lowSentence(freeBytes: 7_900_000_000), "This Mac is low on space: 7 GB left. The recording is saved here.")
         XCTAssertEqual(LabStorageRules.lowSentence(freeBytes: nil), "This Mac is low on space. The recording is saved here.")

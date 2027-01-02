@@ -379,6 +379,7 @@ final class LabControlRoomModel: ObservableObject {
         case .silent(let device): return tile(device)?.silentSeconds != nil
         case .away(let devices): return state.isRunning && devices.contains { tile($0).map { $0.linkIsDown || !$0.isConnected || $0.silentSeconds != nil } ?? false }
         case .disk: return LabStorageRules.watchdog(freeBytes: freeBytes()) != .ok
+        case .laptopDisk(let device): return LabLaptopDisk.words("", freeBytes: hub.info(for: device)?.diskFreeBytes) != nil
         }
     }
     /// A take has been saved: its name, its session folder and the recorded device folder names (the app writes it down).
@@ -561,6 +562,7 @@ final class LabControlRoomModel: ObservableObject {
 
     private func release(_ tile: LabTile) {
         forgetNotices(of: tile.id)
+        saidLowDisk.remove(tile.id)
         let conn = connection(of: tile)
         conn?.send(.sessionStop)
         conn?.disconnect()
@@ -854,7 +856,18 @@ final class LabControlRoomModel: ObservableObject {
                                            now: Date().timeIntervalSince1970, turnedOff: turnedOff.contains(tile.id))
         let facts = LabMachineInfoRules.facts(LabMachineFacts(model: tile.facts.model, asleep: asleep), info: status?.info, holder: status?.holder)
         if tile.facts != facts { tile.facts = facts }
+        sayLowDisk(tile, free: status?.info?.diskFreeBytes)
     }
+
+    /// Said once for each laptop of a session; closed, it stays closed.
+    private func sayLowDisk(_ tile: LabTile, free: UInt64?) {
+        guard tile.isConnected, tile.id != LabThisMac.id, !saidLowDisk.contains(tile.id),
+              let words = LabLaptopDisk.words(tile.label, freeBytes: free) else { return }
+        saidLowDisk.insert(tile.id)
+        say(words, about: tile.id, hold: .laptopDisk(device: tile.id))
+    }
+
+    private var saidLowDisk: Set<String> = []
 
     /// Settings changed the preview quality: the protocol cannot change a running session, so each preview starts again.
     private func applyPreviewQuality() {

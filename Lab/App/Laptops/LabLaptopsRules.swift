@@ -42,10 +42,10 @@ enum LabDot: Equatable { case free, busy, away, warning }
 /// One of my bookings of today, on one laptop.
 struct LabTodayCard: Equatable, Identifiable {
     enum Action: Equatable {
+        /// In a session: it is opened from "Live now".
         case none
         /// Mine now, no session yet.
         case start
-        case connecting, session
         /// Later today.
         case cancel
     }
@@ -146,25 +146,30 @@ enum LabLaptopsRules {
                 let org = laptops.first { $0.laptop == id }
                 let row = rows.first { $0.lab?.laptop == id }
                 let name = i < span.names.count && !span.names[i].isEmpty ? span.names[i] : org?.name ?? "Laptop"
-                let needs = LabPlatformCopy.needs(missing: org?.missing)
+                let asleep = org?.asleep == true
+                let needs = asleep ? "\(name) went to sleep" : LabPlatformCopy.needs(missing: org?.missing)
                 var card = LabTodayCard(id: "\(span.bookings[i])", laptop: id, name: name, line: "", tag: "Booked", dot: .free,
                                         action: .cancel, machine: row?.id, request: span.request, booking: span.bookings[i])
                 guard span.starts <= now else {
                     let from = clock(span.starts, calendar)
                     card.line = "\(from) to \(moment(span.ends, now: now, calendar)). You can start at \(from)."
-                    if !needs.isEmpty { card.tag = needs; card.dot = .warning }
+                    if !needs.isEmpty { card.line += " \(needs)." }
                     return card
                 }
                 card.line = "Yours until \(moment(span.ends, now: now, calendar))"
+                if asleep { card.line += ". \(needs)." }
                 card.tag = "Ready"
                 card.action = .start
                 if let row, row.phase != .idle {
-                    card.action = row.phase == .connected ? .session : .connecting
-                    card.tag = row.phase == .connected ? "In your session" : "Connecting"
+                    card.action = .none
+                    card.tag = "In a session"
+                    card.dot = .busy
                     return card
                 }
                 func block(_ tag: String, _ dot: LabDot, _ why: String) { card.tag = tag; card.dot = dot; card.why = why }
-                if !needs.isEmpty {
+                if asleep {
+                    block("Asleep", .away, needs)
+                } else if !needs.isEmpty {
                     block(needs, .warning, needs)
                 } else if row?.problem == .looking {
                     block(words(.looking), .away, words(.looking))
@@ -182,7 +187,7 @@ enum LabLaptopsRules {
                     let said = words(problem)
                     block(said, problem == .busy ? .busy : problem == .offline ? .away : .warning, said)
                 } else if org?.state == .notReady {
-                    block("Switched off or asleep", .away, "\(name) is switched off or asleep.")
+                    block("Not connected", .away, "\(name) is not connected.")
                 } else if row == nil || (row?.paired == false && row?.canStart == false) {
                     block("Not reached yet", .away, "\(name) can\u{2019}t be reached yet.")
                 }
@@ -243,7 +248,12 @@ enum LabLaptopsRules {
 
     /// Under a laptop of a lab one has no role in (the website's words).
     static func freeLine(_ laptop: LabOrgLaptop, now: Double, calendar: Calendar = .current) -> String {
-        if laptop.state == .inUse { return laptop.freeAt > now ? "Free from \(moment(laptop.freeAt, now: now, calendar))." : "Being used now." }
+        if laptop.asleep == true { return "\(laptop.name) went to sleep. You can still ask for a later day." }
+        if laptop.state == .inUse {
+            guard laptop.freeAt > now else { return "Being used now." }
+            let today = isToday(laptop.freeAt - 1, now: now, calendar) ? " today" : ""
+            return "Free from \(moment(laptop.freeAt, now: now, calendar))\(today)."
+        }
         if laptop.state == .notReady {
             let needs = LabPlatformCopy.needs(missing: laptop.missing)
             return (needs.isEmpty ? "Switched off or offline" : needs) + ". You can still ask for a later day."

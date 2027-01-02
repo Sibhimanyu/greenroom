@@ -115,7 +115,10 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Nobody has it right now.")
         laptop.state = .inUse
         laptop.freeAt = now + hour
-        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00\u{00A0}PM.")
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00\u{00A0}PM today.")
+        laptop.asleep = true
+        laptop.name = "Lab-01"
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Lab-01 went to sleep. You can still ask for a later day.")
     }
 
     func testTimeLeftAndTheFiveMinutes() {

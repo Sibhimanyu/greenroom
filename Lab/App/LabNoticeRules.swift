@@ -18,6 +18,8 @@ enum LabNoticeHold: Hashable {
     case away(devices: [String])
     /// The disk is low, or the recording stopped for it.
     case disk
+    /// A laptop of the session has little room left.
+    case laptopDisk(device: String)
 }
 
 struct LabNoticeBoard: Equatable {
@@ -73,11 +75,22 @@ struct LabNoticeBoard: Equatable {
         if news?.device == device { news = nil }
         held.removeAll {
             switch $0.hold {
-            case .resuming(let d, _), .silent(let d): return d == device
+            case .resuming(let d, _), .silent(let d), .laptopDisk(let d): return d == device
             case .away(let all): return all == [device]
             case .disk: return false
             }
         }
+    }
+}
+
+/// A laptop of the session with little room: the website's words and its 10 GB (server/lab/API-live.md, `freeBytes`).
+enum LabLaptopDisk {
+    static let low: UInt64 = 10_000_000_000
+
+    static func words(_ name: String, freeBytes: UInt64?) -> String? {
+        guard let freeBytes, freeBytes <= low else { return nil }
+        let left = freeBytes >= 1_000_000_000 ? "\(freeBytes / 1_000_000_000)" : "under 1"
+        return "\(name) has \(left) GB left"
     }
 }
 

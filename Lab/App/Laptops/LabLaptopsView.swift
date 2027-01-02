@@ -53,15 +53,13 @@ struct LabLaptopsView: View {
         v.signInProblem = account.problem
         v.notice = model.notice
         v.cards = LabLaptopsRules.todayCards(spans, laptops: org?.laptops ?? [], rows: laptops.rows, now: now)
-        // A session with no booking of now behind it still has its way back.
-        for row in running where !v.cards.contains(where: { $0.laptop == row.lab?.laptop && $0.action != .cancel }) {
-            v.cards.insert(LabTodayCard(id: row.id, laptop: row.lab?.laptop ?? "", name: row.name, line: "", tag: "In your session",
-                                        dot: .free, action: .session, machine: row.id, request: "", booking: ""), at: 0)
-        }
         v.nothing = LabLaptopsRules.nothingLine(spans, now: now)
         let mine = LabLaptopsRules.myBookings(labs.mine)
         v.bookings = screen == .noAccess ? mine.filter { !$0.held } : mine
-        v.running = running.map { LabTodayRow(id: $0.id, name: $0.name, line: $0.phase == .connected ? "In your session" : "Connecting\u{2026}") }
+        if let first = running.first {
+            let line = [org?.name ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
+        }
         let names = Dictionary((org?.laptops ?? []).map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
         v.bookedToday = labs.weekBookings.map { week in
             LabLaptopsRules.bookedToday(week, now: now).map { booking in
@@ -133,7 +131,8 @@ extension LabModel {
         if let first, let i = rows.firstIndex(where: { $0.id == first }) { rows.insert(rows.remove(at: i), at: 0) }
         return rows.map { row in
             var why: String?
-            let needs = LabPlatformCopy.needs(missing: labs.current?.laptops.first { $0.laptop == row.lab?.laptop }?.missing)
+            let lab = labs.current?.laptops.first { $0.laptop == row.lab?.laptop }
+            let needs = lab?.asleep == true ? "\(row.name) went to sleep" : LabPlatformCopy.needs(missing: lab?.missing)
             if !needs.isEmpty {
                 why = needs
             } else if !row.paired, !row.canStart {

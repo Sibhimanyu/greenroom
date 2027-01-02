@@ -68,6 +68,8 @@ final class LabModel: ObservableObject {
     @Published var shownMachine: String?
     /// What the start sheet asked for, until the recording has a name and the laptop can open a website.
     private var pendingName: String?
+    /// The running session's name, for "Live now".
+    var liveName: String { [pendingName, fleet.session?.title].compactMap { $0 }.first { !$0.isEmpty } ?? "Session" }
     private var pendingWebsite: (url: String, ids: Set<String>)?
     /// The toolbar search (recordings).
     @Published var search = ""

@@ -24,7 +24,25 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 
 `mail` in an answer is `"sent"` or `"not_sent"`. It is absent when there was nobody to mail. The action is done either way.
 Roles are `"owner"`, `"admin"`, `"host"`, or `""` for none. `offered` is `"admin"`, `"owner"` or `""`.
-A member's `laptops` is a list of laptop ids; `[]` means all. `until` is 0 for no end date.
+
+## Who is a host (LA9): what changed
+
+A host is somebody with a booking, and may use exactly the booked laptops in the booked hours. Not before, not after, not between two days,
+also when the laptop is free. The owner and admins use any laptop nobody else has booked now, and are the only ones who book at once.
+Nothing makes a member row but being an admin; host rows written before give nothing and are not listed.
+
+| Route | What changed |
+|---|---|
+| `GET /api/labs` | `role` is `host` while you hold a booking that has not ended. `until`: for a host the end of your last such booking, else 0. `allowed`: your booking runs now, or you are owner or admin and nobody else's does |
+| `POST …/requests` | only the owner and admins get `state: "held"`; everybody else is answered `asked` |
+| `POST …/approve`, `schedule`, `give`, `change`; cancel; `free`; removing a laptop | same requests and answers. They write bookings only: access follows the booking |
+| `GET …/people` | hosts are listed from bookings, with a new `next`. Member entries have `laptops: []`, `until: 0` |
+| `POST …/people` | admins only (owner). `role: "host"` is 400. `laptops` and `until` are not read. No "added" mail |
+| `PATCH …/people/:email` | owner only. `laptops` and `until` are not read (alone: 400). `role: "host"` takes admin, or the offer, away |
+| `DELETE …/people/:email`, `leave` | also for somebody who only has bookings |
+| history | `person_added` is no longer written |
+| `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
+| `POST /api/labs/live/mac` | somebody with no booking now is 409 `no_access` (was 404 for somebody not in the lab) |
 
 ## Bookings an admin made (LA8): `scheduledBy`
 
@@ -52,9 +70,11 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
                        {"laptop": "2b…", "name": "Corner", "kind": "ThinkPad", "state": "in_use", "freeAt": 1798725600000, "allowed": false}]}],
  "offers": [{"place": "0f…", "name": "Design lab", "role": "admin", "by": "grace@example.com"}]}
 ```
-- Every open lab is listed, whatever my role. `until` is 0 when I have no role. A role that has ended reads as `""`.
+- Every open lab is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
+  last one, else 0.
 - `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes). `freeAt`: when the bookings running now end, else 0.
-- `allowed`: I may use this laptop now: my role covers it, or a booking of mine on it is running (then `role` may be `""`). No names of people and nothing about what is tested.
+- `allowed`: I may use this laptop now: a booking of mine on it is running, or I am owner or admin and nobody else's is. No names of people and
+  nothing about what is tested.
 
 ## `POST /api/labs` (anyone allowed): create
 
@@ -76,7 +96,7 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
 - 1 to 20 laptops, 1 to 31 days. Each day is at most 24 hours, ends in the future, starts within a year, and no two overlap.
 - `about` at most 1000 characters. `tz` is optional and only words the times in emails.
 
-A host, admin or owner with no end date, asking only for laptops their role covers, holds the time at once:
+The owner and admins hold the time at once:
 ```json
 {"request": "9c…", "state": "held", "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}]}
 ```
@@ -106,9 +126,8 @@ started. The person is mailed. → `{"ok": true, "mail": "sent"}`
 
 The ids are the `request` and `booking` of a row in `GET …/calendar`.
 
-**Access goes with the booking.** A booking that is cancelled (by its person or an admin), freed, given to somebody else, or on a
-removed laptop takes back the host access it gave: the host row that approving or scheduling made, still unchanged. What the person still
-holds goes on covering them (that laptop, until that booking ends). Access set under People, admins and the owner are left alone.
+**Access goes with the booking** (LA9): a booking that is cancelled, freed, given away or on a removed laptop gives nothing from that
+moment, and a running session hears it at once.
 
 ## `GET /api/labs/:place/mine` (anyone allowed)
 
@@ -136,8 +155,7 @@ laptops, and/or other days and hours (they replace the asked ones for those lapt
  "notHeld": [{"laptop": "2b…", "taken": [{"starts": 1798714800000, "ends": 1798725600000}]}],
  "mail": "sent"}
 ```
-Approving never changes the row of somebody who has access now: the held booking is their right to those laptops at those times. Somebody
-without access becomes a host of exactly these laptops until the last booking ends.
+Approving holds the bookings and writes nothing else: the booking is the person's right to those laptops at those times.
 
 200 even when nothing could be held (`held` is `[]`). A laptop is held whole or not at all; one not held stays waiting, and so do laptops
 left out. 404 when the request has nothing waiting. 409 `not_waiting` when the asker may no longer use labs.
@@ -154,8 +172,8 @@ left out. 404 when the request has nothing waiting. 409 `not_waiting` when the a
 `email`: any address of an allowed domain, in the lab or not. `laptops` and `days` as for asking (1 to 20; 1 to 31, each at most 24 hours,
 ending in the future, starting within a year, none overlapping). `about` (at most 1000 characters) and `tz` are optional.
 
-Held at once, all of it or none. Nobody asks or approves. The person becomes a host of exactly those laptops until the last booking
-ends; somebody who has access now is left as they are. They are mailed.
+Held at once, all of it or none. Nobody asks or approves. The booking makes the person a host of those laptops in those hours (LA9). They
+are mailed.
 
 ```json
 {"request": "9c…", "state": "held", "email": "sam@example.com", "name": "Sam", "scheduledBy": "ada@example.com", "scheduledByName": "Ada",
@@ -192,8 +210,8 @@ the person who asked. The moved rows get a **new** `request` id (booking ids sta
  "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000, "scheduledBy": "ada@example.com", "scheduledByName": "Ada"}],
  "mail": "sent"}
 ```
-The new person gets access as with scheduling. The person who had it loses the access this booking gave them (a host row made by
-approving or scheduling it, still unchanged) and nothing else. Both are mailed, except whoever pressed it.
+The booking, and with it the access, is now the new person's; the one who had it keeps what their other bookings give. Both are mailed,
+except whoever pressed it.
 
 | Status | `code` | When |
 |---|---|---|
@@ -221,9 +239,7 @@ have ended, and rows still waiting for approval, are left as they are. Who sched
  "rows": [{"booking": "8e…", "laptop": "1a…", "starts": 1798801200000, "ends": 1798808400000, "scheduledBy": "ada@example.com", "scheduledByName": "Ada"}],
  "mail": "sent"}
 ```
-The host access this booking gave the person (a host row made by approving or scheduling it, still unchanged) now covers the new laptops
-until the last new end (and whatever their other bookings need). Access they have from elsewhere is not touched. They are mailed, unless
-they changed it themself (then there is no `mail`).
+Access follows the new times. They are mailed, unless they changed it themself (then there is no `mail`).
 
 409 `taken` has `taken` and `held` exactly as `schedule`.
 
@@ -344,37 +360,48 @@ uploaded. Zero: the dialog stays as it is.
 
 ## `GET /api/labs/:place/people` (admin)
 
+The owner, then admins, then people asked to be an admin who have no booking (`role: ""`), then the hosts by their next booking.
+
 ```json
-{"people": [{"email": "grace@example.com", "name": "Grace", "role": "owner", "offered": "", "laptops": [], "until": 0, "active": true, "signedIn": true},
-            {"email": "lin@example.com", "name": "", "role": "host", "offered": "admin", "laptops": ["1a…"], "until": 1798800000000, "active": true, "signedIn": false}]}
+{"people": [
+  {"email": "grace@example.com", "name": "Grace", "role": "owner", "offered": "", "laptops": [], "until": 0, "active": true, "signedIn": true},
+  {"email": "kim@example.com", "name": "", "role": "", "offered": "admin", "laptops": [], "until": 0, "active": true, "signedIn": false},
+  {"email": "lin@example.com", "name": "Lin", "role": "host", "offered": "", "laptops": ["1a…", "2b…"], "until": 1798800000000, "active": true, "signedIn": true,
+   "next": {"request": "9c…", "booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000, "running": false, "state": "held",
+            "about": "The new sign-up form", "scheduledBy": "grace@example.com", "scheduledByName": "Grace",
+            "whole": {"laptops": ["1a…", "2b…"], "days": [{"starts": 1798714800000, "ends": 1798725600000}]}}}]}
 ```
+- **Hosts:** everybody with a booking that has not ended, who is not owner or admin. `laptops`: all of those bookings'; `until`: the last end.
+  Waiting requests do not make a host.
+- **`next`:** the running booking, else the soonest. It has what `give`, `change` and cancel need, in the shape of a booking in `calendar`
+  (`request`, `booking`, `laptop`, `whole`), plus `running`. A running one cannot be cancelled, given or changed: use `free` on `laptop`.
+- Somebody with a booking who is also asked to be an admin is listed with the hosts, with `offered: "admin"`.
 
-## `POST /api/labs/:place/people` (admin; `"role": "admin"`: owner)
+## `POST /api/labs/:place/people` (owner): add an admin
 
-`{"email": "lin@example.com", "role": "host", "laptops": [], "until": 0, "name": "Lin"}` (`laptops`, `until`, `name` optional)
-→ `{"person": {…as above}, "mail": "sent"}`
+`{"email": "lin@example.com", "role": "admin", "name": "Lin"}` (`name` optional) → `{"person": {…as above}, "mail": "sent"}`
 
-With `"role": "admin"` the person is a host at once, with `offered: "admin"` until they accept.
-400 for an email outside the domain. 409 `already` for somebody who has access now.
+They are asked (`offered: "admin"`) and are an admin once they accept. `role: "host"` → 400, "Hosts are not added. Schedule a time for them,
+or they ask for one." 403 `owner_only` for an admin; 400 for an email outside the domain; 409 `already` for an admin or somebody already
+asked.
 
-## `PATCH /api/labs/:place/people/:email` (admin; anything about an admin or an offer: owner)
+## `PATCH /api/labs/:place/people/:email` (owner)
 
-`:email` is URL-encoded. Body: any of `{"role": "host"|"admin"|"owner", "laptops": [], "until": 0}` → `{"person": {…}, "mail"?: "sent"}`
+`:email` is URL-encoded. `{"role": "admin"|"owner"|"host"}` → `{"person": {…}, "mail"?: "sent"}`
 
-- `role: "admin"` offers admin (`mail`). `role: "owner"` offers ownership to an admin (409 `not_admin` otherwise) (`mail`).
-- `role: "host"` makes an admin a host, or takes an offer back.
-- 409 `owner`: the owner cannot be changed. Taking laptops or time away cancels the bookings the row gave and no longer does; a booking
-  approved beyond the row stands.
-- `laptops` and `until` of an admin are not used (all, no end): 400.
+- `role: "owner"` offers ownership to an admin (409 `not_admin` otherwise). `role: "admin"` on an admin takes an ownership offer back.
+- `role: "host"` takes admin, or the offer of it, away. Their bookings stay; `person.role` is `host` when they have one, else `""`.
+- 409 `owner`: the owner cannot be changed. 404: not an admin and not asked to be one. 403 `owner_only` for an admin.
 
 ## `DELETE /api/labs/:place/people/:email` (admin; an admin: owner)
 
-→ `{"ok": true}`. Their bookings are cancelled. 409 `owner`.
+→ `{"ok": true}`. Their bookings and requests are cancelled and their access ends at once. Also for somebody who is no member but has
+bookings. 409 `owner`; 404 when they have neither.
 
 ## `POST /api/labs/:place/accept`, `/refuse`, `/leave` (the person)
 
 `{}`. `accept` → `{"role": "admin"}` (accepting ownership makes the old owner an admin). `refuse` → `{"ok": true}`. Both 404 with no offer.
-`leave` → `{"ok": true}`; 409 `owner` for the owner; 404 when not a member.
+`leave` → `{"ok": true}`: gives up being an admin, and cancels your bookings. 409 `owner` for the owner; 404 with neither.
 
 ## `GET /api/labs/:place/history?before=<next>` (admin)
 
@@ -400,7 +427,7 @@ Newest first, 50 a page. `next` is absent on the last page. `who` is `""` for so
 | `laptop_renamed` | `laptop`, `name`, `from` |
 | `laptop_freed` | `laptop`, `name`, `person` |
 | `care` (`who` asked, or cancelled) | `laptop`, `name`, `verb`, `result` (`asked`, `done`, `failed`, `dropped`, `cancelled`), `reason`? |
-| `person_added`, `person_changed`, `person_removed`, `person_left` | `person`, `name`, `role` |
+| `person_changed`, `person_removed`, `person_left` (`person_added` on old rows only) | `person`, `name`, `role` |
 | `role_offered`, `role_accepted`, `role_refused` | `person`, `name`, `role` |
 
 # The laptop agent (LA5)

@@ -25,7 +25,7 @@ and it decides again.
 
 ## Who is who
 
-`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking or role, The host is the starter until an operator takes over (CR30).
+`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking (LA9), or by being owner or admin, The host is the starter until an operator takes over (CR30).
 **A recording belongs to whoever is the host when it starts** (when Record is pressed), and a later take-over or take-back does not move it. The
 server stores that person with the take; a page cannot choose them. Crew are invited by email and need not be members of the lab.
 
@@ -80,8 +80,8 @@ As API-labs.md, plus:
 ```
 `uploads` false: I have not allowed uploads ("Uploading"), so the same applies.
 `workdrive` false: I have not connected WorkDrive, so as host I could start a session but not a recording.
-Only laptops I may use now (a booking of mine running now, or my role and nobody else's booking). `ready` false, `why`: `busy`, `offline`,
-`old_agent`. `until`: when my booking runs out, 0 when my role gives it.
+Only laptops I may use now (a booking of mine running now, or I am owner or admin and nobody else's is; `API-labs.md` "Who is a host"). `ready` false, `why`: `busy`, `offline`,
+`old_agent`. `until`: when my booking runs out, 0 when it is as owner or admin.
 
 ### `POST /api/labs/live`: start
 
@@ -182,7 +182,7 @@ seconds while they are really using it. **Talk.** One at a time per laptop; talk
 
 ## The Lab Mac app (`/api/labs/live/mac`, CR39)
 
-A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, roles, removal, freeing up, CR14 and
+A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, admin rights, removal, freeing up, CR14 and
 "one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of
 its own in the lab's history (web sessions write none either). Nothing records on the laptop. **Only a linked Mac** (device token) may call these; a web
 sign-in is 403 `forbidden`.
@@ -195,7 +195,7 @@ sign-in is 403 `forbidden`.
 | `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
 | `POST mac/:session/end` | `{}` (twice is fine) |
 
-`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking or role over), `freed`, `removed`,
+`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking over), `freed`, `removed`,
 `lab` (taken away), `host` (ended), `idle`, `night`.
 
 **To the laptop**, the `live` answer is `{"state": "linked", "time", "every": 1000, "session": null, "mac": {"id", "order"}}` (an older agent sees no
@@ -299,7 +299,7 @@ There are no timers: these are settled when somebody (a page or a laptop) next l
 - The host ends it: at once. Laptops get `"session": null`, stop and save. Crew lose access; the starter keeps the `ended` view and the log.
 - Nobody connected (no crew page seen) for 30 minutes, or 3 o'clock in the starter's time zone: ends, but **never while a recording runs**. A laptop
   not heard from for 30 minutes no longer holds it open.
-- A booking runs out, or somebody else's begins on a laptop held by role: that laptop finishes its recording (nobody new may start one), then leaves.
+- A booking runs out, or somebody else's begins on a laptop an admin holds without one: that laptop finishes its recording (nobody new may start one), then leaves.
 - An admin frees a laptop up: nobody may control it from that moment; its recording is stopped and saved, then it leaves. The host sees who, and
   is mailed.
 - The laptop leaves the lab, or the lab is deleted: at once.

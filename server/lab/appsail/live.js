@@ -231,6 +231,11 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
     return h && h.disk_free !== undefined && h.disk_free <= DISK_LOW ? h.disk_free : undefined;
   };
+  // CR33: recordings still on the laptop, said where it is chosen.
+  const waitingField = (laptop, now) => {
+    const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
+    return h && h.waiting ? { waiting: h.waiting } : {};
+  };
   // A laptop that has just said it sleeps, or woken (labs-agent.js), before the session reads its row again.
   const sleeps = new Map();
   const laptopSleeps = (laptop, yes) => { sleeps.set(laptop, yes); };
@@ -377,7 +382,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
     const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
-      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...(lowDisk(l, now) !== undefined ? { freeBytes: lowDisk(l, now) } : {}), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...(lowDisk(l, now) !== undefined ? { freeBytes: lowDisk(l, now) } : {}), ...waitingField(l, now), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
     const workdrive = await hasWorkDrive(v, me.userId);

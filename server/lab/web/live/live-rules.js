@@ -163,8 +163,9 @@
     return null;
   };
 
-  R.left = (l) => (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
-  R.lowDisk = (l) => l.name + " has " + R.left(l);
+  const Lab = () => root.LabRules || require("../lab-rules.js");
+  R.left = (l) => Lab().left(l.freeBytes);
+  R.lowDisk = (l) => Lab().lowDisk(l.name, l.freeBytes);
 
   R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
 

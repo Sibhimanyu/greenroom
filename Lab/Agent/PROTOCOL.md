@@ -1171,6 +1171,7 @@ an administrator's and ask it over the admin socket: `lab.join {server?}` → `{
 | `here` | `laptop`, `version`, `care` (1), `live` (1), `health` | `state`: `linked`, or `removed`; with `linked`, maybe `do: {id, name}` and `permit_key` |
 | `did` | `laptop`, `id`, `state`, `reason?`, `left_open?` | the status only |
 | `leave` | `laptop` | the status only |
+| `asleep` | `laptop` | none: nothing in the answer is read (below) |
 | `live` | `laptop`, `live` (1), `got`, `rec?` | the live session, if one wants this laptop (`server/lab/API-live.md`; up to 64 KB) |
 | `signal` | `laptop`, `session`, `person`, `conn`, `kind`, `data` | the status only |
 
@@ -1233,6 +1234,24 @@ shared, no timeout), because any user may add a right that is not there yet. A s
 The join being confirmed and the lab named in the box are fixed before the password is asked; if another join replaced
 it meanwhile, nothing is joined. A window join never takes the place of a Terminal join; Terminal takes anybody's.
 The code is sent to the helper only, and neither it nor `auth` is logged.
+
+**Going to sleep** (LA12). When the system is about to sleep (a closed lid, Sleep from a menu or from the crew, a low
+battery), a laptop that is in a lab sends one signed request and then lets it sleep:
+
+```json
+-> POST /api/labs/agent/asleep {"laptop":"lp_1"}
+<- {"state":"linked"}                                            or "removed"
+```
+
+The agent holds the system's notice only until that call is over, 3 s at most, and never refuses the sleep. It is best
+effort: with no network, or when the machine gives no notice (power cut, crash), nothing arrives and the laptop is only
+silent. There is no message for waking: the next `here`, sent at once on wake, says it. Between the notice and the wake
+the agent sends no `here`.
+
+For the server: keep the signed time (`x-lab-time`) of the last `asleep` on the laptop. The laptop **is asleep** while
+no `here` signed later than that has arrived (a `here` signed earlier can arrive after it, and changes nothing;
+`live` polls change nothing). The crew then reads "<name> went to sleep" instead of only that it is silent. The call
+changes nothing else: no health, no `seen`, no `do`. An older server answers 404, which changes nothing.
 
 ### What a lab may ask of a laptop (LA7)
 

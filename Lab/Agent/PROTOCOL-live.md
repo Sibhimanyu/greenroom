@@ -181,3 +181,7 @@ tester's screen at the start or the end: the menu bar item says "Watched" or "Re
   interfaces could still pass the limit; the page then says so.
 * The page is not told when the laptop's helper refuses control (no Accessibility permission): there is no message for it.
 * The first second or so of talk can be cut: the laptop learns who the talker is from its one-second poll.
+
+**Asleep** (LA12). A laptop in a session is kept awake, display too. One that sleeps anyway (lid, Sleep, low battery)
+says so first with `POST /api/labs/agent/asleep` (`PROTOCOL.md` section 14), so the session page can say "<name> went
+to sleep". The session is not ended by it: on wake the laptop polls again and takes it up if the server still names it.

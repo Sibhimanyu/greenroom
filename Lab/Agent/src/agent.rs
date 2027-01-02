@@ -1021,6 +1021,9 @@ impl RunningAgent {
         }
         self.shared.advert.lock().unwrap().take();
         self.shared.end_card(CardEnd::Hide);
+        // The loop that puts the energy mode back was stopped before it could.
+        let shared = self.shared.clone();
+        let _ = tokio::task::spawn_blocking(move || shared.power_modes.as_ref().is_some_and(|m| m.restore())).await;
         // A named pipe goes away with its listener; there is no file to remove.
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);

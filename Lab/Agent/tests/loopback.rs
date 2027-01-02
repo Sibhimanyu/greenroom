@@ -1490,6 +1490,23 @@ impl labagent::commands::CommandRunner for Energy {
 }
 
 #[cfg(target_os = "macos")]
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_energy_mode_comes_back_when_the_agent_stops() {
+    let runner = RecordingRunner::default();
+    let ran = runner.log.clone();
+    let l = lab_full(None, None, Some(PowerRunner::new(runner))).await;
+    let said = || ran.lock().unwrap().iter().map(|c| c.display()).collect::<Vec<_>>();
+    // Past the first look, which would put it back itself.
+    while said().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::write(l.state.root.join("power-mode.json"), r#"{"key":"powermode","battery":0,"charger":2}"#).unwrap();
+    l.agent.shutdown().await;
+    assert!(said().contains(&"/usr/bin/pmset -c powermode 2".to_string()), "{:?}", said());
+}
+
 #[tokio::test]
 async fn the_energy_mode_is_for_a_session_and_comes_back_after_it() {
     let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

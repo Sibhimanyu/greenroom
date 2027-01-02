@@ -10,6 +10,7 @@ use anyhow::{anyhow, Result};
 
 use crate::config::{HELPER_LABEL, SERVICE_LABEL, SERVICE_LOG, SERVICE_STATE_DIR};
 use crate::commands::{Command, CommandRunner};
+use crate::control::PowerRunner;
 
 /// Where `grlab` itself lives once installed (the LaunchDaemon runs this path).
 pub const BIN_PATH: &str = "/usr/local/bin/grlab";
@@ -81,6 +82,8 @@ pub enum Step {
     RemoveDir { path: PathBuf },
     /// Puts back what the network lock changed (6.21).
     ReleaseNetworkLock,
+    /// The laptop's own power mode back, and no wake-up of ours left scheduled (`restore_power`).
+    RestorePower,
     /// `OPENER_APP`, written or removed only when it is ours.
     WriteOpener,
     RemoveOpener,
@@ -103,6 +106,7 @@ impl Step {
             Step::RemoveDir { path } => format!("rm -rf {}", path.display()),
             Step::WriteOpener => format!("write {OPENER_APP}, which opens the set-up window (left alone if another app has the name)"),
             Step::RemoveOpener => format!("rm -rf {OPENER_APP} if it is the set-up opener"),
+            Step::RestorePower => "restore the power mode the service changed and cancel its scheduled wake-ups".into(),
             Step::ReleaseNetworkLock => "restore the Wi-Fi settings the network lock changed".into(),
             Step::Run(c) => c.display(),
         }
@@ -242,6 +246,7 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         Step::Run(Command::new("launchctl", &["bootout", &format!("system/{SERVICE_LABEL}")]).tolerant()),
         // After the service stopped, so it cannot lock again; before the record of what it changed can be purged.
         Step::ReleaseNetworkLock,
+        Step::RestorePower,
         Step::RemoveFile { path: PathBuf::from(AGENT_PLIST) },
         Step::RemoveFile { path: PathBuf::from(DAEMON_PLIST) },
         Step::RemoveDir { path: PathBuf::from(INSTALL_DIR) },
@@ -257,6 +262,13 @@ pub fn uninstall_plan(console_uid: u32, purge: bool) -> Vec<Step> {
         steps.push(Step::RemoveFile { path: PathBuf::from(SERVICE_LOG) });
     }
     steps
+}
+
+/// Undoes what the stopped service left changed in the power settings, from what it wrote down in `state`.
+pub fn restore_power(state: &crate::config::StateDir, runner: PowerRunner) {
+    crate::power_mode::PowerModes::new(runner.clone(), state.root.join("power-mode.json")).restore();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    crate::reach::Wakes::new(runner, state.root.join("wakes.json")).sync(&[], now);
 }
 
 /// Does what the steps say. Needs root. Not used by any test.
@@ -293,6 +305,11 @@ pub fn execute(steps: &[Step], runner: &mut dyn CommandRunner) -> Result<()> {
                 Err(e) => return Err(anyhow!("removing {}: {e}", path.display())),
             },
             Step::ReleaseNetworkLock => crate::netlock::release_installed(),
+            Step::RestorePower => {
+                if cfg!(target_os = "macos") {
+                    restore_power(&crate::config::StateDir::service(), PowerRunner::new(crate::commands::SystemRunner));
+                }
+            }
             // Not worth failing an install or uninstall over.
             Step::WriteOpener => {
                 if let Err(e) = write_opener(Path::new(OPENER_APP), DEFAULT_HELPER) {
@@ -465,6 +482,20 @@ mod tests {
         let at = |s: &Step| plan.iter().position(|x| x == s).unwrap();
         assert!(at(&Step::ReleaseNetworkLock) > 1);
         assert!(at(&Step::ReleaseNetworkLock) < at(&Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) }));
+        assert!(at(&Step::RestorePower) > 1 && at(&Step::RestorePower) < at(&Step::RemoveDir { path: PathBuf::from(SERVICE_STATE_DIR) }));
+    }
+
+    #[test]
+    fn the_power_mode_comes_back_and_our_wake_ups_are_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("power-mode.json"), r#"{"key":"powermode","battery":0,"charger":2}"#).unwrap();
+        std::fs::write(dir.path().join("wakes.json"), format!(r#"[{{"at_ms":{},"stamp":"01/01/99 09:00:00"}}]"#, u64::MAX / 2)).unwrap();
+        let log: std::sync::Arc<std::sync::Mutex<Vec<Command>>> = Default::default();
+        restore_power(&crate::config::StateDir::new(dir.path()), PowerRunner::new(crate::commands::RecordingRunner { log: log.clone() }));
+        let ran: Vec<String> = log.lock().unwrap().iter().map(Command::display).collect();
+        assert_eq!(ran[..2], ["/usr/bin/pmset -b powermode 0", "/usr/bin/pmset -c powermode 2"]);
+        assert!(ran[2].starts_with("/usr/bin/pmset schedule cancel wake"), "{ran:?}");
+        assert!(!dir.path().join("power-mode.json").exists() && !dir.path().join("wakes.json").exists());
     }
 
     #[test]

@@ -61,6 +61,19 @@ async fn the_binary_runs_pairs_through_the_admin_command_and_says_its_system() {
     assert!(status.status.success() && text.contains("Control room"), "{text}");
 }
 
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_it_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut agent = Killed(grlab(dir.path()).args(["run", "--loopback", "--port", "0"]).stdout(Stdio::piped()).spawn().unwrap());
+    let (_, mut out) = line_with(&mut agent.0, "admin socket");
+    // SAFETY: signalling our own child.
+    unsafe { libc::kill(agent.0.id() as i32, libc::SIGTERM) };
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut out, &mut rest).unwrap();
+    assert!(rest.contains("stopping") && agent.0.wait().unwrap().success(), "{rest}");
+}
+
 /// Against the INSTALLED Windows service (CI installs it first): `cargo test --test binary -- --ignored`.
 #[cfg(windows)]
 #[tokio::test]

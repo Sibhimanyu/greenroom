@@ -29,7 +29,7 @@ Where the two differed and no spec said which, both now do this:
 - **Asking, scheduling, starting:** same title, fields, order, defaults and date picker; "What are you testing?" is optional. Every refusal of the server, `asleep` too, has the same words.
 - **Add laptop:** the Mac app's: the command with Copy, then "A set-up window then opens on the laptop", then the code.
 - **Calendar and People** offer Change, Give, Free up and Cancel in the same cases: whatever the server allows.
-- **Control** always opens full screen; no setting for it. The bar: Hold to talk, Listen, Draw, Point, Laptop, Exit full screen, End control.
+- **Control** always opens full screen; no setting for it. The bar: the recording clock and Add section (while recording), Hold to talk, Listen, Draw, Point, Laptop, Exit full screen, End control. One line; pictures only when it does not fit. The tester's camera and the ending-soon notice show there too.
 - **The row stays one row.** When it does not fit, the buttons keep their picture only, with their name on hover and for a screen reader.
 - **Words** for lost, asleep, not heard, permissions, battery and disk are in one table, `docs/specs/lab-words.md`, which both follow and both test against.
 
@@ -40,7 +40,6 @@ Where the two differed and no spec said which, both now do this:
 | Crew, invites, chat, roles, next tester, others' sessions in Live now | yes | no | CR39 step 2 |
 | Side panel, live heatmap | none | none (one map at a time) | CR47 |
 | Private messages | none | none | CR49 |
-| Full screen | no clock or sections | the recording clock and sections, as well as what the website has | kept |
 | Recording player, notes, upload percentage | yes | older player | LW12 |
 | Maps of a finished recording in any mix | no | no | CR47, LW12 |
 | Live gaze, and gaze in recordings | not computed | computed on the host's Mac | to be decided: where it runs, and the model's licence |

@@ -538,7 +538,8 @@
       view.frame = el("div", { class: "lv-frame" }, view.pic, view.cambox, view.camshow, view.over);
       view.float = el("div", { class: "lv-float" });
       view.full = el("div", { class: "lv-fullbar", role: "toolbar", "aria-label": "Full screen" });
-      view.stage = el("section", { class: "lv-stage", "aria-label": "Laptop screen" }, view.full, view.stagehead, el("div", { class: "lv-fit" }, view.frame), view.float);
+      view.fullhint = el("p", { class: "lv-fullhint", hidden: true });   // under the picture, so that the bar stays one line
+      view.stage = el("section", { class: "lv-stage", "aria-label": "Laptop screen" }, view.full, view.stagehead, el("div", { class: "lv-fit" }, view.frame), view.fullhint, view.float);
       view.controls = el("div", { class: "lv-controls" });
       view.tools = el("div", { class: "lv-bar lv-tools", role: "toolbar", "aria-label": "Drawing", hidden: true });
       document.addEventListener("keydown", pageKeys);
@@ -547,6 +548,10 @@
       view.hint = el("p", { class: "lb-sub lv-hint" });
       view.talk = talkButton();
       view.fulltalk = talkButton();
+      // Two parts that are drawn afresh, and between them the sections control, which is moved there whole while the page is full.
+      view.fullhead = el("div", { class: "lv-fullpart" });
+      view.fullacts = el("div", { class: "lv-fullpart" });
+      view.full.append(view.fullhead, view.fullacts);
       view.recbox = el("div", { class: "lv-rec" });
       view.ends = el("div", { class: "lv-ends" }, sections.node, view.recbox);
       view.row = el("div", { class: "lv-bar lv-row" }, view.talk, view.controls, view.ends);
@@ -750,9 +755,12 @@
 
     // The row stays one line: when it does not fit, the buttons keep their pictures and the words are for screen readers and hovering.
     function fitRow() {
-      if (!view.row || !view.row.isConnected) return;
-      view.row.classList.remove("tight");
-      if (view.row.scrollWidth > view.row.clientWidth + 1) view.row.classList.add("tight");
+      for (const row of [view.row, view.full]) {
+        if (!row || !row.isConnected) continue;
+        row.classList.remove("short", "tight");
+        // The full screen's bar first leaves out the words that are no button's.
+        for (const step of row === view.full ? ["short", "tight"] : ["tight"]) if (row.scrollWidth > row.clientWidth + 1) row.classList.add(step);
+      }
     }
 
     function header() {
@@ -819,7 +827,7 @@
       if (!l) return;
       const link = linkOf(l.laptop), on = !!link && link.state === "on", you = snap.you.email;
       const controlling = mine(l) && !narrow();
-      const rec = l.rec.state === "on", silent = R.unanswered(l, serverNow());
+      const silent = R.unanswered(l, serverNow());
       // Only what is wrong is said, with Ask where the laptop takes it.
       const wrong = l.connected ? R.wrong(l, on ? link.laptopState || {} : {}, snap.website) : [];
       const waker = snap.you.role === "host";
@@ -831,7 +839,7 @@
           askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null,
           waker && w.wake ? P.btn("Wake screen", "white small", "wakescreen", (b) => press(b, "/screen-on", { laptop: l.laptop })) : null)),
         el("span", { class: "sp" }),
-        l.rec.state === "off" ? null : el("span", { class: "lb-tag bad" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), rec ? "Recording " : silent ? R.notRecording(l) : l.rec.state === "starting" ? "Starting…" : "Saving…", rec ? el("span", { "data-since": String(l.rec.since || "") }) : null),
+        recTag(l),
         canFull() && on ? P.btn(P.icon("full"), "white small lv-goful", "full", () => enterFull(mine(openLap()) ? "control" : "view"), { "aria-label": "Full screen", title: "Full screen (F)" }) : null,
       ]);
 
@@ -871,6 +879,15 @@
       bars(l, link, on, controlling);
       drawFull(l);
       panel.overlay(view.heatmap, view.legend, view.screen.videoWidth ? view.screen.videoWidth / view.screen.videoHeight : 1.6);
+    }
+
+    // Beside the laptop's name, and in the full screen's bar: its recording and for how long.
+    function recTag(l) {
+      if (l.rec.state === "off") return null;
+      const rec = l.rec.state === "on";
+      return el("span", { class: "lb-tag bad lv-rectag" }, el("span", { class: "lb-dot", "aria-hidden": "true" }),
+        el("span", { class: "lv-recword" }, rec ? "Recording " : R.unanswered(l, serverNow()) ? R.notRecording(l) : l.rec.state === "starting" ? "Starting…" : "Saving…"),
+        rec ? el("span", { class: "lv-rectime", "data-since": String(l.rec.since || "") }) : null);
     }
 
     function banner(l) {
@@ -976,9 +993,14 @@
     function drawFull(l) {
       const full = isFull(), held = mine(l), link = linkOf(l.laptop), on = !!link && link.state === "on";
       view.full.hidden = !full;
+      if (full && sections.node.parentNode !== view.full) view.full.insertBefore(sections.node, view.fullacts);
+      else if (!full && sections.node.parentNode !== view.ends) view.ends.prepend(sections.node);
       const drawable = on && may("operate") && l.finishing !== "freed" && link.caps.includes("draw"), pointable = canPoint();
-      P.patch(view.full, JSON.stringify([full, held, pointable, pointing, drawable, drawing, listening, keysHeld, may("operate")]), () => (!full ? [] : [
+      P.patch(view.fullhead, JSON.stringify([full, held, l.name, l.rec.state, l.rec.since, R.unanswered(l, serverNow())]), () => (!full ? [] : [
         held ? el("span", { class: "lv-fullsays" }, "You control " + l.name) : null,
+        recTag(l),
+      ]));
+      P.patch(view.fullacts, JSON.stringify([full, held, pointable, pointing, drawable, drawing, listening, keysHeld, may("operate")]), () => (!full ? [] : [
         view.fulltalk,
         control("headphones", listening ? "Listening" : "Listen", "flisten", listening, toggleListen, "Listen to the tester"),
         drawable ? control("pen", "Draw", "fdraw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
@@ -986,9 +1008,10 @@
         may("operate") ? control("laptop", "Laptop", "flaptop", overPicture, () => { overPicture = !overPicture; render(); }, "What the laptop can do") : null,
         control("unfull", "Exit full screen", "fexit", false, () => { exitFull(); render(); }, "Back to the window"),
         held ? control("x", "End control", "fend", false, release, "Give control back") : null,
-        held ? el("span", { class: "lv-fullsays" }, keysHeld ? "Hold Esc, or Ctrl and Option, to end control." : "Esc leaves full screen.") : null,
       ]));
       if (full) drawTalk(view.fulltalk, l, on);
+      view.fullhint.textContent = full && held ? (keysHeld ? "Hold Esc, or Ctrl and Option, to end control." : "Esc leaves full screen.") : "";
+      view.fullhint.hidden = !view.fullhint.textContent;
       if (!full) overPicture = false;
     }
 

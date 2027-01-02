@@ -659,7 +659,7 @@ mod tests {
     fn scenes() -> Vec<(&'static str, Frame)> {
         let pairing = |update: Option<&str>| {
             let mut s = UiState::default();
-            s.handle(UiCmd::PairingShow { code: "482913".into(), host_name: "Sibhi's Mac".into(), expires_at: 1292 }, &env(1.0));
+            s.handle(UiCmd::PairingShow { code: "482913".into(), host_name: "Ada's Mac".into(), expires_at: 1292 }, &env(1.0));
             if let Some(state) = update {
                 s.handle(UiCmd::PairingUpdate { state: state.into(), tries_left: Some(2) }, &env(2.0));
             }

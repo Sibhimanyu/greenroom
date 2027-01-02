@@ -603,9 +603,9 @@ async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to
     let paired = helper.next_text_matching("device.state").await;
     assert!(paired.contains(r#""paired":true"#), "{paired}");
 
-    helper.send(Frame::Text(FromHelper::Rename { name: "Shree's Mac".into() }.to_json())).await;
+    helper.send(Frame::Text(FromHelper::Rename { name: "Grace's Mac".into() }.to_json())).await;
     let renamed = helper.next_text_matching("device.state").await;
-    assert!(renamed.contains("Shree's Mac"), "{renamed}");
+    assert!(renamed.contains("Grace's Mac"), "{renamed}");
 
     let none = Permissions { screen: false, camera: false, mic: false, accessibility: false, input: false };
     helper.send(Frame::Text(FromHelper::Permissions(none).to_json())).await;
@@ -613,7 +613,7 @@ async fn the_set_up_window_hears_the_name_and_pairing_and_reports_permissions_to
     let mut c = control(&l, &h, &peer.fingerprint).await;
     match c.recv().await.unwrap() {
         Some(Message::Hello { name, permissions, .. }) => {
-            assert_eq!(name, "Shree's Mac");
+            assert_eq!(name, "Grace's Mac");
             assert_eq!(permissions, Some(none));
         }
         other => panic!("{other:?}"),

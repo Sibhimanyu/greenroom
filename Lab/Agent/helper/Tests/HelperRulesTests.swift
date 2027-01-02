@@ -286,7 +286,7 @@ final class HelperMediaRulesTests: XCTestCase {
 final class HelperPairingCardRulesTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_000_000)
     private func card(_ edit: (inout PairingCard) -> Void = { _ in }) -> PairingCard {
-        var c = PairingCard(code: "482913", hostName: "Sibhi's Mac", expiresAt: now.addingTimeInterval(292))
+        var c = PairingCard(code: "482913", hostName: "Ada's Mac", expiresAt: now.addingTimeInterval(292))
         edit(&c)
         return c
     }
@@ -297,7 +297,7 @@ final class HelperPairingCardRulesTests: XCTestCase {
         XCTAssertEqual(PairingCardRules.instruction(hostName: "  \n "), "Tell them this code.")
         XCTAssertEqual(PairingCardRules.cleanHostName("A\u{7}B\nC"), "ABC")
         XCTAssertEqual(PairingCardRules.cleanHostName(String(repeating: "x", count: 200)).count, 60)
-        XCTAssertEqual(PairingCardRules.pairedLine(hostName: "Sibhi's Mac"), "Paired with Sibhi's Mac")
+        XCTAssertEqual(PairingCardRules.pairedLine(hostName: "Ada's Mac"), "Paired with Ada's Mac")
         XCTAssertEqual(PairingCardRules.pairedLine(hostName: ""), "Paired")
         XCTAssertEqual(PairingCardRules.closedLine, "Pairing closed")
         XCTAssertEqual(PairingCardRules.hint, "Not expecting this? Do nothing.")

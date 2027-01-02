@@ -637,7 +637,7 @@ final class HelperControllerTests: XCTestCase {
 
     func testPairedShowsTheCheckForOneAndAHalfSecondsThenLeaves() {
         let (c, p, _) = make()
-        send(c, .pairingShow(code: "123456", hostName: "Sibhi's Mac", expiresAt: inFiveMinutes()))
+        send(c, .pairingShow(code: "123456", hostName: "Ada's Mac", expiresAt: inFiveMinutes()))
         send(c, .pairingUpdate(state: .paired, triesLeft: nil))
         wait("paired card") { p.overlay.pairingCards.last?.phase == .paired }
         let at = Date()
@@ -725,8 +725,8 @@ final class HelperControllerSetupTests: XCTestCase {
         send(controller, .deviceState(name: "Lab-04", paired: false))
         wait { platform.fakeSetup.device?.name == "Lab-04" }
         platform.fakeSetup.onPermissionsChange?(HelperPermissions(camera: true))
-        platform.fakeSetup.onRename?("Shree's Mac")
-        wait { sent.all.contains(.permissions(HelperPermissions(camera: true))) && sent.all.contains(.rename(name: "Shree's Mac")) }
+        platform.fakeSetup.onRename?("Grace's Mac")
+        wait { sent.all.contains(.permissions(HelperPermissions(camera: true))) && sent.all.contains(.rename(name: "Grace's Mac")) }
     }
 
     func testSetupNeverShowsDuringASession() {

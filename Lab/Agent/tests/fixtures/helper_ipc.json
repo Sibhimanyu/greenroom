@@ -76,7 +76,7 @@
     {"type":"helper.hello","v":1,"helper_version":"0.1","uid":0,"capabilities":{"screen":false,"camera":false,"mic":false,"speaker":false,"overlay":false,"input_log":false,"input_inject":false},"display_width":0,"display_height":0},
     {"type":"capture.state","device":"screen","status":"running","detail":"Built-in Retina Display"},
     {"type":"capture.state","device":"camera","status":"denied"},
-    {"type":"device.rename","name":"Shree's MacBook Pro"},
+    {"type":"device.rename","name":"Grace's MacBook Pro"},
     {"type":"permission.reset","permission":"accessibility"},
     {"type":"permission.reset","permission":"screen"},
     {"type":"helper.permissions","screen":false,"camera":false,"mic":false,"accessibility":false,"input":false},

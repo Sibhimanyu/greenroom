@@ -128,6 +128,16 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertEqual(R.updateAllWords(due), "Lab-05 updates now. Lab-04 is offline, so it updates when it is back, within 7 days.")
     }
 
+    func testTheAdminListNamesWhatALaptopNeeds() {
+        var lap = LabAdminLaptopInfo(laptop: "a", name: "Lab-01", online: true, state: "not_ready")
+        lap.problem = "mic"
+        lap.missing = ["mic", "input"]
+        let row = R.laptopRow(lap, week: [], now: now)
+        XCTAssertEqual(row.tag.word, "Not ready")
+        XCTAssertEqual(row.warn, "Needs Microphone and Input Monitoring on that laptop.")
+        XCTAssertEqual(row.now, "")
+    }
+
     func testWhatMayBePressedOnAPerson() {
         XCTAssertEqual(R.personActions(person(.owner), iAmOwner: true, me: ""), [.handOver])
         XCTAssertEqual(R.personActions(person(.owner), iAmOwner: false, me: ""), [])

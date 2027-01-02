@@ -91,8 +91,13 @@ struct LabLaptopsView: View {
             let ids = Set(span.laptops)
             let kinds = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.map(\.kind)
             let subtitle = [Set(kinds).sorted().joined(separator: ", "), span.about].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            // A laptop of this booking that is not ready is said with what it needs.
+            let notReady = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.compactMap { laptop -> String? in
+                let needs = LabPlatformCopy.needs(missing: laptop.missing)
+                return needs.isEmpty ? nil : "\(laptop.name) is not ready. \(needs)."
+            }
             var hero = LabHeroValues(title: "\(LabLaptopsRules.names(span.names)) \(span.names.count > 1 ? "are" : "is") yours until \(LabLaptopsRules.clock(span.ends))",
-                                     subtitle: subtitle)
+                                     subtitle: ([subtitle] + notReady).filter { !$0.isEmpty }.joined(separator: "\n"))
             hero.left = LabLaptopsRules.left(until: span.ends, now: now)
             hero.progress = LabLaptopsRules.progress(span, now: now)
             hero.next = next.map { "Next: \($0)" }
@@ -124,7 +129,10 @@ struct LabLaptopsView: View {
         if let first, let i = rows.firstIndex(where: { $0.id == first }) { rows.insert(rows.remove(at: i), at: 0) }
         return rows.map { row in
             var why: String?
-            if !row.paired, !row.canStart {
+            let needs = LabPlatformCopy.needs(missing: labs.current?.laptops.first { $0.laptop == row.lab?.laptop }?.missing)
+            if !needs.isEmpty {
+                why = needs
+            } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
             return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why)

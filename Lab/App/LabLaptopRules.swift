@@ -15,17 +15,20 @@ struct LabServerLaptop: Equatable, Decodable {
     var kind: String
     var online: Bool
     var ready: Bool
-    /// "", `offline`, `old_agent` or `busy`.
+    /// "", `offline`, `old_agent`, `permissions` or `busy`.
     var why: String
     /// The end of the person's booking, in ms; 0 when the owner or an admin has none.
     var until: Double
     /// The laptop's Bonjour id: the same id a paired device is kept under. "" when its agent never said.
     var bonjour: String
+    /// With `why` `permissions`: which it does not have.
+    var missing: [String]? = nil
 }
 
 /// Why a laptop cannot be used, or why its session is no more. The screens word these.
 enum LabLaptopProblem: Equatable {
     case offline, notOnThisNetwork, busy, oldAgent, bookingOver, accessTaken, serverUnreachable
+    case permissions([String])
     case failed
 }
 
@@ -92,6 +95,7 @@ enum LabLaptopRules {
         case "busy": return .busy
         case "offline": return .offline
         case "old_agent": return .oldAgent
+        case "permissions": return .permissions(json(data)["missing"] as? [String] ?? [])
         case "no_access": return .bookingOver
         case "not_found", "labs_domain", "forbidden": return .accessTaken
         default: return status >= 500 || status == 429 ? .serverUnreachable : .failed
@@ -113,6 +117,7 @@ enum LabLaptopRules {
         case "offline": return .offline
         case "busy": return .busy
         case "old_agent": return .oldAgent
+        case "permissions": return .permissions(laptop.missing ?? [])
         default: return nearby ? nil : .notOnThisNetwork
         }
     }

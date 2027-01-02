@@ -31,6 +31,8 @@ struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     var freeAt: Double
     /// I may use it now.
     var allowed: Bool
+    /// The permissions it does not have, while it is online (API-labs.md, `missing`). Nothing starts on it.
+    var missing: [String]? = nil
     var id: String { laptop }
 }
 

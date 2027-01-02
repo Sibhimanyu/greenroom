@@ -68,6 +68,12 @@ enum LabPlatformCopy {
         family == .windows ? "\(permission.name) is blocked in Windows privacy settings" : "\(permission.name) is off"
     }
 
+    /// A laptop's `missing` from the server, as the web pages say it; "" for none.
+    static func needs(missing keys: [String]?) -> String {
+        let names = (keys ?? []).compactMap { SetupPermission(wireName: $0)?.name }
+        return names.isEmpty ? "" : "Needs \(names.formatted(.list(type: .and))) on that laptop"
+    }
+
     /// The session window's line while a laptop lacks something.
     static func lacking(_ missing: [SetupPermission], _ family: LabOSFamily, machine: String) -> String {
         if family == .windows { return "\(needs(missing, family)) on \(machine)." }

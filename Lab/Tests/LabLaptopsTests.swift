@@ -70,6 +70,16 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertEqual(LabLaptopsRules.startable(lab, spans: booked, now: now), ["l0"])
     }
 
+    func testALaptopWithoutAPermissionIsNotReadyAndNothingStarts() {
+        var laptop = org(.admin).laptops[0]
+        laptop.state = .notReady
+        laptop.missing = ["accessibility"]
+        let card = LabLaptopsRules.card(laptop, row: nil, mine: nil, canBook: true, now: now)
+        XCTAssertEqual(card.state, "Not ready")
+        XCTAssertEqual(card.still, "Needs Accessibility on that laptop")
+        XCTAssertEqual(card.action, .book, "another day stays possible")
+    }
+
     func testTimeLeftAndTheFiveMinutes() {
         XCTAssertEqual(LabLaptopsRules.left(until: now + 80 * 60_000, now: now), "1 h 20 min")
         XCTAssertEqual(LabLaptopsRules.left(until: now + 30_000, now: now), "1 min")

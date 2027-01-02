@@ -116,6 +116,10 @@ enum LabLaptopsRules {
         if let row, row.phase != .idle {
             card.dot = .free; card.state = row.phase == .connected ? "In your session" : "Connecting"
             card.still = "Your session"; card.action = .open; card.machine = row.id
+        } else if case let needs = LabPlatformCopy.needs(missing: laptop.missing), !needs.isEmpty, laptop.state != .inUse {
+            // Nothing starts on it; another day can still be booked.
+            card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
+            card.still = needs; card.line = "\(laptop.kind) \u{00B7} \(needs)"
         } else if let mine {
             card.dot = .free; card.state = "Yours now"; card.line = "\(laptop.kind) \u{00B7} yours until \(clock(mine.ends, calendar))"
             card.still = "Yours until \(clock(mine.ends, calendar))"; card.action = .start; card.machine = row?.id
@@ -143,7 +147,7 @@ enum LabLaptopsRules {
         case .notOnThisNetwork: card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
         case .busy: card.dot = .busy; card.state = "In use"; card.symbol = "person"
         case .oldAgent: card.dot = .warning; card.state = "Needs an update"; card.symbol = "arrow.down.circle"
-        case .bookingOver, .accessTaken, .serverUnreachable, .failed: card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
+        case .bookingOver, .accessTaken, .serverUnreachable, .failed, .permissions: card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
         }
     }
 
@@ -157,6 +161,9 @@ enum LabLaptopsRules {
         case .accessTaken: return "Your access to it was taken away"
         case .serverUnreachable: return "The server could not be reached"
         case .failed: return "That did not work. Try again."
+        case .permissions(let missing):
+            let words = LabPlatformCopy.needs(missing: missing)
+            return words.isEmpty ? "Missing a permission" : words
         }
     }
 

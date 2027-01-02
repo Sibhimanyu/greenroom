@@ -81,7 +81,7 @@ struct LabAdminLaptopsView: View {
 
     private func row(_ p: LabAdminLaptopInfo, _ c: LabAdminColumns) -> some View {
         let said = LabAdminRules.laptopRow(p, week: model.thisWeek, now: model.now())
-        let free = p.state == "in_use"
+        let free = p.state == "in_use" || (p.missing != nil && (p.now != nil || p.session == true))
         return Button { Task { await model.open(laptop: p.laptop) } } label: {
             HStack(spacing: 14) {
                 if c.wide { box }

@@ -339,6 +339,7 @@ struct LabSessionFailed: View {
         case .accessTaken: return "Your access to \(laptop) was taken away"
         case .serverUnreachable: return "The server could not be reached"
         case .failed: return "\(laptop) could not be connected"
+        case .permissions: return "\(laptop) is not ready"
         case nil: return "This session has ended"
         }
     }
@@ -349,6 +350,9 @@ struct LabSessionFailed: View {
         case .offline: return ["Check that the laptop is open, awake and charged.", "Check that it is on the Wi-Fi."]
         case .oldAgent: return ["Ask a lab admin to update it, in Admin."]
         case .serverUnreachable: return ["Check this Mac\u{2019}s internet connection."]
+        case .permissions(let missing):
+            let words = LabPlatformCopy.needs(missing: missing)
+            return [words.isEmpty ? "It is missing a permission." : words + ".", "Allow it there. The laptop opens its set-up window by itself when no session is on."]
         default: return []
         }
     }

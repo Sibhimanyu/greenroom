@@ -917,7 +917,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     // Sessions since `since` that this person was the owner of: newest first, at most `max`.
     async recent(req, me, since, max) {
       const v = store(req);
-      const rows = (await v.lib.select('LabLive', {})).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
+      const rows = await v.lives({ since });
       const mine = [];
       for (const r of rows) {
         if (mine.length >= max) break;
@@ -936,9 +936,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     },
     // The sessions of one lab since `since`, newest first, at most `max`.
     async ofPlace(req, place, since, max) {
-      const rows = (await store(req).lib.select('LabLive', { place })).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
       const states = [];
-      for (const r of rows.slice(0, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
+      for (const r of await store(req).lives({ place, since }, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
       return states;
     },
     async gone(req, id, laptop, take) {

@@ -130,12 +130,14 @@ H -> A  {"type":"pair.cancel"}      (a new `pair` connection; no answer; the age
 * `host_name` is what the card says ("Pairing with Control room A"); the agent strips control characters and cuts it to 60.
   `host_fingerprint` must equal the fingerprint the host presented in TLS (else `protocol`).
 * `no_display`: no helper is connected (or it cannot draw), or `grlab pair` already opened a window: type the code from the terminal.
-  `busy`: a window another host asked for is open. `rate_limited`: see below.
+  `busy`: a window another host asked for is open, or this computer is in use (a session or a recording). `rate_limited`: see below.
 * `pair.cancel` closes the window and hides the card, only for the host that asked. The 10-second cooldown then applies.
 * **Limits** (`src/pairing.rs`, `RequestLimiter`): one open window at a time; no new request for **10 s** after a window closes
   (paired, third wrong try, cancel or expiry); at most **5 requests per minute** per peer address, served or not. Every request is
   logged by the agent. The same host may ask again while its own window is open (new code, new tries).
 * Already paired hosts do not need any of this.
+* **Before a host is known** its messages may be 16 KB at most, and one address may have 12 connections that have not yet
+  sent `open` (32 in all); more are dropped at once.
 
 ### Message flow
 

@@ -52,9 +52,10 @@ enum LabAppSheet: Identifiable, Equatable {
 /// Settings' recording option.
 enum LabRecordingPrefs {
     static let recordCamera = "labRecordCamera"
+    static let recordMic = "labRecordMic"
     static func options(_ defaults: UserDefaults = .standard) -> LabSessionOptions {
         let camera = defaults.object(forKey: recordCamera) as? Bool ?? true
-        return LabSessionOptions(recordCamera: camera)
+        return LabSessionOptions(recordCamera: camera, recordMic: defaults.object(forKey: recordMic) as? Bool ?? true)
     }
 }
 
@@ -142,6 +143,10 @@ final class LabModel: ObservableObject {
         self.live = LabLiveSession(connections: laptops)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         laptops.onLeaving = { [weak fleet] id, why in fleet?.laptopLeaving(id, why) }
+        fleet.laptopCard = { [weak fleet] tile, state in
+            guard let fleet else { return AnyView(EmptyView()) }
+            return AnyView(LabFullScreenLaptop(model: fleet, tile: tile, state: state).labBase())
+        }
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()
@@ -205,6 +210,11 @@ final class LabModel: ObservableObject {
     // MARK: The session (drawings 11 to 17)
 
     func startSession(name: String, website: String, ids: [String]) { live.start(name: name, website: website, ids: ids) }
+
+    /// "Design lab · hosted by Ada", under the session's name.
+    func sessionHost() -> String {
+        [labs.current?.name, cloud.account.profile.map { "hosted by \($0.name)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
 
     /// "Checkout test · Design lab".
     func sessionSubtitle() -> String { live.title(recorded: fleet.session?.title, lab: labs.current?.name) }

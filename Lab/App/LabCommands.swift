@@ -1,7 +1,7 @@
 //
 //  LabCommands.swift
 //
-//  The menu bar: File's ⌘N is Ask for a Laptop (the owner and admins book nothing), a Recording menu carries Record All, Pause and Stop, and Help has
+//  The menu bar: File's ⌘N is Ask for a Laptop (the owner and admins book nothing), a Recording menu carries Record All, Stop, and Help has
 //  Keyboard Shortcuts (the keys are `LabShortcuts`). In a machine window
 //  while its keyboard is captured, these keys go to the tester instead.
 //
@@ -20,8 +20,6 @@ struct LabCommands: Commands {
         CommandMenu("Recording") {
             Button("Record All") { model.record(fleet.recordAllIDs) }
                 .keyboardShortcut(LabShortcuts.recordAll.keyboard).disabled(fleet.recordAllBlockReason != nil)
-            Button(fleet.state == .paused ? "Resume" : "Pause") { fleet.pauseOrResume() }
-                .keyboardShortcut(LabShortcuts.pause.keyboard).disabled(!fleet.state.isRunning)
             Button("Stop") { stop() }.keyboardShortcut(LabShortcuts.stop.keyboard).disabled(!fleet.state.canStop)
             Divider()
             Button("Mark Moment (\(LabShortcuts.mark.keys))") { mark(.moment) }.disabled(!fleet.state.isRunning)

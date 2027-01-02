@@ -21,6 +21,16 @@ struct LabSessionDevice: Codable, Equatable, Identifiable {
 /// The recording options (`lab-session.json`).
 struct LabSessionOptions: Codable, Equatable {
     var recordCamera = true
+    var recordMic = true
+
+    init(recordCamera: Bool = true, recordMic: Bool = true) { self.recordCamera = recordCamera; self.recordMic = recordMic }
+
+    /// A session made before the microphone could be left out has no `recordMic`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        recordCamera = try c.decodeIfPresent(Bool.self, forKey: .recordCamera) ?? true
+        recordMic = try c.decodeIfPresent(Bool.self, forKey: .recordMic) ?? true
+    }
 }
 
 /// The layers the watcher turned off in one take: left out of playback and the zip, never deleted.
@@ -71,6 +81,7 @@ struct LabSessionFile: Codable, Equatable {
 
     var testerLabels: [String] { devices.indices.map(testerLabel(at:)) }
     var recordCamera: Bool { options?.recordCamera ?? true }
+    var recordMic: Bool { options?.recordMic ?? true }
 }
 
 /// What the Sessions list shows for one folder.
@@ -97,6 +108,7 @@ struct LabSessionDraft: Equatable {
     /// What each picked device's tester is called, by device id (blank: "Tester N").
     var testerLabels: [String: String] = [:]
     var recordCamera = true
+    var recordMic = true
 }
 
 enum LabSessionRules {
@@ -131,7 +143,7 @@ enum LabSessionRules {
         }
         return LabSessionFile(name: SessionFolders.sanitizedClassName(draft.name), createdAt: created,
                               devices: picked,
-                              options: LabSessionOptions(recordCamera: draft.recordCamera))
+                              options: LabSessionOptions(recordCamera: draft.recordCamera, recordMic: draft.recordMic))
     }
 
     /// Newest first.

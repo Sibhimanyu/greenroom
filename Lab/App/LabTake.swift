@@ -118,6 +118,13 @@ final class LabTake: ObservableObject {
 
     // MARK: What the room asks
 
+    /// A tester's name, changed at any time: a running recording's session file says it too.
+    func renameTester(_ id: String, to name: String) {
+        guard let session, let i = file.devices.firstIndex(where: { $0.id == id }) else { return }
+        file.devices[i].label = name.isEmpty ? nil : name
+        _ = store.save(file, in: session.folderName)
+    }
+
     /// Seconds-on-the-take-clock of a host time, in ms; nil when nothing records.
     func ms(at host: Double) -> Int? { clock?.ms(at: host) }
     var takeURL: URL? { recorder?.takeURL }
@@ -155,12 +162,14 @@ final class LabTake: ObservableObject {
         draft.deviceIDs = recording.map(\.id)
         draft.testerLabels = Dictionary(uniqueKeysWithValues: recording.map { ($0.id, testerName($0.id).isEmpty ? $0.label : testerName($0.id)) })
         draft.recordCamera = chosen.recordCamera
+        draft.recordMic = chosen.recordMic
         switch store.create(draft, devices: hub.machines) {
         case .success(let summary):
             guard let written = store.file(in: summary.folderName) else { notice = "The session could not be saved."; return false }
             file = written
             folder = store.folder(summary.folderName)
             router.recordCamera = written.recordCamera
+            router.recordMic = written.recordMic
             let names = LabTakeFiles.folderNames(for: written.devices.map(\.name))
             for t in recording { if let n = written.devices.firstIndex(where: { $0.id == t.id }) { t.folderName = names[n] } }
             session = summary

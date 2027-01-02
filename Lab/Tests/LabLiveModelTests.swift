@@ -312,8 +312,8 @@ final class LabLiveModelTests: XCTestCase {
         XCTAssertFalse(file.t.isEmpty)
         XCTAssertNotNil(file.calibration)
         XCTAssertTrue(LabEventStore.load(for: take).contains { $0.kind == .gazeDone && $0.payload.reason == "good" })
-        tile.heatMode = .gaze
-        XCTAssertFalse(fleet.liveHeatPoints(tile).isEmpty)
+        tile.heat.set(.gaze, true)
+        XCTAssertFalse(fleet.liveHeatPoints(tile, .gaze).isEmpty)
         fleet.stopGaze(on: tile)
         XCTAssertEqual(tile.gaze, .none)
     }

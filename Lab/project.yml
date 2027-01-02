@@ -356,6 +356,7 @@ targets:
       - path: App/LabControlRoomModel.swift
       - path: App/LabTake.swift
       - path: App/Session/LabLiveSession.swift
+      - path: App/Session/LabPanelRules.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift
       - path: App/LabSound.swift

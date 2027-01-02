@@ -21,6 +21,9 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     private var sizes: [String: [LabVideoTrack: CGSize]] = [:]
     private var _recorder: LabRecorder?
     private var _recordCamera = true
+    private var _recordMic = true
+    /// Laptops this Mac is controlling: what is done there then is the crew's, not the tester's, and is not mapped.
+    private var controlled: Set<String> = []
     private var talkLevel: (db: Double, at: Double) = (-120, 0)
     private let audioTally = LabTally("listen received")
     /// The newest full-size picture of each machine's running session: what a take may start from.
@@ -42,6 +45,15 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
     var recordCamera: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _recordCamera }
         set { lock.lock(); _recordCamera = newValue; lock.unlock() }
+    }
+
+    var recordMic: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _recordMic }
+        set { lock.lock(); _recordMic = newValue; lock.unlock() }
+    }
+
+    func setControlled(_ on: Bool, device: String) {
+        lock.lock(); if on { controlled.insert(device) } else { controlled.remove(device) }; lock.unlock()
     }
 
     var recorder: LabRecorder? {
@@ -67,8 +79,8 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         lock.lock(); heat[device, default: LabLiveHeat()].gaze(atMs: sample.t, x: sample.x, y: sample.y); lock.unlock()
     }
 
-    func trimHeat(of device: String, nowMs: Int, recordingSinceMs: Int?) {
-        lock.lock(); heat[device]?.trim(nowMs: nowMs, recordingSinceMs: recordingSinceMs); lock.unlock()
+    func trimHeat(of device: String, nowMs: Int) {
+        lock.lock(); heat[device]?.trim(nowMs: nowMs); lock.unlock()
     }
 
     func has(_ track: LabVideoTrack, device: String) -> Bool {
@@ -127,7 +139,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
 
     func labAudio(_ block: LabAudioBlock, device: String) {
         let db = PhoneMicRules.levelDB(block.samples)
-        lock.lock(); levels[device] = (db, LabTakeClock.hostNow()); let recorder = _recorder; lock.unlock()
+        lock.lock(); levels[device] = (db, LabTakeClock.hostNow()); let recorder = _recordMic ? _recorder : nil; lock.unlock()
         audioTally.add("micBlocks \(device.prefix(8))")
         monitor.play(block.samples, device: device, captured: block.hostStart)
         recorder?.audio(block, device: device)
@@ -156,6 +168,7 @@ final class LabMediaRouter: LabMediaSink, @unchecked Sendable {
         if recorder?.leavesOut(hostTime: event.hostTime, device: device) == true { return }
         let ms = Int((event.hostTime * 1000).rounded())
         lock.lock()
+        if controlled.contains(device) { lock.unlock(); return }
         switch event.kind {
         case let .click(x, y): heat[device, default: LabLiveHeat()].click(atMs: ms, x: x, y: y)
         case let .move(x, y): heat[device, default: LabLiveHeat()].pointer(atMs: ms, x: x, y: y)
@@ -264,7 +277,8 @@ final class LabTile: ObservableObject, Identifiable {
     @Published var gazePoint: CGPoint?
     var gazeStartedAt: Date?
     /// The live heatmap over this machine's picture (seen only here), and the live gaze dot.
-    @Published var heatMode: LabHeatmapMode = .off
+    /// What the live heatmap shows (CR47).
+    @Published var heat = LabHeatShow()
     @Published var showGazeDot = false { didSet { if !showGazeDot { gazePoint = nil } } }
     /// The tester's mic is above the speech threshold.
     @Published var speaking = false
@@ -469,6 +483,7 @@ final class LabControlRoomModel: ObservableObject {
         tile.observation = tile.annotation.objectWillChange.sink { [weak tile] _ in
             DispatchQueue.main.async { tile?.canvas?.needsDisplay = true; if let c = tile?.canvas { c.window?.invalidateCursorRects(for: c) } }
         }
+        tile.$inControl.removeDuplicates().sink { [weak self] on in self?.router.setControlled(on, device: tile.id) }.store(in: &tile.observers)
         // The keyboard and the pen are set from several places (views included), so the log watches the values.
         tile.$captured.removeDuplicates().dropFirst().sink { [weak self, weak tile] on in
             MainActor.assumeIsolated { if let self, let tile { self.log(LabEventRules.simple(on ? .keyboardCaptured : .keyboardReleased, at: self.nowMs(), device: tile.id)) } }
@@ -697,6 +712,13 @@ final class LabControlRoomModel: ObservableObject {
     func undoMark(now: Date = Date()) { take.undoMark(now: now) }
     private func cancelStart() { take.cancelStart() }
     private func wallNow() -> Int { Int((Date().timeIntervalSince1970 * 1000).rounded()) }
+    func renameTester(_ id: String, to typed: String) {
+        let name = LabRenameRules.cleaned(typed) ?? ""
+        testerNames[id] = name
+        take.renameTester(id, to: name)
+    }
+    /// The Laptop segment as full screen shows it: the app's views are handed in (`LabModel`).
+    var laptopCard: (LabTile, LabFullScreenLaptopState) -> AnyView = { _, _ in AnyView(EmptyView()) }
     func dropDiskNotice() { noticeBoard.drop(.disk) }
 
     // MARK: Website tests
@@ -1144,22 +1166,18 @@ final class LabControlRoomModel: ObservableObject {
     private func trimHeat(nowMs: Int) {
         guard nowMs - lastHeatTrim > 5000 else { return }
         lastHeatTrim = nowMs
-        for tile in tiles { router.trimHeat(of: tile.id, nowMs: nowMs, recordingSinceMs: tile.recorded ? take.startHostMs : nil) }
+        for tile in tiles { router.trimHeat(of: tile.id, nowMs: nowMs) }
     }
 
     // MARK: Live heatmaps (seen only on this Mac)
 
     /// The map over a live machine now: this recording's, or the last five minutes' when nothing records.
-    func liveHeatPoints(_ tile: LabTile, nowMs: Int = Int((LabTakeClock.hostNow() * 1000).rounded())) -> [LabHeatPoint] {
-        router.liveHeat(of: tile.id).points(tile.heatMode, nowMs: nowMs, recordingSinceMs: tile.recorded ? take.startHostMs : nil)
-    }
-
-    /// The clicks marked over the pointer map.
-    func liveHeatClicks(_ tile: LabTile, nowMs: Int = Int((LabTakeClock.hostNow() * 1000).rounded())) -> [LabHeatPoint] {
-        router.liveHeat(of: tile.id).points(.clicks, nowMs: nowMs, recordingSinceMs: tile.recorded ? take.startHostMs : nil)
+    func liveHeatPoints(_ tile: LabTile, _ kind: LabHeatmapMode, nowMs: Int = Int((LabTakeClock.hostNow() * 1000).rounded())) -> [LabHeatPoint] {
+        router.liveHeat(of: tile.id).points(kind, nowMs: nowMs, fromMs: tile.heat.since.fromMs(nowMs: nowMs))
     }
 
     private var lastRoundTrip = Date.distantPast
+
     private func refreshRoundTrips() {
         guard Date().timeIntervalSince(lastRoundTrip) > 2 else { return }
         lastRoundTrip = Date()
@@ -1374,7 +1392,7 @@ final class LabControlRoomModel: ObservableObject {
         }
         return .recordingState(on: true, screen: true,
                                camera: router.recordCamera && written("camera", allowed: tile.permissions?.camera),
-                               mic: written("mic", allowed: tile.permissions?.mic),
+                               mic: router.recordMic && written("mic", allowed: tile.permissions?.mic),
                                sound: written("sound", allowed: nil, assumed: hub.capabilities(for: tile.id).has(.systemAudio)))
     }
 

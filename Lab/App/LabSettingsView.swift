@@ -1,12 +1,11 @@
 //
 //  LabSettingsView.swift
 //
-//  Settings (⌘,): what taking control opens, the preview quality, the presets, and what a recording keeps.
+//  Settings (⌘,): the preview quality, the presets, and what a recording keeps.
 //
 import SwiftUI
 
 struct LabSettingsView: View {
-    @AppStorage(LabControlOpens.key) private var opens = LabControlOpens.fullScreen.rawValue
     @AppStorage(LabPreviewQuality.key) private var quality = LabPreviewQuality.auto.rawValue
     @AppStorage(LabRecordingPrefs.recordCamera) private var recordCamera = true
     @ObservedObject private var presets = LabPresetStore.shared
@@ -17,12 +16,6 @@ struct LabSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             section("Control") {
-                row("Taking control opens", "Hold \u{2325} to do the other one this time.") {
-                    LabSegmented("Taking control opens",
-                                 selection: Binding(get: { LabControlOpens(rawValue: opens) ?? .fullScreen }, set: { opens = $0.rawValue }),
-                                 options: LabControlOpens.allCases, size: .small, track: LabColor.quietDeep) { Text($0.title) }
-                        .fixedSize()
-                }
                 row("Give the keyboard back", "Press and release, or click outside the screen.") {
                     Text("\u{2303}\u{2325}").font(.system(size: 15, design: .monospaced)).accessibilityLabel("Control and Option")
                 }

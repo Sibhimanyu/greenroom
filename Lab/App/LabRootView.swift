@@ -254,7 +254,7 @@ private struct LabStopSheet: ViewModifier {
     }
 }
 
-/// While something records: its clock, Pause and Stop.
+/// While something records: its clock and Stop. No Pause: recordings on a laptop have none (lab-same.md).
 struct LabRecordingControls: View {
     @ObservedObject var model: LabModel
     @ObservedObject var fleet: LabControlRoomModel
@@ -264,13 +264,6 @@ struct LabRecordingControls: View {
         if fleet.state != .idle {
             inputWarning
             LabRecPill(ms: fleet.clockMs, paused: fleet.state == .paused, starting: fleet.state == .starting, plain: true)
-            Button { fleet.pauseOrResume() } label: {
-                Label(fleet.state == .paused ? "Resume" : "Pause", systemImage: fleet.state == .paused ? "play.fill" : "pause.fill")
-                    .labelStyle(.iconOnly).labIcon(14, .semibold)
-            }
-            .buttonStyle(.labPill(.quiet, .large, round: true))
-            .unavailable(because: fleet.state.isRunning ? nil : fleet.state == .starting ? "The recording is starting." : "The recording is being saved.")
-            .help("Pause or resume the recording (\u{2318}P)")
             Button { fleet.askToStop(in: place) } label: { Text("Stop") }
                 .buttonStyle(.labPill(.stop))
                 .unavailable(because: fleet.state.canStop ? nil : "The recording is being saved.")

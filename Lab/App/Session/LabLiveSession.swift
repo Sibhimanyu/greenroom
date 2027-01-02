@@ -24,6 +24,10 @@ extension LabLaptopSessions: LabSessionConnections {}
 final class LabLiveSession: ObservableObject {
     /// The laptop the session window shows.
     @Published var shown: String?
+    /// The side panel's open segment (CR47): Crew at the start, and the choice stays while the session lasts.
+    @Published var panel = LabPanelTab.crew
+    /// Notes written while nothing records, by laptop: on screen only, and gone with the session.
+    @Published var unsaved: [String: [LabSessionNote]] = [:]
     private let connections: LabSessionConnections
     /// What the start sheet asked for, until the recording has a name and the laptop can open a website.
     @Published private var pendingName: String?
@@ -62,6 +66,8 @@ final class LabLiveSession: ObservableObject {
         let lab = connections.rows.filter { ids.contains($0.id) && $0.lab != nil && $0.phase != .idle }.map(\.id)
         pendingName = nil
         website = nil
+        panel = .crew
+        unsaved = [:]
         Task { for id in lab { await connections.end(id) } }
     }
 

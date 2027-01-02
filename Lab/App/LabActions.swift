@@ -96,7 +96,7 @@ final class LabActions: ObservableObject {
                          hidden: { [weak self] in self?.hub.hides($0, on: id) ?? false })
     }
 
-    /// A menu item or a bar button. Restart, Shut down, Log out and Force quit ask first (`LabConfirmRules`).
+    /// A menu item or a bar button. Sleep, Restart, Shut down, Log out and Force quit ask first (`LabConfirmRules`).
     func send(_ command: LabCommand, on ids: [String]) {
         let ids = ids.filter { hub.takes(command, on: $0) }
         guard !ids.isEmpty else { return }

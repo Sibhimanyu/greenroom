@@ -156,6 +156,7 @@ final class LabFullScreenView: NSView {
     private static let hintShownKey = "labFullScreenHintShown"
     private weak var tile: LabTile?
     private var aspectWatch: AnyCancellable?
+    private let laptopState: LabFullScreenLaptopState
     /// "Not responding · 12 s" over the dimmed picture.
     private let silence = NSHostingView(rootView: LabFullScreenNotice(text: ""))
     /// "Marked: …" with Undo, under the bar.
@@ -164,6 +165,8 @@ final class LabFullScreenView: NSView {
     private var silenceWatch: AnyCancellable?
     /// This laptop's sections control, under the picture while it is recorded (LW9).
     private let sections: NSHostingView<AnyView>
+    /// The side panel's Laptop segment over the picture, opened from the bar (CR47).
+    private let laptop = NSHostingView(rootView: AnyView(EmptyView()))
 
     init(frame: CGRect, safeTop: CGFloat, tile: LabTile, model: LabControlRoomModel, exit: @escaping () -> Void) {
         self.safeTop = safeTop
@@ -175,11 +178,19 @@ final class LabFullScreenView: NSView {
             MainActor.assumeIsolated { if let model, let tile { model.closeDrawing(on: tile) } }
         }))
         self.exit = exit
-        bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, exit: exit))
+        let shown = LabFullScreenLaptopState()
+        laptopState = shown
+        bar = NSHostingView(rootView: LabFullScreenBar(model: model, tile: tile, laptop: shown, exit: exit))
         marked = NSHostingView(rootView: LabMarkPill(fleet: model))
         sections = NSHostingView(rootView: AnyView(LabSectionsBar(fleet: model, tile: tile, floating: true).labBase()))
         talking = NSHostingView(rootView: LabTalkPill(fleet: model))
         super.init(frame: frame)
+        laptop.rootView = model.laptopCard(tile, shown)
+        laptop.safeAreaRegions = []
+        laptop.isHidden = true
+        shown.$open.removeDuplicates().sink { [weak self] open in
+            MainActor.assumeIsolated { self?.laptop.isHidden = !open; self?.needsLayout = true }
+        }.store(in: &watches)
         // Placed below the notch by `layout`, so SwiftUI must not inset them a second time.
         picture.safeAreaRegions = []
         bar.safeAreaRegions = []
@@ -200,6 +211,7 @@ final class LabFullScreenView: NSView {
         addSubview(drawBar)
         addSubview(paused)
         addSubview(bar)
+        addSubview(laptop)
         addSubview(aim)
         addSubview(strip)
         addSubview(talking)
@@ -495,6 +507,8 @@ final class LabFullScreenView: NSView {
         let pens = drawBar.fittingSize
         drawBar.frame = CGRect(x: (bounds.width - pens.width) / 2, y: safeTop + LabFullScreenRules.barHeight + 6, width: pens.width, height: pens.height)
         bar.frame = LabFullScreenRules.barFrame(width: bar.fittingSize.width, in: bounds.size, safeTop: safeTop)
+        let panelTop = safeTop + LabFullScreenRules.barHeight + 6
+        laptop.frame = CGRect(x: bounds.width - 340 - 12, y: panelTop, width: 340, height: max(0, bounds.height - panelTop - 12))
         let heard = talking.fittingSize
         talking.frame = CGRect(x: (bounds.width - heard.width) / 2, y: safeTop + 6, width: heard.width, height: heard.height)
         let words = silence.fittingSize
@@ -531,10 +545,17 @@ private struct LabFullScreenDrawBar: View {
     var body: some View { LabDrawBar(model: model, onDone: done) }
 }
 
+/// Whether the Laptop panel lies over the picture.
+@MainActor
+final class LabFullScreenLaptopState: ObservableObject {
+    @Published var open = false
+}
+
 /// Which machine and what you are doing, the two tools, control, and the way out. Not private: the off-screen renders draw it.
 struct LabFullScreenBar: View {
     @ObservedObject var model: LabControlRoomModel
     @ObservedObject var tile: LabTile
+    @ObservedObject var laptop: LabFullScreenLaptopState
     let exit: () -> Void
 
     var body: some View {
@@ -552,6 +573,15 @@ struct LabFullScreenBar: View {
             .padding(.horizontal, 8)
             .accessibilityElement(children: .combine)
             LabBarDivider()
+            if model.offers(.talk, on: tile.id) { talk }
+            if model.offers(.listen, on: tile.id) { listen }
+            if model.offers(.draw, on: tile.id) {
+                let drawKeys = (tile.inControl ? LabShortcuts.drawInControl : LabShortcuts.fullScreenDraw).keys
+                Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: drawKeys, on: tile.drawing) }
+                    .help(tile.drawing ? "Stop drawing and clear the marks (\(drawKeys))"
+                          : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
+                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+            }
             if model.canPoint(tile) {
                 Button { model.setPointing(!tile.pointing, on: tile) } label: {
                     LabBarLabel("Point", symbol: "cursorarrow.rays", keys: tile.inControl ? nil : "L", on: tile.pointing)
@@ -560,13 +590,17 @@ struct LabFullScreenBar: View {
                                      : "Point at its screen; a click says look here. Nothing is clicked there. (L)")
                 .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
-            if model.offers(.draw, on: tile.id) {
-                let drawKeys = (tile.inControl ? LabShortcuts.drawInControl : LabShortcuts.fullScreenDraw).keys
-                Button { model.setDrawing(!tile.drawing, on: tile) } label: { LabBarLabel("Draw", symbol: "pencil.tip", keys: drawKeys, on: tile.drawing) }
-                    .help(tile.drawing ? "Stop drawing and clear the marks (\(drawKeys))"
-                          : tile.inControl ? "Draw on its screen. Control pauses while you draw. (\(drawKeys))" : "Draw on its screen (\(drawKeys))")
-                    .accessibilityAddTraits(tile.drawing ? .isSelected : [])
+            if tile.inControl {
+                LabMenuButton(name: "Keys and text", rows: keyRows) { LabBarLabel("Keys and text", symbol: "keyboard", menu: true) }
             }
+            if tile.id != LabThisMac.id {
+                Button { laptop.open.toggle() } label: { LabBarLabel("Laptop", symbol: "laptopcomputer", on: laptop.open) }
+                    .help("Its sound, screen, connections and power")
+                    .accessibilityAddTraits(laptop.open ? .isSelected : [])
+            }
+            LabBarDivider()
+            Button(action: exit) { LabBarLabel("Exit full screen", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
+                .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
             if !model.offers(.control, on: tile.id) {
                 EmptyView()
             } else if tile.inControl {
@@ -579,12 +613,6 @@ struct LabFullScreenBar: View {
                 Button { model.setControl(true, on: tile) } label: { LabBarLabel("Take control", symbol: "keyboard") }
                     .unavailable(because: why).help(why ?? "Use its keyboard and mouse")
             }
-            if model.offers(.talk, on: tile.id) || model.offers(.listen, on: tile.id) { LabBarDivider() }
-            if model.offers(.listen, on: tile.id) { listen }
-            if model.offers(.talk, on: tile.id) { talk }
-            LabBarDivider()
-            Button(action: exit) { LabBarLabel("Exit full screen", symbol: "arrow.down.right.and.arrow.up.left", keys: "\u{2303}\u{2318}F") }
-                .help(tile.inControl ? "Leave full screen (\u{2303}\u{2318}F, or hold Esc). Control stays on." : "Leave full screen (\u{2303}\u{2318}F, or hold Esc)")
         }
         .buttonStyle(.plain)
         // With the space above it, the height `LabFullScreenRules.barHeight` allows.
@@ -593,6 +621,15 @@ struct LabFullScreenBar: View {
         .padding(.top, 4)
         .fixedSize()
         .labBase()
+    }
+
+    private func keyRows() -> [LabMenuRow] {
+        let chords = LabSendKey.keys(for: model.family(of: tile)).map { key in
+            var row = LabMenuRow(key.title, id: "key-\(key.title)") { model.sendKey(key, to: tile) }
+            row.keys = key.symbols
+            return row
+        }
+        return chords
     }
 
     /// In control the keyboard is the tester's: the buttons are the only way, and their words say so.

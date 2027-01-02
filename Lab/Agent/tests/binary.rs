@@ -61,6 +61,25 @@ async fn the_binary_runs_pairs_through_the_admin_command_and_says_its_system() {
     assert!(status.status.success() && text.contains("Control room"), "{text}");
 }
 
+#[tokio::test]
+async fn its_log_names_no_host_and_no_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut agent = Killed(grlab(dir.path()).args(["run", "--loopback", "--port", "0", "--name", "Zebra-Device"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap());
+    let (listening, _out) = line_with(&mut agent.0, "listening on");
+    let addr: std::net::SocketAddr = listening.rsplit(' ').next().unwrap().parse().unwrap();
+    let mut pair = Killed(grlab(dir.path()).arg("pair").stdout(Stdio::piped()).spawn().unwrap());
+    let (offer, _pair_out) = line_with(&mut pair.0, "Pairing code for");
+    let code = offer.rsplit(' ').next().unwrap().to_string();
+    let host = HostIdentity { identity: Identity::generate("Control room").unwrap(), host_id: "host-1".into(), host_name: "Yak-Host".into() };
+    client::pair(addr, &host, &code).await.expect("pairing");
+    let _ = client::request_pairing(addr, &host).await;
+    assert!(pair.0.wait().unwrap().success());
+    let _ = agent.0.kill();
+    let mut log = String::new();
+    std::io::Read::read_to_string(&mut agent.0.stderr.take().unwrap(), &mut log).unwrap();
+    assert!(log.contains("paired with") && !log.contains("Yak-Host") && !log.contains("Zebra-Device"), "{log}");
+}
+
 #[cfg(unix)]
 #[test]
 fn sigterm_stops_it_in_order() {

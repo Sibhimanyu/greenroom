@@ -1510,7 +1510,6 @@ impl labagent::commands::CommandRunner for Energy {
 }
 
 #[cfg(target_os = "macos")]
-#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn the_energy_mode_comes_back_when_the_agent_stops() {
     let runner = RecordingRunner::default();
@@ -1527,6 +1526,7 @@ async fn the_energy_mode_comes_back_when_the_agent_stops() {
     assert!(said().contains(&"/usr/bin/pmset -c powermode 2".to_string()), "{:?}", said());
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn the_energy_mode_is_for_a_session_and_comes_back_after_it() {
     let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

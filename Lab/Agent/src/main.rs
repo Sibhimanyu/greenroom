@@ -575,7 +575,9 @@ async fn real_main() -> Result<()> {
                 eprintln!("[grlab] could not watch for sleep");
             }
             println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
-            println!("device {} \"{}\"  fingerprint {}", running.device_id, running.device_name, running.fingerprint);
+            // The service's output is its log, which holds no names.
+            let name = if *service { String::new() } else { format!(" \"{}\"", running.device_name) };
+            println!("device {}{name}  fingerprint {}", running.device_id, running.fingerprint);
             println!("helper socket {}", cfg.helper_socket.display());
             println!("admin socket  {}  (grlab pair|status|unpair)", cfg.admin_socket.display());
             stop.await;

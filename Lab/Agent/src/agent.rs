@@ -888,7 +888,8 @@ impl Shared {
     }
 
     fn keep_notice(&self, kind: &str, detail: String, off_seconds: u64) {
-        log(format!("network: {detail}"));
+        // The detail names a Wi-Fi network: it goes to the host, never to the log.
+        log(format!("network: {kind}"));
         self.notices.lock().unwrap().keep(network::since_start(), kind, detail, off_seconds);
     }
 
@@ -1311,7 +1312,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         }));
     }
 
-    log(format!("listening on {local_addr}, device {} ({})", device.device_id, device.name));
+    log(format!("listening on {local_addr}, device {}", device.device_id));
     Ok(RunningAgent {
         shared,
         local_addr,
@@ -1332,12 +1333,14 @@ const LOCK_CHECK: Duration = Duration::from_secs(30);
 async fn run_action(keeper: &NetworkKeeper, action: network::Action) -> Result<String, String> {
     let tool = keeper.tool.clone();
     let (program, args) = action.command();
-    log(format!("network: {action:?}"));
+    // The action, and what the system says of it, name the network: neither is logged.
+    let word = action.word();
+    log(format!("network: {word}"));
     let said = tokio::task::spawn_blocking(move || tool.run(program, &args)).await.map_err(|e| e.to_string()).and_then(|r| r);
     match &said {
         // `networksetup` reports some failures (a join, above all) in words with a success status.
-        Ok(said) if !said.trim().is_empty() => log(format!("network: {}", said.trim())),
-        Err(why) => log(format!("network: {why}")),
+        Ok(said) if !said.trim().is_empty() => log(format!("network: {word} said something")),
+        Err(_) => log(format!("network: {word} failed")),
         _ => {}
     }
     if matches!(action, network::Action::PowerOff(_)) {
@@ -1451,7 +1454,7 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut requests: 
                 let why = result.err().unwrap_or_default();
                 if why != told {
                     if !why.is_empty() {
-                        log(format!("network lock: {why}"));
+                        log("network lock: it could not be applied");
                     }
                     told = why;
                 }
@@ -1664,7 +1667,7 @@ async fn refuse_pair(stream: &mut Tls, reason: &str) {
 /// sent to the host.
 async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, shown_name: String, claimed_fp: String) -> Result<()> {
     let name = card_text(&shown_name);
-    log(format!("pair request from {peer} ({name:?})"));
+    log(format!("pair request from {peer}"));
     if claimed_fp != host_fp {
         log("pair request refused: the host claimed a different certificate than it presented");
         refuse_pair(&mut stream, "protocol").await;
@@ -1725,7 +1728,7 @@ async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
             }
         });
     }
-    log(format!("pair request from {peer} accepted: the code is on this device's screen for {name:?}"));
+    log(format!("pair request from {peer} accepted: the code is on this device's screen"));
     send_msg(&mut stream, &Message::PairWaiting { expires_in_s: pairing::WINDOW_MS / 1000 }).await.ok();
     stream.flush().await.ok();
     stream.shutdown().await.ok();
@@ -1775,7 +1778,7 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
                 t.save()?;
             }
             shared.pairing_closed(CardEnd::Paired);
-            log(format!("paired with {host_name}"));
+            log("paired with a host");
             shared.send_device_state();
             send_msg(&mut stream, &Message::PairPaired { device_id: shared.device_id().clone() }).await.ok();
         }

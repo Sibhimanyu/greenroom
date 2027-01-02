@@ -88,7 +88,7 @@ struct LabInspector: View {
                     quiet(LabGazeText.status(tile.gaze, machine: tile.label) ?? "Not calibrated.")
                     HStack(spacing: 8) {
                         Button(tile.gaze.isReady ? "Recalibrate" : "Calibrate gaze") { fleet.calibrateGaze(on: tile) }
-                            .buttonStyle(.labPill(.quiet, .small)).unavailable(because: fleet.gazeBlockReason(for: tile))
+                            .buttonStyle(.labPill(.quiet, .small)).unavailable(because: fleet.calibrationBlockReason(for: tile))
                         if tile.gaze.isActive { Button("Turn off") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .small)) }
                     }
                 }

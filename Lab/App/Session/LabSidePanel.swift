@@ -193,12 +193,11 @@ struct LabTestPanel: View {
                     if tile.id != LabThisMac.id {
                         wide("Prepare the laptop", why: tile.isConnected ? nil : "\(tile.label) is not connected.") { actions.openPrepare([tile.id]) }
                     }
-                    let gazeWhy = fleet.gazeBlockReason(for: tile)
-                    wide(tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", badge: "Experimental", why: gazeWhy) {
-                        fleet.calibrateGaze(on: tile)
+                    if fleet.offersCalibration(tile) {
+                        wide(tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", badge: "Experimental", why: fleet.calibrationBlockReason(for: tile)) {
+                            fleet.calibrateGaze(on: tile)
+                        }
                     }
-                    // Why it is greyed, in words.
-                    if let gazeWhy { Text(gazeWhy).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true) }
                     if tile.gaze.isReady {
                         LabPanelSwitch(title: "Gaze dot (Experimental)", on: tile.showGazeDot) { tile.showGazeDot = $0 }
                         Button("Turn gaze off") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .small))
@@ -270,7 +269,7 @@ struct LabHeatPanel: View {
     private func row(_ kind: LabHeatmapMode) -> some View {
         var quality: LabGazeQuality?
         if case .ready(let error) = tile.gaze { quality = .of(errorPercent: error) }
-        // A lab laptop's gaze cannot be calibrated here yet: the row says that, not "calibrate it in Test".
+        // A lab laptop has no live gaze yet: the row says that, not "calibrate it in Test".
         let never = kind == .gaze && quality == nil && fleet.savedOnLaptop(tile.id) ? fleet.gazeBlockReason(for: tile) : nil
         let why = kind == .gaze && quality == nil ? never ?? LabHeatShow.line(.gaze, clicks: 0, gaze: nil) : nil
         let clicks = kind == .clicks ? fleet.liveHeatPoints(tile, .clicks).count : 0

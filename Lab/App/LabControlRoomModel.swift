@@ -1269,9 +1269,24 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    /// Calibrating is not live gaze: a lab laptop shows the dots itself and notes them in its recording, so it is offered
+    /// when the website offers it (`ready.caps` has `calibrate`, and there is a camera).
+    func offersCalibration(_ tile: LabTile) -> Bool {
+        !savedOnLaptop(tile.id) || (hub.capabilities(for: tile.id).names.contains("calibrate") && tile.permissions?.camera != false)
+    }
+
+    func calibrationBlockReason(for tile: LabTile) -> String? {
+        guard savedOnLaptop(tile.id) else { return gazeBlockReason(for: tile) }
+        return tile.isConnected ? nil : "\(tile.device.name) is not connected."
+    }
+
     /// One click: the camera session starts, then the dots show on the tester's screen (`lookAtGaze`).
     func calibrateGaze(on tile: LabTile) {
-        guard gazeBlockReason(for: tile) == nil else { return }
+        guard offersCalibration(tile), calibrationBlockReason(for: tile) == nil else { return }
+        if savedOnLaptop(tile.id) {
+            connection(of: tile)?.send(.gazeCalibrate(id: "laptop", points: [], dwellMs: 0))
+            return
+        }
         let tap = liveGaze[tile.id] ?? makeLiveGaze()
         let id = tile.id
         tap.onFrame = { [weak self, weak tap] ms, face, sample in

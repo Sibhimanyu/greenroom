@@ -160,3 +160,22 @@ The owner: creating a lab "should be hard to find. i dont want too many people c
 - The server holds to it: `POST /api/labs` without a good link is refused, whatever the page shows.
 - Closed half-way, the lab exists from step 1. What is left is done in Admin.
 - Labs made before this stay as they are. Takes the place of what LA1, LA9 and lab-web.md say about where a lab is created.
+
+## LA12. A laptop in a session stays awake (owner, 2027-01-02)
+
+"When the laptop is in a session, the tester device should not sleep."
+
+- From the start of a session to its end, and while it records, neither the laptop nor its display sleeps by itself, and no screen saver or idle lock comes. A display that is asleep when the session starts is woken.
+- It ends with the session, and also if the agent stops or crashes. Nothing in the laptop's own energy settings is changed.
+- A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 went to sleep" and not only that it is silent.
+- Mac and Windows alike.
+
+## LA13. No booking, no session (owner, 2027-01-02; drawn and approved)
+
+Takes the place of what LA9 says about the owner and admins using a free laptop without a booking. Drawings: `.context/one-rule-look/1` to `5`.
+
+- One rule for everybody: a session starts only on a laptop one has booked, in the booked time. An admin's booking is held at once; that is the only difference. The server holds to it, on the web and for the Mac app.
+- **Today** is about one's own tests only. Nothing booked: "Nothing booked today", with "Book a laptop" (owner, admins) or "Ask for a laptop" (everybody else), and when the next booking is, if there is one. Booked for later today: the laptop, the hours and "You can start at 15:00", with Cancel booking and no Start. Running: the laptop, "Yours until 16:00" and **Start session**, the only place that has it. A laptop that is not ready says what it needs in place of Ready. No "Ask for more time" beside it.
+- **Admin, Laptops** is about the lab only: Free, Booked (by whom, until when), Not ready (why). No Start. **Use now** on a laptop that is free and ready asks for how long (30 minutes, 1 hour, 2 hours, until 18:00 or the next booking, and never into somebody else's), books it from now for oneself and opens Today. It is an ordinary booking: in the calendar, in History, and can be freed.
+- Laptops already paired with a Mac by code, and This Mac, are as before.
+- Web and Mac alike (CR41).

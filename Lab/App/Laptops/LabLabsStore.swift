@@ -21,6 +21,11 @@ final class LabLabsStore: ObservableObject {
     @Published private(set) var waiting = 0
     @Published private(set) var selectedID: String?
 
+    /// The chosen lab left the list, and it was not my doing: its name.
+    var onGone: (String) -> Void = { _ in }
+    /// Labs I have just left or deleted, until a read shows it.
+    private var left = Set<String>()
+
     let client: LabLabsClient
     private let account: LabAccountStore
     private let defaults: UserDefaults
@@ -68,7 +73,16 @@ final class LabLabsStore: ObservableObject {
         do {
             let answer = try await client.labs()
             guard read == reading else { return }
+            let gone = LabLaptopsRules.gone(current, from: answer.labs, left: left)
+            // Done with once it is out of the list, or still there without my role in it.
+            left = left.filter { place in answer.labs.contains { $0.place == place && $0.role != .none && $0.role != .host } }
             me = answer.me; orgs = answer.labs; offers = answer.offers
+            if let gone {
+                // Should it come back, it is not jumped to.
+                if selectedID == gone.place { selectedID = nil; defaults.removeObject(forKey: Self.selectedKey) }
+                mine = []; waiting = 0
+                onGone(gone.name)
+            }
             var rows: [LabRequestOfMine] = [], count = 0
             if let org = current {
                 rows = try await client.mine(org.place).requests
@@ -89,7 +103,7 @@ final class LabLabsStore: ObservableObject {
 
     private func forget() {
         reading += 1
-        loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0
+        left = []; loaded = false; failure = nil; orgs = []; offers = []; me = nil; mine = []; waiting = 0
     }
 
     // MARK: Writes. Each reads again when done.
@@ -109,18 +123,16 @@ final class LabLabsStore: ObservableObject {
         await refresh()
     }
 
-    func create(name: String) async throws -> String {
-        let made = try await client.create(name: name)
-        selectedID = made.place
-        defaults.set(made.place, forKey: Self.selectedKey)
-        mine = []; waiting = 0
-        await refresh()
-        return made.place
-    }
-
     func accept(_ place: String) async throws { try await client.accept(place); await refresh() }
     func refuse(_ place: String) async throws { try await client.refuse(place); await refresh() }
-    func leave(_ place: String) async throws { try await client.leave(place); await refresh() }
+    func leave(_ place: String) async throws {
+        willLeave(place)
+        do { try await client.leave(place) } catch { left.remove(place); throw error }
+        await refresh()
+    }
+
+    /// I am leaving or deleting it: its going is not news.
+    func willLeave(_ place: String) { left.insert(place) }
 
     // MARK: Off-screen renders only
 

@@ -255,6 +255,7 @@ targets:
       - path: App/LabLabsModels.swift
       - path: App/LabLabsClient.swift
       - path: App/Laptops/LabLaptopsRules.swift
+      - path: App/Laptops/LabLabsStore.swift
       # The transcript queue (LabTranscriptQueueTests) and what it names.
       - path: App/LabTranscriptQueue.swift
       - path: App/LabTranscriber.swift

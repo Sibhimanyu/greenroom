@@ -2,24 +2,11 @@
 //  LabPlatformCopy.swift
 //
 //  The words and choices that depend on what a tester machine runs (`LabOSFamily`): permissions, "Mac" or "PC", the keys
-//  that can be sent, the controls that exist there, and the install command. A Mac reads as it always has; an unknown
+//  that can be sent, and the controls that exist there. A Mac reads as it always has; an unknown
 //  machine is treated as a Mac where only a Mac could have said it (permissions, controls) and called a computer
 //  otherwise. Foundation only; tested in Lab/Tests/LabPlatformCopyTests.swift.
 //
 import Foundation
-
-/// The two install commands of Add laptop.
-enum LabInstallSystem: String, CaseIterable, Identifiable {
-    case macLinux, windows
-    var id: String { rawValue }
-
-    var title: String { self == .windows ? "Windows" : "Mac" }  // Linux joins this tab once there is a Linux agent
-
-    var command: String {
-        self == .windows ? "irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex"
-                         : "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
-    }
-}
 
 enum LabPlatformCopy {
     /// Has macOS's five permissions, Shortcuts, Night Shift and the rest. Every agent before Windows was a Mac, so a machine

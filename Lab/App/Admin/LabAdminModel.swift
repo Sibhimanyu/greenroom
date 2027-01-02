@@ -22,6 +22,8 @@ struct LabAdminEvents {
     /// How many requests wait, for the number on the Admin tab.
     var requestCount: (Int) -> Void = { _ in }
     var renamed: (String) -> Void = { _ in }
+    /// This account has just deleted or left the lab (said before `gone`).
+    var left: (String) -> Void = { _ in }
     /// The lab was deleted or left, or this account is no longer one of its admins: show something else.
     var gone: () -> Void = {}
 }
@@ -619,6 +621,7 @@ final class LabAdminModel: ObservableObject {
                 return "Couldn’t delete the lab."
             }
             sheet = nil
+            events.left(place)
             events.gone()
             return nil
         }
@@ -638,6 +641,7 @@ final class LabAdminModel: ObservableObject {
             } catch {
                 return "Couldn’t leave."
             }
+            events.left(place)
             events.gone()
             return nil
         })

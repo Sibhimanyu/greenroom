@@ -56,4 +56,28 @@ final class LabMachineNoticeRulesTests: XCTestCase {
         XCTAssertNil(LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: ""))
         XCTAssertEqual(LabMachineNoticeRules.controlBlockReason(controlledByOtherHost: "A"), "Controlled by A. You can watch.")
     }
+
+    func testAMissingPermissionIsSaidWithAskOnlyWhenTheAgentCanAsk() {
+        let n = resolve { $0.missing = [.camera, .screen]; $0.canAsk = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Camera and Screen Recording are off on Lab-01."])
+        XCTAssertEqual(n.first?.actions, [.askPermission])
+        XCTAssertEqual(n.first?.tone, .amber)
+        XCTAssertEqual(resolve { $0.missing = [.camera] }.notices.first?.actions, [])
+        XCTAssertEqual(resolve { $0.missing = [.camera] }.notices.first?.text, "Camera is off on Lab-01.")
+    }
+
+    func testAllFiveCount() {
+        let none = HelperPermissions()
+        XCTAssertEqual(LabPlatformCopy.missing(none, .mac).count, 5)
+    }
+
+    func testInputMonitoringIsNotSaidTwice() {
+        let n = resolve { $0.missing = [.inputMonitoring]; $0.inputUnavailable = true; $0.recording = true }.notices
+        XCTAssertEqual(n.map(\.id), ["noInput"])
+        XCTAssertEqual(resolve { $0.missing = [.inputMonitoring] }.notices.map(\.id), ["permission"])
+    }
+
+    func testNoPermissionLineWithoutALink() {
+        XCTAssertEqual(resolve { $0.missing = [.camera]; $0.linkLost = true }.notices, [])
+    }
 }

@@ -21,6 +21,7 @@ struct LabNoticeStrip: View {
     let wakeWhy: String?
     let wake: () -> Void
     var askInput: () -> Void = {}
+    var ask: (SetupPermission) -> Void = { _ in }
 
     var body: some View {
         ForEach(notices) { notice in
@@ -28,7 +29,7 @@ struct LabNoticeStrip: View {
                 Image(systemName: notice.symbol).labIcon(13)
                     .foregroundStyle(notice.tone == .amber ? LabColor.amber : LabColor.muted)
                     .accessibilityHidden(true)
-                Text(notice.text).lineLimit(1).font(.lab(.small, .semibold))
+                Text(notice.text).lineLimit(2).font(.lab(.small, .semibold))
                     .foregroundStyle(notice.tone == .amber ? LabColor.amber : LabColor.ink)
                     .help(notice.text)
                 ForEach(notice.actions, id: \.self) { action in
@@ -38,6 +39,8 @@ struct LabNoticeStrip: View {
                     // Only while there is control to stop.
                     case .stopControl: if stopControlWhy == nil { Button("Stop control", action: stopControl).buttonStyle(.labPill(.quiet, .mini)) }
                     case .askInput: Button("Ask on \(Self.machine(notice))", action: askInput).buttonStyle(.labPill(.quiet, .mini)).help("Show the permission prompt on their Mac")
+                    case .askPermission:
+                        if case let .needsPermission(machine, missing, _, _) = notice { askButton(machine, missing) }
                     }
                 }
             }
@@ -45,6 +48,19 @@ struct LabNoticeStrip: View {
             .frame(minHeight: 40)
             .labFloating()
             .accessibilityElement(children: .contain)
+        }
+    }
+
+    /// One missing is one press; several are named in a menu, one prompt at a time on the tester's screen.
+    @ViewBuilder private func askButton(_ machine: String, _ missing: [SetupPermission]) -> some View {
+        if missing.count == 1 {
+            LabAskButton(machine: machine, permission: missing[0], why: nil) { ask(missing[0]) }
+        } else {
+            LabMenuButton(name: LabAskRules.title(machine: machine), rows: { missing.map { p in LabMenuRow(p.name) { ask(p) } } }) {
+                Text("\(LabAskRules.title(machine: machine)) \u{25BE}")
+            }
+            .buttonStyle(.labPill(.quiet, .mini)).fixedSize()
+            .help("Shows a prompt on \(machine)")
         }
     }
 }

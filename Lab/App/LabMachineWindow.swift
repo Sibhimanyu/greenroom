@@ -726,6 +726,8 @@ struct LabMachineScreen: View {
         }
     }
 
+    private var missingNow: [SetupPermission] { controls.hub.missingPermissions(for: tile.id) }
+
     private var noticed: LabMachineNoticeRules.Result {
         LabMachineNoticeRules.resolve(.init(machine: tile.label, secureInputActive: signals.secureInputActive,
                                             localInputDuringControl: signals.localInputDuringControl,
@@ -733,7 +735,9 @@ struct LabMachineScreen: View {
                                             linkLost: !isThisMac && tile.wasConnected && !tile.isConnected,
                                             inputUnavailable: fleet.inputUnavailable(tile), recording: tile.recorded,
                                             inputHeatmap: tile.heatMode == .clicks || tile.heatMode == .pointer,
-                                            mac: LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id))))
+                                            mac: LabPlatformCopy.isMacLike(controls.hub.family(for: tile.id)),
+                                            missing: missingNow, family: controls.hub.family(for: tile.id),
+                                            canAsk: missingNow.first.map { controls.blocked(.askPermission($0)) == nil } ?? false))
     }
 
     private var topNotices: some View {
@@ -743,7 +747,8 @@ struct LabMachineScreen: View {
                            stopControl: { fleet.setControl(false, on: tile) },
                            wakeWhy: controls.hub.canWake(tile.id) ? nil : "\(tile.label) has not told this Mac its network address.",
                            wake: wake,
-                           askInput: { controls.send(.askPermission(.inputMonitoring)) })
+                           askInput: { controls.send(.askPermission(.inputMonitoring)) },
+                           ask: { controls.send(.askPermission($0)) })
             if fleet.isTalking(toAnyOf: [tile.id]) { LabTalkPill(fleet: fleet) }
             LabMarkPill(fleet: fleet)
             gazeNotice

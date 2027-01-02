@@ -89,6 +89,12 @@ enum LabPlatformCopy {
         family == .windows ? "\(permission.name) is blocked in Windows privacy settings" : "\(permission.name) is off"
     }
 
+    /// The session window's line while a laptop lacks something.
+    static func lacking(_ missing: [SetupPermission], _ family: LabOSFamily, machine: String) -> String {
+        if family == .windows { return "\(needs(missing, family)) on \(machine)." }
+        return "\(missing.map(\.name).formatted(.list(type: .and))) \(missing.count == 1 ? "is" : "are") off on \(machine)."
+    }
+
     /// The toast when something was refused for a permission.
     static func refused(_ permission: SetupPermission, _ family: LabOSFamily, machine: String) -> String {
         family == .windows ? "\(permission.name) is blocked in Windows privacy settings on \(machine)."

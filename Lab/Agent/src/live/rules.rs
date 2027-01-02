@@ -142,6 +142,11 @@ impl Said {
     }
 }
 
+/// Whether `kind` is a message a member sends (`PROTOCOL-live.md` 3).
+pub fn said(kind: &str) -> bool {
+    Said::parse(kind).is_some()
+}
+
 /// What the laptop knows about the connection's person right now.
 #[derive(Debug, Clone, Copy)]
 pub struct Standing<'a> {

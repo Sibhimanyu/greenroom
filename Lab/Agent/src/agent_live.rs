@@ -13,13 +13,15 @@ use std::net::{IpAddr, SocketAddr};
 use serde_json::{json, Value};
 use tokio::net::UdpSocket;
 
+use super::mac_run::{MemberSays, Open, ToMember};
 use super::*;
 use crate::awake::AwakeGuard;
 use crate::live::engine::{Engine, Happened, Refused};
 use crate::live::heat::Heat;
 use crate::live::media::annexb;
 use crate::live::permit::{self, About, ServerKey};
-use crate::live::rules::{Act, Link, Standing};
+use crate::live::{MAX_PEERS, MAX_PEERS_PER_PERSON};
+use crate::live::rules::{Act, Channel, Link, Standing};
 use crate::live::takes::{self, Takes};
 use crate::live::talk::Hold;
 use crate::live::rate;
@@ -38,7 +40,14 @@ const POLL_GAP: Duration = Duration::from_millis(250);
 const DOTS: [f64; 3] = [0.1, 0.5, 0.9];
 const DWELL_MS: u32 = 1_500;
 
+/// How a member is reached: a browser through the engine, the Mac app on its own connection (`agent_mac.rs`).
+enum Via {
+    Browser,
+    Mac { tx: mpsc::UnboundedSender<ToMember>, fp: String },
+}
+
 struct Conn {
+    via: Via,
     person: String,
     role: String,
     fingerprint: [u8; 32],
@@ -75,6 +84,8 @@ struct Session {
     server_ms: u64,
     heard: tokio::time::Instant,
     newest_order_ms: u64,
+    /// The end of the newest good order: Macs are let in up to then.
+    ordered_until: u64,
     takes: Takes,
     /// A start or stop is with the recorder.
     recorder_busy: bool,
@@ -271,7 +282,44 @@ impl Live {
     }
 
     fn say(&mut self, id: u64, message: Value) {
-        self.engine.send(std::time::Instant::now(), id, &message.to_string());
+        match self.conns.get(&id).map(|c| &c.via) {
+            Some(Via::Mac { tx, .. }) => {
+                let _ = tx.send(ToMember::Text(message.to_string()));
+            }
+            _ => {
+                self.engine.send(std::time::Instant::now(), id, &message.to_string());
+            }
+        }
+    }
+
+    // ---- the Mac app's connections ----
+
+    fn member(&mut self, said: MemberSays) {
+        match said {
+            MemberSays::Join { id, fp, permit, tx } => {
+                // A newer link from the same Mac takes the older one's place.
+                let old: Vec<u64> = self.conns.iter().filter(|(_, c)| matches!(&c.via, Via::Mac { fp: f, .. } if *f == fp)).map(|(&id, _)| id).collect();
+                for old in old {
+                    self.bye(old, "replaced");
+                }
+                let theirs = self.conns.values().filter(|c| c.person == permit.person).count();
+                if self.session.is_none() || !self.shared.live_on() || self.conns.len() >= MAX_PEERS || theirs >= MAX_PEERS_PER_PERSON {
+                    let _ = tx.send(ToMember::Close);
+                    return;
+                }
+                let fingerprint = permit.fingerprint;
+                self.conns.insert(id, Conn { via: Via::Mac { tx, fp }, person: permit.person, role: permit.role, fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false, hold: Hold::default() });
+                if let Some(s) = &mut self.session {
+                    s.capture = true;
+                }
+                self.shared.live_capture();
+                self.happened(Happened::Opened(id));
+                self.control_state();
+            }
+            MemberSays::Said(id, bytes) => self.happened(Happened::Message(id, Channel::Keys, bytes)),
+            MemberSays::Talk(id, opus, time_us) => self.talk(id, opus, time_us),
+            MemberSays::Gone(id) => self.happened(Happened::Closed(id)),
+        }
     }
 
     // ---- the poll ----
@@ -288,9 +336,6 @@ impl Live {
         }
         if !got.is_empty() {
             body["got"] = json!(got);
-        }
-        if let Some(id) = self.shared.mac_session() {
-            body["mac_ready"] = json!(id);
         }
         self.polling = true;
         self.last_poll = now;
@@ -311,10 +356,6 @@ impl Live {
                 wait = wait.saturating_mul(1 << self.failures.min(6)).min(slowest);
             }
             lab::Live::NotSent => {
-                // Left the lab from this computer.
-                if self.lab.membership().is_none() {
-                    self.shared.mac_end();
-                }
                 if self.lab.membership().is_none_or(|m| self.session.as_ref().is_some_and(|s| s.laptop != m.laptop)) {
                     self.end();
                 }
@@ -323,13 +364,10 @@ impl Live {
             lab::Live::Removed => {
                 self.failures = 0;
                 log("this computer was removed from its lab");
-                self.shared.mac_end();
                 self.end();
             }
-            lab::Live::Linked { time_ms, every_ms, session, mac } => {
+            lab::Live::Linked { time_ms, every_ms, session } => {
                 self.failures = 0;
-                // First, so that a Mac's session has let go before a web session takes the laptop.
-                self.shared.mac_said(&self.lab, time_ms, mac.as_ref());
                 wait = Duration::from_millis(every_ms.clamp(500, 10_000));
                 if let Some(s) = &mut self.session {
                     s.got.retain(|id| !sent.contains(id));
@@ -368,6 +406,7 @@ impl Live {
                 server_ms: time_ms,
                 heard: tokio::time::Instant::now(),
                 newest_order_ms: 0,
+                ordered_until: 0,
                 takes: Takes::default(),
                 recorder_busy: false,
                 round: None,
@@ -403,6 +442,9 @@ impl Live {
         s.tester = crate::lab::clean_name(&text("tester"));
         self.order(v);
         self.crew_changed();
+        if let Some(s) = &self.session {
+            self.shared.door_set(Some(Open { session: s.id.clone(), laptop: s.laptop.clone(), key: s.key.clone(), crew: s.crew.clone(), server_ms: s.server_ms, heard: Instant::now(), ordered_until: s.ordered_until, free }));
+        }
         for signal in v["signals"].as_array().cloned().unwrap_or_default() {
             self.signal(&signal, free);
         }
@@ -416,6 +458,7 @@ impl Live {
         let (record, take) = match &order {
             Ok(o) => {
                 s.newest_order_ms = o.issued_ms;
+                s.ordered_until = o.expires_ms;
                 s.camera = o.camera;
                 s.site = o.site.clone();
                 (o.record, o.take)
@@ -580,7 +623,7 @@ impl Live {
             Refused::Full => "full",
             Refused::Offer => "offer",
         })?;
-        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false, hold: Hold::default() });
+        self.conns.insert(id, Conn { via: Via::Browser, person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false, hold: Hold::default() });
         self.shared.live_capture();
         Ok(answer)
     }
@@ -752,7 +795,11 @@ impl Live {
     fn renew(&mut self, id: u64, text: &str) {
         let Some(s) = &self.session else { return };
         let Some(c) = self.conns.get_mut(&id) else { return };
-        let Ok(permit) = permit::permit(&s.key, text, s.about()) else { return };
+        let permit = match &c.via {
+            Via::Browser => permit::permit(&s.key, text, s.about()),
+            Via::Mac { fp, .. } => permit::mac_permit(&s.key, text, s.about(), fp),
+        };
+        let Ok(permit) = permit else { return };
         // The same person on the same certificate. A new role is the crew's to say, and ends the connection there.
         if permit.person == c.person && permit.role == c.role && permit.fingerprint == c.fingerprint {
             c.expires_ms = c.expires_ms.max(permit.expires_ms);
@@ -793,8 +840,12 @@ impl Live {
     fn bye(&mut self, id: u64, reason: &str) {
         self.let_go(id);
         self.say(id, json!({"type": "bye", "reason": reason}));
-        self.engine.close(std::time::Instant::now(), id);
-        self.conns.remove(&id);
+        match self.conns.remove(&id).map(|c| c.via) {
+            Some(Via::Mac { tx, .. }) => {
+                let _ = tx.send(ToMember::Close);
+            }
+            _ => self.engine.close(std::time::Instant::now(), id),
+        }
         self.talk_state();
         self.control_state();
     }
@@ -1089,6 +1140,7 @@ impl Live {
         for id in ids {
             self.bye(id, "session_over");
         }
+        self.shared.door_set(None);
         let Some(mut s) = self.session.take() else { return };
         log("live: the session is over");
         let stop = s.takes.over().map(|_| s.takes.ending().unwrap_or(0));
@@ -1276,6 +1328,7 @@ pub(super) async fn live_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut sai
                     }
                 }
                 LiveSays::Answer(m) => live.answer(&m),
+                LiveSays::Member(m) => live.member(m),
                 LiveSays::Input { x, y, click } => live.input(x, y, click),
                 LiveSays::Voice(speaking) => {
                     live.speaking = speaking;

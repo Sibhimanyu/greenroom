@@ -1,4 +1,4 @@
-//! A Lab Mac app let in by the lab's permit (PROTOCOL.md 18, CR39): the running agent, a stand-in lab server on this
+//! A Lab Mac app in a lab's session (PROTOCOL.md 18, CR39 step 2): the running agent, a stand-in lab server on this
 //! computer that signs as the real one does, a fake session helper and the test host of `src/client.rs`.
 
 #![cfg(target_os = "macos")]
@@ -17,6 +17,7 @@ use labagent::framing::{read_frame, write_frame, Frame};
 use labagent::helper_ipc::{self, Capabilities, FromHelper};
 use labagent::identity::Identity;
 use labagent::lab::{self, LabClient};
+use labagent::media;
 use labagent::protocol::*;
 use labagent::trust::TrustStore;
 use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -39,12 +40,28 @@ fn sign(key: &Ed25519KeyPair, value: &Value) -> String {
     format!("{payload}.{}", URL_SAFE_NO_PAD.encode(signature.as_ref()))
 }
 
-/// The lab's server: what it says of a Mac session is whatever `session` holds.
+/// What the server says of the session now.
+#[derive(Clone)]
+struct Said {
+    id: String,
+    /// (person, role)
+    crew: Vec<(String, String)>,
+    control: String,
+    talk: String,
+}
+
+impl Said {
+    fn new(id: &str) -> Said {
+        let crew = [("1", "host"), ("2", "moderator")].map(|(p, r)| (p.to_string(), r.to_string())).to_vec();
+        Said { id: id.into(), crew, control: "1".into(), talk: "2".into() }
+    }
+}
+
+/// The lab's server: what it says of a session is whatever `session` holds.
 struct Server {
     key: Arc<Ed25519KeyPair>,
     url: String,
-    /// (session, the certificate it may come from)
-    session: Arc<Mutex<Option<(String, String)>>>,
+    session: Arc<Mutex<Option<Said>>>,
     asked: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
@@ -78,9 +95,10 @@ impl Server {
                 asked.lock().unwrap().push((path.clone(), serde_json::from_slice(&body).unwrap()));
                 let now = now_ms();
                 let mut answer = json!({"state": "linked", "time": now, "every": 500, "session": null});
-                if let Some((id, fp)) = session.lock().unwrap().clone() {
-                    let order = json!({"kind": "macorder", "laptop": "lp_1", "session": id, "person": "1", "role": "host", "fp": fp, "iat": now, "exp": now + 120_000});
-                    answer["mac"] = json!({"id": id, "order": sign(&key, &order)});
+                if let Some(said) = session.lock().unwrap().clone() {
+                    let order = json!({"kind": "order", "laptop": "lp_1", "session": said.id, "person": "1", "role": "host", "record": false, "take": 0, "round": 1, "site": "", "iat": now, "exp": now + 120_000});
+                    let crew: Vec<Value> = said.crew.iter().map(|(p, r)| json!({"person": p, "role": r})).collect();
+                    answer["session"] = json!({"id": said.id, "order": sign(&key, &order), "record": false, "take": 0, "tester": "", "crew": crew, "control": said.control, "talk": said.talk, "signals": []});
                 }
                 let answer = answer.to_string();
                 let _ = write!(stream, "HTTP/1.1 200 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
@@ -103,6 +121,14 @@ impl Server {
 
     fn permit(&self, session: &str, fp: &str, left: i64) -> String {
         self.permit_with(session, fp, left, |_| {})
+    }
+
+    /// The moderator's.
+    fn moderator(&self, fp: &str) -> String {
+        self.permit_with("s1", fp, 120_000, |p| {
+            p["person"] = json!("2");
+            p["role"] = json!("moderator");
+        })
     }
 }
 
@@ -127,18 +153,23 @@ impl Lab {
         Lab { dir, agent, addr, server }
     }
 
-    /// The server names this Mac's session, and the laptop has heard it.
-    async fn grant(&self, session: &str, mac: &HostIdentity) {
-        *self.server.session.lock().unwrap() = Some((session.into(), mac.identity.fingerprint.clone()));
-        self.until(|body| body["mac_ready"] == session).await;
-    }
-
-    async fn until(&self, what: impl Fn(&Value) -> bool) {
-        let start = Instant::now();
-        while !self.server.asked.lock().unwrap().iter().any(|(p, b)| p == lab::LIVE_PATH && what(b)) {
-            assert!(start.elapsed() < Duration::from_secs(15), "the laptop never said it");
+    /// The server says this of the session, and the laptop has heard it (two polls on).
+    async fn say(&self, said: Option<Said>) {
+        *self.server.session.lock().unwrap() = said;
+        let polls = || self.server.asked.lock().unwrap().iter().filter(|(p, _)| p == lab::LIVE_PATH).count();
+        let (start, from) = (Instant::now(), polls());
+        while polls() < from + 2 {
+            assert!(start.elapsed() < Duration::from_secs(20), "the laptop stopped asking");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// A member's control connection, past its hello and `ready`.
+    async fn member(&self, mac: &HostIdentity, permit: &str) -> Connection {
+        let mut c = self.open(mac, StreamKind::Control, None, Some(permit)).await;
+        assert!(matches!(first(&mut c).await, Message::Hello { session_id: Some(_), .. }));
+        said(&mut c, "ready").await;
+        c
     }
 
     async fn open(&self, mac: &HostIdentity, stream: StreamKind, session: Option<&str>, permit: Option<&str>) -> Connection {
@@ -154,6 +185,23 @@ async fn first(c: &mut Connection) -> Message {
     c.recv().await.unwrap().expect("a message")
 }
 
+async fn send(c: &mut Connection, message: Value) {
+    c.send_frame(&Frame::Text(message.to_string())).await.unwrap();
+}
+
+/// The next message of this type, as text: the page's messages are not all the protocol's.
+async fn said(c: &mut Connection, kind: &str) -> Value {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(15), c.recv_frame()).await.unwrap_or_else(|_| panic!("never said {kind}")).unwrap().expect("open");
+        if let Frame::Text(t) = frame {
+            let v: Value = serde_json::from_str(&t).unwrap();
+            if v["type"] == kind {
+                return v;
+            }
+        }
+    }
+}
+
 async fn code(c: &mut Connection) -> String {
     match first(c).await {
         Message::Error { code, .. } => code,
@@ -161,14 +209,21 @@ async fn code(c: &mut Connection) -> String {
     }
 }
 
-/// Reads until the agent closes; the codes of the errors on the way.
+/// Reads until the agent closes; the `bye` reasons and error codes on the way.
 async fn closed(c: &mut Connection) -> Vec<String> {
     let mut codes = Vec::new();
     let end = Instant::now() + Duration::from_secs(15);
     loop {
         assert!(Instant::now() < end, "still open");
-        match c.recv().await {
-            Ok(Some(Message::Error { code, .. })) => codes.push(code),
+        match tokio::time::timeout(Duration::from_secs(15), c.recv_frame()).await.expect("still open") {
+            Ok(Some(Frame::Text(t))) => {
+                let v: Value = serde_json::from_str(&t).unwrap_or_default();
+                match v["type"].as_str() {
+                    Some("bye") => codes.push(v["reason"].as_str().unwrap_or("").into()),
+                    Some("error") => codes.push(v["code"].as_str().unwrap_or("").into()),
+                    _ => {}
+                }
+            }
             Ok(Some(_)) => {}
             Ok(None) | Err(_) => return codes,
         }
@@ -205,24 +260,25 @@ fn start_session(id: &str) -> Message {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_without_an_order_or_with_a_permit_that_is_wrong_in_any_way() {
+async fn nothing_without_a_session_or_with_a_permit_that_is_wrong_in_any_way() {
     let lab = Lab::start().await;
     let (mac, other) = (host("mac"), host("other"));
     let fp = mac.identity.fingerprint.clone();
     let good = lab.server.permit("s1", &fp, 120_000);
-    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "not_paired", "no order");
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "not_paired", "no session");
+    let _h = helper(lab.dir.path()).await;
+    lab.say(Some(Said::new("s1"))).await;
 
-    lab.grant("s1", &mac).await;
     assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, None).await).await, "not_paired", "no permit");
     assert_eq!(code(&mut lab.open(&other, StreamKind::Control, None, Some(&good)).await).await, "not_paired", "replayed from another certificate");
-    let theirs = lab.server.permit("s1", &other.identity.fingerprint, 120_000);
-    assert_eq!(code(&mut lab.open(&other, StreamKind::Control, None, Some(&theirs)).await).await, "not_paired", "not the certificate of the order");
-    let spoiled: [(&str, &str, Value); 6] = [
+    let spoiled: [(&str, &str, Value); 8] = [
         ("a browser's permit", "kind", json!("permit")),
-        ("the laptop's order", "kind", json!("macorder")),
+        ("the laptop's order", "kind", json!("order")),
         ("another laptop", "laptop", json!("lp_2")),
         ("another session", "session", json!("s2")),
-        ("another role", "role", json!("operator")),
+        ("a role that is not theirs", "role", json!("operator")),
+        ("no role there is", "role", json!("owner")),
+        ("somebody not in the crew", "person", json!("9")),
         ("another certificate", "fp", json!(other.identity.fingerprint)),
     ];
     for (what, key, value) in spoiled {
@@ -234,10 +290,11 @@ async fn nothing_without_an_order_or_with_a_permit_that_is_wrong_in_any_way() {
     let forged = sign(&signer(), &serde_json::from_slice(&URL_SAFE_NO_PAD.decode(good.split('.').next().unwrap()).unwrap()).unwrap());
     assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&forged)).await).await, "not_paired", "another signer");
 
-    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&good)).await;
-    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
-    // Every stream needs it; with it a media stream gets as far as asking for a session.
-    assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("x"), None).await).await, "not_paired");
+    // No picture or voice without the control connection.
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("s1"), Some(&good)).await).await, "no_session");
+    let _c = lab.member(&mac, &good).await;
+    // Every stream needs the permit, and names the lab's session.
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("s1"), None).await).await, "not_paired");
     assert_eq!(code(&mut lab.open(&mac, StreamKind::Screen, Some("x"), Some(&good)).await).await, "no_session");
     // Never in the trust store.
     let trust = TrustStore::load(&StateDir::new(lab.dir.path()).trust_file()).unwrap();
@@ -246,79 +303,115 @@ async fn nothing_without_an_order_or_with_a_permit_that_is_wrong_in_any_way() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn renewed_it_stays_open_and_unrenewed_or_taken_away_every_stream_closes() {
+async fn two_macs_are_members_together_and_each_may_do_what_their_role_allows() {
+    let lab = Lab::start().await;
+    let (host_mac, moderator) = (host("mac"), host("moderator"));
+    let mut h = helper(lab.dir.path()).await;
+    lab.say(Some(Said::new("s1"))).await;
+    helper_hears(&mut h, "watched").await;
+    let good = lab.server.permit("s1", &host_mac.identity.fingerprint, 120_000);
+    let mut a = lab.member(&host_mac, &good).await;
+    // The one capture starts for a member as for a browser.
+    helper_hears(&mut h, "capture.start").await;
+    helper_hears(&mut h, "control.start").await;
+    let second = lab.server.moderator(&moderator.identity.fingerprint);
+    let mut b = lab.member(&moderator, &second).await;
+
+    send(&mut a, json!({"type": "control.click", "n": 1, "x": 0.5, "y": 0.5, "button": "left", "action": "down"})).await;
+    helper_hears(&mut h, "control.click").await;
+    send(&mut b, json!({"type": "control.click", "n": 1, "x": 0.5, "y": 0.5, "button": "left", "action": "down"})).await;
+    assert_eq!(said(&mut b, "denied").await["reason"], "role");
+    // What is the server's to say is not a member's.
+    for m in [json!({"type": "control.start", "control_id": "c"}), json!({"type": "recording.state", "on": true}), json!({"type": "session.stop", "session_id": "s1"})] {
+        send(&mut a, m.clone()).await;
+        assert_eq!(said(&mut a, "error").await["code"], "not_allowed", "{m}");
+    }
+    send(&mut a, json!({"type": "clock.ping", "id": 7, "t1": 1})).await;
+    assert_eq!(said(&mut a, "clock.pong").await["id"], 7);
+    // Voice: only whose turn the server says it is.
+    send(&mut b, json!({"type": "talk.on", "n": 2})).await;
+    helper_hears(&mut h, "talk.on").await;
+
+    // The host holds Talk too; only the moderator's voice, whose turn it is, reaches the speaker.
+    send(&mut a, json!({"type": "talk.on", "n": 2})).await;
+    let mut voice_a = lab.open(&host_mac, StreamKind::Talk, Some("s1"), Some(&good)).await;
+    let mut voice_b = lab.open(&moderator, StreamKind::Talk, Some("s1"), Some(&second)).await;
+    let block = |byte: u8| Frame::Binary(media::encode_frame(media::FrameKind::Opus, 1, &[byte; 40]));
+    voice_a.send_frame(&block(0xaa)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    voice_b.send_frame(&block(0xbb)).await.unwrap();
+    loop {
+        if let Frame::Binary(b) = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut h)).await.expect("no voice").unwrap().expect("open") {
+            assert!(b.ends_with(&[0xbb; 40]), "somebody else's voice");
+            break;
+        }
+    }
+
+    // A changed role ends that connection and its streams, and nobody else's.
+    let mut screen = lab.open(&moderator, StreamKind::Screen, Some("s1"), Some(&second)).await;
+    let mut said_now = Said::new("s1");
+    said_now.crew[1].1 = "operator".into();
+    lab.say(Some(said_now)).await;
+    let why = closed(&mut b).await;
+    assert!(why.contains(&"role".to_string()) && why.contains(&"access_ended".to_string()), "{why:?}");
+    closed(&mut screen).await;
+    send(&mut a, json!({"type": "clock.ping", "id": 8, "t1": 1})).await;
+    said(&mut a, "clock.pong").await;
+    lab.agent.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renewed_it_stays_open_and_unrenewed_or_taken_away_it_closes() {
     let lab = Lab::start().await;
     let mac = host("mac");
     let fp = mac.identity.fingerprint.clone();
-    let mut h = helper(lab.dir.path()).await;
-    lab.grant("s1", &mac).await;
-    helper_hears(&mut h, "watched").await;
+    let _h = helper(lab.dir.path()).await;
+    lab.say(Some(Said::new("s1"))).await;
 
     // Three seconds left (the laptop allows 30 past the end).
-    let short = lab.server.permit("s1", &fp, -27_000);
-    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&short)).await;
-    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
-    c.send(&start_session("r1")).await.unwrap();
-    c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
-    let mut screen = lab.open(&mac, StreamKind::Screen, Some("r1"), Some(&short)).await;
-
-    c.send(&Message::Permit { permit: lab.server.permit("s1", &fp, -24_000) }).await.unwrap();
+    let mut c = lab.member(&mac, &lab.server.permit("s1", &fp, -27_000)).await;
+    send(&mut c, json!({"type": "permit", "n": 1, "permit": lab.server.permit("s1", &fp, -24_000)})).await;
     tokio::time::sleep(Duration::from_secs(4)).await;
-    c.send(&Message::ClockPing { id: 1, t1: 1 }).await.unwrap();
-    c.recv_until(|m| matches!(m, Message::ClockPong { id: 1, .. }).then_some(())).await.expect("renewed: still open");
-
+    send(&mut c, json!({"type": "clock.ping", "id": 1, "t1": 1})).await;
+    said(&mut c, "clock.pong").await;
     // A bad renewal renews nothing.
-    c.send(&Message::Permit { permit: lab.server.permit("s2", &fp, 120_000) }).await.unwrap();
-    assert!(closed(&mut c).await.contains(&"access_ended".to_string()));
-    closed(&mut screen).await;
-    helper_hears(&mut h, "capture.stop").await;
+    send(&mut c, json!({"type": "permit", "n": 2, "permit": lab.server.permit("s2", &fp, 120_000)})).await;
+    assert!(closed(&mut c).await.contains(&"permit_expired".to_string()));
 
-    // The order still stands: a fresh permit opens again. Then the server takes the session away.
+    // A fresh permit opens again. Then the server takes the session away.
     let fresh = lab.server.permit("s1", &fp, 120_000);
-    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&fresh)).await;
-    assert!(matches!(first(&mut c).await, Message::Hello { .. }));
-    c.send(&start_session("r2")).await.unwrap();
-    let mut mic = lab.open(&mac, StreamKind::Mic, Some("r2"), Some(&fresh)).await;
-    *lab.server.session.lock().unwrap() = None;
-    assert!(closed(&mut c).await.contains(&"access_ended".to_string()));
+    let mut c = lab.member(&mac, &fresh).await;
+    let mut mic = lab.open(&mac, StreamKind::Mic, Some("s1"), Some(&fresh)).await;
+    lab.say(None).await;
+    assert!(closed(&mut c).await.contains(&"session_over".to_string()));
     closed(&mut mic).await;
     assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&fresh)).await).await, "not_paired");
     lab.agent.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_paired_mac_and_a_permitted_one_use_the_laptop_one_at_a_time() {
+async fn a_paired_mac_only_reads_while_the_lab_session_runs_and_has_the_laptop_after() {
     let lab = Lab::start().await;
-    let (paired, mac) = (host("paired"), host("mac"));
+    let paired = host("paired");
     let offer = lab.agent.open_pairing();
     client::pair(lab.addr, &paired, &offer.code).await.unwrap();
-    let mut h = helper(lab.dir.path()).await;
-    lab.grant("s1", &mac).await;
-    let good = lab.server.permit("s1", &mac.identity.fingerprint, 120_000);
-    let mut c = lab.open(&mac, StreamKind::Control, None, Some(&good)).await;
-    let Message::Hello { capabilities, .. } = first(&mut c).await else { panic!("hello") };
-    assert!(capabilities.iter().all(|c| !c.starts_with("power.")), "{capabilities:?}");
-    // What it may not ask for.
-    c.send(&Message::Command(Box::new(CommandRequest { request_id: "1".into(), name: "power.shutdown".into(), ..Default::default() }))).await.unwrap();
-    let refused = c.recv_until(|m| if let Message::CommandResult(o) = m { Some(format!("{o:?}")) } else { None }).await.unwrap();
-    assert!(refused.contains("not_allowed"), "{refused}");
-    c.send(&Message::AgentUpdate { version: "9.0.0".into(), url: "https://example.com/a".into(), sha256: "0".repeat(64) }).await.unwrap();
-    assert_eq!(c.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap(), "not_allowed");
-
-    assert_eq!(code(&mut lab.open(&paired, StreamKind::Control, None, None).await).await, "busy");
-    drop(c);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let _h = helper(lab.dir.path()).await;
+    lab.say(Some(Said::new("s1"))).await;
     let mut p = lab.open(&paired, StreamKind::Control, None, None).await;
     assert!(matches!(first(&mut p).await, Message::Hello { .. }));
     p.send(&start_session("mine")).await.unwrap();
     assert_eq!(p.recv_until(|m| if let Message::Error { code, .. } = m { Some(code.clone()) } else { None }).await.unwrap(), "session_active");
-    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "busy");
-
-    // The lab's session over, the paired Mac is as it always was, and its own session is not the lab's to close.
-    *lab.server.session.lock().unwrap() = None;
-    helper_hears(&mut h, "\"none\"").await;
+    lab.say(None).await;
+    // The capture is given back a moment after the session.
+    tokio::time::sleep(Duration::from_secs(1)).await;
     p.send(&start_session("mine")).await.unwrap();
     p.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+
+    // While it runs, the lab's session cannot have the laptop: a good permit hears so.
+    lab.say(Some(Said::new("s3"))).await;
+    let mac = host("mac");
+    let good = lab.server.permit("s3", &mac.identity.fingerprint, 120_000);
+    assert_eq!(code(&mut lab.open(&mac, StreamKind::Control, None, Some(&good)).await).await, "busy");
     lab.agent.shutdown().await;
 }
 

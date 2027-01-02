@@ -86,6 +86,7 @@ pub struct Order {
     /// `false` records no camera.
     pub camera: bool,
     pub issued_ms: u64,
+    pub expires_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -116,37 +117,19 @@ fn check(value: &serde_json::Value, kind: &str, about: About) -> Result<Common, 
     Ok(c)
 }
 
-/// What a lab says about a session of the Lab Mac app (`PROTOCOL.md` 18): the one certificate it may come from, and
-/// until when. Its own kinds, so that nothing meant for a browser or a web session passes here, nor the reverse.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MacOrder {
-    pub fingerprint: String,
-    pub expires_ms: u64,
-}
-
-/// `macorder`: to the laptop, with each poll.
-pub fn mac_order(key: &ServerKey, signed: &str, about: About) -> Result<MacOrder, Refusal> {
-    let value = key.open(signed)?;
-    let c = check(&value, "macorder", about)?;
-    if c.role != "host" {
-        return Err(Refusal::Role);
-    }
-    let fp = value["fp"].as_str().filter(|f| fingerprint_bytes(f).is_some()).ok_or(Refusal::Fingerprint)?;
-    Ok(MacOrder { fingerprint: fp.to_string(), expires_ms: c.exp })
-}
-
-/// `mac`: presented by the Mac. `presented` is the certificate of the connection it came on, which TLS has proved the
-/// Mac holds. Returns until when it is good.
-pub fn mac_permit(key: &ServerKey, signed: &str, about: About, presented: &str) -> Result<u64, Refusal> {
+/// `mac`: presented by the Lab Mac app (`PROTOCOL.md` 18). `presented` is the certificate of the connection it came on,
+/// which TLS has proved the Mac holds. Its own kind, so that nothing meant for a browser passes here, nor the reverse.
+pub fn mac_permit(key: &ServerKey, signed: &str, about: About, presented: &str) -> Result<Permit, Refusal> {
     let value = key.open(signed)?;
     let c = check(&value, "mac", about)?;
-    if c.role != "host" {
+    if !matches!(c.role.as_str(), "host" | "operator" | "moderator") {
         return Err(Refusal::Role);
     }
     if value["fp"].as_str() != Some(presented) {
         return Err(Refusal::Fingerprint);
     }
-    Ok(c.exp)
+    let fingerprint = fingerprint_bytes(presented).ok_or(Refusal::Fingerprint)?;
+    Ok(Permit { person: c.person, role: c.role, fingerprint, expires_ms: c.exp })
 }
 
 fn fingerprint_bytes(text: &str) -> Option<[u8; 32]> {
@@ -193,7 +176,7 @@ pub fn order(key: &ServerKey, signed: &str, about: About, newest_ms: u64) -> Res
     let round = value["round"].as_u64().ok_or(Refusal::Malformed)?;
     let site = value["site"].as_str().unwrap_or("").to_string();
     let camera = value["camera"].as_bool().unwrap_or(true);
-    Ok(Order { record, take, round, site, camera, issued_ms: c.iat })
+    Ok(Order { record, take, round, site, camera, issued_ms: c.iat, expires_ms: c.exp })
 }
 
 /// Every certificate the offer names is the permitted one (so a second one cannot slip past the one

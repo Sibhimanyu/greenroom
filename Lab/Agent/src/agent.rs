@@ -330,6 +330,8 @@ enum LiveSays {
     Input { x: f64, y: f64, click: bool },
     Gaze(serde_json::Value),
     Voice(bool),
+    /// The Mac app in the session (`agent_mac.rs`).
+    Member(mac_run::MemberSays),
 }
 
 /// How long the helper has to start Chrome.
@@ -395,8 +397,8 @@ struct Shared {
     update_step: Mutex<Option<update::Phase>>,
     /// Wakes the confirmation of a freshly updated agent: a paired host got our hello.
     said_hello: Notify,
-    /// The Lab Mac app's session, as the lab's server last said (`agent_mac.rs`).
-    mac: mac_run::Gate,
+    /// The Mac app's way into a lab's session (`agent_mac.rs`).
+    door: mac_run::Door,
     /// Connections that have not yet said who they are.
     strangers: Arc<tokio::sync::Semaphore>,
 }
@@ -590,12 +592,10 @@ impl Shared {
     /// The one place the picture of who is using this computer is gathered. `session` is what the session lock holds
     /// (nothing here takes it).
     fn usage<T>(&self, session: Option<&Session>, ask: impl FnOnce(usage::Use) -> T) -> T {
-        let mac = self.mac_certificate();
         ask(usage::Use {
             session: session.map(|s| usage::Session { local: s.local, preview: s.preview, host: &s.host_fp }),
             recording: self.recorder.is_recording(),
             web: self.held.web(),
-            mac: mac.as_deref(),
             updating: self.held.updating(),
             installing: false,
             caring: self.held.caring(),
@@ -625,7 +625,7 @@ impl Shared {
         let (session, host_records) = self.session.lock().unwrap().as_ref().map(|s| (s.streams.clone(), s.host_records)).unwrap_or_default();
         let captured: Vec<StreamKind> = self.captured.lock().unwrap().iter().copied().filter(|k| session.contains(k)).collect();
         // A lab's Mac session is watched from elsewhere, like a web session (CR35).
-        let watched = self.usage(None, |u| u.watched());
+        let watched = self.held.web();
         let now = indicator::indicator(watched, self.recorder.take_now(), host_records, &captured);
         if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.indicator != now) {
             let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
@@ -645,23 +645,19 @@ impl Shared {
         }
     }
 
-    /// What kind of Mac is on the connection whose certificate is `fp`.
-    fn mac_kind(&self, fp: &str) -> who::Mac {
+    /// What kind of Mac is on the connection whose certificate is `fp`: paired, unless this computer is the control
+    /// room's own. A Mac let in by a lab's permit never comes this way (`agent_mac.rs`).
+    fn mac_kind(&self) -> who::Mac {
         if self.this_mac() {
             who::Mac::ThisMac
-        } else if self.trust.lock().unwrap().contains(fp) {
-            who::Mac::Paired
         } else {
-            who::Mac::Permitted
+            who::Mac::Paired
         }
     }
 
     /// Why the Mac on `fp` may only read now: the web, or another Mac by permit, has this computer.
     fn held_elsewhere(&self, fp: &str) -> Option<&'static str> {
-        self.usage_now(|u| u.held_elsewhere(fp)).map(|why| match why {
-            usage::Taken::Web => "this device is in a session run from the web",
-            _ => "this device is in a session of another Mac",
-        })
+        self.usage_now(|u| u.held_elsewhere(fp)).map(|_| "this device is in a lab's session")
     }
 
     /// The certificate of the Mac whose session is running, when it is not `fp`. It stays theirs while their link is
@@ -1119,7 +1115,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         lab_watched: AtomicBool::new(false),
         update_step: Mutex::new(None),
         said_hello: Notify::new(),
-        mac: Default::default(),
+        door: Default::default(),
         strangers: Arc::new(tokio::sync::Semaphore::new(mac_run::MAX_STRANGERS)),
     });
 
@@ -1251,7 +1247,6 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
             let mut t = tokio::time::interval(Duration::from_millis(200));
             loop {
                 t.tick().await;
-                shared.mac_tick();
                 shared.sync_indicator();
                 if cfg!(windows) {
                     shared.sync_awake();
@@ -1561,21 +1556,41 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         }
         return handle_pair(shared, stream, fp, peer_ip, host_id, host_name).await;
     }
-    // Paired, or let in by the lab: a Mac session is on and this certificate holds a good permit for it.
-    if !shared.trust.lock().unwrap().contains(&fp) {
-        if let Err(refused) = shared.mac_admit(&fp, permit.as_deref()) {
+    // A Mac app with a good permit for the lab's session is a member of it, paired or not (PROTOCOL.md 18). Without one
+    // a certificate must have paired.
+    let member = permit.as_deref().map(|p| shared.door_admits(&fp, p));
+    let paired = shared.trust.lock().unwrap().contains(&fp);
+    let member = match member {
+        Some(Ok(permit)) => Some(permit),
+        Some(Err(refused)) if !paired => {
             send_msg(&mut stream, &refused).await.ok();
             return Ok(());
         }
-    }
+        None if !paired => {
+            send_msg(&mut stream, &Message::error("not_paired", "this host is not paired with this device", true)).await.ok();
+            return Ok(());
+        }
+        _ => None,
+    };
     drop(unknown);
     if shared.this_mac() && !who::stream(kind).may(who::Mac::ThisMac) {
         send_msg(&mut stream, &Message::error(this_mac::CODE, this_mac::REASON, true)).await.ok();
         stream.shutdown().await.ok();
         return Ok(());
     }
+    let session_id = match &member {
+        // A member's streams name the lab's session, and need its control connection.
+        Some(_) if kind != StreamKind::Control && session_id != shared.door_session(&fp) => {
+            send_msg(&mut stream, &Message::error("no_session", "no such session or stream", true)).await.ok();
+            return Ok(());
+        }
+        _ => session_id,
+    };
     match kind {
-        StreamKind::Control => handle_control(shared, stream, fp, card_text(&host_name)).await,
+        StreamKind::Control => match member {
+            Some(permit) => mac_run::handle_member(shared, stream, fp, permit).await,
+            None => handle_control(shared, stream, fp, card_text(&host_name)).await,
+        },
         StreamKind::Talk => handle_talk(shared, stream, fp, session_id).await,
         StreamKind::Screen | StreamKind::Camera | StreamKind::Mic | StreamKind::Sound => handle_media_out(shared, stream, fp, kind, session_id).await,
         StreamKind::Pair => unreachable!(),
@@ -1855,7 +1870,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
         session_id: shared.session_id(),
         clock_us: shared.clock.now_us(),
         permissions: shared.permissions(),
-        capabilities: shared.mac_capabilities(&fp, shared.capabilities()),
+        capabilities: shared.capabilities(),
     };
     let mut result: Result<()> = send_msg(&mut wr, &hello).await.map_err(Into::into);
     if result.is_ok() {
@@ -1923,7 +1938,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 Some(Ok(Some((Frame::Text(t), t2)))) => {
                     last_rx_ms = shared.now_ms();
                     shared.heard_ms.store(last_rx_ms, Ordering::SeqCst);
-                    let replies = shared.mac_text(&fp, &t).unwrap_or_else(|| on_control_text(&shared, &fp, &t, t2));
+                    let replies = on_control_text(&shared, &fp, &t, t2);
                     for reply in replies {
                         if let Err(e) = send_msg(&mut wr, &reply).await { result = Err(e.into()); break; }
                     }
@@ -1974,7 +1989,7 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
         }
     };
     // Who may send it at all (`who.rs`), and then a command by its name; one nobody knows is answered by `run_command`.
-    let mac = shared.mac_kind(fp);
+    let mac = shared.mac_kind();
     let (mut senders, mut does) = who::message(&msg);
     if let Message::Command(req) = &msg {
         (senders, does) = control::command(&req.name).unwrap_or((senders, does));
@@ -2156,10 +2171,8 @@ fn run_command_from(shared: &Arc<Shared>, req: CommandRequest, web: bool) -> Vec
         return no("busy", "This computer is recording. Stop the recording first.");
     }
     if destructive || control::ENDS_RECORDING.contains(&name) {
-        match shared.usage_now(|u| u.command_refused(web)) {
-            Some(usage::Taken::Web) => return no("busy", "This computer is in a session run from the web."),
-            Some(_) => return no("busy", "A lab session has this computer."),
-            None => {}
+        if shared.usage_now(|u| u.command_refused(web)).is_some() {
+            return no("busy", "A lab session has this computer.");
         }
     }
     let service = control::SERVICE_COMMANDS.contains(&name);
@@ -2437,12 +2450,8 @@ fn start_session(
         }
         (c.id.clone(), c.preview, c.streams.clone(), left_over, c.local)
     });
-    let (web, other_mac) = shared.usage(None, |u| (u.web, u.mac_holds_from(&host_fp)));
-    if web {
+    if shared.held.web() {
         return vec![Message::error("session_active", "this device is in a session run from the web", false)];
-    }
-    if other_mac {
-        return vec![Message::error("session_active", "this device is in a session of another Mac", false)];
     }
     // A recording holds the capture: a host takes it over if it asks for all that is being recorded.
     let taking_over = running.as_ref().is_some_and(|r| r.4);
@@ -2527,7 +2536,8 @@ fn start_session(
 
 async fn handle_media_out(shared: Arc<Shared>, stream: Tls, fp: String, kind: StreamKind, session_id: Option<String>) -> Result<()> {
     let (mut rd, mut wr) = tokio::io::split(stream);
-    let ok = shared.session.lock().unwrap().as_ref().map(|s| s.host_fp == fp && Some(&s.id) == session_id.as_ref() && s.streams.contains(&kind)).unwrap_or(false);
+    let member = session_id.is_some() && shared.door_session(&fp) == session_id;
+    let ok = member || shared.session.lock().unwrap().as_ref().map(|s| s.host_fp == fp && Some(&s.id) == session_id.as_ref() && s.streams.contains(&kind)).unwrap_or(false);
     if !ok {
         send_msg(&mut wr, &Message::error("no_session", "no such session or stream", true)).await.ok();
         return Ok(());
@@ -2601,7 +2611,8 @@ async fn media_out_loop(
 
 async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: Option<String>) -> Result<()> {
     let (mut rd, mut wr) = tokio::io::split(stream);
-    let ok = shared.session.lock().unwrap().as_ref().map(|s| s.host_fp == fp && Some(&s.id) == session_id.as_ref()).unwrap_or(false);
+    let member = session_id.is_some() && shared.door_session(&fp) == session_id;
+    let ok = member || shared.session.lock().unwrap().as_ref().map(|s| s.host_fp == fp && Some(&s.id) == session_id.as_ref()).unwrap_or(false);
     if !ok {
         send_msg(&mut wr, &Message::error("no_session", "no such session", true)).await.ok();
         return Ok(());
@@ -2628,7 +2639,10 @@ async fn handle_talk(shared: Arc<Shared>, stream: Tls, fp: String, session_id: O
                 // Opus blocks (kind 4) in WifiCamWire framing, stamped on the host's take clock; the helper plays them in order.
                 Some(Some(Frame::Binary(b))) => {
                     if let Some(head) = media::parse_header(&b).filter(|h| h.kind == media::FrameKind::Opus) {
-                        if let Some(h) = shared.helper.lock().unwrap().as_ref() {
+                        // A lab's session says whose turn it is.
+                        if member {
+                            shared.member_talk(&fp, b[media::HEADER_LEN..].to_vec(), head.timestamp_us);
+                        } else if let Some(h) = shared.helper.lock().unwrap().as_ref() {
                             shared.recorder.talk(crate::record::finish::MAC, head.timestamp_us, &b[media::HEADER_LEN..]);
                             let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &b)));
                         }
@@ -3169,49 +3183,39 @@ mod tests {
             if matches!(m, Message::Command(c) if control::command(&c.name).is_none()) {
                 continue;
             }
-            for (fp, mac) in [("paired", who::Mac::Paired), ("let-in", who::Mac::Permitted)] {
-                if senders.may(mac) {
-                    continue;
-                }
-                let replies = on_control_text(&shared, fp, &m.to_json(), 0);
-                assert!(refused(&replies), "{mac:?} {m:?} got {replies:?}");
+            if !senders.may(who::Mac::Paired) {
+                let replies = on_control_text(&shared, "paired", &m.to_json(), 0);
+                assert!(refused(&replies), "{m:?} got {replies:?}");
                 tried += 1;
             }
         }
-        assert!(tried > 60, "{tried}");
+        assert!(tried > 30, "{tried}");
     }
 
     #[tokio::test]
-    async fn while_the_web_or_another_mac_has_the_computer_a_mac_may_only_read() {
+    async fn while_a_lab_session_has_the_computer_a_paired_mac_may_only_read() {
         let (dir, agent) = idle_agent().await;
         let shared = agent.shared.clone();
         shared.trust.lock().unwrap().add(crate::trust::TrustedPeer { fingerprint: "paired".into(), id: "h".into(), name: "H".into(), paired_at: 0 });
         let ask = |m: &Message| on_control_text(&shared, "paired", &m.to_json(), 0);
         let admin = crate::config::StateDir::new(dir.path()).admin_socket();
-        for web in [true, false] {
-            if web {
-                shared.held.web_begins();
-            } else {
-                shared.mac_hold("another");
-            }
-            for m in asks() {
-                assert!(held(&ask(&m)), "web {web}: {m:?} got {:?}", ask(&m));
-            }
-            assert!(matches!(ask(&Message::ClockPing { id: 1, t1: 1 })[..], [Message::ClockPong { .. }, ..]));
-            for name in ["apps.list", "audio.list_outputs"] {
-                let read = Message::Command(Box::new(CommandRequest { request_id: "r".into(), name: name.into(), ..Default::default() }));
-                assert!(!held(&ask(&read)), "{name} only reads");
-            }
-            // In use, by the one meaning: for an update from here or by hand, and for the lab.
-            assert!(shared.usage(None, |u| u.in_use()));
-            assert!(matches!(start_update(&shared, update::Request { version: "9.0.0".into(), url: "u".into(), sha256: "s".into() })[..], [Message::AgentUpdateFailed { .. }]));
-            assert!(care_run::claim(&shared, false).is_none());
-            let status = admin_ask(&admin, serde_json::json!({"cmd": "status"})).await.unwrap().data.unwrap();
-            assert_eq!(status["in_use"], true);
-            shared.held.web_ends();
-            shared.mac_release();
-            assert!(!shared.usage(None, |u| u.in_use()));
+        shared.held.web_begins();
+        for m in asks() {
+            assert!(held(&ask(&m)), "{m:?} got {:?}", ask(&m));
         }
+        assert!(matches!(ask(&Message::ClockPing { id: 1, t1: 1 })[..], [Message::ClockPong { .. }, ..]));
+        for name in ["apps.list", "audio.list_outputs"] {
+            let read = Message::Command(Box::new(CommandRequest { request_id: "r".into(), name: name.into(), ..Default::default() }));
+            assert!(!held(&ask(&read)), "{name} only reads");
+        }
+        // In use, by the one meaning: for an update from here or by hand, and for the lab.
+        assert!(shared.usage(None, |u| u.in_use()));
+        assert!(matches!(start_update(&shared, update::Request { version: "9.0.0".into(), url: "u".into(), sha256: "s".into() })[..], [Message::AgentUpdateFailed { .. }]));
+        assert!(care_run::claim(&shared, false).is_none());
+        let status = admin_ask(&admin, serde_json::json!({"cmd": "status"})).await.unwrap().data.unwrap();
+        assert_eq!(status["in_use"], true);
+        shared.held.web_ends();
+        assert!(!shared.usage(None, |u| u.in_use()));
         agent.shutdown().await;
     }
 

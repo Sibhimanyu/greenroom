@@ -1,4 +1,4 @@
-//! Who is using this laptop: a code-paired Mac's session, the web's, a lab Mac's, a recording, set-up, an update, uploads.
+//! Who is using this laptop: a code-paired Mac's session, a lab's session (browsers and Macs), a recording, set-up, an update, uploads.
 //! Every "may I?" about that is answered here, from one picture (`Use`), so that no two places can differ. The flags
 //! that say it are here too (`Flags`). The picture is gathered in one place, `agent.rs` `Shared::usage`.
 
@@ -70,8 +70,6 @@ pub struct Use<'a> {
     pub session: Option<Session<'a>>,
     pub recording: bool,
     pub web: bool,
-    /// The certificate a lab's Mac session is for.
-    pub mac: Option<&'a str>,
     pub updating: bool,
     /// An update applied by a `grlab update` run by hand, or waiting to be confirmed. Looked up only where it counts.
     pub installing: bool,
@@ -81,8 +79,8 @@ pub struct Use<'a> {
 /// Why something is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taken {
+    /// A lab's session, with its browsers and Macs.
     Web,
-    Mac,
     Session,
     Updating,
     Caring,
@@ -103,29 +101,19 @@ impl Use<'_> {
         self.session.is_some_and(|s| s.preview)
     }
 
-    /// Watched from elsewhere without a paired host (CR35).
-    pub fn watched(&self) -> bool {
-        self.web || self.mac.is_some()
-    }
-
     /// A session of any kind: what the energy mode may be changed for.
     pub fn in_a_session(&self) -> bool {
-        self.watched() || self.host_session()
+        self.web || self.host_session()
     }
 
     /// `here`'s `health.session`.
     pub fn session_for_health(&self) -> bool {
-        self.watched() || self.real_session()
+        self.web || self.real_session()
     }
 
     /// For whoever would restart, update or reset this computer.
     pub fn in_use(&self) -> bool {
-        self.real_session() || self.recording || self.watched()
-    }
-
-    /// A lab Mac's session is on and `fp` is not its Mac.
-    pub fn mac_holds_from(&self, fp: &str) -> bool {
-        self.mac.is_some_and(|m| m != fp)
+        self.real_session() || self.recording || self.web
     }
 
     /// A host's session is running and it is not `fp`'s.
@@ -133,26 +121,17 @@ impl Use<'_> {
         self.host_session() && self.session.is_some_and(|s| s.host != fp)
     }
 
-    /// Why the Mac on `fp` may only read now. Never said to the Mac whose session is running.
+    /// Why the paired Mac on `fp` may only read now: a lab's session has the laptop. Never said to the Mac whose own
+    /// session is running.
     pub fn held_elsewhere(&self, fp: &str) -> Option<Taken> {
-        let why = if self.web {
-            Taken::Web
-        } else if self.mac_holds_from(fp) {
-            Taken::Mac
-        } else {
-            return None;
-        };
         let own = self.host_session() && !self.session_of_another(fp);
-        (!own).then_some(why)
+        (self.web && !own).then_some(Taken::Web)
     }
 
-    /// A command that would destroy something or end a recording, from a Mac (`web_asked` false) or the web session.
+    /// A command that would destroy something or end a recording, from a paired Mac (`web_asked` false) or a member
+    /// of the lab's session.
     pub fn command_refused(&self, web_asked: bool) -> Option<Taken> {
-        if self.web && !web_asked {
-            Some(Taken::Web)
-        } else {
-            self.mac.map(|_| Taken::Mac)
-        }
+        (self.web && !web_asked).then_some(Taken::Web)
     }
 
     /// A lab's request that stops things (LA7) is taken now.
@@ -216,16 +195,13 @@ mod tests {
         let preview = Use { session: s(false, true, "a"), ..none };
         let own = Use { session: s(true, false, ""), recording: true, ..none };
         let web = Use { web: true, ..none };
-        let mac = Use { mac: Some("b"), ..none };
-        let row = |u: Use| [u.in_use(), u.in_a_session(), u.session_for_health(), u.watched(), u.uploads_wait(), u.may_web(), u.may_care()];
+        let row = |u: Use| [u.in_use(), u.in_a_session(), u.session_for_health(), u.uploads_wait(), u.may_web(), u.may_care()];
         let (y, n) = (true, false);
-        assert_eq!(row(none), [n, n, n, n, n, y, y]);
-        assert_eq!(row(host), [y, y, y, n, y, n, n]);
-        assert_eq!(row(preview), [n, n, n, n, y, n, y]);
-        assert_eq!(row(own), [y, n, y, n, y, y, n]);
-        assert_eq!(row(web), [y, y, y, y, y, y, n]);
-        // A lab Mac's grant alone holds no uploads and does not keep the web out: as it was; CR39 step 2 changes both.
-        assert_eq!(row(mac), [y, y, y, y, n, y, n]);
+        assert_eq!(row(none), [n, n, n, n, y, y]);
+        assert_eq!(row(host), [y, y, y, y, n, n]);
+        assert_eq!(row(preview), [n, n, n, y, n, y]);
+        assert_eq!(row(own), [y, n, y, y, y, n]);
+        assert_eq!(row(web), [y, y, y, y, y, n]);
     }
 
     #[test]
@@ -246,10 +222,8 @@ mod tests {
     fn whose_it_is() {
         let mine = Use { session: s(false, false, "a"), web: true, ..Default::default() };
         assert_eq!((mine.held_elsewhere("a"), mine.held_elsewhere("b")), (None, Some(Taken::Web)));
-        let mac = Use { mac: Some("b"), ..Default::default() };
-        assert_eq!((mac.held_elsewhere("b"), mac.held_elsewhere("a")), (None, Some(Taken::Mac)));
         assert!(mine.session_of_another("b") && !mine.session_of_another("a"));
-        assert_eq!((mine.command_refused(false), mine.command_refused(true), mac.command_refused(true)), (Some(Taken::Web), None, Some(Taken::Mac)));
+        assert_eq!((mine.command_refused(false), mine.command_refused(true)), (Some(Taken::Web), None));
     }
 
     #[test]

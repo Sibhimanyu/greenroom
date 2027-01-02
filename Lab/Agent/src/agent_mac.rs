@@ -1,51 +1,57 @@
-//! A Lab Mac app that never paired, let in by the lab (`PROTOCOL.md` 18, CR39; a child of `agent.rs`). The server's
-//! `macorder` says which one certificate a session may come from; that certificate's connections must each carry a
-//! `mac` permit. Nothing is written to the trust store, and of a permit only its end time is kept. Nothing here logs a
-//! permit or a fingerprint.
+//! A Lab Mac app in a lab's session (`PROTOCOL.md` 18, CR39 step 2; a child of `agent.rs`). It is a member like a
+//! browser: the live loop (`agent_live.rs`) holds it with the others and obeys it by the same rules (`live/rules.rs`).
+//! Here is only its way in: the door (what the session is, as the server last said), the permit it shows, and its
+//! connections. Nothing is written to the trust store, and nothing here logs a permit or a fingerprint.
 
-use serde_json::Value;
+use std::collections::HashMap;
 
 use super::*;
-use crate::live::permit::{self, About, Refusal, ServerKey, ALLOWANCE_MS};
-use crate::who::Mac;
+use crate::live::permit::{self, About, Permit, ServerKey, ALLOWANCE_MS};
+use crate::live::rules;
 
 /// Connections that have not said who they are yet; more are dropped at once.
 pub(super) const MAX_STRANGERS: usize = 32;
+/// A member's connection numbers, apart from the browsers'.
+const MEMBER: u64 = 1 << 63;
 
-#[derive(Default)]
-pub(super) struct Gate(Mutex<Option<Grant>>);
-
-struct Grant {
-    /// The system and the display stay on for the lab's Mac session, linked or not (LA12).
-    _awake: crate::awake::AwakeGuard,
-    session: String,
-    laptop: String,
-    key: ServerKey,
-    fp: String,
+/// The session a Mac's permit is checked against.
+pub(super) struct Open {
+    pub session: String,
+    pub laptop: String,
+    pub key: ServerKey,
+    /// (person, role), as the server last said.
+    pub crew: Vec<(String, String)>,
     /// The server's clock at the last answer, and when that was.
-    server_ms: u64,
-    heard: Instant,
-    order_until: u64,
-    /// The latest end of any permit shown; `None` while nothing is let in.
-    permit_until: Option<u64>,
+    pub server_ms: u64,
+    pub heard: Instant,
+    /// The end of the newest good order.
+    pub ordered_until: u64,
+    /// Nothing else has the laptop.
+    pub free: bool,
 }
 
-impl Grant {
-    fn now_ms(&self) -> u64 {
-        self.server_ms + self.heard.elapsed().as_millis() as u64
-    }
+#[derive(Default)]
+pub(super) struct Door {
+    open: Mutex<Option<Open>>,
+    /// Certificate of each Mac with a control connection, and which one.
+    members: Mutex<HashMap<String, u64>>,
+}
 
-    fn lapsed(&self, until: u64) -> bool {
-        self.now_ms() > until.saturating_add(ALLOWANCE_MS)
-    }
+/// What a member's connections tell the live loop.
+pub(super) enum MemberSays {
+    Join { id: u64, fp: String, permit: Permit, tx: mpsc::UnboundedSender<ToMember> },
+    /// One of the messages a page sends.
+    Said(u64, Vec<u8>),
+    /// An Opus block and its time.
+    Talk(u64, Vec<u8>, u64),
+    Gone(u64),
+}
 
-    /// Checks a permit shown by `fp` and, when it is good, moves the end of what it opens.
-    fn take(&mut self, fp: &str, signed: &str) -> Result<(), Refusal> {
-        let about = About { laptop: &self.laptop, session: &self.session, now_ms: self.now_ms() };
-        let until = permit::mac_permit(&self.key, signed, about, fp)?;
-        self.permit_until = Some(self.permit_until.map_or(until, |t| t.max(until)));
-        Ok(())
-    }
+/// What the live loop says back.
+pub(super) enum ToMember {
+    Text(String),
+    /// Close the connection: this Mac is not let in any more.
+    Close,
 }
 
 fn not_paired() -> Message {
@@ -53,120 +59,136 @@ fn not_paired() -> Message {
 }
 
 impl Shared {
-    /// The certificate a lab's Mac session is for, while one is on.
-    pub(super) fn mac_certificate(&self) -> Option<String> {
-        self.mac.0.lock().unwrap().as_ref().map(|g| g.fp.clone())
+    /// The live loop's word on the session, each poll; `None` when there is none.
+    pub(super) fn door_set(&self, open: Option<Open>) {
+        *self.door.open.lock().unwrap() = open;
     }
 
-    pub(super) fn mac_session(&self) -> Option<String> {
-        self.mac.0.lock().unwrap().as_ref().map(|g| g.session.clone())
-    }
-
-    /// A test's grant to `fp`, as a poll would give it.
-    #[cfg(test)]
-    pub(super) fn mac_hold(&self, fp: &str) {
-        let der = [&[0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00][..], &[7; 32]].concat();
-        let key = ServerKey::parse(&base64::engine::general_purpose::STANDARD.encode(der)).expect("a key");
-        *self.mac.0.lock().unwrap() = Some(Grant { _awake: crate::awake::hold(), session: "s".into(), laptop: "lp".into(), key, fp: fp.into(), server_ms: 0, heard: Instant::now(), order_until: 60_000, permit_until: None });
-    }
-
-    #[cfg(test)]
-    pub(super) fn mac_release(&self) {
-        *self.mac.0.lock().unwrap() = None;
-    }
-
-    /// `open` from a certificate that never paired.
-    pub(super) fn mac_admit(&self, fp: &str, signed: Option<&str>) -> Result<(), Message> {
-        // One use at a time: another host's session is not interrupted.
-        let (taken, web) = self.usage_now(|u| (u.session_of_another(fp), u.web));
-        let mut gate = self.mac.0.lock().unwrap();
-        let (Some(g), Some(signed)) = (gate.as_mut(), signed) else { return Err(not_paired()) };
-        if g.fp != fp || g.lapsed(g.order_until) || web {
-            return Err(not_paired());
-        }
-        g.take(fp, signed).map_err(|why| {
+    /// Whether the permit `signed`, shown on the certificate `fp`, lets its holder in now.
+    pub(super) fn door_admits(&self, fp: &str, signed: &str) -> Result<Permit, Message> {
+        let open = self.door.open.lock().unwrap();
+        let Some(o) = open.as_ref() else { return Err(not_paired()) };
+        let now_ms = o.server_ms + o.heard.elapsed().as_millis() as u64;
+        let permit = permit::mac_permit(&o.key, signed, About { laptop: &o.laptop, session: &o.session, now_ms }, fp).and_then(|p| permit::fits(&p, &p.person, o.crew.iter().map(|(a, b)| (a.as_str(), b.as_str()))).map(|()| p));
+        let permit = permit.map_err(|why| {
             log(format!("mac permit refused: {why:?}"));
             not_paired()
         })?;
-        if taken {
-            return Err(Message::error("busy", "another host is controlling this device", true));
+        if now_ms > o.ordered_until.saturating_add(ALLOWANCE_MS) {
+            return Err(not_paired());
         }
-        Ok(())
+        if !o.free {
+            return Err(Message::error("busy", "something else has this device", true));
+        }
+        Ok(permit)
     }
 
-    /// A renewed permit is answered here; every other message goes on to the usual handling.
-    pub(super) fn mac_text(&self, fp: &str, text: &str) -> Option<Vec<Message>> {
-        let Ok(Message::Permit { permit }) = Message::from_json(text) else { return None };
-        let mut gate = self.mac.0.lock().unwrap();
-        Some(match gate.as_mut().filter(|g| g.fp == fp).map(|g| g.take(fp, &permit)) {
-            Some(Err(why)) => {
-                log(format!("mac permit refused: {why:?}"));
-                vec![Message::error("permit", "that permit is not good", false)]
+    /// The lab's session, when `fp` is in it (its control connection is open).
+    pub(super) fn door_session(&self, fp: &str) -> Option<String> {
+        if !self.door.members.lock().unwrap().contains_key(fp) {
+            return None;
+        }
+        self.door.open.lock().unwrap().as_ref().map(|o| o.session.clone())
+    }
+
+    /// A member's Opus block: the live loop plays it if it is their turn.
+    pub(super) fn member_talk(&self, fp: &str, opus: Vec<u8>, time_us: u64) {
+        let Some(id) = self.door.members.lock().unwrap().get(fp).copied() else { return };
+        let _ = self.live_says.send(LiveSays::Member(MemberSays::Talk(id, opus, time_us)));
+    }
+}
+
+/// A member's control connection: the page's messages both ways, one JSON object a frame.
+pub(super) async fn handle_member(shared: Arc<Shared>, stream: Tls, fp: String, permit: Permit) -> Result<()> {
+    let id = MEMBER | shared.next_conn.fetch_add(1, Ordering::Relaxed);
+    let (tx, mut out) = mpsc::unbounded_channel();
+    let (mut rd, mut wr) = tokio::io::split(stream);
+    let hello = Message::Hello {
+        v: PROTOCOL_VERSION,
+        device_id: shared.device_id(),
+        name: shared.device_name(),
+        os: std::env::consts::OS.into(),
+        agent_version: env!("CARGO_PKG_VERSION").into(),
+        helper_connected: shared.helper_connected(),
+        session_id: shared.door.open.lock().unwrap().as_ref().map(|o| o.session.clone()),
+        clock_us: shared.clock.now_us(),
+        permissions: shared.permissions(),
+        capabilities: Vec::new(),
+    };
+    send_msg(&mut wr, &hello).await?;
+    shared.door.members.lock().unwrap().insert(fp.clone(), id);
+    let _ = shared.live_says.send(LiveSays::Member(MemberSays::Join { id, fp: fp.clone(), permit, tx }));
+
+    // The reader runs on its own so the select below only waits on cancel-safe channels.
+    let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Option<(Frame, u64)>>();
+    let clock = shared.clock;
+    let reader = tokio::spawn(async move {
+        while let Ok(Some(f)) = read_frame(&mut rd).await {
+            if in_tx.send(Some((f, clock.now_us()))).is_err() {
+                return;
             }
-            _ => Vec::new(),
-        })
-    }
-
-    /// `hello`'s capabilities: a Mac that was let in is not offered what it would be refused.
-    pub(super) fn mac_capabilities(&self, fp: &str, mut all: Vec<String>) -> Vec<String> {
-        let mac = self.mac_kind(fp);
-        all.retain(|c| mac == Mac::ThisMac || control::capability(c).is_some_and(|who| who.may(mac)));
-        all
-    }
-
-    /// What a poll said: the session wanting this laptop, or none.
-    pub(super) fn mac_said(self: &Arc<Self>, lab: &LabService, time_ms: u64, said: Option<&Value>) {
-        let Some(said) = said else { return self.mac_end() };
-        // An answer without a good order changes nothing: what is on runs out by itself.
-        let (Some(id), Some(signed), Some(key), Some(m)) = (said["id"].as_str(), said["order"].as_str(), lab.server_key(), lab.membership()) else { return };
-        let order = match permit::mac_order(&key, signed, About { laptop: &m.laptop, session: id, now_ms: time_ms }) {
-            Ok(o) => o,
-            Err(why) => return log(format!("mac order refused: {why:?}")),
+        }
+        let _ = in_tx.send(None);
+    });
+    let mut bus = shared.bus.subscribe();
+    let mut heard = shared.now_ms();
+    let mut watchdog = tokio::time::interval(Duration::from_millis(250));
+    let result: Result<()> = loop {
+        let sent = tokio::select! {
+            _ = watchdog.tick() => {
+                if link_silent(shared.now_ms(), heard, shared.cfg.link_silence_limit) {
+                    send_msg(&mut wr, &Message::error("silent", "no message from the host; treating the link as lost", true)).await.ok();
+                    break Ok(());
+                }
+                Ok(())
+            }
+            b = bus.recv() => match b {
+                Ok(Bus::Shutdown) => break Ok(()),
+                _ => Ok(()),
+            },
+            m = out.recv() => match m {
+                Some(ToMember::Text(t)) => write_within(&mut wr, &Frame::Text(t)).await,
+                Some(ToMember::Close) | None => {
+                    send_msg(&mut wr, &Message::error("access_ended", "the lab no longer lets this Mac in", true)).await.ok();
+                    break Ok(());
+                }
+            },
+            f = in_rx.recv() => {
+                let Some(Some((frame, t2))) = f else { break Ok(()) };
+                heard = shared.now_ms();
+                let Frame::Text(text) = frame else { continue };
+                let value: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+                if value["type"].as_str().is_some_and(rules::said) {
+                    let _ = shared.live_says.send(LiveSays::Member(MemberSays::Said(id, text.into_bytes())));
+                    Ok(())
+                } else {
+                    match Message::from_json(&text) {
+                        Ok(Message::ClockPing { id, t1 }) => send_msg(&mut wr, &Message::ClockPong { id, t1, t2, t3: shared.clock.now_us() }).await,
+                        Ok(Message::ClockPong { .. }) => Ok(()),
+                        // Control, talk and recording are the server's word in a lab's session.
+                        Ok(_) => send_msg(&mut wr, &Message::error("not_allowed", "a lab session cannot do that", false)).await,
+                        Err(_) => Ok(()),
+                    }
+                }
+            }
         };
-        if self.mac.0.lock().unwrap().as_ref().is_some_and(|g| g.session != id || g.fp != order.fingerprint) {
-            self.mac_end();
+        if let Err(e) = sent {
+            break Err(e.into());
         }
-        let mut gate = self.mac.0.lock().unwrap();
-        let permit_until = gate.as_ref().and_then(|g| g.permit_until);
-        if gate.is_none() {
-            log("a Mac session of the lab wants this computer");
+    };
+    reader.abort();
+    let current = {
+        let mut members = shared.door.members.lock().unwrap();
+        let current = members.get(&fp) == Some(&id);
+        if current {
+            members.remove(&fp);
         }
-        *gate = Some(Grant { _awake: crate::awake::hold(), session: id.into(), laptop: m.laptop, key, fp: order.fingerprint, server_ms: time_ms, heard: Instant::now(), order_until: order.expires_ms, permit_until });
+        current
+    };
+    // Its pictures and its voice go with it; a Mac that has paired keeps its own way in.
+    if current {
+        let _ = shared.bus.send(Bus::MacEnded(fp));
     }
-
-    /// The session is over, taken away, or this computer left the lab.
-    pub(super) fn mac_end(self: &Arc<Self>) {
-        let Some(g) = self.mac.0.lock().unwrap().take() else { return };
-        log("the lab's Mac session ended");
-        self.mac_close(&g.fp);
-    }
-
-    /// Closes what a permit opened. A Mac that has also paired keeps its own way in.
-    fn mac_close(self: &Arc<Self>, fp: &str) {
-        if self.trust.lock().unwrap().contains(fp) {
-            return;
-        }
-        if self.session.lock().unwrap().as_ref().is_some_and(|s| !s.local && s.host_fp == fp) {
-            self.end_session(EndReason::HostStopped);
-        }
-        let _ = self.bus.send(Bus::MacEnded(fp.into()));
-    }
-
-    /// Several times a second: a permit or an order that ran out, with or without a word from the server.
-    pub(super) fn mac_tick(self: &Arc<Self>) {
-        let mut gate = self.mac.0.lock().unwrap();
-        let Some(g) = gate.as_mut() else { return };
-        let close = g.permit_until.is_some_and(|t| g.lapsed(t)).then(|| {
-            g.permit_until = None;
-            g.fp.clone()
-        });
-        if g.permit_until.is_none() && g.lapsed(g.order_until) {
-            *gate = None;
-        }
-        drop(gate);
-        if let Some(fp) = close {
-            log("the lab's Mac session was not renewed");
-            self.mac_close(&fp);
-        }
-    }
+    let _ = shared.live_says.send(LiveSays::Member(MemberSays::Gone(id)));
+    result
 }

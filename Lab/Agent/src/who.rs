@@ -1,6 +1,7 @@
 //! Who may send what to this computer: the one place that says so. Every message, stream and command names its
 //! senders; nothing here, and nothing that asks here, decides by a wildcard, so a new variant does not compile until
-//! somebody has decided. What the web page's people may send is `live/rules.rs`.
+//! somebody has decided. What the members of a lab's session (the web page's people and the
+//! Mac app) may send is `live/rules.rs`.
 
 use crate::protocol::{Message, StreamKind};
 
@@ -9,8 +10,6 @@ use crate::protocol::{Message, StreamKind};
 pub enum Mac {
     /// It paired: it is in the trust store.
     Paired,
-    /// A Lab Mac app let in by the lab's permit (PROTOCOL.md 18).
-    Permitted,
     /// The control-room Mac itself (`run --this-mac`).
     ThisMac,
 }
@@ -19,7 +18,7 @@ pub enum Mac {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
     AnyMac,
-    /// A paired or a permitted Mac; never This Mac, which somebody is sitting at.
+    /// A paired Mac; never This Mac, which somebody is sitting at.
     OtherMac,
     /// A paired Mac only: it installs software or moves the laptop to another network.
     Paired,
@@ -30,12 +29,12 @@ pub enum Who {
 impl Who {
     pub fn may(self, mac: Mac) -> bool {
         match (self, mac) {
-            (Who::AnyMac, Mac::Paired | Mac::Permitted | Mac::ThisMac) => true,
-            (Who::OtherMac, Mac::Paired | Mac::Permitted) => true,
+            (Who::AnyMac, Mac::Paired | Mac::ThisMac) => true,
+            (Who::OtherMac, Mac::Paired) => true,
             (Who::OtherMac, Mac::ThisMac) => false,
             (Who::Paired, Mac::Paired) => true,
-            (Who::Paired, Mac::Permitted | Mac::ThisMac) => false,
-            (Who::Nobody, Mac::Paired | Mac::Permitted | Mac::ThisMac) => false,
+            (Who::Paired, Mac::ThisMac) => false,
+            (Who::Nobody, Mac::Paired | Mac::ThisMac) => false,
         }
     }
 }
@@ -187,7 +186,6 @@ pub(crate) mod tests {
             let (who, does) = message(&m);
             let expected = [
                 (Mac::Paired, ANY.contains(&tag) || NOT_THIS_MAC.contains(&tag) || PAIRED_ONLY.contains(&tag)),
-                (Mac::Permitted, ANY.contains(&tag) || NOT_THIS_MAC.contains(&tag)),
                 (Mac::ThisMac, ANY.contains(&tag)),
             ];
             for (mac, may) in expected {
@@ -203,8 +201,6 @@ pub(crate) mod tests {
     fn every_command_for_every_kind_of_mac() {
         let may = |mac: Mac| control::COMMANDS.iter().copied().filter(|n| control::command(n).is_some_and(|(who, _)| who.may(mac))).collect::<Vec<_>>();
         assert_eq!(may(Mac::Paired), control::COMMANDS.to_vec());
-        let ending = ["power.sleep", "power.restart", "power.log_out", "power.shutdown"];
-        assert_eq!(may(Mac::Permitted), control::COMMANDS.iter().copied().filter(|n| !ending.contains(n)).collect::<Vec<_>>());
         assert_eq!(may(Mac::ThisMac), ["apps.list", "apps.open", "apps.open_url", "permissions.ask"]);
         let reads: Vec<&str> = control::COMMANDS.iter().copied().filter(|n| control::command(n).is_some_and(|(_, does)| does == Does::Reads)).collect();
         assert_eq!(reads, ["apps.list", "audio.list_outputs"]);
@@ -218,12 +214,11 @@ pub(crate) mod tests {
             names.filter(|n| control::capability(n).is_some_and(|who| who.may(mac))).collect::<Vec<_>>()
         };
         assert_eq!(offered(Mac::Paired).len(), control::FEATURES.len() + 4);
-        assert_eq!(offered(Mac::Permitted), ["preview", "system_audio", "pointer", "capture.autoresume", "bluetooth", "web", "activity", "recording.state"]);
         assert_eq!(offered(Mac::ThisMac), ["preview", "system_audio", "pointer", "capture.autoresume", "web", "activity"]);
         assert!(control::capability("something.new").is_none());
         use StreamKind::*;
         for (kind, this_mac) in [(Control, true), (Screen, true), (Camera, true), (Mic, true), (Sound, true), (Talk, false), (Pair, false)] {
-            assert!(stream(kind).may(Mac::Paired) && stream(kind).may(Mac::Permitted), "{kind:?}");
+            assert!(stream(kind).may(Mac::Paired), "{kind:?}");
             assert_eq!(stream(kind).may(Mac::ThisMac), this_mac, "{kind:?}");
         }
     }

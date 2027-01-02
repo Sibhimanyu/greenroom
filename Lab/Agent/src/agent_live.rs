@@ -214,8 +214,7 @@ impl Shared {
             self.end_session(EndReason::Replaced);
         }
         let session = self.session.lock().unwrap();
-        let installing = self.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if !self.usage(session.as_ref(), |u| usage::Use { installing, ..u }.may_web()) {
+        if !self.usage(session.as_ref(), |u| u.may_web()) {
             return false;
         }
         self.held.web_begins();
@@ -1113,9 +1112,20 @@ impl Live {
         match done {
             Done::Polled(sent, answer) => self.answered(sent, answer),
             Done::Started(session, take, result) => {
-                if let Some(s) = self.session.as_mut().filter(|s| s.id == session) {
-                    s.recorder_busy = false;
-                    s.takes.started(take, result);
+                match self.session.as_mut().filter(|s| s.id == session) {
+                    Some(s) => {
+                        s.recorder_busy = false;
+                        s.takes.started(take, result);
+                    }
+                    // Its session ended while it was starting: nobody else would stop it.
+                    None if result.is_ok() => {
+                        let shared = self.shared.clone();
+                        aside(&self.done, move || {
+                            stop_take(&shared, &session, take);
+                            Done::Signalled
+                        });
+                    }
+                    None => {}
                 }
                 self.next_poll = self.next_poll.min(self.last_poll + POLL_GAP);
             }

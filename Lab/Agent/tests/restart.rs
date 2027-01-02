@@ -168,3 +168,31 @@ fn the_service_log_is_started_again_when_it_is_long() {
     labagent::config::keep_log_bounded(&log, 99);
     assert_eq!((std::fs::metadata(&log).unwrap().len(), std::fs::metadata(dir.path().join("agent.log.old")).unwrap().len()), (0, 100));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_outlives_its_session_is_stopped() {
+    let (url, public, script) = server();
+    let dir = tempfile::Builder::new().prefix("rl").tempdir_in("/tmp").unwrap();
+    let state = StateDir::new(dir.path());
+    std::fs::write(state.lab_file(), json!({"v": 1, "laptop": "lp_1", "lab": "Lab", "server": url, "permit_key": public}).to_string()).unwrap();
+    let mut cfg = AgentConfig::loopback(state.clone());
+    cfg.bind.addr.set_port(0);
+    cfg.lab = Some(Arc::new(LabClient::system()));
+    // Longer than the two seconds the end of a session waits for a start.
+    cfg.record_faults.start_delay_ms.store(5_000, std::sync::atomic::Ordering::SeqCst);
+    let agent = agent::start(cfg).await.unwrap();
+    let helper = helper(&state).await;
+    script.lock().unwrap().on = true;
+    until("asked to record", || reported_session(&script)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    script.lock().unwrap().on = false;
+    let session = state.recordings_dir().join("s1");
+    until("stopped and finished", || session.join("takes/Take 3.json").exists()).await;
+    agent.shutdown().await;
+    helper.abort();
+}
+
+/// The laptop has polled since the session was on.
+fn reported_session(script: &Mutex<Script>) -> bool {
+    script.lock().unwrap().asked.iter().any(|(p, _)| p == lab::LIVE_PATH)
+}

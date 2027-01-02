@@ -33,8 +33,7 @@ impl Drop for Claim {
 pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
     {
         let session = shared.session.lock().unwrap();
-        let installing = shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if !shared.usage(session.as_ref(), |u| usage::Use { installing, ..u }.may_care()) {
+        if !shared.usage(session.as_ref(), |u| u.may_care()) {
             return None;
         }
         shared.held.care_begins();

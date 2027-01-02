@@ -169,7 +169,7 @@
 
         Write-Host ""
         Write-Host "Greenroom Lab is installed."
-        Write-Host "On the control-room Mac, click Pair on this PC in Greenroom Lab. The code appears on this screen."
+        Write-Host "Next, join this PC to your lab: run  grlab join  in a new administrator PowerShell."
         Write-Host "Camera and microphone may need allowing in Settings > Privacy & security."
         Write-Host "Update: run the same command again.   Remove: grlab uninstall  (in a new administrator PowerShell)"
         $global:LASTEXITCODE = 0

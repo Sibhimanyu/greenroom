@@ -822,7 +822,7 @@ fn print_status(s: &serde_json::Value) {
     row("Web session", if s["live"]["on"].as_bool().unwrap_or(false) { "on" } else { "none" });
     row("Server key", s["live"]["key"].as_str().unwrap_or("none pinned"));
     look.gap();
-    // install.sh reads "Permissions:", "NOT allowed (required)" and "Paired hosts: none": keep those words.
+    // install.sh reads "Permissions:", "NOT allowed (required)" and the "Lab" row: keep those words.
     match serde_json::from_value::<Permissions>(s["permissions"].clone()) {
         Ok(p) => {
             println!("Permissions:");

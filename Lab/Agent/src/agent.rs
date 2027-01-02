@@ -617,7 +617,7 @@ impl Shared {
             recording: self.recorder.is_recording(),
             web: self.held.web(),
             updating: self.held.updating(),
-            installing: false,
+            installing: self.cfg.updater.as_ref().is_some_and(|u| u.busy()),
             caring: self.held.caring(),
         })
     }
@@ -2735,8 +2735,8 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     shared.close_web(web::Control::HelperLost);
     let hang_up = Arc::new(Notify::new());
     let replaced = shared.helper.lock().unwrap().replace(HelperLink { indicator: Indicator::default(), awake: false, tx, capabilities: Capabilities::default(), permissions: None, controls: Vec::new(), hang_up: hang_up.clone() });
-    // Nothing starts a second bundled helper on purpose, and one left behind would go on capturing.
-    if let (true, Some(old)) = (shared.this_mac(), replaced) {
+    // Only one is ever listened to: nothing starts a second on purpose, and one left behind would go on capturing.
+    if let Some(old) = replaced {
         old.hang_up.notify_one();
     }
     shared.info.lock().unwrap().take();

@@ -14,28 +14,45 @@ const CHROME = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Conten
   .find((p) => p && fs.existsSync(p)) || '';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function browser() {
+// Every wait on Chrome has an end. One with none keeps the test file running for ever: its process holds the file open, and a hook that waits
+// (close) is not ended by the test's own timeout.
+const START_MS = 30000, REPLY_MS = 60000;
+const within = (promise, ms, what) => new Promise((done, fail) => {
+  const timer = setTimeout(() => fail(new Error('Chrome did not answer: ' + what)), ms);
+  promise.then((v) => { clearTimeout(timer); done(v); }, (e) => { clearTimeout(timer); fail(e); });
+});
+
+async function browser({ chrome = CHROME, startMs = START_MS, replyMs = REPLY_MS } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grlab-chrome-'));
-  const child = spawn(CHROME, ['--headless=new', '--user-data-dir=' + dir, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
+  const child = spawn(chrome, ['--headless=new', '--user-data-dir=' + dir, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
     '--disable-features=WebRtcHideLocalIpsWithMdns', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', 'about:blank'], { stdio: 'ignore' });
-  const portFile = path.join(dir, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').includes('\n')); i++) await sleep(50);
-  const [port, at] = fs.readFileSync(portFile, 'utf8').split('\n');
-  const ws = new WebSocket('ws://127.0.0.1:' + port + at);
-  await new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; });
+  // A Chrome that will not start is put away, not left running.
+  const remove = () => { child.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); };
+  let ws;
+  try {
+    const portFile = path.join(dir, 'DevToolsActivePort');
+    const written = () => fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').includes('\n');
+    for (const end = Date.now() + startMs; !written() && Date.now() < end;) await sleep(50);
+    if (!written()) throw new Error('Chrome did not start in ' + startMs + ' ms');
+    const [port, at] = fs.readFileSync(portFile, 'utf8').split('\n');
+    ws = new WebSocket('ws://127.0.0.1:' + port + at);
+    await within(new Promise((done, fail) => { ws.onopen = done; ws.onerror = fail; }), startMs, 'connect');
+  } catch (e) { remove(); throw e; }
   let n = 0;
   const waiting = new Map(), listeners = new Map();
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); if (m.error) w.fail(new Error(w.method + ': ' + m.error.message)); else w.done(m.result); }
+    if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); if (!w) return; if (m.error) w.fail(new Error(w.method + ': ' + m.error.message)); else w.done(m.result); }
     else if (listeners.has(m.sessionId)) listeners.get(m.sessionId)(m);
   };
-  const send = (method, params = {}, sessionId = undefined) => new Promise((done, fail) => {
+  const send = (method, params = {}, sessionId = undefined) => within(new Promise((done, fail) => {
+    if (ws.readyState !== WebSocket.OPEN) return fail(new Error(method + ': Chrome is gone'));
     waiting.set(++n, { done, fail, method });
     ws.send(JSON.stringify({ id: n, method, params, sessionId }));
-  });
+  }), replyMs, method);
+  ws.onclose = () => { for (const w of waiting.values()) w.fail(new Error(w.method + ': Chrome is gone')); waiting.clear(); };
 
   // A tab of its own. `who`: the made-up person every request of the tab is signed in as.
   async function page({ who = '', width = 1440, height = 900 } = {}) {

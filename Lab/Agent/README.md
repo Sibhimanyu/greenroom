@@ -88,6 +88,8 @@ Cross-compile check from a Mac: `cargo clippy --all-targets --target x86_64-pc-w
 ## Command line
 
 With the service installed, `pair`, `status`, `unpair` and `logs` need `sudo` (the admin socket is root-only); `--user` mode needs none.
+The set-up window asks for all five macOS permissions before it offers a lab, then for macOS's other questions, and comes
+back after any restart at the first one missing; a session never asks the tester for anything (PROTOCOL.md 6.19).
 `install` writes `/Applications/Greenroom Lab.app`, a small opener for the set-up window (the helper has no Dock
 icon); an updated laptop gets it when the service starts, `uninstall` removes it, and an app of that name that is not
 the opener is left alone.

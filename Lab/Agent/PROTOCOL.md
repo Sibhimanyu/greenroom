@@ -17,7 +17,7 @@ the Swift session helper on the tester device (section 9).
 | Port | TCP **8770** by default (`grlab run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
 | Network | The ordinary network the Macs are already on (the same Wi-Fi as everything else): the agent listens on all interfaces, nothing is pinned. Traffic is protected by the pinned mutual TLS of section 2, not by where it flows. Video shares that network with whatever the tester is testing. |
 | Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. |
-| TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`), and `setup=1` only while a required permission (screen, camera, mic) is not allowed. Nothing else. |
+| TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`), and `setup=1` only while one of the five permissions is not allowed (screen, camera, mic, accessibility, input; a PC has camera and mic switches only). Nothing else. |
 | Instance / host name | `grlab-<first 8 of id>` / `grlab-<first 8 of id>.local.`. Never the machine's own name. |
 
 Advertising proves only that a device exists. Every connection except pairing is refused without a paired key (the TLS handshake admits any certificate; the agent then answers `not_paired` on anything but the `pair` stream).
@@ -601,19 +601,44 @@ A sleeping Mac has no agent. The host keeps `device.info.mac` and sends a **magi
 sleeping clients (often it does not, or only on power). Bonjour Sleep Proxy may wake it too. There is no reply: watch for the device to
 reappear, and say "Wake may not work on this network" if it does not.
 
-### 6.19 Asking on the tester's Mac (0.1.5+)
+### 6.19 Permissions: asked at set-up, never by a session (0.1.15+; docs/specs/lab-admin.md LA10)
 
-A missing permission is asked for on the tester's Mac, not only reported to the host.
+**A session brings up no question and no card on the tester's screen.** `capture.start` and `control.start` ask for
+nothing: a stream without its permission is `device.lost` with the reason (and `permissions` in `status` says which is
+missing), and `control.start` is `control.denied`. The crew have an Ask button, which sends `permissions.ask`.
 
-* **When a session starts** (never a preview), for each permission its streams need: `screen` and `sound` need Screen Recording (`screen`),
-  `camera` needs `camera`, `mic` needs `mic`, the input log needs `input`. `control.start` without Accessibility asks for `accessibility`
-  (and is still answered `control.denied`: send it again once `permissions.accessibility` is true). Talk-back needs none.
-* **Never asked yet**: macOS's own prompt comes up. For the three that need a switch in System Settings (`screen`, `accessibility`,
-  `input`) the card below comes too, because macOS cannot say whether its prompt will appear. When it was asked before and
-  is still missing, these three are prompted again (after the reset above) along with the card.
+**The set-up window asks for all five**, one after another, before it offers a lab: Camera, Microphone, Screen Recording,
+Accessibility, Input Monitoring, none of them skippable. After them it raises macOS's other questions (the table below)
+behind one **Continue**. A laptop joined from Terminal with one of the five missing opens the window too.
+
+* **It opens by itself** when the helper starts (log-in, restart, "Quit & Reopen", its own restart), at the first of the
+  five missing; when a session has just ended; and when one is taken away. Never during a session. Closed by the person
+  (the red button, or **Not now** on a set-up laptop), it stays closed until the next of those: there is no timer.
+* A laptop set up before 0.1.15 with all five allowed opens once, for macOS's other questions.
+* The control-room Mac itself (`--this-mac`) needs the first three, may skip the other two, and is asked nothing else.
+
+**What Lab does that macOS can ask about**
+
+| What | What Lab does |
+|---|---|
+| Camera, Microphone, Screen Recording, Accessibility, Input Monitoring | Asked at set-up. A capture never asks: a camera or microphone not yet asked for is `denied`. |
+| System sound | No question of its own: ScreenCaptureKit, under Screen Recording. |
+| Bluetooth (6.13) | Asked at set-up. Until allowed the helper neither reads nor sets it, and offers no `bluetooth`. |
+| Downloads folder (`test.prepare`) | Asked at set-up (the folder is read once). Before that the step fails with `permission`. |
+| Log out (Apple Events to loginwindow) | Asked at set-up. The helper first reads macOS's answer without asking; if it would ask, or said no, `permission`. Whether macOS asks at all for loginwindow only a real Mac can settle. |
+| Reading the clipboard (`clipboard.get`, macOS 15.4+) | macOS asks at each reading and there is no asking ahead, so **Lab does not do it**: `clipboard.get` is left out of `capabilities` and answered `permission` (unless the Mac already lets the helper read, as before macOS 15.4). |
+| Sharing "screen and audio" asked again (macOS 15+) | The first is raised at set-up (one picture is taken and thrown away). **It cannot be avoided**: macOS repeats it from time to time, possibly during a session. A management profile can stop it (`forceBypassScreenCaptureAlert`, macOS 15.1+); so would Apple's Persistent Content Capture entitlement, given on request to remote-desktop apps. The set-up window says to click Allow. |
+| Local network | No question: Bonjour and the connections are the root service's, and macOS does not ask daemons (TN3179). The helper talks to it over a local socket. |
+| Location (the Wi-Fi's name) | Not asked for: `ssid` is left out without it (6.16). |
+| Login item, "Background items added" | A notification at install, not a question. It cannot be avoided without a management profile. |
+| The test browser (6.23) | Chrome runs as itself on a throwaway profile, first-run pages off. Whatever the website under test asks is Chrome's own. Whether Chrome asks for the keychain or the local network there only a real Mac can settle. |
+| Recording to disk | No question: the root service writes in its own folder. |
+| Do Not Disturb | Runs two Shortcuts the person made. Whether Shortcuts asks at the first run only a real Mac can settle. |
+| Apps (list, open, quit, hide), lock, sleep, display, sound levels, writing the clipboard | No question. |
+
 * **The old entry is cleared first.** macOS prompts once per entry, and an entry made for an earlier build can look switched
   on without counting. So before any prompt for `screen`, `accessibility` or `input` that is still missing (the host's
-  `permissions.ask`, a session's own ask, or the set-up window), the helper sends `permission.reset` (section 9) and the
+  `permissions.ask`, or the set-up window), the helper sends `permission.reset` (section 9) and the
   service runs `/usr/bin/tccutil reset ScreenCapture|Accessibility|ListenEvent com.sibhimanyu.greenroom.lab.agent.helper`,
   then the helper prompts. A granted permission is never reset (nor one a fresh process of the helper says is granted), and
   not twice within 30 s. If the service says `ok:false` or nothing for 5 s, the helper runs the same command as the user.
@@ -621,10 +646,9 @@ A missing permission is asked for on the tester's Mac, not only reported to the 
   that list is open for one of the three, until the grant or until the tester closes it. It also says which folder the app is
   in (the installed one is hidden from Finder) and has **Show in Finder**, for the list's + button.
 * **Refused** (macOS will not ask again): a small card on the tester's screen, "Greenroom Lab needs the Microphone so the observer can
-  hear you", with a button that opens that pane of System Settings and **Not now**. It never takes keyboard focus. Unlike the set-up
-  window it can come up during a session (and is then in the screen recording). By itself it comes back at most once per permission
-  every 10 minutes.
-* The host can ask at any time, without a session and without the 10 minutes:
+  hear you", with a button that opens that pane of System Settings and **Not now**. It never takes keyboard focus. It comes
+  only from the crew's ask, also during a session (and is then in the screen recording).
+* The host can ask at any time, with or without a session:
 
   ```json
   -> {"type":"command","request_id":"a1","name":"permissions.ask","permission":"mic"}
@@ -659,7 +683,7 @@ The same goes for a screen or system-sound stream that cannot start because the 
 * Attempts wait 1 s, 2 s, 5 s, then 10 s each, with at most 6 per device in any minute; the waits start over after a stream has run
   30 s. Failed attempts are not reported. They end with the session or preview.
 * **Permission taken away:** the attempt is refused, the host gets `device.lost` with the permission sentence and no `code`,
-  attempts stop, and the helper asks on the Mac as in 6.19.
+  attempts stop. Nothing is asked on the Mac (6.19).
 
 **The lab's policy.** `/Library/Application Support/Greenroom Lab Agent/config` (development: `config` in the state folder) holds
 `key = value` lines; `#` starts a comment. It does not exist by default, and the agent reads it at every `capture.start`.
@@ -940,10 +964,10 @@ Service to helper:
 * `bitrate` (live web sessions): the average rate for the `screen` or `camera` encoder from now on, never above its normal one; `bps: 0` gives it back.
   The Mac helper also sends `voice` when the tester starts or stops talking (microphone level; the Windows helper does not).
   A forwarded `control.click` may carry `modifiers`, pressed around it.
-* `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for its Pair and Ready steps. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
+* `device.state`: the name the control room sees and whether any host is paired; sent after the helper connects and when either changes. The set-up window uses it for the name and to tell a laptop that was paired before. It is sent after a mid-session `capture.start`, so the window cannot open over a session.
 * `setup.show` (6.12, or `grlab setup`): open the set-up window.
 * `lab`: news for the set-up window about the lab (section 14, "The set-up window"), in answer to the helper's `lab.*`.
-* `permissions.ask` (6.19) comes as a `forward`ed `command`; on `capture.start` without `preview` and on `control.start` the helper asks by itself.
+* `permissions.ask` (6.19) comes as a `forward`ed `command`. The helper asks for nothing by itself.
 * `capture.start.sound:true` (left out otherwise): capture what this Mac plays with ScreenCaptureKit (48 kHz stereo,
   `excludesCurrentProcessAudio`), send it as `audio` text + Opus blocks on stream `5`, report it as `capture.state` device `sound`.
 * `capture.start.resume_after_user_stop:false` (left out when true): the policy of 6.20.
@@ -953,7 +977,6 @@ Service to helper:
 * Volume, brightness and Bluetooth (6.13) need no session: `forward` carries `device.set_volume`, `device.set_brightness` and `device.set_bluetooth`, and the helper
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
-* While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
 * `indicator`: the tester's menu bar item (Windows: notification-area icon). `state` is `none` (no item), `watched` (a web session
   is on and nothing is recorded, also with no browser connected) or `recording` (a take, from a web session or `grlab record`; in a
   web session a paused take is `watched`, otherwise it stays `recording` until Stop), or the session's Mac records it (6.25). A

@@ -107,13 +107,14 @@ enum HelperBluetooth {
     }()
 
     static func read() -> Bool? {
-        guard let calls, calls.available?() != 0 else { return nil }
+        // Reading it makes macOS ask; the set-up window does that (6.19).
+        guard HelperQuestions.bluetoothAllowed, let calls, calls.available?() != 0 else { return nil }
         return calls.get() != 0
     }
 
     /// The controller takes a moment to follow: the next reading may still say the old state.
     static func set(_ on: Bool) {
-        guard let calls, calls.available?() != 0 else { return }
+        guard HelperQuestions.bluetoothAllowed, let calls, calls.available?() != 0 else { return }
         calls.set(on ? 1 : 0)
     }
 }

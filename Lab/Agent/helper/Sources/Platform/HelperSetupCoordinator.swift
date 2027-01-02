@@ -80,7 +80,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     static let showNotification = Notification.Name("com.sibhimanyu.greenroom.lab.setup.show")
     /// Reopen the window where it was after a restart, if it was this recent.
     private static let resumeKey = "setup.resume", resumeAfterKey = "setup.resumeAfter", lastRestartKey = "setup.lastRestart"
-    private static let doneKey = "setup.done", laterKey = "setup.later", namedKey = "setup.named"
+    private static let doneKey = "setup.done", laterKey = "setup.later", namedKey = "setup.named", askedKey = "setup.asked"
 
     private let lock = NSLock()
     private var reported = HelperPermissions()
@@ -116,7 +116,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     private var tilePermission: SetupPermission?
     private var tileDismissed: Set<SetupPermission> = []
     private lazy var asker = PermissionAsker(system: self)
-    private static let cardShownKey = "permission.cardShownAt", promptedKey = "permission.prompted."
+    private let questions = HelperQuestions()
+    private static let promptedKey = "permission.prompted."
 
     /// The bundled this-Mac helper's arguments, to start itself again with; nil for every other helper.
     private let thisMacArguments: [String]?
@@ -133,7 +134,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
 
     private static func storedMemory() -> SetupMemory {
         let d = UserDefaults.standard
-        return SetupMemory(done: d.bool(forKey: doneKey), later: d.bool(forKey: laterKey), named: d.bool(forKey: namedKey))
+        return SetupMemory(done: d.bool(forKey: doneKey), later: d.bool(forKey: laterKey), named: d.bool(forKey: namedKey), asked: d.bool(forKey: askedKey))
     }
 
     /// The camera and microphone macOS will not ask about again.
@@ -194,8 +195,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
     func openedByPerson() { main { self.request(.person) } }
 
     @discardableResult
-    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
-        asker.ask(permissions, explicit: explicit)
+    func ask(_ permissions: [SetupPermission]) -> [SetupPermission: PermissionAskOutcome] {
+        asker.ask(permissions)
     }
 
     // MARK: PermissionSystem (any thread)
@@ -213,11 +214,6 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
             // macOS does not say "never asked" for these: remember that this helper has.
             return UserDefaults.standard.bool(forKey: Self.promptedKey + permission.rawValue) ? .denied : .notDetermined
         }
-    }
-
-    var cardShownAt: [String: Date] {
-        get { UserDefaults.standard.dictionary(forKey: Self.cardShownKey) as? [String: Date] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: Self.cardShownKey) }
     }
 
     func prompt(_ permission: SetupPermission) {
@@ -348,10 +344,21 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         schedule()
     }
 
+    /// Closed and kept closed while a test runs; afterwards it opens if the laptop still misses something.
     func setSessionActive(_ active: Bool) {
         main {
+            let ended = self.sessionActive && !active
             self.sessionActive = active
+            self.flow.inSession = active
             if active { self.closeTile(); self.run(self.flow.close()) }
+            guard ended else { return }
+            // A moment later: a `capture.start` that replaces a session stops the old one first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard !self.sessionActive else { return }
+                self.startDecided = true
+                self.update(with: HelperProbe.current())
+                self.run(self.flow.open(.sessionOver))
+            }
         }
     }
 
@@ -416,6 +423,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         for effect in effects {
             switch effect {
             case .prompt(let permission): promptMedia(permission)
+            case .askQuestions: questions.ask { [weak self] in self.map { $0.run($0.flow.questionsAnswered()) } }
             case .openSettings(let permission): askFor(permission)
             case .restart: restart()
             case .rename(let name): onRename?(name)
@@ -497,6 +505,7 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         defaults.set(flow.memory.done, forKey: Self.doneKey)
         defaults.set(flow.memory.later, forKey: Self.laterKey)
         defaults.set(flow.memory.named, forKey: Self.namedKey)
+        defaults.set(flow.memory.asked, forKey: Self.askedKey)
         // macOS may offer "Quit & Reopen" once a switch is on: come back to where we were.
         switch flow.page {
         case .permission(let p) where p.needsSwitch: remember(p)
@@ -523,6 +532,8 @@ final class HelperSetupCoordinator: NSObject, PermissionSetup, PermissionSystem,
         if permission.needsSwitch {
             remember(permission)
             systemPrompt(permission) { [weak self] in self?.openSettings(permission) }
+        } else if state(of: permission) == .notDetermined {
+            promptMedia(permission)          // Settings does not list the helper before macOS has asked
         } else {
             openSettings(permission)
         }

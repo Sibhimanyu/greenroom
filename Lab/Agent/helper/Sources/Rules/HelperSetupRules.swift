@@ -41,8 +41,9 @@ enum SetupPermission: String, CaseIterable, Equatable {
         }
     }
 
-    /// Without these there is no test. The other two only add take control and the click log.
-    var required: Bool { self == .camera || self == .microphone || self == .screen }
+    /// A tester's laptop needs all five (lab-admin.md LA10). The control-room Mac itself (`--this-mac`) needs these,
+    /// and may leave the other two: its person is sitting at it.
+    var essential: Bool { self == .camera || self == .microphone || self == .screen }
 
     /// macOS has no "Allow" prompt that is enough: a switch in System Settings has to be turned on.
     var needsSwitch: Bool { !(self == .camera || self == .microphone) }
@@ -82,7 +83,9 @@ enum SetupRules {
     static let checkAgain = "Check again"
 
     static func missing(_ p: HelperPermissions) -> [SetupPermission] { SetupPermission.allCases.filter { !$0.allowed(p) } }
-    static func requiredMissing(_ p: HelperPermissions) -> [SetupPermission] { missing(p).filter(\.required) }
+    static func requiredMissing(_ p: HelperPermissions, thisMac: Bool = false) -> [SetupPermission] {
+        missing(p).filter { !thisMac || $0.essential }
+    }
 
     /// The control room's amber line, nil when nothing is missing.
     static func hostNotice(_ p: HelperPermissions?) -> String? {

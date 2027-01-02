@@ -144,7 +144,7 @@ pub enum Act {
     /// `screen` or `camera`.
     Keyframe(bool),
     Calibrate,
-    /// `screen`, `camera` or `mic`.
+    /// One of `control::PERMISSION_NAMES`.
     Ask(&'static str),
     /// Ask the server now rather than at the next second: it may have just given this person control
     /// or talk.
@@ -274,12 +274,7 @@ impl Link {
                 _ => Vec::new(),
             },
             Said::Calibrate => vec![Act::Calibrate],
-            Said::PermissionAsk => match m["permission"].as_str() {
-                Some("screen") => vec![Act::Ask("screen")],
-                Some("camera") => vec![Act::Ask("camera")],
-                Some("mic") => vec![Act::Ask("mic")],
-                _ => Vec::new(),
-            },
+            Said::PermissionAsk => crate::control::PERMISSION_NAMES.iter().find(|n| m["permission"].as_str() == Some(**n)).map_or_else(Vec::new, |n| vec![Act::Ask(n)]),
             Said::TalkOn => {
                 self.talk_wanted = true;
                 if standing.talker { Vec::new() } else { vec![Act::PollNow] }
@@ -565,6 +560,15 @@ mod tests {
         }
         let begin = json!({"type": "mark.begin", "id": "a", "tool": "pen", "color": "#B42318", "points": [{"x": 0.1, "y": 0.2}]});
         assert!(matches!(send(&mut l, 9_000, HOST, begin)[..], [Act::Mark(Message::MarkBegin { .. })]));
+    }
+
+    /// A session asks the tester nothing by itself (PROTOCOL.md 6.19), so the crew can ask for any of the five.
+    #[test]
+    fn the_crew_may_ask_for_any_of_the_five() {
+        for name in crate::control::PERMISSION_NAMES {
+            let acts = send(&mut Link::default(), 0, HOST, json!({"type": "permission.ask", "permission": name}));
+            assert!(matches!(acts[..], [Act::Ask(asked)] if asked == *name), "{name}: {acts:?}");
+        }
     }
 
     #[test]

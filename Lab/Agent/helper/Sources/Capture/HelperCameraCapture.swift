@@ -26,12 +26,9 @@ final class HelperCameraCapture: NSObject, PictureSource, AVCaptureVideoDataOutp
 
     func start(maxDimension: Int?, fps: Int, onFrame: @escaping (CVPixelBuffer, Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
         queue.async { self.onFrame = onFrame; self.onState = onState }
+        // Not yet asked is refused too: a session never brings up a question (6.19).
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: run(maxDimension: maxDimension, fps: fps)
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] ok in
-                if ok { self?.run(maxDimension: maxDimension, fps: fps) } else { onState(.denied, Self.deniedMessage) }
-            }
         default: onState(.denied, Self.deniedMessage)
         }
     }

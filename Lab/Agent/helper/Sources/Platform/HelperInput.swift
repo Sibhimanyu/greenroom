@@ -54,7 +54,7 @@ final class HelperInputLogger: InputLogging {
 
     func start(display: CGRect, onEvent: @escaping (LoggedInput) -> Void) -> Bool {
         stop()
-        guard CGPreflightListenEventAccess() else { _ = CGRequestListenEventAccess(); return false }
+        guard CGPreflightListenEventAccess() else { return false }          // asking is not a session's to do
         self.display = display
         self.onEvent = onEvent
         let types: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged]
@@ -173,6 +173,7 @@ final class HelperInputInjector: InputInjecting {
     private func emit(_ e: CGEvent?) {
         guard let e else { return }
         e.setIntegerValueField(.eventSourceUserData, value: injectedMarker)
+        guard AXIsProcessTrusted() else { return }          // posting without it makes macOS ask
         e.post(tap: .cghidEventTap)
     }
 }

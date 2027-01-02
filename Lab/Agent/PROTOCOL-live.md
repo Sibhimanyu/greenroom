@@ -108,7 +108,7 @@ Reliable messages can arrive over a second late. For each connection the laptop 
 | `{"type":"device.set_brightness","level":0.8}` | host, operator | the same |
 | `{"type":"talk.on"}` / `{"type":"talk.off"}` | the talker | opens or closes the speaker path for mid 3 |
 | `{"type":"calibrate"}` | host, operator | runs eye calibration on the laptop (only offered with the `calibrate` capability) |
-| `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera` or `mic`: the laptop asks its own person (only with `ask`) |
+| `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera`, `mic`, `accessibility` or `input` (the last two from 0.1.15): the laptop asks its own person (only with `ask`). Nothing else asks: a session brings up no question by itself (PROTOCOL.md 6.19) |
 
 `x`, `y` are 0 to 1 of the screen picture, from the top left. There is no `control.start` or `control.end` on this connection: who may send input is the
 server's `control`, which the laptop reads each second.

@@ -50,9 +50,9 @@ final class SyntheticSetup: PermissionSetup {
     }
     func setSessionActive(_ active: Bool) { sessionActive = active }
     /// Every ask, in order. A permission this stands for as missing answers `card`; nothing is ever shown.
-    private(set) var asks: [(permissions: [SetupPermission], explicit: Bool)] = []
-    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
-        asks.append((permissions, explicit))
+    private(set) var asks: [[SetupPermission]] = []
+    func ask(_ permissions: [SetupPermission]) -> [SetupPermission: PermissionAskOutcome] {
+        asks.append(permissions)
         return Dictionary(uniqueKeysWithValues: permissions.map { ($0, $0.allowed(self.permissions) ? .allowed : .card) })
     }
 }

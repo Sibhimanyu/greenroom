@@ -352,10 +352,6 @@ final class HelperController {
         session = s
         if !preview { platform.setup.setSessionActive(true) }          // closes the setup window before anything is captured
         let caps = platform.capabilities
-        if !preview {
-            platform.setup.ask(PermissionAskRules.session(screen: screen && caps.screen, camera: camera && caps.camera, mic: mic && caps.mic,
-                                                          sound: sound, inputLog: caps.inputLog), explicit: false)
-        }
 
         // On This Mac the (empty) overlay is up in a preview too: the capture leaves the helper out only once it has a window.
         if caps.overlay && (!preview || platform.thisMac) {
@@ -662,11 +658,8 @@ final class HelperController {
             s.resume[device, default: ResumeState()].running(now: ProcessInfo.processInfo.systemUptime)
             change(device, .running, detail, code: "resumed", resuming: false)
         case .denied:
-            // The permission was taken away: say so and ask for it, as for a first start (6.19).
+            // The permission was taken away: say so. The crew ask for it if they want it (6.19).
             report(device, status, detail)
-            if !s.preview, let permission = SetupPermission(wireName: device == "sound" ? "screen" : device) {
-                platform.setup.ask([permission], explicit: false)
-            }
         default:
             log("Starting \(device) again failed: \(detail ?? status.rawValue)")
             tearDown(device, in: s)
@@ -826,7 +819,6 @@ final class HelperController {
         case .controlStart(let id):
             let inj = injector ?? platform.makeInjector()
             injector = inj
-            if platform.capabilities.inputInject && !inj.isTrusted { platform.setup.ask([.accessibility], explicit: false) }
             sendText(.relay(gate.start(controlID: id, trusted: platform.capabilities.inputInject && inj.isTrusted)))
         case .controlEnd(let id):
             gate.end(controlID: id)

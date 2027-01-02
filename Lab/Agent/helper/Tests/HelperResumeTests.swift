@@ -191,15 +191,14 @@ final class HelperResumeControllerTests: XCTestCase {
         XCTAssertFalse(texts.contains { if case .captureState("screen", .unavailable, _) = $0 { return true } else { return false } })
     }
 
-    func testARevokedPermissionGoesToTheCard() {
+    func testARevokedPermissionIsSaidAndNobodyIsAsked() {
         start()
         platform.answers["screen"] = [.denied]
         interrupt("screen", .userStopped)
         wait("denied") { texts.contains { if case .captureState("screen", .denied, _) = $0 { return true } else { return false } } }
         settle()
         XCTAssertEqual(platform.sources("screen").count, 2, "no more attempts")
-        XCTAssertEqual(platform.fakeSetup.asks.last?.permissions, [.screen])
-        XCTAssertEqual(platform.fakeSetup.asks.last?.explicit, false)
+        XCTAssertTrue(platform.fakeSetup.asks.isEmpty)
         platform.fakeSetup.onPermissionsChange?(HelperPermissions(screen: true, camera: true, mic: true, accessibility: true, input: true))
         wait("back once allowed") { changes.last == "screen running resumed false" }
     }

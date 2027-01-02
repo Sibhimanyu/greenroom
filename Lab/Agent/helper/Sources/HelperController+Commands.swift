@@ -107,7 +107,7 @@ extension HelperController {
         switch r.name {
         case "permissions.ask":
             guard let permission = r.permission.flatMap(SetupPermission.init(wireName:)) else { return answer(r, invalid) }
-            let outcome = platform.setup.ask([permission], explicit: true)[permission]
+            let outcome = platform.setup.ask([permission])[permission]
             answer(r, text: outcome?.rawValue)
         case "power.lock": perform(r) { $0.lockScreen() }
         case "power.display_sleep": perform(r) { $0.sleepDisplay() }

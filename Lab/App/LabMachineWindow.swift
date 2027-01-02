@@ -557,12 +557,10 @@ private struct LabMachineContent: View {
         let why = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen,
                                                      inControl: tile.inControl)
         return Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "viewfinder").labIcon(12, .semibold)
-                Text("Full screen").fixedSize()
-            }
+            Image(systemName: "viewfinder").labIcon(13, .semibold)
         }
-        .buttonStyle(.labPill(.white, .small))
+        .buttonStyle(.labPill(.white, .small, round: true))
+        .accessibilityLabel("Full screen")
         .unavailable(because: why).help(why ?? "Full screen (\(LabShortcuts.fullScreen.keys))")
     }
 

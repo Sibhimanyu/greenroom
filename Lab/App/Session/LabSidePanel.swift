@@ -43,7 +43,7 @@ struct LabSidePanel<Content: View>: View {
         return Button { tab = item } label: {
             VStack(spacing: 3) {
                 Image(systemName: item.symbol).labIcon(15)
-                Text(item.title).font(.lab(.caption, .semibold))
+                Text(item.title).font(.lab(.caption, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
             .frame(maxWidth: .infinity).frame(height: 46)

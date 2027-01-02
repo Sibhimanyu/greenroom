@@ -22,8 +22,6 @@ final class LabMachineControls: ObservableObject {
     @Published var appearance: LabAppearance?
     @Published var keepAwake: Bool?
     @Published var inputVolume: Double?
-    /// The device does not report Do Not Disturb: this is what was last asked for from here.
-    @Published var doNotDisturb = false
 
     init(hub: LabDeviceHub, fleet: LabControlRoomModel, id: String) {
         self.hub = hub
@@ -68,7 +66,6 @@ final class LabMachineControls: ObservableObject {
         case .appearance(let mode): appearance = mode
         case .keepAwake(let on): keepAwake = on
         case .setInputVolume(let level): inputVolume = level
-        case .doNotDisturb(let on): doNotDisturb = on
         default: break
         }
         let result: LabCommandResult
@@ -104,7 +101,6 @@ final class LabMachineControls: ObservableObject {
         case .appearance: appearance = nil
         case .keepAwake: keepAwake = nil
         case .setInputVolume: inputVolume = nil
-        case .doNotDisturb(let on): doNotDisturb = !on
         default: break
         }
         say(result.reason ?? "\(name) could not do that.", failed: true)

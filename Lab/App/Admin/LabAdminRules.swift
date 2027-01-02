@@ -73,7 +73,11 @@ enum LabAdminRules {
     }
     static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
     /// "28 Dec to 3 Jan"; with years when the week crosses one and is not the one we are in.
-    static func weekLabel(_ from: LabMs) -> String { shortDate(from) + " to " + shortDate(addDays(from, 6)) }
+    static func weekLabel(_ from: LabMs, now: LabMs = Date().timeIntervalSince1970 * 1000) -> String {
+        let last = addDays(from, 6), first = parts(from).year, second = parts(last).year
+        if first != second { return "\(shortDate(from)) \(first) to \(shortDate(last)) \(second)" }
+        return shortDate(from) + " to " + shortDate(last) + (first == parts(now).year ? "" : " \(first)")
+    }
     /// A day's heading in History: "Today", "Tue 29 December".
     static func historyDay(_ t: LabMs, now: LabMs) -> String {
         let diff = daysBetween(t, now)
@@ -177,8 +181,8 @@ enum LabAdminRules {
     static func verb(_ v: String) -> Verb { verbs[v] ?? Verb(a: "a request", the: "the request", cap: "Request", doing: "Working", did: "did it") }
 
     private static let problems = [
-        "screen": "Screen recording is off.", "camera": "Camera is off.", "mic": "Microphone is off.",
-        "accessibility": "Accessibility is off.", "input": "Input monitoring is off.",
+        "screen": "\(LabWords.permission("screen")) is off.", "camera": "Camera is off.", "mic": "Microphone is off.",
+        "accessibility": "Accessibility is off.", "input": "\(LabWords.permission("input")) is off.",
         "update": "The last update did not work.", "battery": "The battery is low.",
     ]
     static func problem(_ code: String?, laptop: String) -> String {
@@ -242,9 +246,6 @@ enum LabAdminRules {
 
     // MARK: One laptop (LA7)
 
-    private static let permissions = [("screen", "Screen recording"), ("camera", "Camera"), ("mic", "Microphone"),
-                                      ("accessibility", "Accessibility"), ("input", "Input monitoring")]
-
     struct HealthItem: Equatable {
         var label: String
         var value: String
@@ -253,7 +254,7 @@ enum LabAdminRules {
     }
     /// Only what the laptop reports is shown: a PC has other permissions.
     static func health(_ h: LabAdminHealth?) -> (items: [HealthItem], summary: String) {
-        var items = permissions.compactMap { key, label -> HealthItem? in
+        var items = LabWords.permissions.compactMap { key, label -> HealthItem? in
             guard let on = h?.permissions?[key] else { return nil }
             return HealthItem(label: label, value: on ? "On" : "Off", good: on, warn: !on)
         }
@@ -265,6 +266,8 @@ enum LabAdminRules {
         var lines: [String] = []
         if let free = h?.disk_free { lines.append("\(Int(free / 1e9)) GB free disk space.") }
         if h?.session == true { lines.append("A session is running.") }
+        let waiting = LabWords.waitingUpload(h?.waiting)
+        if !waiting.isEmpty { lines.append(waiting) }
         return (items, lines.joined(separator: " "))
     }
 
@@ -366,6 +369,8 @@ enum LabAdminRules {
         var health: [HealthItem]
         var healthSummary: String
         var healthOld: String
+        /// Only while it is online: an older figure says nothing about now.
+        var lowDisk = ""
         /// Reaching it (LA15): what it says of itself, and what can be tried.
         var states: [String] = []
         var wakeScreen = false
@@ -450,6 +455,7 @@ enum LabAdminRules {
             notes: (needs.isEmpty ? [] : [Note(bad: true, title: needs, text: "Nothing can be started on it until then.")]) + careNotes(page, now: now),
             health: h.items, healthSummary: h.summary,
             healthOld: page.health != nil && !lap.online ? "Old: from " + by(page.healthAt ?? now, now) : "")
+        if lap.online, let free = page.health?.disk_free, free <= LabWords.lowDiskFrom { made.lowDisk = LabWords.lowDisk(lap.name, freeBytes: free) }
         made.states = LabWords.reach(lap.name, locked: lap.locked, screenOff: lap.screenOff, onBattery: lap.onBattery)
         made.wakeScreen = lap.screenOff == true && !windows
         made.tryWake = lap.canWake == true && lap.waking != "trying"
@@ -593,6 +599,14 @@ enum LabAdminRules {
         text.range(of: "^[^\\s@,]+@[^\\s@,]+\\.[^\\s@,]+$", options: .regularExpression) != nil
     }
     /// The colour of somebody's circle, the same one everywhere (the web's `tone`).
+    /// Two letters, as the website's avatars.
+    static func initials(_ name: String?, _ email: String) -> String {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace)
+        if words.count >= 2 { return "\(words[0].prefix(1))\(words[words.count - 1].prefix(1))".uppercased() }
+        if let one = words.first { return one.prefix(2).uppercased() }
+        return email.isEmpty ? "?" : email.prefix(1).uppercased()
+    }
+
     static func tone(_ s: String) -> Int {
         var h: UInt32 = 0
         for c in s.utf16 { h = h &* 31 &+ UInt32(c) }

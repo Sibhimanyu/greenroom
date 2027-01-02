@@ -87,6 +87,13 @@ struct LabMyBooking: Equatable, Identifiable {
     var canCancel: Bool { held || asked }
 }
 
+/// Somebody invited as a session starts.
+struct LabCrewInvite: Equatable, Identifiable {
+    var email: String
+    var role: LabLiveRole
+    var id: String { email }
+}
+
 enum LabLaptopsRules {
     static func spans(_ mine: [LabRequestOfMine]) -> [LabSpan] {
         var out: [LabSpan] = []
@@ -199,6 +206,8 @@ enum LabLaptopsRules {
                 } else if row == nil || (row?.paired == false && row?.canStart == false) {
                     block("Not reached yet", .away, "\(name) can\u{2019}t be reached yet.")
                 }
+                // Said on a card that can start, as the website says it.
+                if card.why == nil && org?.onBattery == true { card.line += ". \(LabWords.onBattery)" }
                 return card
             }
         }
@@ -406,6 +415,23 @@ enum LabLaptopsRules {
         return nil
     }
 
+    // MARK: The crew a session starts with
+
+    struct CrewProblem: Error, Equatable { var words: String }
+
+    static let mostCrew = 12
+
+    /// The website's rules and words for "Add": an empty field adds nothing and is fine.
+    static func addCrew(_ typed: String, me: String, to crew: [LabCrewInvite]) -> Result<[LabCrewInvite], CrewProblem> {
+        let email = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if email.isEmpty { return .success(crew) }
+        if email.range(of: #"^[^\s@,]+@[^\s@,]+\.[^\s@,]+$"#, options: .regularExpression) == nil { return .failure(CrewProblem(words: "Type one email address.")) }
+        if email == me.lowercased() { return .failure(CrewProblem(words: "You are the host already.")) }
+        if crew.count >= mostCrew { return .failure(CrewProblem(words: "At most 12 people.")) }
+        if crew.contains(where: { $0.email == email }) { return .success(crew) }
+        return .success(crew + [LabCrewInvite(email: email, role: .moderator)])
+    }
+
     // MARK: The booking form
 
     static let maxDays = 31
@@ -437,6 +463,13 @@ enum LabLaptopsRules {
             day = next
         }
         return out.isEmpty ? .problem("That time is already over.") : .ok(out)
+    }
+
+    /// The line under a laptop's name on the booking form, as the website writes it.
+    static func bookingLine(_ laptop: LabOrgLaptop) -> String {
+        let parts = [laptop.kind, LabPlatformCopy.needs(missing: laptop.missing), laptop.onBattery == true ? LabWords.onBattery : ""].filter { !$0.isEmpty }
+        // One full stop between the parts; the last keeps its own, as on the website.
+        return parts.enumerated().map { i, part in i < parts.count - 1 && part.hasSuffix(".") ? String(part.dropLast()) : part }.joined(separator: ". ")
     }
 
     static func clockWords(minutes: Int) -> String { LabTime.words(minutes: minutes) }

@@ -133,6 +133,7 @@ struct LabAdminHealth: Codable, Equatable {
     var disk_free: Double?
     var session: Bool?
     var update_failed: String?
+    var waiting: LabWaiting?
 }
 
 struct LabAdminNext: Codable, Equatable {

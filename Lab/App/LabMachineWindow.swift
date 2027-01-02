@@ -51,8 +51,7 @@ private struct LabSessionRoot: View {
         .background(Color.clear.sheet(isPresented: $ending) {
             let leaving = laptops.snapshot?.you.role.isHost == false
             let takes = leaving ? [] : laptops.snapshot?.recordings ?? []
-            let words = laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: " ") })
-                .flatMap({ laptops.isRecording || !takes.isEmpty ? $0 : nil })
+            let words = laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: "\n\n") })
                 ?? (fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
                                          : "The recording is stopped and saved first.")
             if leaving {
@@ -436,10 +435,10 @@ private struct LabMachineContent: View {
             recordBoth
             Button(action: endSession) { Text(laptops.snapshot?.you.role.isHost == false ? "Leave" : "End session").foregroundStyle(LabColor.red) }
                 .buttonStyle(.labPill(.quiet, .medium))
-            Button { showPanel.toggle() } label: { Image(systemName: "sidebar.right").labIcon(14) }
-                .buttonStyle(.labPill(.quiet, .medium, round: true))
-                .help(showPanel ? "Hide the side panel" : "Show the side panel")
-                .accessibilityLabel(showPanel ? "Hide the side panel" : "Show the side panel")
+            if !showPanel {
+                Button { showPanel = true } label: { LabIconLabel(title: "Panel", symbol: "person.2") }
+                    .buttonStyle(.labPill(.quiet, .medium)).help("Show the side panel")
+            }
             LabAccountButton(cloud: model.cloud)
         }))
     }
@@ -557,12 +556,10 @@ private struct LabMachineContent: View {
         let why = LabFullScreenRules.openBlockReason(name: tile.label, connected: tile.isConnected, hasScreen: tile.hasScreen,
                                                      inControl: tile.inControl)
         return Button { fleet.toggleFullScreen(tile, on: window?.screen) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "viewfinder").labIcon(12, .semibold)
-                Text("Full screen").fixedSize()
-            }
+            Image(systemName: "viewfinder").labIcon(13, .semibold)
         }
-        .buttonStyle(.labPill(.white, .small))
+        .buttonStyle(.labPill(.white, .small, round: true))
+        .accessibilityLabel("Full screen")
         .unavailable(because: why).help(why ?? "Full screen (\(LabShortcuts.fullScreen.keys))")
     }
 
@@ -646,8 +643,10 @@ private struct LabMachineContent: View {
             listen: { fleet.setMuted(!tile.muted, on: tile) },
             draw: { fleet.setDrawing(!tile.drawing, on: tile) },
             point: { fleet.setPointing(!tile.pointing, on: tile) },
-            addSection: server.map { AnyView(LabLiveSectionsBar(sessions: laptops, laptop: $0, part: .add, captured: tile.captured)) }
-                ?? AnyView(LabSectionsBar(fleet: fleet, tile: tile, part: .add)),
+            addSection: { compact in
+                server.map { AnyView(LabLiveSectionsBar(sessions: laptops, laptop: $0, part: .add, captured: tile.captured, compact: compact)) }
+                    ?? AnyView(LabSectionsBar(fleet: fleet, tile: tile, compact: compact, part: .add))
+            },
             recordOptions: AnyView(recordOptions),
             showOptions: $showRecordOptions,
             record: {

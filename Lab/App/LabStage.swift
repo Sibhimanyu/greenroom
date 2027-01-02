@@ -64,6 +64,18 @@ struct LabStage: View {
             .onTapGesture(count: 2) { fleet.toggleCameraHidden(on: tile) }
             .help("Drag to a corner. Double-click to hide.")
             .accessibilityLabel("\(tile.label)\u{2019}s camera")
+            Button { fleet.toggleCameraHidden(on: tile) } label: { Image(systemName: "xmark").labIcon(10, .semibold) }
+                .buttonStyle(.labPill(.white, .mini, round: true))
+                .help("Hide the camera").accessibilityLabel("Hide the tester\u{2019}s camera")
+                .frame(width: r.width - 12, height: r.height - 12, alignment: .topTrailing)
+                .offset(x: r.minX + 6 + dragOffset.width, y: r.minY + 6 + dragOffset.height)
+        } else if tile.hasCamera || tile.stillCamera != nil {
+            let corner = tile.cameraCorner
+            Button("Camera") { fleet.toggleCameraHidden(on: tile) }
+                .buttonStyle(.labPill(.white, .small)).accessibilityLabel("Show the tester\u{2019}s camera")
+                .frame(width: picture.width - 24, height: picture.height - 24,
+                       alignment: Alignment(horizontal: corner.isRight ? .trailing : .leading, vertical: corner.isBottom ? .bottom : .top))
+                .offset(x: 12, y: 12)
         }
     }
 

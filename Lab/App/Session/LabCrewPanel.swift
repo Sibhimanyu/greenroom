@@ -41,7 +41,7 @@ struct LabCrewPanel: View {
             if let refused = sessions.refused {
                 Text(refused).font(.lab(.caption)).foregroundStyle(LabColor.red).frame(maxWidth: .infinity, alignment: .leading)
             }
-            LabSegmented("Notes or chat", selection: $tab, options: Tab.allCases, size: .small) { t in
+            LabSegmented("Notes or chat", selection: $tab, options: Tab.allCases, size: .small, track: LabColor.quietDeep) { t in
                 Text(t == .notes ? "Notes" : unread > 0 ? "Chat (\(unread))" : "Chat")
             }
             .fullWidth()
@@ -94,17 +94,20 @@ struct LabCrewPanel: View {
     // MARK: People
 
     private var people: some View {
-        LabPanelSection {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Crew").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted).accessibilityAddTraits(.isHeader)
+                Text("Crew").font(.lab(.heading, .semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if you.role.isHost {
-                    Button(inviting ? "Cancel" : "Invite") { inviting.toggle() }.buttonStyle(.labPill(.quiet, .mini))
+                    Button { inviting.toggle() } label: { LabIconLabel(title: inviting ? "Cancel" : "Invite", symbol: "person.badge.plus") }
+                        .buttonStyle(.labPill(.white, .small))
                 }
             }
             if inviting { invite }
             ForEach(snapshot.crew) { person($0) }
         }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var invite: some View {
@@ -145,8 +148,8 @@ struct LabCrewPanel: View {
     private func person(_ p: LabLiveCrew) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Circle().fill(p.here == true ? LabColor.live : LabColor.quietDeep).frame(width: 8, height: 8)
-                    .accessibilityLabel(p.here == true ? "Here" : "Away")
+                // Faded while they are not here.
+                LabAdminAvatar(name: p.name, email: p.email, size: 28).opacity(p.here == true ? 1 : 0.4)
                 Text(p.email == you.email ? "\(p.name) (you)" : p.name).font(.lab(.small, .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if LabLiveRules.mayChange(p, you: you) {
@@ -156,6 +159,7 @@ struct LabCrewPanel: View {
                         } + [LabMenuRow("Remove\u{2026}") { removing = p.email }]
                     }) { chip(p.role.title) }
                     .buttonStyle(.plain)
+                    .accessibilityValue(p.here == true ? "Here" : "Away")
                 } else {
                     Text(p.role.title).font(.lab(.caption)).foregroundStyle(LabColor.muted)
                 }
@@ -172,17 +176,23 @@ struct LabCrewPanel: View {
 
     // MARK: Notes and chat
 
+    private var recording: Bool { shown?.rec?.state == "on" }
+
     private var list: some View {
         let messages = sessions.messages.filter { $0.kind == (tab == .notes ? "note" : "chat") }
         return ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if messages.isEmpty {
-                        Text(tab == .notes ? "No notes yet." : "No messages yet.").font(.lab(.small)).foregroundStyle(LabColor.muted).padding(.horizontal, 4)
+            GeometryReader { room in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if messages.isEmpty {
+                            Text(tab == .notes ? "No notes yet." : "No messages yet.").font(.lab(.small)).foregroundStyle(LabColor.muted)
+                                .frame(maxWidth: .infinity)
+                        }
+                        ForEach(messages) { line($0).id($0.n) }
                     }
-                    ForEach(messages) { line($0).id($0.n) }
+                    // The newest by the field, as on the website.
+                    .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .bottomLeading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onChange(of: messages.last?.n) { _, n in if let n { proxy.scrollTo(n, anchor: .bottom) } }
         }
@@ -190,35 +200,49 @@ struct LabCrewPanel: View {
     }
 
     private func line(_ m: LabLiveMessage) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                if let t = m.t, t >= 0 { Text(LabConsoleRules.clock(ms: Int(t * 1000))).monospacedDigit() }
-                Text(m.name)
-                if let words = LabLiveRules.privately(m, me: you.email) { Text(words).foregroundStyle(LabColor.liveText) }
+        let words = LabLiveRules.meta(m, me: you.email, time: LabLaptopsRules.clock(m.at))
+        let private_ = m.private == true
+        let shape = RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(words.lead).font(.lab(.caption, .semibold))
+                if !words.rest.isEmpty { Text("\u{00B7} \(words.rest)").font(.lab(.caption)).foregroundStyle(LabColor.muted).lineLimit(1) }
             }
-            .font(.lab(.caption, .semibold)).foregroundStyle(LabColor.muted)
             Text(m.text).font(.lab(.small)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
+        .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+        .background(private_ ? Color.clear : LabColor.surface, in: shape)
+        .overlay { if private_ { shape.strokeBorder(LabColor.controlLine, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
     }
 
     private var noteField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(tagNames, id: \.tag) { item in
                     Button { addNote(tag: item.name) } label: {
-                        HStack(spacing: 4) { Text(item.name).lineLimit(1); Text(item.tag.keyLabel).foregroundStyle(LabColor.muted) }
+                        Text(item.name).lineLimit(1).minimumScaleFactor(0.75)
                             .font(.lab(.caption, .semibold))
-                            .padding(.horizontal, 8).frame(height: 28).background(LabColor.surface, in: Capsule())
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 32).background(LabColor.surface, in: Capsule())
                     }
-                    .buttonStyle(.plain).help("Mark this moment: \(item.name)")
+                    .buttonStyle(.plain).help("Mark this moment: \(item.name) (\(item.tag.keyLabel))")
                 }
             }
-            if shown?.rec?.state != "on" { Text("Not saved with a recording.").font(.lab(.caption)).foregroundStyle(LabColor.muted) }
-            field("Add a note", text: $note) { addNote(tag: nil) }
+            field(recordedFor.map { "Add a note at \($0)" } ?? "Add a note", text: $note) { addNote(tag: nil) }
+            footer
         }
+    }
+
+    private var recordedFor: String? {
+        guard recording else { return nil }
+        let clock = LabLiveRecordRules.clock(shown?.rec, now: sessions.serverNow)
+        return clock.isEmpty ? nil : clock
+    }
+
+    private var footer: some View {
+        Text(LabLiveRules.sayNote(chat: tab == .chat, private: to != nil, recording: recording))
+            .font(.lab(.caption)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
     }
 
     private func addNote(tag: String?) {
@@ -228,20 +252,20 @@ struct LabCrewPanel: View {
     }
 
     private var chatField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("To").font(.lab(.caption)).foregroundStyle(LabColor.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("To").font(.lab(.small)).foregroundStyle(LabColor.muted)
                 LabMenuButton(name: "To", above: true, rows: {
                     [LabMenuRow.choice("Everyone", id: "everyone", chosen: to == nil) { to = nil }]
                         + snapshot.crew.filter { $0.email != you.email }.map { p in
                             .choice(p.name, id: p.email, chosen: to?.email == p.email) { to = LabLivePerson(email: p.email, name: p.name) }
                         }
-                }) { chip(to?.name ?? "Everyone") }
-                .buttonStyle(.plain)
+                }) { LabMenuLabel(title: to?.name ?? "Everyone") }
+                .buttonStyle(.labPill(.white, .small))
+                .fixedSize()
             }
-            field("Message", text: $chat, send: sendChat)
-            Text(LabLiveRules.chatLine(private: to != nil)).font(.lab(.caption)).foregroundStyle(LabColor.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            field(to.map { "Write to \($0.name)" } ?? "Message the crew", text: $chat, send: sendChat)
+            footer
         }
     }
 
@@ -255,7 +279,8 @@ struct LabCrewPanel: View {
 
     private func field(_ prompt: String, text: Binding<String>, send: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            TextField(prompt, text: text).textFieldStyle(.plain).onSubmit(send).accessibilityLabel(prompt)
+            TextField(text: text, prompt: Text(prompt).foregroundStyle(LabColor.muted)) { Text(prompt) }
+                .textFieldStyle(.plain).labelsHidden().onSubmit(send).accessibilityLabel(prompt)
             Button(action: send) { Image(systemName: "arrow.right").labIcon(13, .semibold) }
                 .buttonStyle(.plain).foregroundStyle(LabColor.muted).accessibilityLabel("Send")
         }

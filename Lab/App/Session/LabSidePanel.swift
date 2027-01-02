@@ -17,11 +17,18 @@ struct LabSidePanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(tabs) { segment($0) }
+            HStack(alignment: .top, spacing: 6) {
+                HStack(spacing: 2) {
+                    ForEach(tabs) { segment($0) }
+                }
+                .padding(4)
+                .background(LabColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                if let close {
+                    Button(action: close) { Image(systemName: "xmark").labIcon(12, .semibold) }
+                        .buttonStyle(.labPill(.plain, .mini, round: true))
+                        .help("Close the panel").accessibilityLabel("Close the panel")
+                }
             }
-            .padding(4)
-            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             content.frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(10)
@@ -36,7 +43,7 @@ struct LabSidePanel<Content: View>: View {
         return Button { tab = item } label: {
             VStack(spacing: 3) {
                 Image(systemName: item.symbol).labIcon(15)
-                Text(item.title).font(.lab(.caption, .semibold))
+                Text(item.title).font(.lab(.caption, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? LabColor.onAct : LabColor.ink)
             .frame(maxWidth: .infinity).frame(height: 46)
@@ -140,10 +147,23 @@ struct LabTestPanel: View {
     @State private var renaming = false
     @State private var draft = ""
 
+    /// A button as wide as its card.
+    private func wide(_ title: String, badge: String? = nil, why: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title)
+                if let badge { Text(badge).font(.lab(.caption)) }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.labPill(.quiet, .medium))
+        .unavailable(because: why).help(why ?? title)
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                LabPanelSection(title: "Now testing") {
+                LabPanelSection(title: "Tester") {
                     HStack(spacing: 8) {
                         if renaming {
                             TextField("Tester\u{2019}s name", text: $draft).textFieldStyle(.lab(height: 36)).onSubmit(save)
@@ -165,29 +185,28 @@ struct LabTestPanel: View {
                                 Button("Cancel") { changing = false }.buttonStyle(.labPill(.quiet, .small))
                             }
                         } else {
-                            LabPanelRow(title: "Next tester\u{2026}", detail: "Close this recording and start clean") { changing = true }
+                            wide("Next tester") { changing = true }
                         }
                     }
                 }
                 LabPanelSection(title: "Before the test") {
                     if tile.id != LabThisMac.id {
-                        LabPanelRow(title: "Prepare the laptop", detail: "Clean desktop, quiet, full brightness",
-                                    why: tile.isConnected ? nil : "\(tile.label) is not connected.") { actions.openPrepare([tile.id]) }
+                        wide("Prepare the laptop", why: tile.isConnected ? nil : "\(tile.label) is not connected.") { actions.openPrepare([tile.id]) }
                     }
-                    LabPanelRow(title: tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", detail: "Nine dots, about 20 seconds",
-                                badge: "Experimental", why: fleet.gazeBlockReason(for: tile)) { fleet.calibrateGaze(on: tile) }
+                    let gazeWhy = fleet.gazeBlockReason(for: tile)
+                    wide(tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", badge: "Experimental", why: gazeWhy) {
+                        fleet.calibrateGaze(on: tile)
+                    }
+                    // Why it is greyed, in words.
+                    if let gazeWhy { Text(gazeWhy).font(.lab(.caption)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true) }
                     if tile.gaze.isReady {
                         LabPanelSwitch(title: "Gaze dot (Experimental)", on: tile.showGazeDot) { tile.showGazeDot = $0 }
                         Button("Turn gaze off") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .small))
                     }
-                    if tile.hasCamera || tile.stillCamera != nil {
-                        LabPanelSwitch(title: "Show the tester\u{2019}s camera", on: !tile.cameraHidden) { tile.cameraHidden = !$0 }
-                    }
                 }
                 if tile.id != LabThisMac.id {
                     LabPanelSection(title: "After the test") {
-                        LabPanelRow(title: "Put the laptop back", detail: "As it was before the session",
-                                    why: actions.blockReason(.finish(LabAfterTest()), on: [tile.id])) { actions.finishTest(tile.id) }
+                        wide("Put the laptop back", why: actions.blockReason(.finish(LabAfterTest()), on: [tile.id])) { actions.finishTest(tile.id) }
                     }
                 }
                 // One row, and nothing more is built around it (CR47).
@@ -251,7 +270,9 @@ struct LabHeatPanel: View {
     private func row(_ kind: LabHeatmapMode) -> some View {
         var quality: LabGazeQuality?
         if case .ready(let error) = tile.gaze { quality = .of(errorPercent: error) }
-        let why = kind == .gaze && quality == nil ? LabHeatShow.line(.gaze, clicks: 0, gaze: nil) : nil
+        // A lab laptop's gaze cannot be calibrated here yet: the row says that, not "calibrate it in Test".
+        let never = kind == .gaze && quality == nil && fleet.savedOnLaptop(tile.id) ? fleet.gazeBlockReason(for: tile) : nil
+        let why = kind == .gaze && quality == nil ? never ?? LabHeatShow.line(.gaze, clicks: 0, gaze: nil) : nil
         let clicks = kind == .clicks ? fleet.liveHeatPoints(tile, .clicks).count : 0
         return HStack(spacing: 10) {
             Circle().fill(LabHeatShow.tint(kind).color).frame(width: 10, height: 10).accessibilityHidden(true)
@@ -260,7 +281,7 @@ struct LabHeatPanel: View {
                     Text(kind.title).font(.lab(.small, .semibold))
                     if kind.isExperimental { ExperimentalTag().fixedSize() }
                 }
-                Text(LabHeatShow.line(kind, clicks: clicks, gaze: quality)).font(.lab(.caption)).foregroundStyle(LabColor.muted)
+                Text(never ?? LabHeatShow.line(kind, clicks: clicks, gaze: quality)).font(.lab(.caption)).foregroundStyle(LabColor.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
@@ -272,6 +293,23 @@ struct LabHeatPanel: View {
 }
 
 // MARK: Laptop
+
+struct LabFocusButtons: View {
+    let target: LabCommandTarget
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Do Not Disturb").font(.lab(.small, .semibold))
+            Spacer(minLength: 8)
+            ForEach([true, false], id: \.self) { on in
+                let why = target.blocked(.doNotDisturb(on))
+                Button(on ? "On" : "Off") { target.send(.doNotDisturb(on)) }
+                    .buttonStyle(.labPill(.quiet, .mini))
+                    .unavailable(because: why).help(why ?? "Turn Do Not Disturb \(on ? "on" : "off")")
+            }
+        }
+    }
+}
 
 /// What the Laptop segment asks the window to open.
 struct LabLaptopPanelActions {
@@ -305,7 +343,6 @@ struct LabLaptopPanel: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                Text(tile.label).font(.lab(.small, .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 if tile.id != LabThisMac.id {
                     sound
                     screen
@@ -341,7 +378,7 @@ struct LabLaptopPanel: View {
                     if commit { target.send(.setInputVolume(v)) }
                 }
             }
-            if !target.hidden(.listAudioOutputs) {
+            if !target.hidden(.listAudioOutputs), !controls.outputs.isEmpty {
                 HStack {
                     Text("Play through").font(.lab(.small, .semibold))
                     Spacer(minLength: 8)
@@ -357,7 +394,7 @@ struct LabLaptopPanel: View {
                         .font(.lab(.small)).foregroundStyle(LabColor.muted).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .unavailable(because: target.blocked(.listAudioOutputs) ?? (controls.outputs.isEmpty ? "Asking \(tile.label)\u{2026}" : nil))
+                    .unavailable(because: target.blocked(.listAudioOutputs))
                 }
             }
         }
@@ -386,16 +423,22 @@ struct LabLaptopPanel: View {
         let bluetooth = fleet.bluetooth(of: tile)
         let focus = !target.hidden(.doNotDisturb(true))
         let report = hub.network(for: tile.id)
-        if bluetooth != nil || focus || report != nil {
+        // By permit the network cannot be changed, only named.
+        let named = report == nil ? info?.wifi?.ssid : nil
+        if bluetooth != nil || focus || report != nil || named != nil {
             LabPanelSection(title: "Connections") {
                 if let on = bluetooth {
                     LabPanelSwitch(title: "Bluetooth", on: on, why: away) { next in
                         if next { fleet.setBluetooth(true, on: tile) } else { askBluetooth = true }
                     }
                 }
-                if focus {
-                    LabPanelSwitch(title: "Do Not Disturb", on: controls.doNotDisturb, why: target.blocked(.doNotDisturb(true))) {
-                        target.send(.doNotDisturb($0))
+                // It cannot be read, so it is two buttons and not a switch (PROTOCOL-live.md).
+                if focus { LabFocusButtons(target: target) }
+                if let named {
+                    HStack {
+                        Text("Wi-Fi").font(.lab(.small, .semibold))
+                        Spacer(minLength: 8)
+                        Text(named).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                     }
                 }
                 if let report {
@@ -422,8 +465,7 @@ struct LabLaptopPanel: View {
         let line = LabMachineInfoRules.batteryLine(percent: info?.batteryPercent, charging: info?.charging, onAC: nil)
         let modes = target.hidden(.powerMode("auto")) ? [] : LabPowerMode.offered(info?.powerModes)
         if line != nil || !modes.isEmpty {
-            LabPanelSection(title: "Battery") {
-                if let line { Text(line).font(.lab(.small, .semibold)) }
+            LabPanelSection(title: line.map { "Battery \($0)" } ?? "Battery") {
                 if !modes.isEmpty {
                     LabSegmented("Power mode", selection: Binding(get: { LabPowerMode(rawValue: info?.powerMode ?? "") ?? .auto },
                                                                   set: { target.send(.powerMode($0.rawValue)) }),

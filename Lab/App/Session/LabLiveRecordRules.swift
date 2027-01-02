@@ -74,7 +74,7 @@ enum LabLiveRecordRules {
 
     private static let problems = [
         "disk": "its disk is nearly full", "camera": "the camera is not allowed or not found", "mic": "the microphone is not allowed or not found",
-        "screen": "screen recording is not allowed", "permission": "a permission is missing on the laptop", "no_answer": "the laptop did not answer",
+        "screen": "Screen Recording is not allowed", "permission": "a permission is missing on the laptop", "no_answer": "the laptop did not answer",
         "other": "something went wrong on the laptop",
     ]
 
@@ -133,18 +133,24 @@ enum LabLiveRecordRules {
         let running = snapshot.laptops.filter { ($0.rec?.state ?? "off") != "off" }
         let begun = running.filter { ($0.rec?.since ?? 0) > 0 }
         let saved = begun.filter(\.connected)
+        let list = LabLaptopsRules.names
         var out: [String] = []
         if !saved.isEmpty {
             let what = saved.count == 1 ? "The recording is" : saved.count == 2 ? "Both recordings are" : "All \(saved.count) recordings are"
-            out.append("\(what) stopped and saved: \(saved.map(who).formatted(.list(type: .and))).")
+            out.append("\(what) stopped and saved: \(list(saved.map(who))).")
+            out.append("Then \(saved.count == 1 ? "it uploads" : "they upload") to the host\u{2019}s WorkDrive.")
         }
         for l in begun where !l.connected { out.append("\(lost(l.name, asleep: l.asleep == true, lostAt: l.lostAt)). Its recording stops and is saved when it is back.") }
         let never = running.filter { ($0.rec?.since ?? 0) <= 0 }
         if !never.isEmpty {
-            out.append("Nothing was recorded on \(never.map(\.name).formatted(.list(type: .and))): \(never.count == 1 ? "it has" : "they have") not begun to record.")
+            out.append("Nothing was recorded on \(list(never.map(\.name))): \(never.count == 1 ? "it has" : "they have") not begun to record.")
         } else if begun.isEmpty {
             out.append("Nothing is being recorded now.")
         }
+        // Everybody else in the session is put out of it.
+        let others = snapshot.crew.filter { $0.email != snapshot.you.email }
+            .map { $0.name.isEmpty ? String($0.email.prefix { $0 != "@" }) : $0.name }
+        if !others.isEmpty { out.append("\(list(others)) \(others.count == 1 ? "is" : "are") disconnected.") }
         return out
     }
 

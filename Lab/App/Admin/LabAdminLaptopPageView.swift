@@ -146,6 +146,7 @@ struct LabAdminLaptopPageView: View {
                 }
             }
             if !m.healthSummary.isEmpty { muted(m.healthSummary) }
+            if !m.lowDisk.isEmpty { Text(m.lowDisk).font(.lab(.small, .semibold)).foregroundStyle(LabColor.amber) }
             if m.health.isEmpty && m.healthSummary.isEmpty {
                 muted(m.install ? "This agent does not report its health." : m.unknown ? "Nothing known yet." : "The laptop reports nothing here.")
             }

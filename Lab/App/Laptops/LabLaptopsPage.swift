@@ -222,8 +222,8 @@ struct LabLaptopsPage: View {
             section("Live now", top: 0)
             VStack(spacing: 10) {
                 ForEach(values.running) { session in
-                    row(session.name, session.line, tag: ("You host", .free)) {
-                        Button("Open") { actions.openMachine(session.id) }.buttonStyle(.labPill(.main))
+                    row(session.name, session.line, tag: ("You host", .free), boxed: false) {
+                        Button("Open") { actions.openMachine(session.id) }.buttonStyle(.labPill(.white, .small))
                             .accessibilityLabel("Open \(session.name)")
                     }
                 }
@@ -244,12 +244,25 @@ struct LabLaptopsPage: View {
                     row(card.name, card.line, tag: (card.tag, card.dot)) { button(card) }
                 }
             }
+            // A small link on the right, as on the website.
             if !values.askable.isEmpty {
-                HStack(spacing: 8) { askButtons(.white) }.padding(.top, 12)
+                HStack(spacing: 16) {
+                    Spacer()
+                    ForEach(values.askable) { lab in
+                        Button(values.askable.count > 1 ? "Book a laptop in \(lab.name)" : "Book a laptop") { actions.askIn(lab.id) }
+                            .buttonStyle(.plain).labLink()
+                    }
+                }
+                .padding(.top, 12).padding(.horizontal, 12)
             }
         }
         ForEach(values.booked) { lab in
-            section(lab.title, link: "Open laptops", press: { actions.openLaptops(lab.id) })
+            HStack {
+                Text(lab.title).labHeading(.section).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button("Open laptops") { actions.openLaptops(lab.id) }.buttonStyle(.labPill(.quiet, .small))
+            }
+            .padding(.horizontal, 2).padding(.top, 28).padding(.bottom, 12)
             if let booked = lab.rows {
                 if booked.isEmpty {
                     Text("Nobody has booked a laptop today.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
@@ -302,8 +315,6 @@ struct LabLaptopsPage: View {
         switch card.action {
         case .none: EmptyView()
         case .start:
-            // A booking running now can be cancelled too.
-            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
             if card.fix == .lookAgain {
                 Button("Try again", action: actions.lookAgain).buttonStyle(.labPill(.white))
             } else if card.fix == .systemSettings {
@@ -311,6 +322,8 @@ struct LabLaptopsPage: View {
             }
             Button { actions.start(card) } label: { LabIconLabel(title: "Start session", symbol: "play") }
                 .buttonStyle(.labPill(.main)).unavailable(because: card.why).help(card.why ?? "Start a session")
+            // A booking running now can be cancelled too; after Start session, as on the website.
+            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
         case .cancel:
             Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
         }

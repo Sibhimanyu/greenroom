@@ -57,7 +57,7 @@ final class LabControlModeRulesTests: XCTestCase {
     }
 
     func testTheFirstTimeHint() {
-        XCTAssertEqual(LabCaptureRules.hint(machine: "Lab-01"), "Your keyboard goes to Lab-01. Press \u{2303}\u{2325} to get it back. In full screen, hold Esc or press \u{2303}\u{2318}F to leave.")
+        XCTAssertEqual(LabCaptureRules.hint(machine: "Lab-01"), "Your keyboard goes to Lab-01. Press \u{2303}\u{2325} to get it back. In full screen, hold Esc, or press Control and Option, to end control.")
     }
 
     func testSendKeysAreKeysTheDeviceKnows() {

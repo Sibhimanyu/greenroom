@@ -142,28 +142,37 @@ private struct LabRootContent: View {
 
     @ViewBuilder private var labPicker: some View {
         if labs.signedIn, let current = labs.current {
-            LabMenuButton(name: "Lab", rows: {
-                let choices = labs.orgs.map { org in
-                    LabMenuRow.choice(org.name, id: org.place, chosen: org.place == current.place) { labs.select(org.place) }
+            // With one lab there is nothing to switch to: Lab settings is in Admin, Leave on Today.
+            if labs.orgs.count > 1 {
+                LabMenuButton(name: "Lab", rows: {
+                    let choices = labs.orgs.map { org in
+                        LabMenuRow.choice(org.name, id: org.place, chosen: org.place == current.place) { labs.select(org.place) }
+                    }
+                    var rows: [LabMenuRow] = []
+                    if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin; labSettings = true }) }
+                    if current.role == .host || current.role == .admin { rows.append(LabMenuRow("Leave lab\u{2026}") { model.sheet = .leaveLab }) }
+                    return LabMenuRules.groups([choices, rows])
+                }) {
+                    labName(current.name, arrow: true)
                 }
-                var rows: [LabMenuRow] = []
-                if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin; labSettings = true }) }
-                if current.role == .host || current.role == .admin { rows.append(LabMenuRow("Leave lab\u{2026}") { model.sheet = .leaveLab }) }
-                return LabMenuRules.groups([choices, rows])
-            }) {
-                HStack(spacing: 6) {
-                    Text(current.name).font(.lab(.body, .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").labIcon(9, .semibold)
-                }
-                .foregroundStyle(LabColor.muted)
-                .padding(.leading, 12).frame(height: 34)
-                .overlay(alignment: .leading) { Rectangle().fill(LabColor.line).frame(width: 1) }
-                .frame(maxWidth: 200, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .fixedSize()
+            } else {
+                labName(current.name, arrow: false).fixedSize()
             }
-            .buttonStyle(.plain)
-            .fixedSize()
         }
+    }
+
+    private func labName(_ name: String, arrow: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(name).font(.lab(.body, .semibold)).lineLimit(1)
+            if arrow { Image(systemName: "chevron.down").labIcon(9, .semibold) }
+        }
+        .foregroundStyle(LabColor.muted)
+        .padding(.leading, 12).frame(height: 34)
+        .overlay(alignment: .leading) { Rectangle().fill(LabColor.line).frame(width: 1) }
+        .frame(maxWidth: 200, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -183,9 +192,7 @@ struct LabPageSwitcher: View {
                 HStack(spacing: 6) {
                     Text(tab.title)
                     if tab == .admin, labs.waiting > 0 {
-                        Text("\(labs.waiting)").font(.lab(.caption, .semibold)).foregroundStyle(LabColor.onAct)
-                            .padding(.horizontal, 6).background(LabColor.act, in: Capsule())
-                            .accessibilityLabel("\(labs.waiting) waiting")
+                        LabAdminCount(count: labs.waiting).accessibilityLabel("\(labs.waiting) waiting")
                     }
                 }
             }

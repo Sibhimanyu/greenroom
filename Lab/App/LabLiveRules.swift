@@ -112,13 +112,15 @@ extension LabFullScreenRules {
     }
 }
 
-/// Holding Esc leaves full screen; a shorter press is the tester's. Times are seconds since boot.
+/// Holding Esc leaves full screen (ending control first, if it is on); a shorter press is the tester's. Times are seconds since boot.
 struct LabEscapeHold: Equatable {
     static let hintAfter = 0.5
     static let exitAfter = 1.5
     static let hint = "Keep holding Esc to exit full screen"
-    static let viewHint = "Hold Space to talk, press M to listen. Move to the top for more. Hold Esc or press \u{2303}\u{2318}F to leave."
-    static let firstTimeHint = "Talk and Listen are in the bar at the top. Hold Esc or press \u{2303}\u{2318}F to leave. \u{2303}\u{2325} gives you your keyboard back."
+    static let endingHint = "Keep holding Esc to end control"
+    static let viewHint = "Hold Esc to leave full screen."
+    /// Under the picture for as long as the keys are theirs, in the website's words.
+    static let controlHint = "Hold Esc, or Control and Option, to end control."
 
     private(set) var since: Double?
     private var exited = false

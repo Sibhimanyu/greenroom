@@ -243,20 +243,21 @@ struct LabAdminScheduleSheet: View {
             HStack(alignment: .top, spacing: 10) {
                 LabAdminDateField(label: "From", day: $from)
                 LabAdminDateField(label: "To", day: $to)
-                LabAdminHoursField(start: $start, end: $end)
             }
             .onChange(of: from) { _, new in
                 if to < new { to = new }
                 timed()
             }
             .onChange(of: to) { timed() }
-            .onChange(of: start) { timed() }
-            .onChange(of: end) { timed() }
+            // On their own line, as on the website.
+            LabAdminHoursField(start: $start, end: $end)
+                .onChange(of: start) { timed() }
+                .onChange(of: end) { timed() }
             if !was.isEmpty && LabAdminRules.uneven(was) {
                 Text("Now: \(LabAdminRules.dateRange(was.map(\.starts))), \(LabAdminRules.hoursLabel(was)). If you change a date or the hours, every day from From to To gets the same hours.")
                     .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             }
-            LabAdminField(label: "What are you testing?", hint: "(if you like)", text: $about)
+            LabAdminField(label: "What are you testing?", text: $about)
             if booking == nil { Text("It is booked at once, and they get an email.").font(.lab(.small)).foregroundStyle(LabColor.muted) }
             LabAdminSaid(words: said)
         } buttons: {

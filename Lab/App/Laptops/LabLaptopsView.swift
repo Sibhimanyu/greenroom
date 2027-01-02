@@ -91,7 +91,8 @@ struct LabLaptopsView: View {
             return lines.isEmpty ? nil : LabBookingsSection(id: lab.place, title: title, bookings: lines)
         }
         if let first = running.first {
-            let line = [first.lab?.lab ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            let host = laptops.snapshot?.host.name ?? ""
+            let line = [first.lab?.lab ?? "", host.isEmpty ? "" : "hosted by \(host)", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
             v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
         // Sessions I am crew of and not in: join from here.
@@ -109,7 +110,7 @@ struct LabLaptopsView: View {
             }
             return LabBookedSection(id: lab.place, title: runs.count > 1 ? "Booked today in \(lab.name)" : "Booked today", rows: rows)
         }
-        v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(4)
+        v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(3)
             .map { model.recordingCard($0, now: date) }
         return v
     }
@@ -204,8 +205,12 @@ extension LabModel {
             } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
-            return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why,
-                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first)
+            let disk = row.lab?.freeBytes.flatMap { $0 <= LabWords.lowDiskFrom ? LabWords.left($0) : nil }
+            let waiting = LabWords.waitingUpload(row.lab?.waiting)
+            let line = [row.lab?.kind ?? "", disk ?? "", String(waiting.dropLast())].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            return LabStartLaptop(id: row.id, name: row.name, line: line, why: why,
+                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first,
+                                  tag: lab?.asleep == true ? "Asleep" : row.lab?.online == false ? "Not heard" : "Online")
         }
     }
 
@@ -248,7 +253,7 @@ struct LabBookingContainer: View {
     var body: some View {
         let org = labs.current
         let list = org?.laptops ?? []
-        LabBookingSheet(lab: org?.name ?? "", laptops: list.map { LabBookingLaptop(id: $0.laptop, name: $0.name, kind: $0.kind) },
+        LabBookingSheet(lab: org?.name ?? "", laptops: list.map { LabBookingLaptop(id: $0.laptop, name: $0.name, kind: LabLaptopsRules.bookingLine($0)) },
                         asking: org?.role.isAdmin != true, preselect: preselect, send: { ask in
             do {
                 let answer = try await labs.ask(ask)
@@ -379,9 +384,10 @@ struct LabStartContainer: View {
     var body: some View {
         let list = model.startable(first: first)
         LabStartSheet(laptops: list, needs: laptops.needs(rows: list.map(\.id)),
-                      heading: [.owner, .admin].contains(model.labs.current?.role) ? "Laptops you can use now" : "Laptops booked now", start: { name, website, ids in
+                      heading: [.owner, .admin].contains(model.labs.current?.role) ? "Laptops you can use now" : "Laptops booked now",
+                      me: laptops.myEmail, start: { name, website, ids, crew in
             done()
-            model.startSession(name: name, website: website, ids: ids)
+            model.startSession(name: name, website: website, ids: ids, crew: crew)
             if let first = ids.first { openWindow.machine(first, model: model) }
         }, cancel: done, lookAgain: laptops.rows.contains { $0.problem == .notOnThisNetwork && list.map(\.id).contains($0.id) }
             ? { hub.lookAgain() } : nil)

@@ -16,6 +16,8 @@ struct LabSectionsBar: View {
     var floating = false
     /// Inside a container that draws its own surface (the session window's row).
     var bare = false
+    /// Add section as its picture only.
+    var compact = false
     /// The session window has Add section in its controls and the current section on the picture (CR44).
     enum Part { case all, add, current }
     var part: Part = .all
@@ -74,14 +76,19 @@ struct LabSectionsBar: View {
     @ViewBuilder private var addButton: some View {
         let why = fleet.addSectionBlockReason(on: tile)
         let button = Button { fleet.addSection(on: tile, surface: surface) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus").labIcon(12, .semibold)
-                Text("Add section")
-                if !tile.captured, part != .add { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
+            if compact {
+                LabSessionControl(title: nil, symbol: "plus", round: true)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").labIcon(12, .semibold)
+                    Text("Add section")
+                    if !tile.captured, part != .add { Text(LabShortcuts.section.keys).font(.lab(.caption, .medium)).opacity(0.65) }
+                }
+                .fixedSize()
             }
-            .fixedSize()
         }
-        .buttonStyle(.labPill(.quiet, part == .add ? .large : floating ? .medium : .large))
+        .modifier(LabAddSectionLook(compact: compact, size: part == .add ? .large : floating ? .medium : .large))
+        .accessibilityLabel("Add section")
         .unavailable(because: why)
         .help(why ?? "Add section: begins one now, and you name it. Your tester does not see it.")
         if tile.captured || why != nil { button } else { button.keyboardShortcut(LabShortcuts.section.keyboard) }
@@ -163,5 +170,36 @@ private struct LabSectionsSurface: ViewModifier {
                 .background(LabColor.surface)
                 .overlay(alignment: .top) { Rectangle().fill(LabColor.line).frame(height: 1) }
         }
+    }
+}
+
+/// One of the 52 pt controls under the screen.
+struct LabSessionControl: View {
+    enum Look { case quiet, main, on, stop }
+    var title: String?
+    var symbol: String?
+    var look: Look = .quiet
+    var round = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol { Image(systemName: symbol).labIcon(16) }
+            if let title { Text(title).font(.lab(.body, .semibold)).lineLimit(1).fixedSize() }
+        }
+        .foregroundStyle(look == .main || look == .stop ? LabColor.onAct : look == .on ? LabColor.liveText : LabColor.ink)
+        .padding(.horizontal, round ? 0 : look == .main ? 28 : 20)
+        .frame(width: round ? 52 : nil, height: 52)
+        .background(look == .main ? LabColor.act : look == .stop ? LabColor.red : look == .on ? LabColor.liveSoft : LabColor.quiet, in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// Add section as a word, or as a round picture in a narrow window.
+struct LabAddSectionLook: ViewModifier {
+    let compact: Bool
+    var size: LabPillStyle.Size = .large
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if compact { content.buttonStyle(.plain) } else { content.buttonStyle(.labPill(.quiet, size)) }
     }
 }

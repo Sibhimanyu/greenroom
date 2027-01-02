@@ -39,14 +39,14 @@ final class LabLiveSession: ObservableObject {
     init(connections: LabSessionConnections) { self.connections = connections }
 
     /// Start on the booked laptops. The name goes on the first recording; the website opens once a laptop can.
-    func start(name: String, website typed: String, ids: [String]) {
+    func start(name: String, website typed: String, ids: [String], crew: [LabCrewInvite] = []) {
         pendingName = LabRenameRules.cleaned(name)
         let site = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let lab = ids.filter { id in connections.rows.contains { $0.id == id && !$0.paired && $0.lab != nil } }
         // The lab's laptops open the website themselves, by the server's order; a paired one is asked from here.
         let own = Set(ids).subtracting(lab)
         website = site.isEmpty || own.isEmpty ? nil : (site, own)
-        if !lab.isEmpty { Task { await connections.start(lab, name: pendingName ?? "", website: site, crew: []) } }
+        if !lab.isEmpty { Task { await connections.start(lab, name: pendingName ?? "", website: site, crew: crew.map { ($0.email, $0.role) }) } }
     }
 
     /// The laptops of this session: the lab's that are running, and the one shown.

@@ -1,8 +1,9 @@
 //
 //  LabRecordingsView.swift
 //
-//  Recordings (docs/specs/lab-web.md LW10): one list of a person's recordings wherever they are. One in WorkDrive has no
-//  badge; one still on a laptop or on its way says so; one only on this Mac can be uploaded. `LabRecordingsPage` takes
+//  Recordings (docs/specs/lab-web.md LW10, LW12): one list of a person's recordings wherever they are, in rows as on the
+//  website. One in WorkDrive says nothing; one still on a laptop or on its way says so; one only on this Mac can be
+//  uploaded. Today's cards are `LabRecordingCardView`. `LabRecordingsPage` takes
 //  plain values so it can be drawn off-screen; `LabRecordingsView` joins the model's sessions to the server's list.
 //
 import SwiftUI
@@ -22,7 +23,8 @@ struct LabRecordingCard: Equatable, Identifiable {
 }
 
 struct LabRecordingsPage: View {
-    var groups: [(title: String, cards: [LabRecordingCard])]
+    /// What the scope and the search leave, in the list's order.
+    var rows: [LabRecordingCard]
     /// Whether there is anything at all, whatever the scope and search show.
     var any: Bool
     @Binding var scope: LabRecordingScope
@@ -30,16 +32,20 @@ struct LabRecordingsPage: View {
     /// A line over the list: why the WorkDrive part is missing.
     var problem: String?
     var showsDeleted = false
+    var now = Date()
     var open: (String) -> Void = { _ in }
     var upload: (String) -> Void = { _ in }
+    var delete: (String) -> Void = { _ in }
+    var allow: () -> Void = {}
     var menu: (String) -> [LabMenuRow] = { _ in [] }
     var retry: (() -> Void)?
-    var showLaptops: () -> Void = {}
     var showDeleted: () -> Void = {}
     var appear: (String) -> Void = { _ in }
     @State private var width: CGFloat = 1200
 
-    private var narrow: Bool { width < 1100 }
+    /// The website's widest: the heading and the rows keep it.
+    private static let widest: CGFloat = 1120
+    private var narrow: Bool { width < 900 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -68,8 +74,9 @@ struct LabRecordingsPage: View {
                 }
             }
         }
+        .frame(maxWidth: Self.widest)
         .padding(.horizontal, LabSpace.page).padding(.top, 4).padding(.bottom, 6)
-        .frame(minHeight: 60)
+        .frame(maxWidth: .infinity, minHeight: 60)
     }
 
     private func problemLine(_ words: String) -> some View {
@@ -82,64 +89,164 @@ struct LabRecordingsPage: View {
         .foregroundStyle(LabColor.ink2)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(LabColor.amberSoft, in: RoundedRectangle(cornerRadius: LabRadius.note, style: .continuous))
+        .frame(maxWidth: Self.widest)
         .padding(.horizontal, LabSpace.page).padding(.bottom, 8)
-    }
-
-    private var columns: [GridItem] {
-        let n = width < 760 ? 2 : width < 1100 ? 3 : width < 1800 ? 4 : 5
-        return Array(repeating: GridItem(.flexible(), spacing: narrow ? 12 : 16, alignment: .top), count: n)
     }
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                if groups.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if rows.isEmpty {
+                    let none = LabRecordingsRules.none(scope: scope, query: query)
                     VStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").labIcon(30, .regular).foregroundStyle(LabColor.muted)
-                        Text(query.isEmpty ? "Nothing here yet" : "No recording matches \u{201C}\(query)\u{201D}.").labHeading(.section)
-                        Text(query.isEmpty ? (scope == .shared ? "What people share with you shows up here." : "Your recordings show up here.")
-                             : "Search looks in names, laptops, people and, for recordings on this Mac, notes.")
-                            .font(.lab(.small)).foregroundStyle(LabColor.muted)
+                        Text(none.heading).labHeading(.section)
+                        Text(none.words).font(.lab(.small)).foregroundStyle(LabColor.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 60)
                 }
-                ForEach(groups, id: \.title) { group in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(group.title).labHeading(.section).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: narrow ? 12 : 16) {
-                            ForEach(group.cards) { card in
-                                LabRecordingCardView(card: card, narrow: narrow, open: { open(card.id) }, upload: { upload(card.id) }, menu: { menu(card.id) })
-                                    .onAppear { appear(card.id) }
-                            }
-                        }
-                    }
+                ForEach(rows) { card in
+                    LabRecordingRow(card: card, narrow: narrow, now: now, open: { open(card.id) }, upload: { upload(card.id) },
+                                    delete: { delete(card.id) }, allow: allow, menu: { menu(card.id) })
+                        .onAppear { appear(card.id) }
                 }
-                if showsDeleted {
-                    Button(action: showDeleted) { Text("Recently deleted").underline(true, pattern: .solid).font(.lab(.small)) }
-                        .buttonStyle(.plain).foregroundStyle(LabColor.muted)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+                if showsDeleted { deleted.padding(.top, 16) }
             }
+            .frame(maxWidth: Self.widest)
             .padding(.horizontal, LabSpace.page).padding(.top, 6).padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    private var deleted: some View {
+        Button(action: showDeleted) { Text("Recently deleted").font(.lab(.small, .semibold)) }
+            .buttonStyle(.plain).foregroundStyle(LabColor.ink2)
     }
 
     private var empty: some View {
         VStack(spacing: 16) {
             LabEmptyScreens().padding(.bottom, 12)
-            Text("No recordings yet").labHeading(.page)
-            Text("Sessions you record show up here, and so do the ones people share with you.")
+            Text("No Lab recordings").labHeading(.page)
+            Text("A recording you make, or one that is shared with you, is listed here.")
                 .foregroundStyle(LabColor.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Button("Go to Today", action: showLaptops).buttonStyle(.labPill(.main))
-            if showsDeleted {
-                Button(action: showDeleted) { Text("Recently deleted").underline(true, pattern: .solid).font(.lab(.small)) }
-                    .buttonStyle(.plain).foregroundStyle(LabColor.muted).padding(.top, 8)
-            }
+            if showsDeleted { deleted.padding(.top, 8) }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.panel, style: .continuous))
         .padding(.horizontal, LabSpace.page).padding(.bottom, 24)
+    }
+}
+
+/// One recording in the list (LW12, as on the website): picture, name, where it is, and what can be done.
+struct LabRecordingRow: View {
+    let card: LabRecordingCard
+    var narrow = false
+    var now = Date()
+    var open: () -> Void = {}
+    var upload: () -> Void = {}
+    var delete: () -> Void = {}
+    var allow: () -> Void = {}
+    var menu: () -> [LabMenuRow] = { [] }
+
+    private var recording: LabRecording { card.recording }
+
+    private var status: LabUploadStatus? {
+        if recording.local == nil, let cloud = recording.cloud {
+            if cloud.ready { return nil }
+            let owner = recording.from?.split(separator: " ").first.map(String.init) ?? ""
+            return LabRecordingsRules.uploadStatus(cloud.upload, device: recording.device, mine: recording.mine, owner: owner, now: now)
+        }
+        guard let words = LabRecordingsRules.stateLine(recording.place) else { return nil }
+        switch recording.place {
+        case .uploading(let percent): return LabUploadStatus(title: words, percent: percent)
+        case .stopped: return LabUploadStatus(title: words, warn: true)
+        default: return LabUploadStatus(title: words)
+        }
+    }
+
+    var body: some View {
+        let status = status
+        HStack(alignment: .center, spacing: narrow ? 12 : 18) {
+            Button(action: open) {
+                HStack(spacing: narrow ? 12 : 18) {
+                    picture
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(recording.title).font(.lab(.heading, .semibold)).lineLimit(2)
+                        Text(LabRecordingsRules.rowLine(recording, now: now)).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(2)
+                        if narrow, let status { statusView(status).padding(.top, 6) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(recording.onlyOnLaptop)
+            .accessibilityLabel([recording.title, LabRecordingsRules.rowLine(recording, now: now), status?.title].compactMap { $0 }.joined(separator: ", "))
+            if !narrow {
+                Group { if let status { statusView(status) } else { Color.clear.frame(height: 1) } }
+                    .frame(width: 280, alignment: .leading)
+            }
+            actions(status).frame(width: narrow ? nil : 140, alignment: .trailing)
+        }
+        .padding(.vertical, 12).padding(.leading, 12).padding(.trailing, 16)
+        .frame(minHeight: 106)
+        .background(LabColor.quiet, in: RoundedRectangle(cornerRadius: LabRadius.card, style: .continuous))
+        .labContextMenu(name: recording.title, rows: recording.onlyOnLaptop ? { [] } : menu)
+    }
+
+    private var picture: some View {
+        let size = CGSize(width: narrow ? 100 : 132, height: narrow ? 62 : 82)
+        return ZStack {
+            LabColor.surface
+            if !card.images.isEmpty {
+                LabMosaic(images: card.images, count: LabSessionBrowseRules.mosaicCount(devices: card.deviceCount), loaded: card.loaded)
+            } else {
+                Image(systemName: "film").labIcon(18, .regular).foregroundStyle(LabColor.muted)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .opacity(recording.playable ? 1 : 0.55)
+        .accessibilityHidden(true)
+    }
+
+    private func statusView(_ status: LabUploadStatus) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(status.title).font(.lab(.small, .semibold)).monospacedDigit()
+                .foregroundStyle(status.warn ? LabColor.amber : LabColor.ink)
+            if let percent = status.percent { LabThinBar(value: Double(percent) / 100, track: LabColor.surface) }
+            if !status.line.isEmpty { Text(status.line).font(.lab(.small)).foregroundStyle(LabColor.muted) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func actions(_ status: LabUploadStatus?) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if recording.mine, let need = status?.need, !need.isEmpty {
+                Button(need == "permission" ? "Allow uploads" : "Connect", action: allow)
+                    .buttonStyle(.labPill(.white)).help("Opens Greenroom Lab in your browser.")
+            }
+            if let word = uploadWord { Button(word, action: upload).buttonStyle(.labPill(.white)) }
+            if recording.playable {
+                Button(action: open) { LabIconLabel(title: "Watch", symbol: "play", iconSize: 11) }
+                    .buttonStyle(.labPill(.main)).accessibilityLabel("Watch \(recording.title)")
+            }
+            if recording.onlyOnLaptop, recording.mine {
+                Button("Delete", action: delete).buttonStyle(.labPill(.white)).accessibilityLabel("Delete \(recording.title)")
+            }
+        }
+        .fixedSize()
+    }
+
+    /// A session on this Mac that is not in WorkDrive as it is now.
+    private var uploadWord: String? {
+        guard recording.local != nil else { return nil }
+        switch recording.place {
+        case .thisMac, .changedHere: return "Upload"
+        case .stopped: return "Try Again"
+        default: return nil
+        }
     }
 }
 

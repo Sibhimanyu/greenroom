@@ -53,15 +53,29 @@ final class LabLiveModelsTests: XCTestCase {
     }
 
     func testChatAndNotesAreWorded() {
-        XCTAssertEqual(LabLiveRules.chatLine(private: true), "Private. Not saved, gone when the session ends.")
+        XCTAssertEqual(LabLiveRules.sayNote(chat: true, private: true, recording: true), "Private. Not saved, gone when the session ends.")
+        XCTAssertEqual(LabLiveRules.sayNote(chat: true, private: false, recording: true), "The crew sees this. Saved with the recording. The tester never sees it.")
+        XCTAssertEqual(LabLiveRules.sayNote(chat: false, private: false, recording: true), "The tester never sees it.")
+        XCTAssertEqual(LabLiveRules.sayNote(chat: false, private: false, recording: false), "Notes written now are not saved with a recording. The tester never sees them.")
+        XCTAssertEqual(LabLiveRules.sayNote(chat: true, private: false, recording: false), "The crew sees this. Not recording, so it is not saved. The tester never sees it.")
         XCTAssertEqual(LabLiveRules.note("missed it", tag: "Bug"), "Bug: missed it")
         XCTAssertEqual(LabLiveRules.note("", tag: "Bug"), "Bug")
-        var m = LabLiveMessage(n: 1, kind: "chat", text: "", email: "a@example.com", name: "Ravi", at: 0)
-        XCTAssertNil(LabLiveRules.privately(m, me: "me@example.com"))
+        var m = LabLiveMessage(n: 1, kind: "chat", text: "", email: "a@example.com", name: "Ravi", laptopName: "Lab-01", at: 0)
+        XCTAssertEqual(LabLiveRules.meta(m, me: "me@example.com", time: "2:00 PM").rest, "2:00 PM \u{00B7} Lab-01")
         m.private = true
         m.to = LabLivePerson(email: "me@example.com", name: "Me")
-        XCTAssertEqual(LabLiveRules.privately(m, me: "me@example.com"), "Private to you")
-        XCTAssertEqual(LabLiveRules.privately(m, me: "a@example.com"), "Private to Me")
+        XCTAssertEqual(LabLiveRules.meta(m, me: "me@example.com", time: "2:00 PM").lead, "Ravi to you")
+        XCTAssertEqual(LabLiveRules.meta(m, me: "a@example.com", time: "2:00 PM").lead, "You to Me")
+        XCTAssertEqual(LabLiveRules.meta(m, me: "a@example.com", time: "2:00 PM").rest, "2:00 PM, private")
+        let note = LabLiveMessage(n: 2, kind: "note", text: "", email: "a@example.com", name: "Ravi", laptopName: "Lab-01", tester: "Tester 1", t: 12, at: 0)
+        XCTAssertEqual(LabLiveRules.meta(note, me: "me@example.com", time: "2:00 PM").lead, "0:12")
+    }
+
+    func testAvatarsHaveTheWebsitesLetters() {
+        XCTAssertEqual(LabAdminRules.initials("Ada", "ada@example.com"), "AD")
+        XCTAssertEqual(LabAdminRules.initials("Ada Byron King", "ada@example.com"), "AK")
+        XCTAssertEqual(LabAdminRules.initials(nil, "ada@example.com"), "A")
+        XCTAssertEqual(LabAdminRules.initials("", ""), "?")
     }
 
     func testASnapshotAsTheServerSendsIt() throws {

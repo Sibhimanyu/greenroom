@@ -115,6 +115,7 @@ struct LabStageChip: View {
 
     private var chip: some View {
         HStack(spacing: 8) {
+            if look == .red { Circle().fill(LabColor.red).frame(width: 8, height: 8).accessibilityHidden(true) }
             Text(text).font(.lab(.small, .semibold)).lineLimit(1).monospacedDigit()
                 .foregroundStyle(look == .red ? LabColor.red : look == .warn ? LabColor.amber : LabColor.ink)
             if let button, let action { Button(button, action: action).buttonStyle(.labPill(.quiet, .mini)) }

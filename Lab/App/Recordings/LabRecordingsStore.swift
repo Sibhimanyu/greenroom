@@ -93,6 +93,12 @@ final class LabRecordingsStore: ObservableObject {
         return done
     }
 
+    /// One still only on its laptop: it is deleted for good (CR33).
+    func discard(_ recording: LabCloudRecording) async {
+        _ = await act { try await client.deleteForGood(recording.id) }
+        await load()
+    }
+
     // MARK: Recently deleted
 
     func openTrash() { trashed = []; Task { await loadTrash() } }

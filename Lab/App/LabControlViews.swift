@@ -49,6 +49,8 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
     /// Set in full screen: holding Esc calls it, and a shorter press goes to the tester when it is let go.
     var onEscapeExit: (() -> Void)?
     var onEscapeHint: ((Bool) -> Void)?
+    /// Control and Option were let go by themselves: the keys are this Mac's again.
+    var onKeysChord: (() -> Void)?
     private var escape = LabEscapeHold()
     private var escapeTimers: [DispatchWorkItem] = []
     /// Where the tester's picture is inside this view; nil means the whole of it.
@@ -288,7 +290,9 @@ final class LabControlCaptureView: NSView, LabControlKeyboard {
         if flags.contains(.option) { held.insert(.option) }
         if flags.contains(.command) { held.insert(.command) }
         if flags.contains(.shift) { held.insert(.shift) }
-        note(capture.flags(held))
+        let outcome = capture.flags(held)
+        note(outcome)
+        if outcome == .released { onKeysChord?() }
         super.flagsChanged(with: event)
     }
 

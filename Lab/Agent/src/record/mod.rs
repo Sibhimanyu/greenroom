@@ -412,6 +412,11 @@ impl Recorder {
         self.active.lock().unwrap().is_some()
     }
 
+    /// The session and take being recorded now.
+    pub fn recording_take(&self) -> Option<(String, u32)> {
+        self.active.lock().unwrap().as_ref().map(|a| (a.session.clone(), a.take))
+    }
+
     /// What the running take records.
     pub fn wanted(&self) -> Option<Want> {
         self.active.lock().unwrap().as_ref().map(|a| a.want)

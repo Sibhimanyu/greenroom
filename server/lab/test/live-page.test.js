@@ -40,10 +40,10 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.equal(fakes.offers.length, 2);
   for (const o of fakes.offers) { assert.ok(o.length <= 8000, 'offer of ' + o.length); assert.ok(o.permit); assert.match(o.sdp, /a=fingerprint:sha-256/); }
   t.diagnostic('offer length: ' + fakes.offers[0].length);
-  // One row (CR45): talk, Listen, Draw, Point where the laptop takes it, "…", then the tester's name and Record.
+  // One row (CR47): talk, Listen, Draw, Point where the laptop takes it, then Record with its arrow.
   const row = () => ada.eval('[...document.querySelectorAll(".lv-row button, .lv-row input")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())');
   await ada.until('!!document.querySelector(".lv-row [data-k=\\"draw\\"]")');
-  assert.deepEqual(await row(), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'More', 'Tester on Lab-01', 'Record']);
+  assert.deepEqual(await row(), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'Record', 'What goes into the recording']);
   // Listen starts off: nothing is asked of the laptop and nothing is played, until it is pressed.
   const sound = async () => (await fakes.got()).filter((x) => x.msg.type === 'streams').map((x) => x.msg.sound);
   assert.equal((await sound()).includes(true), false);
@@ -59,21 +59,27 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await ada.click('Record both');
 
   // Live (9a)
-  const menu = async () => { await ada.click('More'); const list = await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'); await ada.click('More'); return list; };
-  const choose = async (label) => { await ada.click('More'); await ada.eval(`[...document.querySelectorAll('.lv-more [role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)}).click()`); };
+  // The side panel's four parts (CR47).
+  const part = (k) => ada.eval(`document.querySelector('.lv-segs [data-k="seg${k}"]').click()`);
+  const shown = (sel) => ada.eval(`[...document.querySelectorAll(${JSON.stringify(sel)})].filter((x) => x.getClientRects().length).map((x) => x.innerText.replace(/\\s+/g, ' ').trim())`);
   await ada.until('!!document.querySelector(".lv-rec [data-k=\\"rec\\"].stop")', 30000);
-  assert.deepEqual(await menu(), ['Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'no volume or brightness for a laptop that says none');
+  assert.deepEqual(await shown('.lv-seg4'), ['Crew', 'Test', 'Heatmap', 'Laptop']);
+  await part('test');
+  assert.deepEqual(await shown('.lv-side .lv-segbody button'), ['Rename', 'Next tester', 'Calibrate gaze Experimental']);
+  await part('laptop');
+  assert.deepEqual(await shown('.lv-side .lv-level'), [], 'no volume or brightness for a laptop that says none');
   await ada.eval('document.querySelectorAll(".lv-tile")[1].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
   await sleep(500);
-  assert.deepEqual(await menu(), ['Volume', 'Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'only what this laptop has a control for');
+  assert.deepEqual(await shown('.lv-side .lv-level'), ['Volume Muted'], 'only what this laptop has a control for');
   await ada.eval('document.querySelectorAll(".lv-tile")[0].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
+  await part('crew');
   await ada.click('Control');
   // Full screen at the press itself, with its own small bar.
   await ada.until('!!document.fullscreenElement && !!document.querySelector(".lv-app.lv-full .lv-fullbar button")');
   await ada.until('!!document.querySelector(".lv-pic.control") && document.activeElement === document.querySelector(".lv-pic")');
-  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-fullbar button")].map((b) => b.getAttribute("aria-label"))'), ['Draw', 'Listen', 'Exit full screen', 'End control']);
+  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-fullbar button")].map((b) => b.getAttribute("aria-label"))'), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'Laptop', 'Exit full screen', 'End control']);
   await ada.click('Exit full screen');
   await ada.until('!document.fullscreenElement && !document.querySelector(".lv-app.lv-full")');
   assert.equal(await ada.eval('!!document.querySelector(".lv-pic.control")'), true, 'control is kept in the window');
@@ -212,20 +218,19 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.deepEqual((await marks()).map((m) => m.type), ['mark.clear']);
 
   // Volume and brightness: only once the laptop has said them
-  assert.equal((await menu()).includes('Volume and brightness'), false);
+  await part('laptop');
+  assert.deepEqual(await shown('.lv-side .lv-level'), []);
   await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, muted: false, brightness: 0.8 })); })()`);
   await sleep(500);
   await fakes.forget();
-  await choose('Volume and brightness');
-  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-level")].map((l) => l.innerText.replace(/\\s+/g, " "))'), ['Volume 50%', 'Brightness 80%']);
+  assert.deepEqual(await shown('.lv-side .lv-level'), ['Volume 50%', 'Brightness 80%']);
   await ada.eval(`(() => { const set = (k, v) => { const i = document.querySelector('.lv-level [data-k="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }; set('volume', 30); set('brightness', 60); })()`);
-  await ada.click('Mute');
+  await ada.eval('document.querySelector(".lv-side [data-k=\\"mute\\"]").click()');
   await sleep(300);
   const sets = (await fakes.got()).map((x) => x.msg).filter((m) => m.type.startsWith('device.')).map(({ n, at, ...m }) => m);
-  assert.deepEqual(sets.filter((m) => m.type === 'device.set_brightness'), [{ type: 'device.set_brightness', level: 0.6 }, { type: 'device.set_brightness', level: 0.6 }].slice(0, sets.filter((m) => m.type === 'device.set_brightness').length));
+  assert.deepEqual(sets.filter((m) => m.type === 'device.set_brightness')[0], { type: 'device.set_brightness', level: 0.6 });
   assert.deepEqual(sets.at(-1), { type: 'device.set_volume', level: 0.3, muted: true });
-  await ada.eval('document.querySelector(".lv-levels [data-k=\\"shut\\"]").click()');
-  assert.equal(await ada.eval('document.querySelector(".lv-levels").hidden'), true);
+  await part('crew');
 
   // Somebody with the link asks to join (10c, 10d)
   const sam = await b.page({ who: 'sam' });
@@ -238,14 +243,12 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.equal(await sam.has('Control'), false);
   assert.equal(await sam.has('End session'), false);
   await sam.until('document.body.innerText.includes("Hold to talk")', 30000);
-  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-row button")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())'), ['Hold to talk to Lab-01', 'Listen', 'More'], 'a moderator talks and listens');
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-row button")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())'), ['Hold to talk to Lab-01', 'Listen'], 'a moderator talks and listens');
   // A moderator draws nothing and sets nothing, whatever the laptop says.
   await fakes.tab.eval(`(() => { for (const x of window.fake.peers.values()) x.channels.keys.readyState === 'open' && x.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, brightness: 0.8 })); })()`);
   await sleep(300);
   assert.equal(await sam.has('Draw'), false);
-  await sam.click('More');
-  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'), ['Connection details'], 'a moderator only reads the numbers');
-  await sam.click('More');
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-seg4")].map((b) => b.innerText.trim())'), ['Crew', 'Heatmap'], 'a moderator has the crew and the heatmap');
   await sam.click('Leave this session');
   await sam.click('Leave', 'dialog');
   await sam.until('document.body.innerText.includes("You left the session")');
@@ -255,7 +258,8 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await ada.until('document.querySelector("dialog[open]") !== null');
   await ada.click('Cancel', 'dialog');
   assert.notEqual((await s.laptop(0)).rec.state, 'off');
-  await choose('Next tester');
+  await part('test');
+  await ada.click('Next tester', '.lv-side');
   await ada.until('document.querySelector("dialog[open] input").value === "Tester 1" || document.querySelector("dialog[open] input").value !== ""');
   await ada.click('Next tester', 'dialog');
   await ada.until('!document.querySelector("dialog[open]")');
@@ -289,7 +293,8 @@ test('no camera, Point, the crew dialog, the host taking over and back, giving c
   const ada = await b.page({ who: 'ada' });
   const open = () => ada.goto(s.w.base + '/live/?id=' + s.id);
   const of = async (type) => (await fakes.got()).filter((x) => x.msg.type === type).map((x) => x.msg);
-  const choose = async (label) => { await ada.click('More'); await ada.eval(`[...document.querySelectorAll('.lv-more [role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)}).click()`); };
+  const part = (k) => ada.eval(`document.querySelector('.lv-segs [data-k="seg${k}"]').click()`);
+  const calibrate = () => ada.eval('!!document.querySelector(".lv-side [data-k=\\"calibrate\\"]")');
   const tile = (i) => ada.eval(`document.querySelectorAll('.lv-tile')[${i}].click()`);
   // An answer the laptop did not sign is refused.
   await open();
@@ -298,11 +303,12 @@ test('no camera, Point, the crew dialog, the host taking over and back, giving c
   s.extras[0] = { caps };
   await open();
 
-  // Lab-01: calibrate from "…". Lab-02 has no camera: said on the picture, with Ask, and Record without camera.
+  // Lab-01: calibrate from Test. Lab-02 has no camera: said on the picture, with Ask, and Record without camera.
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
   await ada.until('!!document.querySelector(".lv-row [data-k=\\"point\\"]")');
   await fakes.forget();
-  await choose('Calibrate eyes');
+  await part('test');
+  await ada.eval('document.querySelector(".lv-side [data-k=\\"calibrate\\"]").click()');
   // Point: a dot and a ripple on the laptop, never input.
   await ada.click('Point');
   const box = await ada.eval('(() => { const r = document.querySelector(".lv-stage .lv-screen").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
@@ -317,9 +323,7 @@ test('no camera, Point, the crew dialog, the host taking over and back, giving c
   await tile(1);
   await ada.until('document.body.innerText.includes("Camera is not allowed")', 30000);
   assert.equal(await ada.eval('!!document.querySelector(".lv-row [data-k=\\"rec\\"]")'), false);
-  await ada.click('More');
-  assert.equal(await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].some((b) => b.textContent === "Calibrate eyes")'), false, 'eyes need a camera');
-  await ada.click('More');
+  assert.equal(await calibrate(), false, 'eyes need a camera');
   await ada.click('Ask on Lab-02 for the camera');
   await sleep(300);
   assert.equal((await of('calibrate')).length, 1);
@@ -340,6 +344,7 @@ test('no camera, Point, the crew dialog, the host taking over and back, giving c
     await p.eval(`[...document.querySelectorAll('[role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)} && x.getClientRects().length).click()`);
   };
   const roleOf = async (who) => ((await s.state('ada')).crew.find((c) => c.email === emailOf(who)) || {}).role;
+  await part('crew');
   await ada.click('Invite');
   await ada.eval(`(() => { const d = document.querySelector('dialog[open]'); d.querySelector('input[type="email"]').value = ${JSON.stringify(emailOf('sam'))}; d.querySelector('form').requestSubmit(); })()`);
   await ada.until(`!!(${row('sam')})`);

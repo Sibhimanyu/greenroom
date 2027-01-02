@@ -13,7 +13,7 @@
 
     let mode = "first";                    // first | outside | crew | over
     let snap = null, messages = [], since = 0, hash = "", offset = 0, offline = false;
-    let open = "", crewShown = true, tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
+    let open = "", crewShown = true, seg = "crew", to = "", tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
     const got = new Set(), hidden = new Set(), seenChat = { n: 0 };
     const links = new Map();               // laptop -> {link, holder}
     const tiles = new Map();
@@ -116,7 +116,7 @@
         onChange: () => { if (!links.has(which)) return; const k = x.link; if (k.state !== "on") { x.holder.forget(); if (talk.laptop === which) stopTalk(); } else if (k.stalled) x.holder.releaseAll(); if (k.connecting()) poller.replan(); render(); },
         onMessage: (m) => {
           // Kept with the connection it came over: it can arrive before that connection counts as on, and is not said again.
-          if (m.type === "device.levels") { x.levels = m; x.levelsConn = x.link.conn; return render(); }
+          if (panel.message(x, m)) return;
           if (m.type !== "denied") return;
           if (m.reason !== "late") Sh.toast(m.reason === "control" ? "You do not have control of this laptop." : "The laptop did not allow that.", true);
         },
@@ -150,14 +150,19 @@
     // ---- control: keys and the pointer go to the laptop only while it is mine and the picture has the focus
     const input = { last: 0, sent: 0, wheel: { x: 0, y: 0 }, moveTo: null, frame: 0, down: false, esc: 0 };
     // The draw bar: the chosen tool ("" while paused, and the pointer is the laptop's again) and ink.
-    let tool = "arrow", ink = I.COLORS[0].hex, levelsShown = false;
+    let tool = "arrow", ink = I.COLORS[0].hex, camera = true;
     // CR45: Listen starts off in every session; Point shows where I point; full screen is the whole page with only the picture on it.
+    let overPicture = false;
     let listening = false, pointing = false, fullWhy = "", keysHeld = false, hadControl = false;
     const holderNow = () => (links.get(open) || {}).holder || null;
     const canSend = () => !narrow() && mine(openLap()) && document.activeElement === view.pic && linkOf(open) && linkOf(open).state === "on";
     const canDraw = () => !narrow() && !!openLap() && openLap().finishing !== "freed" && may("operate") && linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("draw");
     const inking = () => drawing && !!tool && canDraw();
     const penNow = () => (links.get(open) || {}).pen || null;
+    const panel = window.LivePanel({
+      name: () => (openLap() || {}).name || "", lap: () => openLap(), conn: () => links.get(open), redraw: () => render(),
+      next: (l, opener) => nextTester(l, opener), rename: (l) => testerDialog(l), delay: (opener) => detailsDialog(open, opener),
+    });
     const canPoint = () => !!openLap() && openLap().connected && openLap().finishing !== "freed" && may("operate") && !!linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("point");
     const pointingNow = () => pointing && canPoint();
     const pointerNow = () => (links.get(open) || {}).pointer || null;
@@ -257,7 +262,7 @@
       if (typing(a) || (a === view.pic && mine(openLap()))) return;
       const plain = !e.metaKey && !e.ctrlKey;
       if (key === "f" && (plain || (e.metaKey && e.ctrlKey))) { if (e.repeat || !canFull()) return; if (isFull()) exitFull(); else enterFull(mine(openLap()) ? "control" : "view"); }
-      else if (key === "escape") { if (drawing) stopDrawing(); else if (levelsShown) { levelsShown = false; render(); } else return; }
+      else if (key === "escape") { if (drawing) stopDrawing(); else return; }
       else if (drawing && canDraw() && (e.metaKey || e.ctrlKey) && key === "z") undo();
       else if (!plain) return;
       else if (drawing && canDraw() && I.TOOLS.some((t) => t.key === key)) pickTool(I.TOOLS.find((t) => t.key === key).tool);
@@ -399,6 +404,7 @@
     function stopEverything() {
       exitFull();
       sections.stop();
+      panel.stop();
       stopTalk();
       mic.drop();
       for (const which of [...links.keys()]) unlink(which);
@@ -527,29 +533,21 @@
       view.stage = el("section", { class: "lv-stage", "aria-label": "Laptop screen" }, view.full, view.stagehead, el("div", { class: "lv-fit" }, view.frame), view.float);
       view.controls = el("div", { class: "lv-controls" });
       view.tools = el("div", { class: "lv-bar lv-tools", role: "toolbar", "aria-label": "Drawing", hidden: true });
-      view.levels = el("div", { class: "lv-bar lv-levels", hidden: true });
       document.addEventListener("keydown", pageKeys);
       document.addEventListener("keyup", (e) => { if (e.key === " " && !onButton(document.activeElement) && talk.laptop) { e.preventDefault(); stopTalk(); } });
       document.addEventListener("fullscreenchange", fullChanged);
       view.hint = el("p", { class: "lb-sub lv-hint" });
-      view.talk = el("button", { class: "btn lv-ctl lv-talk", type: "button" }, P.icon("mic"), el("span", null, ""));
-      view.talk.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; view.talk.setPointerCapture(e.pointerId); startTalk(); });
-      for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) view.talk.addEventListener(type, stopTalk);
-      view.talk.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startTalk(); } });
-      view.talk.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopTalk(); } });
-      view.talk.addEventListener("contextmenu", (e) => e.preventDefault());
-      view.tester = testerField(() => open);
-      view.testerBox = el("label", { class: "lv-tester" }, el("span", { class: "sr" }, "Tester"), view.tester);
+      view.talk = talkButton();
+      view.fulltalk = talkButton();
       view.recbox = el("div", { class: "lv-rec" });
-      // What is not needed all the time is behind "…".
-      view.moreItems = [];
-      view.more = Sh.choiceMenu({ label: "More", items: view.moreItems, current: null, alignRight: true, onPick: (it) => it.run() });
-      view.more.host.classList.add("lv-more");
-      const dots = view.more.host.querySelector("button");
-      dots.title = "More"; dots.setAttribute("data-k", "more"); dots.append(P.icon("more"));
-      view.ends = el("div", { class: "lv-ends" }, view.testerBox, sections.node, view.recbox);
-      view.row = el("div", { class: "lv-bar lv-row" }, view.talk, view.controls, view.more.host, view.ends);
-      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.tools, view.levels, view.row, view.hint);
+      view.ends = el("div", { class: "lv-ends" }, sections.node, view.recbox);
+      view.row = el("div", { class: "lv-bar lv-row" }, view.talk, view.controls, view.ends);
+      view.heatmap = el("canvas", { class: "lv-heat", "aria-hidden": "true", hidden: true });
+      view.legend = el("div", { class: "lv-legend", hidden: true });
+      view.pic.insertBefore(view.heatmap, view.ink);
+      view.pic.append(view.legend);
+      window.addEventListener("resize", () => fitRow());
+      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.tools, view.row, view.hint);
       view.sound = el("audio", { "aria-hidden": "true" });
       view.sound.autoplay = true;
       // The side panel
@@ -562,8 +560,14 @@
       view.sayForm = el("form", { class: "lv-say2", novalidate: true, autocomplete: "off" }, view.say, el("button", { class: "btn primary round", type: "submit", "aria-label": "Send" }, P.icon("send")));
       view.sayForm.addEventListener("submit", say);
       view.sideNote = el("p", { class: "lb-sub lv-sidenote" });
+      view.to = el("div", { class: "lv-to" });
       view.takes = el("div", { class: "lv-lefts" });
-      view.side = el("aside", { class: "lv-side", "aria-label": "Crew, notes and chat" }, view.sideHead, view.crew, view.leave, view.takes, view.tabs, view.feed, view.sayForm, view.sideNote);
+      view.segs = el("div", { class: "lv-segs" });
+      view.crewbox = el("div", { class: "lv-segbody lv-crewbox" }, view.sideHead, view.crew, view.leave, view.takes, view.tabs, view.feed, view.to, view.sayForm, view.sideNote);
+      view.testbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Test" });
+      view.heatbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Heatmap" });
+      view.lapbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Laptop" });
+      view.side = el("aside", { class: "lv-side", "aria-label": "Crew, test, heatmap and laptop" }, view.segs, view.crewbox, view.testbox, view.heatbox, view.lapbox);
       view.main = el("main", { class: "lv-main", id: "content", tabindex: "-1" });
       app.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), view.head, view.main, view.sound);
       app.classList.add("lv-app", "lb-page");
@@ -571,23 +575,14 @@
       if (window.RTCPeerConnection) RTCPeerConnection.generateCertificate({ name: "ECDSA", namedCurve: "P-256" }).then((c) => { certificate = c; if (mode === "crew") { follow([]); render(); poller.replan(); } });
     }
 
-    // The tester's label: typed, then Enter or leaving the box.
-    function testerField(which) {
-      const box = el("input", { class: "field", type: "text", maxlength: "40", autocomplete: "off", spellcheck: "false" });
-      let was = "";
-      box.addEventListener("focus", () => { was = box.value; box.dataset.laptop = which(); });
-      box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.blur(); if (e.key === "Escape") { box.value = was; box.blur(); } });
-      box.addEventListener("blur", () => {
-        const label = box.value.trim(), laptop = box.dataset.laptop;
-        if (!label || label === was) { box.value = was; return render(); }
-        press(null, "/tester", { laptop, label });
-      });
-      return box;
-    }
-    function setTester(box, l) {
-      box.readOnly = !may("operate") || l.finishing === "freed";
-      box.setAttribute("aria-label", "Tester on " + l.name);
-      if (document.activeElement !== box) box.value = l.tester;
+    function talkButton() {
+      const b = el("button", { class: "btn lv-ctl lv-talk", type: "button" }, P.icon("mic"), el("span", null, ""));
+      b.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; b.setPointerCapture(e.pointerId); startTalk(); });
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) b.addEventListener(type, stopTalk);
+      b.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startTalk(); } });
+      b.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopTalk(); } });
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+      return b;
     }
 
     async function say(e) {
@@ -595,7 +590,7 @@
       const text = view.say.value.trim(), laptop = open || (snap.laptops[0] || {}).laptop, kind = tab;
       if (!text || !laptop) return;
       view.say.value = "";
-      const said = await send("/say", { laptop, kind, text });
+      const said = await send("/say", Object.assign({ laptop, kind, text }, kind === "chat" && to ? { to } : {}));
       if (said) { if (!view.say.value) view.say.value = text; Sh.toast(said, true); }
     }
 
@@ -606,7 +601,8 @@
       U.confirm({ title: "Stop recording " + l.name + "?", words: l.tester + "’s recording is saved on the laptop.", yes: "Stop recording", opener: button, run: () => send("/record", { laptops: [l.laptop], on: false }) });
     }
     function testerDialog(l) {
-      U.ask({ title: "Tester on " + l.name, label: "Tester’s name", value: l.tester, yes: "Save", cls: "primary", opener: view.more.host.querySelector("button"),
+      const opener = document.activeElement;
+      U.ask({ title: "Tester on " + l.name, label: "Tester’s name", value: l.tester, yes: "Save", cls: "primary", opener,
         run: async (t) => (t ? send("/tester", { laptop: l.laptop, label: t.slice(0, 40) }) : "Give the tester a name.") });
     }
     function nextTester(l, opener) {
@@ -691,7 +687,7 @@
       header();
       // One laptop needs no list of them.
       const one = snap.laptops.length === 1;
-      const parts = !snap.laptops.length ? [view.side] : (one ? [view.stagecol] : [view.rail, view.stagecol]).concat(crewShown ? [view.side] : []);
+      const parts = !snap.laptops.length ? [view.side] : (one ? [view.stagecol] : [view.rail, view.stagecol]).concat(crewShown && !(isFull() && overPicture) ? [view.side] : []);
       if (parts.length !== view.main.children.length || parts.some((p, i) => view.main.children[i] !== p)) view.main.replaceChildren(...parts);
       view.main.className = "lv-main live " + (one ? "one" : "slim") + (crewShown ? "" : " noside");
       if (!one) drawRail();
@@ -702,7 +698,15 @@
       // A browser pauses a video that was taken out of the page and put back.
       for (const v of app.querySelectorAll("video")) if (v.srcObject && v.paused) v.play().catch(() => {});
       tick();
+      fitRow();
       document.title = snap.name + " - Greenroom Lab";
+    }
+
+    // The row stays one line: when it does not fit, the buttons keep their pictures and the words are for screen readers and hovering.
+    function fitRow() {
+      if (!view.row || !view.row.isConnected) return;
+      view.row.classList.remove("tight");
+      if (view.row.scrollWidth > view.row.clientWidth + 1) view.row.classList.add("tight");
     }
 
     function header() {
@@ -720,7 +724,7 @@
           P.btn("View", "lv-segbtn" + (held ? "" : " on"), "view", () => { if (mine(openLap())) release(); }, { "aria-pressed": String(!held) }),
           P.btn("Control", "lv-segbtn" + (held ? " on" : ""), "control", takeControl, { "aria-pressed": String(held), disabled: !!asked, title: asked || (bar.takeDo === "ask" ? "Ask for control" : "Control this laptop") })) : null,
         all ? P.btn(all.words, "soft small", "all", (b) => press(b, "/record", { laptops: all.ids, on: true })) : null,
-        crewShown ? null : P.btn([Sh.icon("users"), "Crew"], "soft small", "showcrew", () => { crewShown = true; render(); }),
+        crewShown ? null : P.btn([Sh.icon("users"), "Panel"], "soft small", "showcrew", () => { crewShown = true; render(); }),
         may("end") ? P.btn("End session", "soft small lv-end", "end", (b) => endSession(b)) : null,
       ]);
     }
@@ -818,6 +822,7 @@
       banner(l);
       bars(l, link, on, controlling);
       drawFull(l);
+      panel.overlay(view.heatmap, view.legend, view.screen.videoWidth ? view.screen.videoWidth / view.screen.videoHeight : 1.6);
     }
 
     function banner(l) {
@@ -859,48 +864,24 @@
       ]));
     }
 
-    // ---- volume and brightness: only what the laptop says it can set, and only to the host and operators (PROTOCOL-live.md)
-    const levelsName = (m) => (m.volume === undefined ? "Brightness" : m.brightness === undefined ? "Volume" : "Volume and brightness");
-    const sliding = { at: 0, timer: 0 };
-    // `what`: "volume" or "brightness". At most five a second while it is dragged; the last value always goes.
-    function setLevel(what, value, muted, now) {
-      const x = links.get(open);
-      if (!x || !x.levels || x.levelsConn !== x.link.conn) return;
-      x.levels = Object.assign({}, x.levels, what === "volume" ? { volume: value, muted } : { brightness: value });
-      const send = () => { sliding.timer = 0; sliding.at = Date.now(); x.link.send(what === "volume" ? { type: "device.set_volume", level: value, muted } : { type: "device.set_brightness", level: value }, "keys"); };
-      clearTimeout(sliding.timer);
-      if (now || Date.now() - sliding.at >= 200) send(); else sliding.timer = setTimeout(send, 200);
-    }
-    function drawLevels(m) {
-      view.levels.hidden = !m;
-      const slider = (what, icon, label) => {
-        const input = el("input", { type: "range", min: "0", max: "100", step: "1", "data-k": what, "aria-label": label });
-        const move = (now) => { setLevel(what, Number(input.value) / 100, false, now); render(); };
-        input.addEventListener("input", () => move(false));
-        input.addEventListener("change", () => move(true));
-        return el("label", { class: "lv-level" }, P.icon(icon), el("span", null, label), input, el("output", null));
-      };
-      P.patch(view.levels, JSON.stringify(m && [m.volume !== undefined, m.brightness !== undefined, !!m.muted]), () => (!m ? null : [
-        m.volume === undefined ? null : slider("volume", "sound", "Volume"),
-        m.volume === undefined ? null : P.btn(m.muted ? "Unmute" : "Mute", "soft small" + (m.muted ? " lv-on" : ""), "mute", () => { setLevel("volume", links.get(open).levels.volume, !m.muted, true); render(); }, { "aria-pressed": String(!!m.muted) }),
-        m.brightness === undefined ? null : slider("brightness", "sun", "Brightness"),
-        P.btn(P.icon("x"), "ghost small lv-shut", "shut", () => { levelsShown = false; render(); const b = view.controls.querySelector('[data-k="levels"]'); if (b) b.focus(); }, { "aria-label": "Close volume and brightness" }),
-      ]));
-      for (const row of view.levels.querySelectorAll(".lv-level")) {
-        const input = row.querySelector("input"), value = Math.round(m[input.dataset.k] * 100);
-        if (String(value) !== input.value) input.value = value;
-        row.querySelector("output").textContent = input.dataset.k === "volume" && m.muted ? "Muted" : value + "%";
-      }
+    function drawTalk(button, l, on) {
+      const t = R.talkButton(l, snap.you, on), talking = talk.laptop === l.laptop;
+      const words = talking ? "Talking to " + l.name : t.words;
+      button.lastChild.textContent = words === "Hold to talk to " + l.name ? "Hold to talk" : words;
+      button.setAttribute("aria-label", words);
+      button.title = words;
+      // Never disabled while held: that would lose the press.
+      button.disabled = t.disabled && !talking;
+      button.classList.toggle("on", talking);
+      button.setAttribute("aria-pressed", String(talking));
+      button.hidden = !l.connected;
     }
 
     function bars(l, link, on, controlling) {
       const drawable = on && may("operate") && l.finishing !== "freed" && !narrow() && link.caps.includes("draw");
       if (!drawable) drawing = false;
-      view.talk.hidden = !l.connected;
       if (pointing && !canPoint()) pointing = false;
-      const x = links.get(l.laptop), got = on && may("operate") && l.finishing !== "freed" && x.levelsConn === link.conn ? x.levels : null, levels = got && (got.volume !== undefined || got.brightness !== undefined) ? got : null;
       drawTools(drawable && drawing, link);
-      drawLevels(levelsShown ? levels : null);
       // Listen, Draw and Point, as the Mac app has them; pressed is soft lime.
       const pointable = canPoint();
       P.patch(view.controls, JSON.stringify([l.connected, listening, drawable, drawing, pointable, pointing]), () => (!l.connected ? [] : [
@@ -908,15 +889,7 @@
         drawable ? control("pen", "Draw", "draw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
         pointable ? control("point", "Point", "point", pointing, () => setPointing(!pointing), "Show it where you point (L)") : null,
       ]));
-      const t = R.talkButton(l, snap.you, on), talking = talk.laptop === l.laptop;
-      const words = talking ? "Talking to " + l.name : t.words;
-      view.talk.lastChild.textContent = words === "Hold to talk to " + l.name ? "Hold to talk" : words;
-      view.talk.setAttribute("aria-label", words);
-      view.talk.title = words;
-      // Never disabled while held: that would lose the press.
-      view.talk.disabled = t.disabled && !talking;
-      view.talk.classList.toggle("on", talking);
-      view.talk.setAttribute("aria-pressed", String(talking));
+      drawTalk(view.talk, l, on);
       view.hint.textContent = controlling && on ? (document.activeElement === view.pic ? "Hold Esc, or press Ctrl and Option, to give control back." : "Click the picture to type.") : "";
       view.hint.hidden = !view.hint.textContent;
 
@@ -924,26 +897,24 @@
       const rec = R.recordButton(l, serverNow()), st = (on && link.laptopState) || {};
       // No camera to be had: record without it (the Ask is beside the words on the picture).
       const blind = R.noCamera(l, st) && !rec.cancel;
-      // While it records, the tester's name is under "…".
-      const naming = operate && l.rec.state === "off";
-      view.testerBox.hidden = !naming;
-      if (naming) setTester(view.tester, l);
       // Also for a laptop that is not there: its order to record can be cancelled.
       const recorder = operate || (!!rec.cancel && may("operate"));
-      P.patch(view.recbox, JSON.stringify([recorder, rec, blind, narrow()]), () => (!recorder ? null
-        : blind ? P.btn("Record without camera", "lv-ctl", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled })
-        : P.btn(rec.stop ? (narrow() ? "Stop" : "Stop recording") : rec.words === "Record" ? [el("span", { class: "lv-recdot", "aria-hidden": "true" }), "Record"] : rec.words,
-          "lv-ctl" + (rec.stop ? " stop" : ""), "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words })));
+      // Before it records, the arrow beside Record says what goes into the recording (controls-look 5).
+      const withMenu = !!recorder && !blind && !rec.stop && !rec.cancel && rec.words === "Record" && !R.noCamera(l, st);
+      P.patch(view.recbox, JSON.stringify([recorder, rec, blind, narrow(), withMenu, camera]), () => {
+        if (!recorder) return null;
+        if (blind) return P.btn("Record without camera", "lv-ctl", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled });
+        const main = P.btn(rec.stop ? (narrow() ? "Stop" : "Stop recording") : rec.words === "Record" ? [el("span", { class: "lv-recdot", "aria-hidden": "true" }), "Record"] : rec.words,
+          "lv-ctl" + (rec.stop ? " stop" : ""), "rec", (b) => (withMenu && !camera ? press(b, "/record", { laptops: [l.laptop], on: true, camera: false }) : record(lap(l.laptop), b)), { disabled: rec.disabled, "aria-label": rec.words });
+        if (!withMenu) return main;
+        const menu = Sh.choiceMenu({ label: "What goes into the recording", current: camera ? "on" : "off", alignRight: true,
+          items: [{ value: "on", label: "Camera on", hint: "The tester’s camera is recorded" }, { value: "off", label: "Camera off", hint: "Screen and voices only" }],
+          onPick: (it) => { camera = it.value === "on"; render(); } });
+        menu.host.classList.add("lv-recmenu");
+        menu.host.querySelector("button").setAttribute("data-k", "recmore");
+        return [main, menu.host];
+      });
       const section = sections.draw(l);
-
-      const more = view.moreItems;
-      more.length = 0;
-      if (levels) more.push({ label: levelsName(levels), hint: levelsShown ? "Close the sliders" : "On the laptop", run: () => { levelsShown = !levelsShown; render(); } });
-      if (operate && !l.finishing) more.push({ label: "Next tester", hint: "Close this recording and start clean", run: () => nextTester(lap(l.laptop), view.more.host.querySelector("button")) });
-      if (operate && on && link.caps.includes("calibrate") && !R.noCamera(l, st)) more.push({ label: "Calibrate eyes", hint: "Experimental", run: () => link.send({ type: "calibrate" }) });
-      if (operate && l.rec.state !== "off") more.push({ label: "Tester’s name", hint: l.tester, run: () => testerDialog(lap(l.laptop)) });
-      if (on) more.push({ label: "Connection details", hint: "Sound delay", run: () => detailsDialog(l.laptop, view.more.host.querySelector("button")) });
-      view.more.host.hidden = !more.length;
       view.ends.hidden = !recorder && !section;
 
       // Control just taken: the keys go there without another click (unless a name is being typed).
@@ -959,49 +930,88 @@
       const full = isFull(), held = mine(l), link = linkOf(l.laptop), on = !!link && link.state === "on";
       view.full.hidden = !full;
       const drawable = on && may("operate") && l.finishing !== "freed" && link.caps.includes("draw"), pointable = canPoint();
-      P.patch(view.full, JSON.stringify([full, held, pointable, pointing, drawable, drawing, listening, keysHeld]), () => (!full ? [] : [
-        pointable ? control("point", "Point", "fpoint", pointing, () => setPointing(!pointing), "Show it where you point") : null,
-        drawable ? control("pen", "Draw", "fdraw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
+      P.patch(view.full, JSON.stringify([full, held, pointable, pointing, drawable, drawing, listening, keysHeld, may("operate")]), () => (!full ? [] : [
+        held ? el("span", { class: "lv-fullsays" }, "You control " + l.name) : null,
+        view.fulltalk,
         control("headphones", listening ? "Listening" : "Listen", "flisten", listening, toggleListen, "Listen to the tester"),
+        drawable ? control("pen", "Draw", "fdraw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
+        pointable ? control("point", "Point", "fpoint", pointing, () => setPointing(!pointing), "Show it where you point") : null,
+        may("operate") ? control("laptop", "Laptop", "flaptop", overPicture, () => { overPicture = !overPicture; render(); }, "What the laptop can do") : null,
         control("unfull", "Exit full screen", "fexit", false, () => { exitFull(); render(); }, "Back to the window"),
         held ? control("x", "End control", "fend", false, release, "Give control back") : null,
         held ? el("span", { class: "lv-fullsays" }, keysHeld ? "Hold Esc, or Ctrl and Option, to end control." : "Esc leaves full screen.") : null,
       ]));
+      if (full) drawTalk(view.fulltalk, l, on);
+      if (!full) overPicture = false;
     }
 
     // ---- the side panel
+    const chatFromOthers = () => messages.filter((m) => m.kind === "chat" && m.email !== snap.you.email);
     function drawSide() {
+      const operate = may("operate"), l = openLap();
+      const segs = [["crew", "person", "Crew"], ["test", "flask", "Test"], ["heat", "eye", "Heatmap"], ["laptop", "laptop", "Laptop"]]
+        .filter(([v]) => (v === "crew") || (!!l && (v === "heat" || operate)));
+      // In full screen the Laptop button puts that part over the picture.
+      const over = isFull() && overPicture;
+      const now = over ? "laptop" : segs.some(([v]) => v === seg) ? seg : "crew";
+      if (over && view.side.parentNode !== view.stage) view.stage.append(view.side);
+      view.side.classList.toggle("over", over);
+      const chats = chatFromOthers(), newest = chats.length ? chats[chats.length - 1].n : 0;
+      if (now === "crew" && tab === "chat") seenChat.n = newest;
+      const unread = chats.filter((m) => m.n > seenChat.n).length;
+      P.patch(view.segs, JSON.stringify([segs.map((x) => x[0]), now, unread, over]), () => [
+        el("div", { class: "lv-segrow", role: "tablist", "aria-label": "Side panel" }, ...segs.map(([v, icon, label]) =>
+          P.btn([P.icon(icon), el("span", null, label), v === "crew" && unread ? el("span", { class: "lb-count" }, String(unread)) : null], "lv-seg4" + (now === v ? " on" : ""), "seg" + v,
+            () => { seg = v; render(); }, { role: "tab", "aria-selected": String(now === v) }))),
+        P.btn(P.icon("x"), "ghost small lv-shut", "hidecrew", () => {
+          if (over) { overPicture = false; return render(); }
+          crewShown = false; render(); const b = view.acts.querySelector('[data-k="showcrew"]'); if (b) b.focus();
+        }, { "aria-label": "Close the panel" }),
+      ]);
+      view.crewbox.hidden = now !== "crew";
+      view.testbox.hidden = now !== "test";
+      view.heatbox.hidden = now !== "heat";
+      view.lapbox.hidden = now !== "laptop";
+      if (now === "test") panel.test(view.testbox);
+      if (now === "heat") panel.heat(view.heatbox);
+      if (now === "laptop") panel.laptop(view.lapbox);
       drawTakes();
       P.patch(view.sideHead, JSON.stringify([may("crew")]), () => [
         el("h2", null, "Crew"),
         may("crew") ? P.btn([P.icon("person"), "Invite"], "white small", "invite", crewDialog) : null,
-        P.btn(P.icon("x"), "ghost small", "hidecrew", () => { crewShown = false; render(); const b = view.acts.querySelector('[data-k="showcrew"]'); if (b) b.focus(); }, { "aria-label": "Close the panel" }),
       ]);
       P.patch(view.crew, JSON.stringify([snap.host.away, snap.crew.map((c) => [c.email, c.name, c.role, c.here])]), () => snap.crew.map((c) =>
         el("li", null, U.avatar(c.name, c.email, true), el("span", { class: "n" }, R.first(c) + (c.email === snap.you.email ? " (you)" : "")), el("span", { class: "lb-sub" }, R.crewLine(c, snap)))));
       P.patch(view.leave, String(R.mayLeave(snap.you)), () => (R.mayLeave(snap.you) ? P.btn("Leave this session", "ghost small", "leave", (b) =>
         U.confirm({ title: "Leave the session?", words: "You stop watching. The host can invite you again.", yes: "Leave", opener: b, run: async () => { leaving = true; const said = await send("/leave", {}); if (said) leaving = false; return said; } })) : null));
-      view.sideNote.textContent = "Testers never see notes or chat.";
-      const chats = messages.filter((m) => m.kind === "chat" && m.email !== snap.you.email);
-      const newest = chats.length ? chats[chats.length - 1].n : 0;
-      if (tab === "chat") seenChat.n = newest;
-      const unread = chats.filter((m) => m.n > seenChat.n).length;
       P.patch(view.tabs, tab + unread, () => {
         const seg = el("div", { class: "lb-seg small", role: "tablist", "aria-label": "Notes or chat" });
         for (const [value, label] of [["note", "Notes"], ["chat", "Chat"]]) {
           seg.append(P.btn([label, value === "chat" && unread ? el("span", { class: "lb-count" }, String(unread)) : null], "lv-segbtn" + (tab === value ? " on" : ""), "tab" + value,
-            () => { view.drafts = view.drafts || {}; view.drafts[tab] = view.say.value; tab = value; view.say.value = view.drafts[tab] || ""; render(); }, { role: "tab", "aria-selected": String(tab === value) }));
+            () => { view.drafts = view.drafts || {}; view.drafts[tab] = view.say.value; tab = value; to = ""; view.say.value = view.drafts[tab] || ""; render(); }, { role: "tab", "aria-selected": String(tab === value) }));
         }
         return seg;
+      });
+      // CR49: who a chat message is for. Changing who is there, or closing Chat, goes back to Everyone.
+      const others = snap.crew.filter((c) => c.email !== snap.you.email);
+      if (tab !== "chat" || now !== "crew" || !others.some((c) => c.email === to)) to = "";
+      view.to.hidden = tab !== "chat" || !others.length;
+      P.patch(view.to, JSON.stringify([tab, to, others.map((c) => [c.email, c.name])]), () => {
+        if (tab !== "chat" || !others.length) return null;
+        const menu = Sh.choiceMenu({ label: "Send to", current: to, items: [{ value: "", label: "Everyone" }, ...others.map((c) => ({ value: c.email, label: R.first(c) }))], onPick: (it) => { to = it.value; render(); view.say.focus(); } });
+        menu.host.querySelector("button").setAttribute("data-k", "to");
+        return [el("span", { class: "lb-sub" }, "To"), menu.host];
       });
       const list = messages.filter((m) => m.kind === tab);
       const atEnd = view.feed.scrollHeight - view.feed.scrollTop - view.feed.clientHeight < 40;
       const changed = P.patch(view.feed, tab + ":" + (list.length ? list[list.length - 1].n : 0), () => (list.length ? list.map((m) => {
         const meta = R.meta(m);
-        return el("li", null, el("p", { class: "meta" }, el("b", null, meta.lead), " · " + meta.rest.filter(Boolean).join(" · ")), el("p", null, m.text));
+        const private_ = R.privateLine(m, snap.you.email);
+        return el("li", private_ ? { class: "private" } : null, el("p", { class: "meta" }, el("b", null, private_ ? private_.who : meta.lead), " · " + (private_ ? private_.rest : meta.rest.filter(Boolean).join(" · "))), el("p", null, m.text));
       }) : el("li", { class: "none lb-sub" }, tab === "note" ? "No notes yet." : "No messages yet.")));
       if (changed && atEnd) view.feed.scrollTop = view.feed.scrollHeight;
-      view.say.setAttribute("aria-label", tab === "note" ? "Add a note" : "Message the crew");
+      view.say.setAttribute("aria-label", tab === "note" ? "Add a note" : to ? "Private message" : "Message the crew");
+      view.sideNote.textContent = R.sayNote(tab, to, openLap());
     }
 
     // The sound's delay in numbers (CR50), as the browser counts it, kept current while the dialog is open.
@@ -1031,7 +1041,7 @@
       if (mode !== "crew") return;
       const now = serverNow();
       for (const n of app.querySelectorAll("[data-since]")) n.textContent = n.dataset.since ? R.clock((now - Number(n.dataset.since)) / 1000) : "";
-      if (view.say) view.say.placeholder = R.notePlaceholder(tab, openLap(), now);
+      if (view.say) { const c = to && snap.crew.find((p) => p.email === to); view.say.placeholder = c ? "Write to " + R.first(c) : R.notePlaceholder(tab, openLap(), now); }
     }
     const ticker = setInterval(tick, 1000);
 

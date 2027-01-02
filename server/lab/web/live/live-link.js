@@ -118,7 +118,7 @@
     const cancel = o.cancel || ((t) => clearTimeout(t));
 
     // state: connecting | on | waiting (to try again) | closed. trouble: why it is not on, kept until it is.
-    const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false, delay: {} };
+    const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], commands: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false, delay: {} };
     let pc = null, channels = {}, stamp = {}, senders = {}, receivers = {}, timers = {}, failures = 0, fingerprint = "", everOn = false, open = !!o.open, listen = !!o.listen;
     let sound = { target: L.SOUND_BUFFER, quiet: 0 }, heardSound = { lost: 0, count: 0, delay: 0 };
     let buffer = { target: 0, quiet: 0 }, last = { lost: 0, freezes: 0, frames: 0 }, heard = 0, answered = false, track = null, talking = false;
@@ -130,7 +130,7 @@
       clear();
       const old = pc;
       pc = null; channels = {}; senders = {}; receivers = {};
-      link.screen = link.camera = link.sound = null; link.delay = {}; link.caps = []; link.laptopState = null; link.stalled = false; link.verified = false;
+      link.screen = link.camera = link.sound = null; link.delay = {}; link.caps = []; link.commands = []; link.laptopState = null; link.stalled = false; link.verified = false;
       if (old) { try { old.close(); } catch (_) { /* gone already */ } }
     }
     function fail(trouble, words) {
@@ -214,7 +214,7 @@
       if (link.stalled) { link.stalled = false; changed(); }
       const m = L.parse(raw);
       if (!m || typeof m.type !== "string") return;
-      if (m.type === "ready") { link.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === "string") : []; changed(); }
+      if (m.type === "ready") { link.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === "string") : []; link.commands = Array.isArray(m.commands) ? m.commands.filter((c) => typeof c === "string") : []; changed(); }
       else if (m.type === "state") { link.laptopState = m; changed(); }
       else if (m.type === "bye") fail(m.reason === "role" || m.reason === "permit_expired" ? "lost" : "refused", "");
       else if (o.onMessage) o.onMessage(m);

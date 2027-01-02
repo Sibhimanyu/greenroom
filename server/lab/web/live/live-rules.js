@@ -130,6 +130,14 @@
     return { dot: "r", since: 0, word, said: word };
   };
 
+  // CR49: the head of a private message's card, or null for one everybody sees.
+  R.privateLine = (m, me) => (m.private ? { who: (m.email === me ? "You" : R.first(m)) + " to " + (m.to.email === me ? "you" : R.first(m.to)), rest: R.timeOfDay(m.at) + ", private" } : null);
+  // The line under the message box (controls-look 7 and 8).
+  R.sayNote = (tab, to, l) => (tab === "chat" && to ? "Private. Not saved, gone when the session ends."
+    : tab === "chat" && l && l.rec.state === "on" ? "The crew sees this. Saved with the recording. The tester never sees it."
+    : l && l.rec.state === "on" ? "The tester never sees it."
+    : "The crew sees this. Not recording, so it is not saved. The tester never sees it.");
+
   R.roleTag = (you) => (you.role === "moderator" ? "You are a moderator: watch, talk, write" : you.role === "operator" ? "You are an operator" : "");
 
   // The one notice over the picture, most pressing first. open: the laptop on screen.

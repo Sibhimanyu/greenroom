@@ -162,7 +162,8 @@
 
   // ---- the start page
   R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
-  R.laptopLine = (l) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : ""].filter(Boolean).join(" · ");
+  R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : "",
+    l.next && new Date(l.next.starts).toDateString() === new Date(now).toDateString() ? l.next.name + " has it from " + R.timeOfDay(l.next.starts) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
     if (!o.laptops.length) return "Choose at least one laptop.";
     if (o.laptops.length > 10) return "At most 10 laptops.";

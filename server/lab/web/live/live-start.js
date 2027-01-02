@@ -83,7 +83,9 @@
         return false;
       }
       laptops = r.body.laptops || []; workdrive = r.body.workdrive !== false; uploads = r.body.uploads !== false;
-      if (first) for (const l of laptops.filter((l) => l.ready).slice(0, 10)) chosen.add(l.laptop);
+      // From Admin, Laptops (or Today) with one laptop named, that one is chosen and no other (LA13).
+      const asked = new URLSearchParams(location.search).get("laptop"), ready = laptops.filter((l) => l.ready);
+      if (first) for (const l of ready.some((l) => l.laptop === asked) ? ready.filter((l) => l.laptop === asked) : ready.slice(0, 10)) chosen.add(l.laptop);
       first = false; drawLaptops(); return true;
     }
 

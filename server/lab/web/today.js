@@ -1,16 +1,17 @@
-// "/" (docs/specs/lab-admin.md LA6). With nothing to use: each lab and its laptops, with Ask to use. With a role, or a laptop allowed now: today's laptops, what is coming and my
-// recordings; labs others a role follow. My open live sessions, and Start a session (/live/). Data: GET /api/labs, /api/labs/live, /api/labs/<place>/mine, /api/lab/sessions.
+// "/", Today (docs/specs/lab-admin.md LA13, LA14). One's own bookings and recordings, and the sessions running now. Somebody who books sees
+// today's laptop with its hours; the owner and admins of a lab see who has booked today there, and start from Admin, Laptops.
+// Data: GET /api/labs, /api/labs/live, /api/labs/<place>/mine, /api/labs/<place>/calendar, /api/lab/sessions.
 "use strict";
 (function () {
   const S = window.GreenroomSignin, R = window.AppRules, Sh = window.GreenroomShell, L = window.LabRules, U = window.LabUI, el = S.el;
-  const askHref = (place, laptop) => "/request/?place=" + U.enc(place) + (laptop ? "&laptop=" + U.enc(laptop) : "");
+  const askHref = (place) => "/request/?place=" + U.enc(place);
+  const admin = (lab) => lab.role === "owner" || lab.role === "admin";
 
   async function start() {
-    // No bar links for somebody with no role (screen 1); they are in the account menu.
-    const ctx = await Sh.boot({ page: "home", title: "Today", nav: undefined });
+    const ctx = await Sh.boot({ page: "home", title: "Today", nav: "today" });
     const c = ctx.content;
     c.classList.add("lb-page");
-    let labs = ctx.labs, offers = (ctx.data && ctx.data.offers) || [], mine = {}, sessions = null, live = [], error = ctx.labsError, said = "";
+    let labs = ctx.labs, offers = (ctx.data && ctx.data.offers) || [], mine = {}, booked = {}, sessions = null, live = [], error = ctx.labsError, said = "";
 
     async function load() {
       const r = await U.call(ctx.me, "", "GET");
@@ -23,9 +24,12 @@
       live = running.status === 200 ? running.body.sessions || [] : [];
       mine = {};
       got.forEach((r, i) => { mine[labs[i].place] = r.status === 200 ? r.body.requests || [] : null; });
-      if (labs.some(L.usable)) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
-      const active = labs.filter(L.usable);
-      ctx.bar.setLab(active.length === 1 ? active[0].name : "");
+      const run = labs.filter(admin);
+      const weeks = await Promise.all(run.map((l) => U.api("/" + U.enc(l.place) + "/calendar?from=" + L.dayStart(Date.now()))));
+      booked = {};
+      weeks.forEach((r, i) => { booked[run[i].place] = r.status === 200 ? r.body.bookings || [] : null; });
+      if (labs.length) { const s = await S.api("/api/lab/sessions"); sessions = s.status === 200 ? (s.body.sessions || []).filter((x) => x.mine) : null; }
+      ctx.bar.setLab(labs.length === 1 ? labs[0].name : "");
     }
 
     // ---- an admin or the owner role waiting for my yes
@@ -50,70 +54,73 @@
       return el("section", { class: "lb-card lb-offer", "aria-label": "An offer for you" }, el("p", null, (o.by || "Somebody") + " asks you to " + what + "."), el("div", { class: "lb-actions" }, yes, no));
     }
 
-    // ---- a laptop as somebody others it sees it: name, kind, state and when. Never who.
-    function laptopRow(lab, p, now) {
-      const state = L.state(p.state);
-      return el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(state.word, state.dot)),
-        el("p", { class: "lb-sub line" }, L.freeLine(p, now)),
-        el("div", { class: "acts" }, U.link("Ask to use", askHref(lab.place, p.laptop), "white small")));
-    }
-    // My requests that are still to be answered, or were declined.
-    function waiting(lab) {
-      const list = (mine[lab.place] || []).filter((q) => q.rows.some((r) => r.state !== "held"));
-      return list.map((q) => {
-        const rows = q.rows.filter((r) => r.state !== "held"), no = rows.every((r) => r.state === "declined");
-        return el("a", { class: "lb-card lb-wait", href: askHref(lab.place) + "&request=" + U.enc(q.request) },
-          U.tag(no ? "Declined" : "Waiting for an answer", no ? "r" : "a", no ? "bad" : "amber"),
-          el("span", null, L.list(L.laptopNames(rows)) + ", " + L.dateRange(rows.map((r) => r.starts)) + ", " + L.hoursLabel(rows)));
-      });
-    }
-    function labSection(lab, alone, now) {
-      const n = lab.laptops.length;
-      const head = el("div", { class: "lb-head" }, el("div", { class: "t" }, el(alone ? "h1" : "h2", null, lab.name),
-        el("p", null, n ? n + (n === 1 ? " laptop." : " laptops. Pick one, or ask for several at once.") : "No laptops yet.")),
-        n ? U.link("Ask to use laptops", askHref(lab.place), "primary") : null);
-      return el("section", { class: "lb-lab", "aria-label": lab.name }, head, ...waiting(lab),
-        n ? el("ul", { class: "lb-rows" }, ...lab.laptops.map((p) => laptopRow(lab, p, now))) : null);
+    const heldRows = (lab) => (mine[lab.place] || []).flatMap((q) => q.rows.filter((r) => r.state === "held").map((r) => Object.assign({}, r, { request: q.request })));
+    function cancelRequest(lab, q, cls) {
+      const held = q.rows.some((r) => r.state === "held");
+      const names = L.list(L.laptopNames(q.rows)), when = L.dateRange(q.rows.map((r) => r.starts)) + ", " + L.hoursLabel(q.rows);
+      return U.btn(held ? "Cancel booking" : "Cancel request", cls, (b) => U.confirm({
+        title: held ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". All of it is cancelled" + (held ? ", and somebody else can then book the time." : ". The admins will no longer see it."),
+        yes: held ? "Cancel booking" : "Cancel request", opener: b,
+        run: async () => {
+          const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/requests/" + U.enc(q.request), "DELETE");
+          if (r.status !== 200 && r.status !== 404) return U.why(r);
+          Sh.toast(r.status === 404 ? "That was already cancelled or over." : "Cancelled."); await load(); return "";
+        },
+      }), { "aria-label": "Cancel " + names + ", " + when });
     }
 
-    // ---- screen 8
-    function todayCard(lab, several, now) {
-      const rows = (mine[lab.place] || []).flatMap((q) => q.rows).filter((r) => r.state === "held");
-      const end = L.addDays(L.dayStart(now), 1);
-      const today = rows.filter((r) => r.starts < end && r.ends > now);
-      const byLaptop = new Map();
-      for (const r of today) byLaptop.set(r.laptop, [...(byLaptop.get(r.laptop) || []), r]);
-      const items = [...byLaptop].map(([id, list]) => {
-        const p = lab.laptops.find((x) => x.laptop === id) || { name: list[0].laptopName, kind: "", state: "not_ready" };
-        const online = p.state !== "not_ready";
-        return el("li", { class: "lb-row lb-mine" }, U.laptopBox(), U.named(p.name, [list.map((r) => L.time(r.starts) + " to " + L.time(r.ends)).join(", "), L.needs(p.missing)].filter(Boolean).join(". "), p.kind ? el("span", { class: "kind" }, " · " + p.kind) : null),
-          U.tag(online ? "Online" : "Not ready", online ? "g" : "off", "sand"));
-      });
-      const next = rows.filter((r) => r.starts >= end).sort((a, b) => a.starts - b.starts)[0];
-      return el("section", { class: "lb-card lb-today", "aria-label": "My laptops today" + (several ? " in " + lab.name : "") },
-        el("h3", null, several ? "My laptops today in " + lab.name : "My laptops today"),
-        mine[lab.place] === null ? el("p", { class: "lb-muted" }, "Couldn’t read your bookings. Reload to try again.")
-          : items.length ? el("ul", { class: "lb-two" }, ...items)
-          : el("p", { class: "lb-muted none" }, "Nothing booked today." + (next ? " Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.time(next.ends) + "." : "")));
+    // ---- the big card (LA13): my laptop today, its hours, and what can be done with it now
+    function lead(title, sub, tag, action, box) {
+      return el("section", { class: "lb-card lb-lead", "aria-label": box ? "My laptop today" : "Today" }, box ? U.laptopBox() : null,
+        el("div", { class: "w" }, el("h2", null, title), el("p", { class: "lb-muted" }, sub)), tag || null, action.length ? el("div", { class: "acts" }, ...action) : null);
     }
-    // Everything of mine that is not over, so that it can be cancelled.
-    function bookings(lab, several) {
-      const list = mine[lab.place] || [];
+    function laptopCard(lab, card, several) {
+      const r = card.row, p = lab.laptops.find((x) => x.laptop === r.laptop) || { laptop: r.laptop, name: r.laptopName, state: "not_ready" };
+      const needs = L.needs(p.missing), where = several ? lab.name + ". " : "";
+      if (!card.running) {
+        const q = (mine[lab.place] || []).find((x) => x.request === r.request);
+        return lead(p.name, where + L.time(r.starts) + " to " + L.time(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : ""),
+          U.tag("Booked", "g"), q ? [cancelRequest(lab, q, "white")] : [], true);
+      }
+      // Already in my own session: that is opened from "Live now".
+      const busy = live.some((s) => s.role === "host" && s.lab === lab.name && (s.laptops || []).includes(p.name));
+      const wrong = needs || (p.state === "not_ready" ? "Not connected" : "");
+      const tag = busy ? U.tag("In a session", "r") : wrong ? U.tag(wrong, "off", "amber") : U.tag("Ready", "g");
+      const start = !busy && !wrong && p.allowed ? [U.link("Start session", "/live/?place=" + U.enc(lab.place) + "&laptop=" + U.enc(p.laptop), "primary")] : [];
+      return lead(p.name, where + "Yours until " + L.time(r.ends), tag, start, true);
+    }
+    function nothing(labs, next) {
+      const ask = labs.filter((l) => l.laptops.length);
+      const sub = !ask.length ? "There are no laptops to ask for yet."
+        : next ? "Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.time(next.ends) + "." : "Ask for a laptop to run a test.";
+      return lead("Nothing booked today", sub, null, ask.map((l) => U.link(ask.length > 1 ? "Ask in " + l.name : "Ask for a laptop", askHref(l.place), "primary")), false);
+    }
+
+    // ---- for the owner and admins: who has booked today
+    function bookedToday(lab, several, now) {
+      const name = (id) => (lab.laptops.find((p) => p.laptop === id) || {}).name || "a laptop";
+      const rows = booked[lab.place] && L.bookedToday(booked[lab.place], now);
+      const head = several ? "Booked today in " + lab.name : "Booked today";
+      return el("section", { class: "lb-block", "aria-label": head },
+        el("div", { class: "lb-blockhead" }, el("h3", null, head), U.link("Open laptops", "/admin/?place=" + U.enc(lab.place) + "&tab=laptops", "soft small")),
+        !rows ? el("p", { class: "lb-muted" }, "Couldn’t read the bookings. Reload to try again.")
+          : !rows.length ? el("p", { class: "lb-muted" }, "Nobody has booked a laptop today.")
+          : el("ul", { class: "lb-rows" }, ...rows.map((b) => el("li", { class: "lb-row lb-book" },
+            U.named(b.name || b.email, name(b.laptop)), el("span", { class: "lb-sub" }, L.time(b.starts) + " to " + L.time(b.ends))))));
+    }
+    // Everything of mine that the cards above do not already show, so that it can be cancelled.
+    function bookings(lab, several, cards) {
+      const shown = (q) => q.rows.every((r) => r.state === "held" && cards.some((c) => c.row.request === q.request && c.row.laptop === r.laptop && c.row.starts === r.starts));
+      const list = (mine[lab.place] || []).filter((q) => !shown(q));
+      if (mine[lab.place] === null) return el("p", { class: "lb-block lb-muted" }, "Couldn’t read your bookings. Reload to try again.");
       if (!list.length) return null;
-      return el("section", { class: "lb-block", "aria-label": "My bookings" + (several ? " in " + lab.name : "") }, el("h3", null, several ? "My bookings in " + lab.name : "My bookings"),
+      const head = several ? "My bookings in " + lab.name : "My bookings";
+      return el("section", { class: "lb-block", "aria-label": head }, el("h3", null, head),
         el("ul", { class: "lb-rows" }, ...list.map((q) => {
           const states = new Set(q.rows.map((r) => r.state));
           const tag = states.has("asked") ? U.tag("Waiting", "a", "amber") : states.has("held") ? U.tag("Booked", "g") : U.tag("Declined", "r", "bad");
           const names = L.list(L.laptopNames(q.rows)), when = L.dateRange(q.rows.map((r) => r.starts)) + ", " + L.hoursLabel(q.rows);
-          const cancel = states.has("asked") || states.has("held") ? U.btn("Cancel", "white small", (b) => U.confirm({
-            title: states.has("held") ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". All of it is cancelled" + (states.has("held") ? ", and somebody else can then book the time." : ". The admins will no longer see it."),
-            yes: states.has("held") ? "Cancel booking" : "Cancel request", opener: b,
-            run: async () => {
-              const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/requests/" + U.enc(q.request), "DELETE");
-              if (r.status !== 200 && r.status !== 404) return U.why(r);
-              Sh.toast(r.status === 404 ? "That was already cancelled or over." : "Cancelled."); await load(); return "";
-            },
-          }), { "aria-label": "Cancel " + names + ", " + when }) : null;
+          const cancel = states.has("asked") || states.has("held") ? cancelRequest(lab, q, "white small") : null;
           const by = L.scheduledBy(q.rows.find((r) => r.scheduledBy));
           const named = U.named(names, when);
           if (by) named.append(el("p", { class: "lb-sub" }, by));
@@ -134,7 +141,7 @@
       return el("section", { class: "lb-block", "aria-label": "My recordings" },
         el("div", { class: "lb-blockhead" }, el("h3", null, "My recordings"), sessions && sessions.length ? el("a", { class: "lb-plain", href: "/recordings/" }, "All recordings") : null),
         sessions === null ? el("p", { class: "lb-muted" }, "Couldn’t read your recordings. Reload to try again.")
-          : !list.length ? el("p", { class: "lb-muted" }, "Your recordings show here after you upload one from Greenroom Lab.")
+          : !list.length ? el("p", { class: "lb-muted" }, "Recordings of your sessions show here.")
           : el("ul", { class: "lb-recs" }, ...list.map((s) => {
             const th = el("div", { class: "th" }, U.icon("film"));
             const src = L.thumb(s);
@@ -157,34 +164,32 @@
     function draw() {
       const now = Date.now();
       if (error && !labs.length) return c.replaceChildren(U.failed(error, "the labs", load));
-      const current = labs.filter(L.usable), others = labs.filter((l) => !L.usable(l));
       const parts = offers.map(offerCard);
-      const running = liveNow();
-      if (running && !current.length) parts.push(running);
       if (!labs.length) {
         ctx.setTitle("Greenroom Lab");
-        parts.push(U.empty("laptop", "There is no lab yet.", ""));
-      } else if (!current.length) {
-        ctx.setTitle("Labs");
-        parts.push(...others.map((l) => labSection(l, others.length === 1, now)));
+        parts.push(liveNow(), U.empty("laptop", "There is no lab yet.", ""));
       } else {
-        parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft"),
-          // Only with a laptop that may be used now: a host's is theirs in the booked hours only.
-          current.some((l) => l.laptops.some((p) => p.allowed)) ? U.link("Start a session", "/live/" + (current.length === 1 ? "?place=" + U.enc(current[0].place) : ""), "primary") : null), running);
-        for (const l of current) parts.push(todayCard(l, current.length > 1, now));
-        for (const l of current) parts.push(bookings(l, current.length > 1));
+        const books = labs.filter((l) => !admin(l)), runs = labs.filter(admin), several = labs.length > 1;
+        parts.push(U.head("Today", L.longDay(now)), liveNow());
+        const days = new Map(books.map((l) => [l, L.today(heldRows(l), now)]));
+        const cards = books.flatMap((l) => days.get(l).cards.map((card) => laptopCard(l, card, several)));
+        const next = books.map((l) => days.get(l).next).filter(Boolean).sort((a, b) => a.starts - b.starts)[0];
+        // Bookings that could not be read are not "nothing booked".
+        if (!cards.length && books.length && books.every((l) => mine[l.place] !== null)) parts.push(nothing(books, next));
+        parts.push(...cards);
+        // With a laptop today the card has no Ask of its own.
+        const more = cards.length ? books.filter((l) => l.laptops.length) : [];
+        if (more.length) parts.push(el("p", { class: "lb-more" }, ...more.map((l) => U.link(more.length > 1 ? "Ask for a laptop in " + l.name : "Ask for another time", askHref(l.place), "ghost small"))));
+        parts.push(...runs.map((l) => bookedToday(l, runs.length > 1, now)));
+        parts.push(...labs.map((l) => bookings(l, several, days.has(l) ? days.get(l).cards : [])));
         parts.push(recordings(now));
-        parts.push(...others.map((l) => labSection(l, false, now)));
-        const leavers = current.filter((l) => l.role && l.role !== "owner");
+        const leavers = labs.filter((l) => l.role && l.role !== "owner");
         parts.push(leavers.length ? el("p", { class: "lb-leave" }, ...leavers.map(leaveLink)) : null);
       }
       c.replaceChildren(...parts.filter(Boolean));
-      c.classList.toggle("lb-first", !current.length);
+      c.classList.toggle("lb-first", !labs.length);
     }
 
-    // The bar has its links only for somebody with something to do here.
-    const nav = document.querySelector(".lb-nav");
-    if (nav && !labs.some(L.usable)) nav.hidden = true;
     c.append(U.loading());
     if (!error) await details();
     draw();

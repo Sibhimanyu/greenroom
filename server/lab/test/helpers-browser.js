@@ -55,6 +55,7 @@ async function browser() {
     p.signIn = (name) => call('Network.setExtraHTTPHeaders', { headers: name ? { 'x-test-user': name } : {} });
     p.size = (w, h, mobile = w < 700) => call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
     await p.size(width, height);
+    p.zone = (timezoneId) => call('Emulation.setTimezoneOverride', { timezoneId });
     p.eval = async (code) => {
       const r = await call('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true });
       if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception || {}).description || r.exceptionDetails.text);

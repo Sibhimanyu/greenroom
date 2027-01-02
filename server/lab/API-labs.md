@@ -600,3 +600,5 @@ id that is not this laptop's; 400 for a bad `id` or `state`.
 ## `POST /api/labs/agent/leave`
 
 `{"laptop": "1a…"}` → `{"state": "removed", "time": …}`
+
+`GET /api/labs/live/laptops` carries `next`: `{"starts","name"}` on a laptop an admin may start on with no booking, when somebody has it within a day.

@@ -32,7 +32,7 @@
 .lb-page h1:focus, .lb-center h1:focus, #content:focus { outline: none; }
 .lb-page h2, .lb-lab h2 { font-size: 24px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 .lb-page h3 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
-.lb-lab, .lb-today, .lb-block, .lb-page > .lb-head, .lb-page > .lb-offer, .lb-page > .empty, .lb-page > .lb-loading, .lb-tabbody > .empty, .lb-tabbody > .lb-loading, .lb-wide { max-width: 1120px; margin-left: auto; margin-right: auto; }
+.lb-lab, .lb-lead, .lb-more, .lb-block, .lb-page > .lb-head, .lb-page > .lb-offer, .lb-page > .empty, .lb-page > .lb-loading, .lb-tabbody > .empty, .lb-tabbody > .lb-loading, .lb-wide { max-width: 1120px; margin-left: auto; margin-right: auto; }
 .lb-wide:has(.lb-cal) { max-width: 1240px; }
 .lb-narrow { max-width: 440px; margin: 0 auto; } .lb-narrow.wide { max-width: 760px; } .lb-narrow.mid { max-width: 600px; } .lb-narrow.mid2 { max-width: 760px; }
 .lb-mid { max-width: 640px; margin: 0 auto; }
@@ -117,15 +117,12 @@ div.lb-field > .icon { flex: none; margin-right: 4px; }
 .lb-rows, .lb-two, .lb-recs { list-style: none; margin: 0; padding: 0; }
 .lb-rows { display: grid; gap: 10px; } .lb-rows.gap { gap: 14px; }
 .lb-row { display: grid; align-items: center; gap: 16px; background: var(--sand); border-radius: 24px; padding: 14px 18px 14px 20px; min-height: 76px; }
-.lb-lap { grid-template-columns: 48px minmax(0, 200px) 130px minmax(0, 1fr) 130px 128px; position: relative; }
+.lb-lap { grid-template-columns: 48px minmax(0, 200px) 130px minmax(0, 1fr) 130px auto; position: relative; }
 .lb-lap .line { grid-column: 4; }
 .lb-lap .acts { flex-wrap: nowrap; align-items: center; }
-.lb-lap .go { display: flex; color: var(--faint); }
-.lb-lap .acts .btn { position: relative; z-index: 1; }
-.lb-open { position: absolute; inset: 0; border-radius: inherit; }
 .lb-amber { color: var(--warn-text); font-weight: 600; }
 /* The admins' list: battery under the online tag. */
-.lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 200px) 150px minmax(0, 1fr) 130px 128px; }
+.lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 200px) 150px minmax(0, 1fr) 110px minmax(196px, auto); }
 .lb-admin .lb-lap .st { flex-direction: column; align-items: flex-start; }
 .lb-batt { font-size: 13px; color: var(--faint); white-space: nowrap; }
 .lb-small { font-size: 13px; }
@@ -153,15 +150,16 @@ a.lb-plain { font-size: 14px; color: var(--faint); }
 .lb-leave { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 36px; }
 .lb-leave .btn { color: var(--faint); }
 .lb-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; margin-top: 10px; }
-.lb-today { padding: 18px; margin-bottom: 14px; }
-.lb-today h3 { padding: 2px 6px 14px; }
-.lb-today .none { padding: 0 6px 6px; }
+.lb-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; padding: 26px 28px; margin-bottom: 14px; }
+.lb-lead h2 { margin-bottom: 4px; }
+.lb-lead .w { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.lb-lead .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.lb-more { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: -6px; margin-bottom: 8px; }
 .lb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .lb-mine { grid-template-columns: 48px minmax(0, 1fr) auto; background: #fff; }
 .lb-mine .lb-box { background: var(--sand); }
 .lb-block { margin-top: 30px; }
 .lb-block > h3 { margin-bottom: 14px; }
-.lb-block + .lb-today { margin-top: 30px; }
 .lb-blockhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .lb-recs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .lb-recs a { display: block; text-decoration: none; border-radius: 12px; }
@@ -343,7 +341,7 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
   .lb-admin .lb-lap .st { align-items: flex-end; }
   .lb-lap .line { grid-column: 2 / -1; }
   .lb-lap .ver { grid-column: 2; }
-  .lb-lap .acts { grid-column: 3; }
+  .lb-lap .acts { grid-column: 2 / -1; justify-content: flex-start; flex-wrap: wrap; }
   .lb-person:not(.short) { grid-template-columns: 38px minmax(0, 1fr) auto; }
   .lb-person:not(.short) .st { grid-column: 3; grid-row: 1; justify-content: flex-end; }
   .lb-person:not(.short) .line { grid-column: 2 / -1; }

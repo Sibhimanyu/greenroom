@@ -100,27 +100,46 @@
     if (m < 60 * 24) return n(Math.floor(m / 60), "hour");
     return n(Math.floor(m / 1440), "day");
   };
-  // An admin's row: who has it and until when. `week`: this week's held bookings, or null when they could not be read.
-  L.adminLaptop = (lap, week, now) => {
-    const needs = L.needs(lap.missing);
-    const tag = lap.state === "in_use" || lap.session ? { word: "In use", dot: "r" } : needs ? { word: "Not ready", dot: "off" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+  // LA13: "Lin has it from 16:00." for a booking later today, else "".
+  L.fromToday = (next, now) => (next && next.starts > now && L.dayStart(next.starts) === L.dayStart(now) ? (next.name || next.email || "Somebody") + " has it from " + L.time(next.starts) + "." : "");
+  // An admin's row under Laptops: what it is, who has it or who comes next, and whether they may start on it directly (LA13).
+  L.adminLaptop = (lap, now) => {
+    const needs = L.needs(lap.missing), held = lap.now, ready = lap.online && !needs;
+    const taken = !!lap.session || (!held && lap.state === "in_use");
+    const tag = needs ? { word: "Not ready", dot: "off" } : taken ? { word: "In use", dot: "r" } : held ? { word: "Booked", dot: "a" } : lap.online ? { word: "Free", dot: "g" } : { word: "Offline", dot: "off" };
     const parts = [];
     // An offline laptop's battery is old news: neither the figure nor "low" is said.
     // A missing permission is said in the line, with the others.
     const warn = (!lap.online && lap.problem === "battery") || (lap.missing || []).includes(lap.problem) ? "" : L.problem(lap.problem);
     const battery = lap.online && typeof lap.battery === "number" ? "Battery " + lap.battery + "%" + (lap.charging === true ? ", charging" : "") : "";
     const open = (lap.requests || []).find((r) => r.state === "started") || (lap.requests || [])[0];
-    if ((lap.state === "in_use" || needs) && lap.now) parts.push((lap.now.name || lap.now.email) + ", until " + until(lap.now.ends, now).replace(/ today$/, "") + ".");
+    if (held) parts.push((held.name || held.email) + ", until " + until(held.ends, now).replace(/ today$/, "") + ".");
     if (needs) parts.push(needs + ".");
-    if (lap.session) parts.push("In a session now.");
+    if (lap.using) parts.push("In use by " + (lap.using.name || lap.using.email) + ".");
+    else if (lap.session) parts.push("In a session now.");
     if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
-    if (lap.state !== "in_use" && lap.online && !needs) {
-      const next = week && week.filter((b) => b.laptop === lap.laptop && b.state === "held" && b.starts > now).sort((a, b) => a.starts - b.starts)[0];
-      // What is being done, or what is wrong, takes the place of the next booking.
-      if (!lap.session) parts.push(open || warn ? "Free." : !week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
-    }
+    const next = lap.next;
+    if (next && next.starts > now && (ready || taken)) parts.push(L.fromToday(next, now) || "Next: " + (next.name || next.email) + ", " + L.day(next.starts, now) + ", " + L.time(next.starts) + ".");
+    else if (ready && !held && !taken) parts.push("No bookings coming up.");
+    // What is being done is said too.
     if (open) parts.push(open.state === "started" ? VERB(open.verb).doing + " now." : VERB(open.verb).cap + " waiting.");
-    return { tag, line: parts.join(" "), warn, battery };
+    const start = ready && !lap.session && (held ? !!held.mine : lap.state !== "in_use");
+    return { tag, line: parts.join(" "), warn, battery, start };
+  };
+
+  // LA14, Today for somebody who books: one card for each laptop of mine today, with its earliest hours that are not over,
+  // and when the next booking after today is. rows: the held rows of my requests.
+  const endOfToday = (now) => L.addDays(L.dayStart(now), 1);
+  L.today = (rows, now) => {
+    const left = (rows || []).filter((r) => r.ends > now).sort((a, b) => a.starts - b.starts), end = endOfToday(now);
+    const cards = new Map();
+    for (const r of left) if (r.starts < end && !cards.has(r.laptop)) cards.set(r.laptop, { row: r, running: r.starts <= now });
+    return { cards: [...cards.values()], next: left.find((r) => r.starts >= end) || null };
+  };
+  // Today for the owner and admins: who has booked which laptop today. bookings: the calendar's.
+  L.bookedToday = (bookings, now) => {
+    const end = endOfToday(now);
+    return (bookings || []).filter((b) => b.state === "held" && b.starts < end && b.ends > now).sort((a, b) => a.starts - b.starts);
   };
 
   // ---- looking after a laptop (LA7)

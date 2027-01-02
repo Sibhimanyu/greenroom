@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const R = require('../appsail/upload-permission-rules');
-const { app, ENV, SECRETS } = require('./helpers-upload');
+const { app, withCode, ENV, SECRETS } = require('./helpers-upload');
 
 const CALLBACK = '/api/labs/upload-permission/callback';
 
@@ -39,20 +39,28 @@ test('a state is used once, runs out, and belongs to one person and one browser'
   const h = await app({ connected: ['1', '3'] });
   try {
     const first = await h.allow();
+    assert.match(first.headers.get('set-cookie'), /lab_upload=; .*Max-Age=0.*lab_upload_code=; .*Max-Age=0/, 'both cookies go with the finish');
     const q = (state) => CALLBACK + '?state=' + state + '&code=the-code';
-    const where = async (state, o) => (await h.call('GET', q(state), { headers: {}, ...o })).headers.get('location');
-    assert.equal(await where(first.state, { cookie: first.cookie }), '/upload-trial/?allow=expired', 'used');
+    const back = (state, o) => h.call('GET', q(state), { headers: {}, ...o });
+    const where = async (state, o) => (await back(state, o)).headers.get('location');
+    assert.equal(await where(first.state, {}), '/upload-trial/?allow=other', 'its cookie is gone from the browser');
 
     const s = await h.call('POST', '/api/labs/upload-permission/start');
     const state = new URL(s.body.url).searchParams.get('state'), cookie = s.headers.get('set-cookie').split(';')[0];
     assert.equal(await where(state, {}), '/upload-trial/?allow=other', 'no cookie');
     assert.equal(await where(state, { cookie: 'lab_upload=' + 'y'.repeat(43) }), '/upload-trial/?allow=other', 'another browser');
     assert.equal(await where(state, { cookie, as: 'vic@example.com' }), '/upload-trial/?allow=other', 'another person');
-    assert.equal(await where(state, { cookie, as: '' }), '/upload-trial/?allow=finish', 'no sign-in cookie on the way back: finish asks');
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/finish', { as: 'vic@example.com', cookie })).status, 410, 'another person cannot finish it');
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/finish')).status, 410, 'nor another browser');
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/finish', { cookie })).status, 200);
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/finish', { cookie })).status, 410, 'once');
+    assert.equal(await where(state.slice(0, -4) + 'AAAA', { cookie }), '/upload-trial/?allow=expired', 'tampered with');
+    const returned = await back(state, { cookie, as: '' });
+    assert.equal(returned.headers.get('location'), '/upload-trial/?allow=finish', 'no sign-in cookie on the way back: finish asks');
+    assert.doesNotMatch(returned.headers.get('set-cookie'), /the-code/, 'Zoho’s code is not readable');
+    const both = withCode(cookie, returned);
+    const finish = async (o) => (await h.call('POST', '/api/labs/upload-permission/finish', o)).status;
+    assert.equal(await finish({ as: 'vic@example.com', cookie: both }), 410, 'another person cannot finish it');
+    assert.equal(await finish({}), 410, 'nor another browser');
+    assert.equal(await finish({ cookie: 'lab_upload=' + 'y'.repeat(43) + '; ' + both.split('; ')[1] }), 410, 'nor with another browser’s cookie beside the code');
+    assert.equal(await finish({ cookie: both }), 200);
+    assert.equal(await finish({ cookie }), 410, 'once');
 
     const t = await h.call('POST', '/api/labs/upload-permission/start');
     h.later(11 * 60 * 1000);
@@ -93,4 +101,16 @@ test('with the setting off, the page and every route are 404', async () => {
     assert.equal((await on.call('GET', '/upload-trial/')).status, 200);
     assert.equal((await on.call('GET', '/upload-trial')).status, 301);
   } finally { await on.close(); }
+});
+
+test('the three steps can each meet another server', async () => {
+  const h = await app();
+  try {
+    const two = await h.server(), three = await h.server();
+    const s = await h.call('POST', '/api/labs/upload-permission/start');
+    const state = new URL(s.body.url).searchParams.get('state'), cookie = s.headers.get('set-cookie').split(';')[0];
+    const back = await h.call('GET', CALLBACK + '?state=' + state + '&code=the-code&location=in&accounts-server=https%3A%2F%2Faccounts.zoho.in', { headers: {}, cookie, on: two });
+    assert.equal(back.headers.get('location'), '/upload-trial/?allow=finish');
+    assert.equal((await h.call('POST', '/api/labs/upload-permission/finish', { cookie: withCode(cookie, back), on: three })).status, 200);
+  } finally { await h.close(); }
 });

@@ -71,6 +71,7 @@ The page's words, which the Mac app follows. Two or more laptops are named "Lab-
 Everywhere an address is typed (Start a session, Open a website or app), and on the server:
 
 - One typed without `http://` or `https://` gets `https://` added ("shop.example.com", "localhost:3000").
+- "://" names a scheme only before the first `/`, `?` or `#`: "example.com/?next=https://x.org" has none and gets `https://`.
 - Refused: another scheme (`ftp:`, `javascript:`, `mailto:`, `file:`), a user name or password, a space, a backslash, no host.
 - A session's website is at most 500 characters; an address to open at most 2000.
 - Said when refused: at a start, the sentence above; in Open a website or app, "That is not a web address. Use http or https, with
@@ -78,3 +79,6 @@ Everywhere an address is typed (Start a session, Open a website or app), and on 
 
 The same rule is in `server/lab/web/live/live-rules.js` (`R.address`), `server/lab/appsail/live-fold.js` (`website`) and the Mac
 app's `LabWebLink.check`.
+
+For the Mac app: `LabWebLink.check` still looks for "://" anywhere in the text, so it refuses
+"example.com/?next=https://x.org". It needs the rule in the second line above, with that address as a test case.

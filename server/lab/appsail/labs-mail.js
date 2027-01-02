@@ -25,7 +25,14 @@ const WORDS = {
   approved: (o) => ({ subject: 'Your laptops in ' + o.lab + ' are booked', heading: 'Your request was approved', intro: 'These times are yours.' }),
   partly: (o) => ({ subject: 'Part of your request in ' + o.lab + ' was approved', heading: 'Part of your request was approved', intro: 'These times are yours. The rest is not decided yet.' }),
   declined: (o) => ({ subject: 'Your request in ' + o.lab + ' was declined', heading: 'Your request was declined', intro: 'You can ask again for other times.' }),
-  cancelled: (o) => ({ subject: 'Your booking in ' + o.lab + ' was cancelled', heading: 'Your booking was cancelled', intro: o.by + ' cancelled it. You can ask again for other times.' }),
+  cancelled: (o) => {
+    const what = o.asked ? 'request' : 'booking';
+    const intro = {
+      self: 'You cancelled it.', admin: o.by + ' cancelled it. You can ask again for other times.', removed: o.by + ' removed you from the lab.',
+      left: 'You left the lab.', laptop: 'The laptop is no longer in the lab. You can ask again for another.', lab: o.by + ' deleted the lab.',
+    };
+    return { subject: 'Your ' + what + ' in ' + o.lab + ' was cancelled', heading: 'Your ' + what + ' was cancelled', intro: intro[o.why] || intro.admin };
+  },
   scheduled: (o) => ({ subject: o.by + ' booked laptops for you in ' + o.lab, heading: 'Laptops were booked for you', intro: o.by + ' scheduled this for you. Sign in with this email address to see it. You can cancel it.' }),
   given: (o) => ({ subject: 'Your booking in ' + o.lab + ' was given to somebody else', heading: 'Your booking was given to somebody else', intro: o.by + ' gave it to ' + o.to + '. These times are no longer yours.' }),
   changed: (o) => ({ subject: 'Your booking in ' + o.lab + ' was changed', heading: 'Your booking was changed', intro: o.by + ' changed it. These are your laptops and times now.' }),
@@ -34,9 +41,9 @@ const WORDS = {
   freed: (o) => ({ subject: 'Your time on ' + o.laptop + ' was ended', heading: 'An admin freed up a laptop', intro: o.by + ' took the laptop back. A recording that was running is saved first.' }),
 };
 
-function mailFor(kind, { lab, by = '', role = '', laptop = '', laptops = [], rows = [], about = '', to = '', link, tz }) {
+function mailFor(kind, { lab, by = '', role = '', laptop = '', laptops = [], rows = [], about = '', to = '', why = 'admin', asked = false, link, tz }) {
   const name = ML.oneLine(lab, 80), who = ML.oneLine(by, 80) || 'Someone';
-  const w = WORDS[kind]({ lab: name, by: who, role, laptop: ML.oneLine(laptop, 80), to: ML.oneLine(to, 254) });
+  const w = WORDS[kind]({ lab: name, by: who, role, laptop: ML.oneLine(laptop, 80), to: ML.oneLine(to, 254), why, asked });
   const details = [];
   if (laptops.length) details.push([laptops.length > 1 ? 'Laptops' : 'Laptop', ML.oneLine(laptops.join(', '), 400)]);
   if (rows.length) details.push(['When', whenLines(rows, tz)]);

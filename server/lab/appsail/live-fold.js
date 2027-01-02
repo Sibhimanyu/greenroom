@@ -36,7 +36,7 @@ const recording = (l) => l.rec.state !== 'off';
 
 const empty = () => ({
   n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', starter: null, host: '', hostAt: 0, nightAt: 0,
-  mac: null, macOn: false, names: new Map(), crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], private: [], talks: [], filed: new Map(),
+  names: new Map(), crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], private: [], talks: [], filed: new Map(),
 });
 
 // ---- sections (LW9). A section belongs to one laptop's one recording; `at` is when it was pressed, by the server's clock.
@@ -142,10 +142,8 @@ const APPLY = {
     Object.assign(s, { started: e.at, place: a.place, lab: a.lab, name: a.name, site: a.site, starter: a.host, host: a.host.email, nightAt: a.nightAt });
     s.crew.set(a.host.email, { email: a.host.email, user: a.host.user, name: a.host.name, role: 'operator' });   // what they are when somebody else hosts
     s.names.set(a.host.user, a.host.name);   // kept after somebody is removed: their voice keeps their name (CR48)
-    if (a.mac) s.mac = { fp: a.mac.fp, user: a.host.user };   // a session of the Mac app (CR39): no page takes part
     for (const l of a.laptops) s.laptops.set(l.laptop, { ...l, tester: tester(++s.testers), round: 1, rec: REC_OFF(), control: null, ask: null, talk: null, finishing: '', by: '' });
   },
-  macOn(s) { s.macOn = true; },                    // the laptop has the order: the Mac may connect
   invite(s, e, a) {
     s.crew.set(a.email, { email: a.email, user: a.user || '', name: a.name || '', role: a.role });
     if (a.user) s.names.set(a.user, a.name || '');
@@ -323,7 +321,7 @@ const APPLY = {
   },
 };
 // These do not count as something happening (the pages may slow down).
-const QUIET = new Set(['seen', 'macOn', 'gone', 'filed', 'blank']);
+const QUIET = new Set(['seen', 'gone', 'filed', 'blank']);
 const AFTER_END = new Set(['gone', 'filed', 'blank']);
 
 // One event, in order: {n, at, event, about}. Events after the end change nothing, but for what becomes of a recording and of the words (AFTER_END).
@@ -359,9 +357,10 @@ function website(v) {
   let text = v.trim();
   if (!text) return '';
   if (/[\s\u0000-\u001f\u007f\\]/.test(text)) return null;
-  const split = text.indexOf('://'), colon = text.indexOf(':');
-  if (split >= 0) {
-    if (!/^https?$/i.test(text.slice(0, split)) || text[split + 3] === '/') return null;
+  // "://" is a scheme's only before any / ? #: further on it belongs to the path or the query.
+  const split = /^[^/?#]*:\/\//.exec(text), colon = text.indexOf(':');
+  if (split) {
+    if (!/^https?:\/\/$/i.test(split[0]) || text[split[0].length] === '/') return null;
   } else {
     // "mailto:someone" and "javascript:..." are other schemes; "localhost:3000" has a port.
     if (colon >= 0 && !/[/.]/.test(text.slice(0, colon)) && !/^[0-9]/.test(text.slice(colon + 1))) return null;

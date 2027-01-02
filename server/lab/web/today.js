@@ -153,7 +153,8 @@
             const src = L.thumb(s);
             if (src) { const img = el("img", { alt: "", loading: "lazy", src }); img.addEventListener("error", () => img.remove()); th.append(img); }
             if (L.length(s)) th.append(el("em", null, L.length(s)));
-            return el("li", null, el("a", { href: "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, R.dayLabel(s.started, now))));
+            return el("li", null, el("a", { href: "/session/?id=" + U.enc(s.id) }, th, el("span", { class: "lb-name" }, s.title), el("span", { class: "lb-sub" }, R.dayLabel(s.started, now)),
+              s.upload ? el("span", { class: "lb-sub" }, window.LabUpload.words(s.upload, { laptop: s.device || "", mine: s.mine !== false, owner: String((s.owner && s.owner.name) || "").split(/\s+/)[0], now }).title) : null));
           })));
     }
     function leaveLink(lab) {

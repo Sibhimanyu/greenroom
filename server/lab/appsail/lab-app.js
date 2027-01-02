@@ -45,7 +45,7 @@ const { makeCodes } = require('./labs-codes');
 const { makeLinks } = require('./labs-links');
 const L = require('./labs-rules');
 const { labDomains, mayUseLabs } = require('./lab-who');
-const { refusal: oldApp } = require('./lab-version');
+const { refusal: oldApp, removed: gone } = require('./lab-version');
 const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
 const { makePermits } = require('./live-permit');
@@ -116,7 +116,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const unsent = (req, place) => list.unsent({ lib: makeLabLib(libFor(req)), req, place });
   const links = makeLinks({ permits });
   const labs = makeLabs({ auth, store: labsStore, care, codes, links, live, unsent, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock, deliver: (o) => sessions.deliver(o) });
 
   const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, permission, send: uploadSend, ...trialOptions }) : null;
 
@@ -185,7 +185,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
       if (body === null) return json(res, 400, { error: 'bad request', code: 'bad_request' });
       const r = await permission.route({ method: req.method, path: p, req, query: Object.fromEntries(url.searchParams), body });
       if (!r.redirect) return json(res, r.status, r.body, r.headers);
-      res.writeHead(r.status, { Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      res.writeHead(r.status, { ...r.headers, Location: r.redirect, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
       return res.end();
     }
     if (trial && trial.mine(p)) {
@@ -226,7 +226,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     const p = url.pathname;
     if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
     if (p === '/api/internal/lab-create-link') return createLink(req, res);
-    const tooOld = oldApp(req.headers, env.MIN_LAB_APP_VERSION);
+    const tooOld = gone(p, env.MIN_LAB_APP_VERSION) || oldApp(req.headers, env.MIN_LAB_APP_VERSION);
     if (tooOld) return json(res, 426, tooOld);
     lastReq = req;
     lab.sweep({ headers: req.headers }).catch(() => {});   // Recently deleted (hourly) and edit grants (ten minutes); throttled, and never this request's trouble

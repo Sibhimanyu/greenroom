@@ -5,6 +5,7 @@
 // Never log a token, an id or an address.
 const WR = require('./workdrive-rules');
 const { sameAccount } = require('./upload-permission');
+const D = require('./lab-drive');
 
 const TABLE = 'LabUploadPermission';
 const SPARE_MS = 5 * 60 * 1000;    // a pass with less life than this is not handed out again
@@ -27,7 +28,7 @@ function makeUploadGrant({ libFor, workdrive, env = process.env, clock = Date.no
     const lib = libFor(req);
     const row = (await rowsOf(lib, userId))[0];
     if (!row) return null;
-    const link = (await lib.select('WorkDriveLink', { user_id: String(userId) }))[0];
+    const link = await D.linkOf(lib, userId);
     if (link && row.dc === link.dc && String(row.zuid || '') === String(link.zuid || '') && !(Number(link.created) > Number(row.created))) return row;
     await forget(userId, req);
     return null;
@@ -38,25 +39,22 @@ function makeUploadGrant({ libFor, workdrive, env = process.env, clock = Date.no
   async function keep({ req, userId, link, dc, refresh, access, facts }) {
     const main = await workdrive.tokenFor(userId, req);
     const auth = (token) => ({ Authorization: 'Zoho-oauthtoken ' + token, Accept: 'application/vnd.api+json' });
-    const api = (p) => `${main.api}/workdrive/api/v1/${p}`;
-    const json = (method, url, data) => send({ method, url, headers: { ...auth(main.accessToken), 'Content-Type': 'application/vnd.api+json' }, body: JSON.stringify({ data }) });
-    const who = await send({ url: api('users/me'), headers: auth(main.accessToken) });
-    const me = who.json && who.json.data;
-    const home = me && me.attributes && me.attributes.preferred_org_info && me.attributes.preferred_org_info.privatespace_id;
-    const parent = home || await privateSpace(send, api, auth(main.accessToken), me && me.id);
-    if (!parent) throw new Error('no private space');
-    const made = await json('POST', api('files'), { attributes: { parent_id: parent, name: 'Greenroom upload check ' + clock().toString(36) }, type: 'files' });
-    const folder = made.json && made.json.data && made.json.data.id;
-    if (!folder) throw new Error('no folder');
+    const fail = () => { throw new Error('no folder'); };
+    const must = async (method, url, { json } = {}) => {
+      const r = await send({ method, url, headers: { ...auth(main.accessToken), ...(json ? { 'Content-Type': 'application/vnd.api+json' } : {}) }, ...(json ? { body: JSON.stringify({ data: json }) } : {}) });
+      if (!r.status || r.status >= 300) fail();
+      return r;
+    };
+    const drive = D.foldersOf(main, must, fail);
+    const folder = await drive.make(await drive.home(), 'Greenroom upload check ' + clock().toString(36));
     let same = false;
     try {
       same = await sameAccount((id) => {
-        const edge = 'greenroom-' + clock().toString(36);
-        const body = `--${edge}\r\nContent-Disposition: form-data; name="parent_id"\r\n\r\n${id}\r\n--${edge}\r\nContent-Disposition: form-data; name="override-name-exist"\r\n\r\nfalse\r\n--${edge}\r\nContent-Disposition: form-data; name="content"; filename="check.txt"\r\nContent-Type: application/octet-stream\r\n\r\ncheck\r\n--${edge}--\r\n`;
-        return send({ method: 'POST', url: api('upload'), headers: { ...auth(access), 'Content-Type': 'multipart/form-data; boundary=' + edge }, body });
+        const u = D.uploadOf(main, id, 'check.txt', 'check', { replace: false, edge: 'greenroom-' + clock().toString(36) });
+        return send({ method: 'POST', url: u.url, headers: { ...auth(access), ...u.headers }, body: u.body });
       }, folder);
     } finally {
-      await json('PATCH', api(`files/${folder}`), { attributes: { status: '51' }, type: 'files' });
+      await drive.trash(folder).catch(() => {});   // a leftover folder is not a reason to lose the answer
     }
     if (!same) return 'other_account';
     await forget(userId, req);
@@ -91,13 +89,6 @@ function makeUploadGrant({ libFor, workdrive, env = process.env, clock = Date.no
   }
 
   return { has, keep, pass, forget, sweep };
-}
-
-async function privateSpace(send, api, headers, zuid) {
-  if (!zuid) return '';
-  const r = await send({ url: api(`users/${zuid}/privatespace`), headers });
-  const d = r.json && r.json.data;
-  return String((Array.isArray(d) ? d[0] && d[0].id : d && d.id) || '');
 }
 
 module.exports = { makeUploadGrant, TABLE };

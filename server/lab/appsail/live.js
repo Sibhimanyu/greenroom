@@ -5,13 +5,13 @@
 // SERVER signed in. Never log an email, a name, a title, chat, a note, a permit or a key.
 const crypto = require('node:crypto');
 const F = require('./live-fold');
+const D = require('./lab-drive');
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
 const M = require('./labs-mail');
 const { mayUseLabs, labDomains } = require('./lab-who');
 const { fromOurPage } = require('./auth');
 const { originOf } = require('./sessions');
-const { makeLiveMac } = require('./live-mac');
 
 const API = '/api/labs/live';
 const WRITES_A_MINUTE = 240;
@@ -265,7 +265,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
   const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, sections, made, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
   // Recordings go to the host's WorkDrive (CR15), so none starts for a host who has not connected it.
-  const hasWorkDrive = async (v, user) => !!user && (await v.lib.select('WorkDriveLink', { user_id: String(user) })).length > 0;
+  const hasWorkDrive = (v, user) => D.connected(v.lib, user);
   // What `who` has not seen yet: the crew's, and the private ones they sent or were sent (CR49).
   const messagesSince = (s, n, who) => [...s.messages, ...s.private.filter((m) => m.email === who || m.to.email === who)].filter((m) => m.n > n).sort((a, b) => a.n - b.n);
   // After the end (CR15): the starter, the last host and whoever owns a recording, unless they were removed.
@@ -352,7 +352,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   async function mine({ v, me, who }) {
     const sessions = [];
     for (const { id, s } of await openSessions(v)) {
-      if (s.mac || !s.crew.has(who)) continue;      // the Mac app's own, no page for it
+      if (!s.crew.has(who)) continue;
       sessions.push({ session: id, place: s.place, lab: s.lab, name: s.name, host: (s.crew.get(s.host) || {}).name || '', role: F.roleOf(s, who), started: s.started, laptops: [...s.laptops.values()].map((l) => l.name) });
     }
     return ok({ sessions });
@@ -374,7 +374,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
     const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
-      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...(lowDisk(l, now) !== undefined ? { freeBytes: lowDisk(l, now) } : {}), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
     const workdrive = await hasWorkDrive(v, me.userId);
@@ -847,7 +847,6 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     if (!found) return none;
     const { id, c } = found;
     const s = c.state, l = s.laptops.get(laptop.laptop), now = clock();
-    if (s.mac) return mac.forLaptop(v, laptop, body, id, s, now);
     const userOf = (held) => (held ? (s.crew.get(held.email) || {}).user || '' : '');
     // Nobody reaches a laptop being taken back: with no crew its agent closes what is open, drawing and levels too.
     const crew = l.finishing === 'freed' ? [] : [...s.crew.values()].filter((p) => p.user && mayUseLabs(p.email, domains())).map((p) => ({ person: p.user, role: F.roleOf(s, p.email) }));
@@ -876,7 +875,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const msg = parseSignal(body);
     if (!msg || !L.isId(body.session) || typeof body.person !== 'string') return { status: 400, error: 'bad request', code: 'bad_request' };
     const found = await sessionOf(v, laptop);
-    const person = found && found.id === body.session && !found.c.state.mac ? [...found.c.state.crew.values()].find((p) => p.user === body.person) : null;
+    const person = found && found.id === body.session ? [...found.c.state.crew.values()].find((p) => p.user === body.person) : null;
     if (!person || (found.c.state.laptops.get(laptop.laptop) || {}).finishing === 'freed') return { status: 404, error: 'not found', code: 'not_found' };
     const full = await queue(v, found.id, laptop.laptop, person.user, 'page', msg);
     return full ? { status: full.status, ...full.body } : null;
@@ -1005,16 +1004,14 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  const mac = makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, system, tidy });
-
   // ---- the routes
   async function route(ctx, parts) {
     const { method } = ctx;
     if (!parts.length) return method === 'GET' ? mine(ctx) : method === 'POST' ? start(ctx) : wrongMethod();
     const [id, what, extra] = parts;
     if (id === 'laptops' && parts.length === 1) return method === 'GET' ? startable(ctx) : wrongMethod();
-    if (id === 'mac') return mac.route(ctx, parts.slice(1));
-    if (!L.isId(id) || (await settle(ctx.v, id)).state.mac) return notFound();
+    if (!L.isId(id)) return notFound();
+    await settle(ctx.v, id);
     if (parts.length === 1) return method === 'GET' ? view(ctx, id) : wrongMethod();
     if (what === 'changes' && parts.length === 2) return method === 'GET' ? changes(ctx, id) : wrongMethod();
     if (what === 'log' && parts.length === 2) return method === 'GET' ? fullLog(ctx, id) : wrongMethod();

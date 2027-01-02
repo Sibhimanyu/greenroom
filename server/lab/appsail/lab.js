@@ -19,6 +19,7 @@ const SM = require('./share-mail');
 const { makeLabLib } = require('./lab-lib');
 const { makePackages } = require('./packages');
 const { makeSessionAccess, normEmail, canEditRole } = require('./session-access');
+const D = require('./lab-drive');
 const { makeCloudCopies } = require('./cloud-copies');
 const { makeGrants } = require('./grants');
 const { stateOf, wordOf } = require('./lifecycle');
@@ -234,7 +235,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     let n = 0;
     for (const g of await lib.select('LibGrant', { state: 'needs_connect' })) {
       if (n >= 20) break;
-      if (!(await lib.select('WorkDriveLink', { email: g.email })).length) continue;
+      if (!(await D.connectedByEmail(lib, g.email))) continue;
       n++;
       await grants.check({ lib, sessionId: g.session, email: g.email, req });
     }
@@ -255,8 +256,8 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const pkg = await makeCloudCopies({ lib: ctx.lib }).live(ctx.row.id);
     if (!pkg || !pkg.folder_id) return err(404, 'Nothing is uploaded yet.', 'no_package');
     // Asked of the row itself: an access token may still be at hand after the owner disconnected.
-    if (ctx.grant.canEdit && !(await ctx.lib.select('WorkDriveLink', { user_id: String(ctx.row.owner_id) })).length) return err(409, 'The owner of this recording has to connect WorkDrive again before notes can be saved.', 'host_workdrive');
-    const x = { req: ctx.req, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
+    if (ctx.grant.canEdit && !(await D.connected(ctx.lib, ctx.row.owner_id))) return err(409, 'The owner of this recording has to connect WorkDrive again before notes can be saved.', 'host_workdrive');
+    const x = { req: ctx.req, lib: ctx.lib, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
     return noteId === null ? notes.add(x, ctx.body) : notes.remove(x, noteId);
   }
   async function view(ctx) {
@@ -457,6 +458,13 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         return query.onway !== undefined ? await onWay({ lib, access, me, now, req }, query.onway) : await list({ lib, access, me, now, req });
       }
       const id = parts[0];
+      // A recording still on its laptop has no row: its id is the package key it would have (CR33).
+      if (parts.length === 1 && method === 'DELETE' && id.startsWith('w-')) {
+        const g = writeGate(me, headers); if (g) return g;
+        const done = await recordings.drop({ lib, req, me }, id);
+        if (done === 'uploading') return out(409, { error: 'It has started to upload. Reload, then delete it from the list.', code: 'uploading' });
+        return done === 'ok' ? out(200, { ok: true }) : err(404, 'not found');
+      }
       if (!ID_RE.test(id)) return err(404, 'not found');
       const row = await rowOf(lib, id);
       const grant = row ? await access.grantFor(row, me) : null;

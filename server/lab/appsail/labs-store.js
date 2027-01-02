@@ -173,17 +173,17 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
     }
     // Under the same lock as hold, so that a cancel cannot land in the middle of one.
     const patchBooking = (row, patch) => lock(row.laptop, () => lib.update('LabBooking', row.id, { ...patch, updated: clock() }));
-    // Cancel the bookings that have not ended and that `which` picks.
+    // Cancel the bookings that have not ended and that `which` picks. -> those rows, as they were.
     async function cancel(where, which = () => true, by = '') {
-      let n = 0;
+      const gone = [];
       for (const state of ['held', 'asked']) {
         for (const b of await bookings({ ...where, state })) {
           if (L.num(b.ends) <= clock() || !which(b)) continue;
           await patchBooking(b, { state: 'cancelled', decided_by: by });
-          n++;
+          gone.push(b);
         }
       }
-      return n;
+      return gone;
     }
 
     // ---- history

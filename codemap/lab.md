@@ -345,12 +345,18 @@ those in `server/questions/appsail` and `server/short-link/site`, never the copi
 
 Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js`): `test/live-record-page.test.js` (the switches beside Record), `test/live-examples-page.test.js` (the laptop's messages from `Agent/protocol-examples/`), `test/buttons-page.test.js` (the side panel, the tester's camera, note tags, and in Admin and Today what wakes a laptop or gives a booking up).
 
-The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`). It also mails every cancelled booking (LA4, `test/labs-cancel-mail.test.js`).
+
+WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
+
+The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory; a consent under way rides with the browser, encrypted), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
 
 What the Recordings list says beyond the cloud copy (laptop, sections, upload state, recordings still on a laptop): `server/lab/appsail/recording-list.js`
 (`API-live.md` "The list of recordings"), read from package rows and the live session's log; it adds no column.
 Notes added to or deleted from a finished recording (LW12): `server/lab/appsail/recording-notes.js` (`notes.jsonl` and the manifest in the owner's
-WorkDrive, one writer at a time per instance; `test/recording-notes.test.js`).
+WorkDrive, one writer at a time across instances; `test/recording-notes.test.js`).
+What instances must agree on (a laptop's used signatures, a lock by name) is in `LabLiveSlot`: `appsail/lab-shared.js` (`test/lab-shared.test.js`).
+A recording still on its laptop is deleted from Recordings (CR33): `recording-list.js` `drop`, `web/list.js` (`test/recording-drop.test.js`).
 
 ### A laptop's recording going to WorkDrive (CR40)
 
@@ -388,7 +394,6 @@ agent code yet. The snapshot carries each laptop's public key (copied into the `
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
-| `live-mac.js` | `/api/labs/live/mac`: the Lab Mac app's sessions (CR39) over the same log, claims and upkeep; what the laptop is told (`mac`, `macorder`) |
 | `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload), limits, the night end |
 | `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |

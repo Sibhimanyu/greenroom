@@ -38,7 +38,26 @@
       const words = ready ? null : W.words(u, { laptop: x.device || "", mine, owner, now });
       const action = words && mine && words.need === "workdrive" ? { label: "Connect", href: "/app/account/#connections" }
         : words && mine && words.need === "permission" ? { label: "Allow uploads", run: allow } : null;
-      return { key: keyOf(x), title: x.title, href, sub, thumb: ready && x.cloud ? x.cloud.thumb : "", ready, words, watch: ready ? href : null, action };
+      // CR33: one of mine that is still only on its laptop can be deleted; one that has begun to upload is deleted from its own page.
+      const remove = waitingOne ? (opener) => askDelete(x, opener) : null;
+      return { key: keyOf(x), title: x.title, href, sub, thumb: ready && x.cloud ? x.cloud.thumb : "", ready, words, watch: ready ? href : null, action, remove };
+    }
+    function askDelete(x, opener) {
+      const device = x.device || "its laptop";
+      const there = x.upload && x.upload.removed ? device + " is no longer in the lab, so its copy stays on that computer." : device + " removes it the next time it is online.";
+      Sh.dialog("Delete this recording?", (body, close) => {
+        const msg = el("p", { class: "msg", role: "status" });
+        const go = el("button", { class: "btn danger", type: "button" }, "Delete recording"), keep = el("button", { class: "btn", type: "button" }, "Keep it");
+        keep.addEventListener("click", close);
+        go.addEventListener("click", async () => {
+          go.disabled = true;
+          const r = await S.api("/api/lab/sessions/" + encodeURIComponent(x.id), "DELETE");
+          if (r.status !== 200 && r.status !== 404) { go.disabled = false; msg.textContent = (r.body && r.body.code === "uploading" && r.body.error) || "Couldn\u2019t delete. Check your connection and try again."; msg.className = "msg err"; return; }
+          close(); await load(); Sh.toast("Deleted.");
+        });
+        body.append(el("p", null, x.title + " has not been uploaded, so there is no other copy. " + there + " This cannot be undone."), msg, el("div", { class: "row" }, keep, go));
+        setTimeout(() => keep.focus(), 0);
+      }, opener);
     }
     const clock = (sec) => { const n = Math.floor(sec), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, "0"); return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s; };
 

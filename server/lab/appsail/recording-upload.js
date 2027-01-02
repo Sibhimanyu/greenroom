@@ -10,6 +10,8 @@ const S = require('./package-state');
 const R = require('./packages-rules');
 const LS = require('./library-sync-rules');
 const WR = require('./workdrive-rules');
+const D = require('./lab-drive');
+const W = require('./recording-where');
 const U = require('./recording-upload-rules');
 const L = require('./labs-rules');
 const { makeLabLib } = require('./lab-lib');
@@ -31,48 +33,21 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
 
   // ---- WorkDrive with the owner's main connection; the token stays here
   async function driveOf(owner, req) {
-    let t;
-    try { t = await workdrive.tokenFor(owner, req); } catch (e) { return no(...(e && (e.code === 'not_connected' || e.code === 'reconnect') ? [409, 'host_workdrive'] : [503, 'unavailable'])); }
-    const api = (p) => `${t.api}/workdrive/api/v1/${p}`;
+    const { t, problem } = await D.tokenOf(workdrive, owner, req);
+    if (problem) no(problem === 'host_workdrive' ? 409 : 503, problem);
+    const api = (p) => D.api(t, p);
     const call = async (method, url, { json, headers = {}, body } = {}) => {
       const r = await send({ method, url, headers: { Authorization: 'Zoho-oauthtoken ' + t.accessToken, Accept: 'application/vnd.api+json', ...(json ? { 'Content-Type': 'application/vnd.api+json' } : {}), ...headers }, body: json ? JSON.stringify({ data: json }) : body });
       if (!r.status || r.status >= 500 || r.status === 429) no(503, 'unavailable');
       return r;
     };
     const must = async (...a) => { const r = await call(...a); if (r.status >= 300) no(503, 'unavailable'); return r; };
-    async function list(folder) {
-      const all = [];
-      for (let offset = 0; offset < 5000; offset += 50) {
-        const page = R.parseChildren((await must('GET', api(`files/${folder}/files?page%5Blimit%5D=50&page%5Boffset%5D=${offset}`))).json);
-        all.push(...page);
-        if (page.length < 50) break;
-      }
-      return all;
-    }
-    const patch = (id, attributes) => must('PATCH', api(`files/${id}`), { json: { attributes, type: 'files' } });
-    async function folder(parent, name) {
-      const have = (await list(parent)).find((c) => c.isFolder && c.name === name);
-      if (have) return have.id;
-      const made = await must('POST', api('files'), { json: { attributes: { parent_id: parent, name }, type: 'files' } });
-      return String((made.json && made.json.data && made.json.data.id) || '') || no(503, 'unavailable');
-    }
-    async function home() {
-      const me = (await must('GET', api('users/me'))).json;
-      const d = me && me.data;
-      const space = d && d.attributes && d.attributes.preferred_org_info && d.attributes.preferred_org_info.privatespace_id;
-      if (space) return String(space);
-      const r = (await must('GET', api(`users/${d && d.id}/privatespace`))).json;
-      return String((r && r.data && (Array.isArray(r.data) ? r.data[0] && r.data[0].id : r.data.id)) || '') || no(503, 'unavailable');
-    }
     async function write(parent, name, text) {
       const edge = 'greenroom-' + clock().toString(36) + Math.random().toString(36).slice(2);
-      const body = Buffer.concat([
-        Buffer.from(`--${edge}\r\nContent-Disposition: form-data; name="parent_id"\r\n\r\n${parent}\r\n--${edge}\r\nContent-Disposition: form-data; name="override-name-exist"\r\n\r\nfalse\r\n--${edge}\r\nContent-Disposition: form-data; name="content"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
-        Buffer.from(text, 'utf8'), Buffer.from(`\r\n--${edge}--\r\n`)]);
-      await must('POST', api('upload'), { body, headers: { 'Content-Type': 'multipart/form-data; boundary=' + edge } });
+      const u = D.uploadOf(t, parent, name, text, { replace: false, edge });
+      await must('POST', u.url, { body: u.body, headers: u.headers });
     }
-    const trash = (id) => patch(id, { status: '51' });
-    return { t, api, call, list, patch, folder, home, write, trash };
+    return { t, api, call, write, ...D.foldersOf(t, must, () => no(503, 'unavailable')) };
   }
 
   // Where a file of the recording is. Already in its place, or still under its part name in the recording's own folder (moved there now).
@@ -210,7 +185,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     const sized = ([path, text]) => ({ path, size: Buffer.byteLength(text) });
     // The chat file is in the folder and checked, but is not one of the recording's files: nobody it is shared with is given it (CR42).
     const all = [...files, ...own.filter(([name]) => name !== U.CHAT).map(([path, text]) => ({ ...sized([path, text]), hash: U.hashOf(text) }))];
-    const link = (await x.lib.select('WorkDriveLink', { user_id: String(x.me.userId) }))[0] || {};
+    const link = (await D.linkOf(x.lib, x.me.userId)) || {};
     const share = U.manifest({ title: y.row.title || '', owner: x.me.name, zuid: String(link.zuid || ''), started: x.take.started, seconds: JSON.parse(web).takes[0].seconds, files: all });
     // Written afresh each time: one of an earlier, cut off try may be there.
     for (const c of await d.list(root)) if (!c.isFolder && [U.WEB, U.MANIFEST, U.NOTES, U.CHAT].includes(c.name)) await d.trash(c.id);
@@ -262,7 +237,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
           return ok({ done: true });
         }
         // Asked of the row itself: an access token may still be at hand after the host disconnected.
-        if (!(await lib.select('WorkDriveLink', { user_id: String(owner.user) })).length) no(409, 'host_workdrive');
+        if (!(await D.connected(lib, owner.user))) no(409, 'host_workdrive');
         return DO[body.do](x, body);
       });
     } catch (e) {
@@ -275,23 +250,16 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
   // ---- what the pages say. Read from the package rows, so any instance can answer.
   // What the owner has to do before their laptops can upload: 'workdrive', 'permission' or ''.
   async function needs(req, owner) {
-    if (!(await labLib(req).select('WorkDriveLink', { user_id: String(owner) })).length) return 'workdrive';
+    if (!(await D.connected(labLib(req), owner))) return 'workdrive';
     return (await grant.has(owner, req)) ? '' : 'permission';
   }
   async function one(lib, req, session, take) {
     const owner = take.owner.user;
     const { pkg } = await packageOf(lib, owner, U.keyOf(session, take.laptop, take.take));
-    if (pkg && S.isLive(pkg)) return { state: 'done', recording: String(pkg.session) };
+    const where = W.where(pkg, clock());
+    if (where.state === 'uploaded') return W.forTake(where);
     const laptop = U.laptopFacts(await laptopOf(req, take.laptop), clock());
-    const need = await needs(req, owner);
-    if (need) return { state: 'problem', why: need, ...laptop };
-    const d = pkg ? S.derive(pkg, clock()) : { state: 'pending' };
-    if (d.state === 'uploading') return { state: 'uploading', ...U.percentOf(d.percent), ...laptop };
-    // How far it got, for "wake it and it carries on from 31%".
-    const got = pkg ? U.percentOf(S.percentOf(pkg)) : {};
-    if (d.state === 'stale' && S.stored(pkg) === 'uploading') return { state: 'problem', why: 'stalled', ...got, ...laptop };
-    if (d.state === 'failed') return { state: 'problem', why: 'failed', ...got, ...laptop };
-    return { state: 'waiting', ...laptop };
+    return W.forTake(where, { need: await needs(req, owner), laptop });
   }
   async function statuses(req, session, takes) {
     let hit = seen.get(session);

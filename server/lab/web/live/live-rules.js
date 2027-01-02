@@ -164,7 +164,8 @@
     return null;
   };
 
-  R.lowDisk = (l) => l.name + " has " + (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
+  R.left = (l) => (l.freeBytes >= 1e9 ? Math.floor(l.freeBytes / 1e9) : "under 1") + " GB left";
+  R.lowDisk = (l) => l.name + " has " + R.left(l);
 
   R.nextLabel = (laptops) => "Tester " + (Math.max(0, ...laptops.map((l) => Number((/^Tester (\d+)$/.exec(l.tester) || [])[1]) || 0)) + 1);
 
@@ -227,10 +228,11 @@
     let text = String(typed || "").trim();
     if (!text) return "";
     if (/[\s\u0000-\u001f\u007f\\]/.test(text)) return null;
-    const split = text.indexOf("://"), colon = text.indexOf(":");
-    if (split >= 0) {
-      if (!/^https?$/i.test(text.slice(0, split)) || text[split + 3] === "/") return null;
-      text = text.slice(0, split).toLowerCase() + text.slice(split);
+    // "://" is a scheme's only before any / ? #: further on it belongs to the path or the query.
+    const split = /^[^/?#]*:\/\//.exec(text), colon = text.indexOf(":");
+    if (split) {
+      if (!/^https?:\/\/$/i.test(split[0]) || text[split[0].length] === "/") return null;
+      text = split[0].toLowerCase() + text.slice(split[0].length);
     } else {
       if (colon >= 0 && !/[/.]/.test(text.slice(0, colon)) && !/^[0-9]/.test(text.slice(colon + 1))) return null;
       if (text[0] === "/") return null;

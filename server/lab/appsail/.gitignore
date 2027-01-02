@@ -13,6 +13,10 @@
 !labs-care.js
 !labs-care-rules.js
 !labs-codes.js
+!labs-leaving.js
+!lab-shared.js
+!lab-drive.js
+!recording-where.js
 !labs-links.js
 !labs-mail.js
 !labs-rules.js
@@ -21,7 +25,6 @@
 !live-fold.js
 !laptop-status.js
 !live-log.js
-!live-mac.js
 !live-permit.js
 !static-rules.js
 !recording-notes.js

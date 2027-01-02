@@ -107,7 +107,7 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 - `every`: how many milliseconds to wait before the next one: 1000 while something records, somebody talks or something changed in the last
   minute, else 3000.
 - `signals=1` while a connection is being set up: the laptops' messages for you. Send their ids back in `got` once handled.
-- Polling is also how the server knows you are here (away after 40 seconds). A hidden tab must still poll at least every 20 seconds.
+- Polling is also how the server knows you are here (a person is away after 40 seconds, a laptop after 30). A hidden tab must still poll at least every 20 seconds.
 - Ended or removed: the answers of the route above (`ended`), or 404.
 
 **Snapshot**
@@ -127,7 +127,24 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 ```
 `crew[].starter` is there for who started the session only; they cannot be changed or removed. `laptops[].key` is the laptop's enrolled public key (SPKI DER, base64): the page refuses an answer it did not sign.
 `knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
-`rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`.
+`rec.asked` (ms, the server's clock) is there while `starting`: when Record was pressed.
+`rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`, or
+`no_answer` (the server's: see below).
+
+### A laptop that is not heard from (pages and the Mac app say the same)
+
+- A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
+  "Lab-01 has not been heard since 12:11" and "Check that it is awake and has internet." Record is not offered on it (`record` answers 409
+  `offline`).
+- `starting` for 20 seconds (`now - rec.asked`): "Not recording: Lab-01 has not answered" in the place of "Starting…", with **Cancel
+  recording**: `/record` with `on: false`. An order that old, or to a laptop that is not connected, is withdrawn at once (`off`, no take).
+- The rule that keeps a laptop from starting by surprise: **an order to record lives 60 seconds.** Not confirmed by then, the server withdraws
+  it (`off`, `problem: "no_answer"`, no take) and every later answer to the laptop says `record: false`. Press Record again when it is back.
+  A laptop that did begin, and could not say so for those 60 seconds, stops and saves when it is heard again; the server has no take for
+  that file, so it stays on the laptop.
+- Ending: what never began is not a recording ("Nothing was recorded on Lab-01: it has not begun to record."). One that was recording and is
+  not connected: "Its recording stops and is saved when it is back."
+- Every call from Lab's pages is given 15 seconds. A change with no answer is said as not sent (offline: nothing changed) or not known.
 `sections` is there while a recording is being made or saved: the current take's, in order. `n` is its number (not used again when one is
 removed), `name` is "Section `n`" when nobody gave one, `from` is seconds from the take's start as far as the server knows it (`rec.since`);
 each runs until the next.

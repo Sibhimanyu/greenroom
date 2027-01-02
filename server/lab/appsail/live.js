@@ -154,6 +154,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
     if (s.ended) { await tidy(v, id); return c; }
 
+    // An order to record that was never confirmed is withdrawn: a laptop that comes back later does not begin by surprise.
+    for (const l of [...s.laptops.values()]) {
+      if (l.rec.state !== 'starting' || now - l.rec.at < F.ORDER_MS) continue;
+      await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && y.rec.state === 'starting' && clock() - y.rec.at >= F.ORDER_MS ? { event: 'recOff', about: { laptop: l.laptop, take: y.rec.take, problem: 'no_answer' } } : null; });
+    }
+
     // A laptop being handed back leaves once its recording is saved (or nothing has been heard of it for a long while).
     for (const l of [...s.laptops.values()]) {
       if (!l.finishing) continue;
@@ -204,11 +210,11 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now), ...(c.email === s.starter.email ? { starter: true } : {}) }))
       .sort((a, b) => rank[a.role] - rank[b.role] || a.email.localeCompare(b.email));
     const laptops = [...s.laptops.values()].map((l) => {
-      const last = seen.get(l.laptop) || 0, connected = now - last < F.AWAY_MS;
+      const last = seen.get(l.laptop) || 0, connected = now - last < F.LAPTOP_AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
         laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round,
-        rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem },
+        rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem, ...(l.rec.state === 'starting' ? { asked: l.rec.at } : {}) },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
         ask: ask ? personOf(s, ask.email) : null, talk: talk ? personOf(s, talk.email) : null, finishing: l.finishing, ...(l.access ? { access: true } : {}),
@@ -562,11 +568,14 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (l.finishing) return { answer: finishing() };
           if (l.rec.state === 'stopping') return { answer: err(409, 'The last recording is still being saved.', 'stopping') };
           if (F.recording(l)) continue;
-          if (now - (seen.get(laptop) || 0) >= F.AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
+          if (now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
           change.push(laptop);
         }
         if (!change.length) return done();
-        if (!on) return { event: 'rec', about: { laptops: change, on } };
+        if (!on) {
+          const unanswered = change.filter((x) => now - s.laptops.get(x).rec.at >= F.UNANSWERED_MS || now - (seen.get(x) || 0) >= F.LAPTOP_AWAY_MS);
+          return { event: 'rec', about: { laptops: change, on, ...(unanswered.length ? { unanswered } : {}) } };
+        }
         // The server's own idea of the host, at this number of the log: never anything the page sent.
         const host = s.crew.get(s.host) || {};
         if (!await hasWorkDrive(ctx.v, host.user)) return { answer: noWorkDrive() };

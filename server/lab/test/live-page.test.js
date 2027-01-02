@@ -208,7 +208,7 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   fakes.silent.add(1);
   await ada.eval('document.querySelectorAll(".lv-tile")[1].click()');
   s.w.tick(61000);
-  await ada.until('document.body.innerText.includes("Lab-02 is not connected")', 20000);
+  await ada.until('document.body.innerText.includes("Lab-02 has not been heard")', 20000);
   assert.equal(await ada.has('Try again now'), true);
   await ada.click('Open Lab-01');
 

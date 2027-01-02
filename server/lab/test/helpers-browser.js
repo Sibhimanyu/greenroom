@@ -78,6 +78,8 @@ async function browser() {
     p.key = (type, key, code, more = {}) => call('Input.dispatchKeyEvent', { type, key, code, ...more });
     p.shot = async (file) => { const r = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); fs.writeFileSync(file, Buffer.from(r.data, 'base64')); };
     p.full = async (file) => { const h = await p.eval('Math.ceil(document.documentElement.scrollHeight)'), w = await p.eval('innerWidth'); await p.size(w, Math.max(h, 700)); await sleep(150); await p.shot(file); };
+    // Requests whose address has `part` in it get no answer from now on; '' lets them through again.
+    p.stall = (part) => (part ? call('Fetch.enable', { patterns: [{ urlPattern: '*' + part + '*' }] }) : call('Fetch.disable'));
     p.close = () => send('Target.closeTarget', { targetId });
     return p;
   }

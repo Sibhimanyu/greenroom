@@ -30,7 +30,7 @@
   // ---- one laptop as this person sees it
   const PROBLEM = {
     disk: "its disk is nearly full", camera: "the camera is not allowed or not found", mic: "the microphone is not allowed or not found",
-    screen: "screen recording is not allowed", permission: "a permission is missing on the laptop", other: "something went wrong on the laptop",
+    screen: "screen recording is not allowed", permission: "a permission is missing on the laptop", no_answer: "the laptop did not answer", other: "something went wrong on the laptop",
   };
   R.problem = (laptop) => (laptop.rec.problem ? "The recording on " + laptop.name + " stopped or did not start: " + (PROBLEM[laptop.rec.problem] || PROBLEM.other) + "." : "");
   R.finishing = (l) => (l.finishing === "freed" && l.access ? "Access to " + l.name + " has ended. Its recording is saved first, then it leaves."
@@ -70,9 +70,17 @@
     return bar;
   };
 
-  // The Record button: {words, on (what a press sends), disabled, stop}
-  R.recordButton = (l) => {
+  // A laptop of a running session that has not been heard from, and an order to record it has not confirmed.
+  R.UNANSWERED = 20000;
+  R.CHECK = "Check that it is awake and has internet.";
+  R.lost = (l) => l.name + " has not been heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "");
+  R.unanswered = (l, now) => l.rec.state === "starting" && now - l.rec.asked >= R.UNANSWERED;
+  R.notRecording = (l) => "Not recording: " + l.name + " has not answered";
+
+  // The Record button: {words, on (what a press sends), disabled, stop, cancel (an order nothing answered)}. now: the server's time
+  R.recordButton = (l, now) => {
     const s = l.rec.state;
+    if (R.unanswered(l, now)) return { words: "Cancel recording", disabled: false, stop: false, on: false, cancel: true };
     if (s === "starting") return { words: "Starting…", disabled: true, stop: false, on: true };
     if (s === "stopping") return { words: "Saving…", disabled: true, stop: false, on: false };
     if (s === "on") return { words: "Stop recording", disabled: false, stop: true, on: false };
@@ -82,7 +90,7 @@
   R.noCamera = (l, state) => l.rec.state === "off" && (state.camera === "denied" || state.camera === "missing");
   // "Record both" (CR21): the laptops that could start now, when there is more than one.
   R.recordAll = (laptops) => {
-    const list = laptops.filter((l) => !R.recordButton(l).disabled && !R.recordButton(l).stop);
+    const list = laptops.filter((l) => l.rec.state === "off" && !R.recordButton(l).disabled);
     return list.length > 1 ? { ids: list.map((l) => l.laptop), words: list.length === 2 ? "Record both" : "Record all " + list.length } : null;
   };
 
@@ -123,9 +131,13 @@
     return out;
   };
   R.endWords = (snap) => {
-    const rec = snap.laptops.filter((l) => l.rec.state !== "off"), out = [];
+    // Only what has begun to record is saved; a laptop not heard from stops and saves when it is back.
+    const begun = snap.laptops.filter((l) => l.rec.state !== "off" && l.rec.since), rec = begun.filter((l) => l.connected !== false), out = [];
     if (rec.length) out.push((rec.length === 1 ? "The recording is" : rec.length === 2 ? "Both recordings are" : "All " + rec.length + " recordings are") + " stopped and saved: " + R.list(rec.map((l) => l.tester + " on " + l.name)) + ".");
-    else out.push("Nothing is being recorded now.");
+    const never = snap.laptops.filter((l) => l.rec.state !== "off" && !l.rec.since);
+    for (const l of begun.filter((x) => x.connected === false)) out.push(R.lost(l) + ". Its recording stops and is saved when it is back.");
+    if (never.length) out.push("Nothing was recorded on " + R.list(never.map((l) => l.name)) + ": " + (never.length === 1 ? "it has" : "they have") + " not begun to record.");
+    else if (!begun.length) out.push("Nothing is being recorded now.");
     const crew = snap.crew.filter((c) => c.email !== snap.you.email).map(R.first);
     if (crew.length) out.push(R.list(crew) + (crew.length === 1 ? " is disconnected." : " are disconnected."));
     return out;

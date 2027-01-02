@@ -48,11 +48,6 @@ impl Takes {
         self.mine
     }
 
-    /// Nothing left to do before the session's capture can go.
-    pub fn idle(&self) -> bool {
-        self.mine.is_none() && self.starting.is_none()
-    }
-
     /// The take being written out, for [`Seen::finishing`].
     pub fn ending(&self) -> Option<u64> {
         self.ending.map(|(take, _)| take)
@@ -222,6 +217,6 @@ mod tests {
         t.want(true, 1);
         t.started(1, Ok(()));
         assert_eq!(t.over(), Some(Act::Stop));
-        assert!(t.idle());
+        assert_eq!(t.recording(), None);
     }
 }

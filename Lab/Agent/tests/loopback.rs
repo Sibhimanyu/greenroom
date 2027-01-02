@@ -108,6 +108,12 @@ impl FakeHelper {
     async fn send(&mut self, f: Frame) {
         write_frame(&mut self.s, &f).await.unwrap();
     }
+
+    /// Waits for the agent to hang up.
+    async fn closed(&mut self) {
+        let end = async { while let Ok(Some(_)) = read_frame(&mut self.s).await {} };
+        tokio::time::timeout(Duration::from_secs(5), end).await.expect("still connected");
+    }
 }
 
 async fn control(l: &Lab, h: &HostIdentity, agent_fp: &str) -> Connection {
@@ -927,6 +933,8 @@ async fn a_helper_that_comes_back_captures_at_the_rate_and_size_the_host_asked_f
     let mut again = FakeHelper::connect(&l).await;
     let capture: serde_json::Value = serde_json::from_str(&again.next_text_matching("capture.start").await).unwrap();
     assert_eq!((capture["fps"].as_u64(), capture["max_dimension"].as_u64()), (Some(12), Some(800)));
+    // Never two at once: the one it replaced is hung up on.
+    helper.closed().await;
     l.agent.shutdown().await;
 }
 

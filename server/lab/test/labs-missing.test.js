@@ -6,7 +6,6 @@ const { studio, here, must, emailOf } = require('./helpers-live');
 const { slot } = require('./helpers-labs');
 const L = require('../web/lab-rules');
 
-const FP = 'b'.repeat(64);
 const NEW = { mac: 1, tls: 'c'.repeat(64), bonjour: 'bonjour-1' };
 const perms = (more) => ({ permissions: { screen: true, camera: true, mic: true, accessibility: true, input: true, ...more }, session: false });
 const report = async (s, more, version = '0.1.15') => must(await here(s.laptops[0], { ...NEW, version, health: perms(more) }));
@@ -26,10 +25,10 @@ test('a missing permission: not ready, named, and nothing starts on it; another 
     assert.deepEqual([startable.ready, startable.why, startable.missing], [false, 'permissions', both]);
     assert.deepEqual([(await s.start('ada')).body.code], ['permissions']);
     const mac = w.mac('ada');
-    const m = must(await mac('GET', '/api/labs/live/mac/laptops')).laptops[0];
+    const m = must(await mac('GET', `${s.L}/laptops?place=${place}`)).laptops[0];
     assert.deepEqual([m.why, m.missing], ['permissions', both]);
-    const no = await mac('POST', '/api/labs/live/mac', { place, laptop: s.ids[0], fingerprint: FP });
-    assert.deepEqual([no.body.code, no.body.missing], ['permissions', both]);
+    const no = await mac('POST', s.L, { place, name: 'From the Mac', laptops: [s.ids[0]] });
+    assert.deepEqual([no.body.code, no.body.laptops], ['permissions', [s.ids[0]]]);
     assert.equal(must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf('sam'), laptops: s.ids, days: [slot(w, 24)] })).state, 'held');
 
     // Offline: only that is said. Allowed again: ready. An agent that reports none misses none.

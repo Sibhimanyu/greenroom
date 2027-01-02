@@ -76,17 +76,17 @@ test('the owner uses a laptop nobody else has booked now, without a booking; eve
   } finally { await s.w.close(); }
 });
 
-test('the Mac app follows the same: its list, starting and renewing', async () => {
+test('the Mac app follows the same: its list, starting and its permit to the laptop', async () => {
   const s = await studio();
   const { w, place } = s;
   try {
-    const NEW = { mac: 1, tls: 'c'.repeat(64), bonjour: 'bonjour-1' };
+    const NEW = { mac: 2, tls: 'c'.repeat(64), bonjour: 'bonjour-1' };
     const beat = async () => { must(await here(s.laptops[0], NEW)); };
     const day = slot(w, 2, 2);
     await schedule(s, 'sam', s.ids, [day]);
     const mac = w.mac('sam');
-    const list = async () => { await beat(); return must(await mac('GET', '/api/labs/live/mac/laptops')).laptops.map((l) => [l.name, l.until]); };
-    const start = async () => { await beat(); return mac('POST', '/api/labs/live/mac', { place, laptop: s.ids[0], fingerprint: FP }); };
+    const list = async () => { await beat(); return must(await mac('GET', `${s.L}/laptops?place=${place}`)).laptops.map((l) => [l.name, l.until]); };
+    const start = async () => { await beat(); return mac('POST', s.L, { place, name: 'From the Mac', laptops: [s.ids[0]] }); };
     assert.deepEqual(await list(), []);
     assert.deepEqual(codes(await start()), [409, 'no_access']);
     w.tick(day.starts - w.clock.now + MIN);
@@ -94,8 +94,8 @@ test('the Mac app follows the same: its list, starting and renewing', async () =
     const id = must(await start()).session;
     w.tick(day.ends - w.clock.now + MIN);
     await beat();
-    const r = await mac('POST', `/api/labs/live/mac/${id}/renew`, { fingerprint: FP });
-    assert.deepEqual([r.status, r.body.reason], [409, 'time']);
+    const r = await mac('POST', `${s.L}/${id}/mac-permit`, { laptop: s.ids[0], fingerprint: FP });
+    assert.equal(r.body.permit, undefined, 'no permit once the booking is over');
   } finally { await w.close(); }
 });
 

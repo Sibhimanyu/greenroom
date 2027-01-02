@@ -81,6 +81,54 @@ struct LabLabsClient: Sendable {
         }
     }
 
+    /// `send` for starting a session: a refusal names the laptops it is about, in the website's words.
+    func startSession<T: Decodable>(_ path: String, body: some Encodable, names: [String: String]) async throws -> T {
+        guard available else { throw LabLabsError.unavailable }
+        switch await service.call(path, method: "POST", json: try JSONEncoder().encode(body)) {
+        case .ok(let data):
+            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
+            return value
+        case .signedOut: throw LabLabsError.signedOut
+        case .unreachable: throw LabLabsError.unreachable
+        case .refused(let status, let data): throw Self.startRefusal(status: status, data: data, names: names)
+        }
+    }
+
+    /// docs/specs/lab-words.md, "Starting a session": our sentence for the refusals it lists, else the server's.
+    static func startRefusal(status: Int, data: Data, names: [String: String]) -> LabLabsError {
+        struct Body: Decodable { var error: String?; var code: String?; var laptops: [String]? }
+        let body = try? JSONDecoder().decode(Body.self, from: data)
+        let about = (body?.laptops ?? []).map { names[$0] ?? "A laptop" }
+        let code = body?.code ?? ""
+        let said = body?.error ?? ""
+        var words = startWords(code: code, names: about)
+        if words == nil {
+            let bare = said.isEmpty || said == "forbidden" || said == "method not allowed"
+            words = bare ? "Couldn\u{2019}t start the session." : said
+        }
+        // A code the generic words would rewrite is left out, so the sentence here is the one shown.
+        let kept = ["not_found", "labs_domain", "not_ready", "unavailable"].contains(code) ? "" : code
+        return .refused(status: status, code: kept, message: words ?? "", taken: [])
+    }
+
+    /// `live-rules.js`, startError.
+    static func startWords(code: String, names: [String]) -> String? {
+        guard !names.isEmpty else { return nil }
+        let who = names.count < 2 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        let one = names.count == 1
+        switch code {
+        case "busy": return "\(who) \(one ? "is" : "are") in another session."
+        case "asleep": return one ? LabWords.asleep(who) + "." : "\(who) are asleep. Open their lids or press a key on each."
+        case "offline":
+            return one ? "\(who) has not been heard. Check that it is awake and has internet."
+                : "\(who) have not been heard. Check that they are awake and have internet."
+        case "old_agent": return "\(who) \(one ? "needs" : "need") a newer agent for live sessions. An admin can update it under Laptops."
+        case "permissions": return "\(who) \(one ? "is" : "are") missing a permission. See what under Laptops."
+        case "no_access": return "You may not use \(who) now."
+        default: return nil
+        }
+    }
+
     static func refusal(status: Int, data: Data) -> LabLabsError {
         struct Body: Decodable { var error: String?; var code: String?; var taken: [LabTakenSlot]? }
         let body = try? JSONDecoder().decode(Body.self, from: data)

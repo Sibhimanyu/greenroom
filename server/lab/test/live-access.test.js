@@ -48,7 +48,7 @@ test('one booking cancelled takes its laptop only; removing the person ends the 
     assert.deepEqual([snap.left.map((x) => [x.laptop, x.reason, x.access]), snap.laptops.map((x) => [x.laptop, x.finishing])], [[[s.ids[0], 'freed', true]], [[s.ids[1], '']]]);
     must(await w.call('ada', 'DELETE', `/api/labs/${place}/people/${encodeURIComponent(emailOf('sam'))}`));
     assert.equal(w.data('LabLive')[0].state, 'ended');
-    assert.equal(w.data('LabLiveSlot').length, 0);
+    assert.equal(w.data('LabLiveSlot').filter((r) => r.live_id !== 'nonce').length, 0);
   } finally { await w.close(); }
 });
 

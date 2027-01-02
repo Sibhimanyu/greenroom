@@ -1,6 +1,7 @@
 'use strict';
 // The second WorkDrive consent (lab-crew.md CR40): create files only (upload-permission-rules.js). The same Zoho client as the main
-// connection, its own redirect address. Everything is in this process's memory: nothing is stored, logged or sent to a page.
+// connection, its own redirect address. What is under way rides with the browser, encrypted (the state Zoho gives back, and a cookie), so any
+// server instance can take the next step; nothing of it is stored or logged. Only the trial's permission is held in one process's memory.
 //   POST /api/labs/upload-permission/start {kind?: 'bytes'} -> {url}: Zoho's consent page, and a cookie that ties the answer to this browser
 //   GET  /api/labs/upload-permission/callback  -> 302 to `back`: keeps Zoho's code for `finish`, exchanges nothing
 //   POST /api/labs/upload-permission/finish    -> {ok}: the signed-in person and browser that started it take the permission
@@ -12,6 +13,7 @@
 // A refresh token dropped here is not revoked: Zoho's documents do not say that revoking one leaves the client's other tokens (the main
 // connection) alone.
 const crypto = require('node:crypto');
+const S = require('./sealing');
 const { fromOurPage } = require('./auth');
 const { mayUseLabs, labDomains } = require('./lab-who');
 const R = require('./upload-permission-rules');
@@ -22,15 +24,23 @@ const out = (status, body, extra = {}) => ({ status, body, ...extra });
 const err = (status, error, code) => out(status, { error, code });
 
 // A page of the live session pages or the Recordings list, and nothing else.
+const CODE_MS = 2 * 60 * 1000;   // from Zoho's answer to the page asking to finish
 const pageOf = (v) => (typeof v === 'string' && /^(\/live\/(\?[A-Za-z0-9=&_-]{0,100})?|\/recordings\/)$/.test(v) ? v : '/live/');
 
 function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.now, send, keep = null, trial = false, back = '/upload-trial/' }) {
-  const states = new Map();    // state -> {userId, nonce, until}
-  const codes = new Map();     // userId -> {nonce, code, accounts, until}
+  // WORKDRIVE_TOKEN_KEY is the same on every instance; Development without it derives from the client secret, as connecting does.
+  const sealed = () => S.box(S.keyFrom(env.WORKDRIVE_TOKEN_KEY || env.ZOHO_CLIENT_SECRET || '', 'greenroom-lab', 'upload-consent'));
+  const seal = (what, data, life) => sealed().seal(JSON.stringify({ ...data, x: clock() + life }), what);
+  const open = (what, value) => {
+    const text = sealed().open(value, what);
+    if (!text) return null;
+    const d = JSON.parse(text);
+    return d.x > clock() ? d : null;
+  };
   const grants = new Map();    // userId -> {refresh, access, accounts, dc, facts, until}
 
   const config = (req) => ({ ...WR.readConfig(env, { production: isProduction(req) }), origin: R.originOf(env) });
-  const sweep = () => { for (const m of [states, codes, grants]) for (const [k, v] of m) if (v.until <= clock()) m.delete(k); };
+  const sweep = () => { for (const [k, v] of grants) if (v.until <= clock()) grants.delete(k); };
   const linkOf = async (req, userId) => (await libFor(req).select('WorkDriveLink', { user_id: String(userId) }))[0] || null;
   const secure = () => R.originOf(env).startsWith('https:');
   const leave = (word, next = '') => {
@@ -52,33 +62,33 @@ function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.no
     const c = config(req);
     if (!c.configured || !c.origin) return err(503, 'The upload permission is not set up on the server.', 'not_configured');
     if (!(await linkOf(req, me.userId))) return err(409, 'Connect WorkDrive first.', 'not_connected');
-    const state = crypto.randomBytes(32).toString('base64url'), nonce = crypto.randomBytes(32).toString('base64url');
-    states.set(state, { userId: me.userId, nonce: R.hashOf(nonce), until: clock() + R.STATE_MS, next: lasting ? pageOf(body.next) : '' });
+    const nonce = crypto.randomBytes(32).toString('base64url');
+    const state = seal('state', { u: me.userId, h: R.hashOf(nonce), n: lasting ? pageOf(body.next) : '' }, R.STATE_MS);
+    if (!state) return err(503, 'The upload permission is not set up on the server.', 'not_configured');
     return out(200, { url: R.authUrl({ accounts: WR.ENTRY_ACCOUNTS, clientId: c.clientId, origin: c.origin, state, kind: lasting ? undefined : body && body.kind }) }, { headers: { 'Set-Cookie': R.cookie(nonce, secure()) } });
   }
 
   async function callback({ req, query }) {
-    const s = states.get(String(query.state || ''));
+    const s = open('state', String(query.state || ''));
     const nonce = R.cookieOf(req.headers);
     if (!s) return leave('expired');
-    if (!nonce || R.hashOf(nonce) !== s.nonce) return leave('other', s.next);   // another browser cannot use it up
+    if (!nonce || R.hashOf(nonce) !== s.h) return leave('other', s.n);   // another browser cannot use it
     // The sign-in cookie may not come along from Zoho's page (finish asks again); when it does, it must be the person who started.
     let me = null;
     try { me = await auth.userFor(req); } catch (_) { /* finish asks */ }
-    if (me && me.userId !== s.userId) return leave('other', s.next);
-    states.delete(String(query.state));
-    if (query.error) return leave(query.error === 'access_denied' ? 'declined' : WR.looksLikeAdminBlock(query.error + ' ' + (query.error_description || '')) ? 'blocked' : 'failed', s.next);
+    if (me && me.userId !== s.u) return leave('other', s.n);
+    if (query.error) return leave(query.error === 'access_denied' ? 'declined' : WR.looksLikeAdminBlock(query.error + ' ' + (query.error_description || '')) ? 'blocked' : 'failed', s.n);
     const server = String(query['accounts-server'] || '');
     const dc = server ? WR.dcFromHost(server) : WR.dcFromHost(WR.ENTRY_ACCOUNTS);
-    if (!dc || typeof query.code !== 'string' || !query.code || query.code.length > 400) return leave('failed', s.next);
-    codes.set(s.userId, { lasting: !!s.next, nonce: s.nonce, code: query.code, accounts: WR.hostsFor(dc).accounts, dc: server ? dc : WR.resolveDc({ location: query.location }) || dc, until: clock() + 2 * 60 * 1000 });
-    return leave('finish', s.next);
+    if (!dc || typeof query.code !== 'string' || !query.code || query.code.length > 400) return leave('failed', s.n);
+    // Zoho takes a code once, so a finish played again gets nothing.
+    const code = seal('code', { u: s.u, h: s.h, l: !!s.n, code: query.code, accounts: WR.hostsFor(dc).accounts, dc: server ? dc : WR.resolveDc({ location: query.location }) || dc }, CODE_MS);
+    return { ...leave('finish', s.n), headers: { 'Set-Cookie': R.codeCookie(code, secure()) } };
   }
 
   async function finish({ me, req }) {
-    const c = codes.get(me.userId);
-    if (!c || R.hashOf(R.cookieOf(req.headers)) !== c.nonce) return err(410, 'That ran out. Press Allow uploads again.', 'expired');
-    codes.delete(me.userId);
+    const c = open('code', R.codeOf(req.headers));
+    if (!c || c.u !== me.userId || R.hashOf(R.cookieOf(req.headers)) !== c.h) return err(410, 'That ran out. Press Allow uploads again.', 'expired');
     const link = await linkOf(req, me.userId);
     if (!link) return err(409, 'Connect WorkDrive first.', 'not_connected');
     const t = await token(c.accounts, { grant_type: 'authorization_code', redirect_uri: R.redirectUri(R.originOf(env)), code: c.code });
@@ -87,8 +97,8 @@ function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.no
     const dc = facts.apiDc || c.dc;
     if (dc !== link.dc) return err(409, 'That was another Zoho account than the one WorkDrive is connected with. Sign in to that one and press Allow uploads again.', 'other_account');
     const life = facts.expiresIn || 3600;
-    const done = () => out(200, { ok: true }, { headers: { 'Set-Cookie': R.cookie('', secure(), 0) } });
-    if (c.lasting) {
+    const done = () => out(200, { ok: true }, { headers: { 'Set-Cookie': [R.cookie('', secure(), 0), R.codeCookie('', secure(), 0)] } });
+    if (c.l) {
       const why = await keep({ req, userId: me.userId, link, dc, refresh: String(t.json.refresh_token), access: String(t.json.access_token), facts }).catch(() => 'failed');
       if (why === 'other_account') return err(409, 'That was another Zoho account than the one WorkDrive is connected with. Sign in to that one and press Allow uploads again.', why);
       return why ? err(502, 'That did not work. Press Allow uploads again.', 'refused') : done();

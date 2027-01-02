@@ -71,7 +71,7 @@ final class LabAdminRulesTests: XCTestCase {
         lap.asleep = true
         let row = R.laptopRow(lap, week: [], now: now)
         XCTAssertEqual(row.tag.word, "Asleep")
-        XCTAssertEqual(row.line, "Lab-01 went to sleep.")
+        XCTAssertEqual(row.line, "Lab-01 is asleep. Open its lid or press a key.")
         XCTAssertFalse(row.canStart)
     }
 

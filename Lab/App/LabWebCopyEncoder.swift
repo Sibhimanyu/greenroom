@@ -74,12 +74,13 @@ enum LabWebCopyEncoder {
             source.reader.cancelReading()
             audio?.reader.cancelReading()
             if !finished {
-                if writer.status == .writing { writer.cancelWriting() }
+                if writer.status == .writing { _ = GRCatch { writer.cancelWriting() } }
                 try? FileManager.default.removeItem(at: out)
             }
         }
-        guard writer.startWriting() else { throw Failure(writer.error?.localizedDescription ?? "the web copy could not be started") }
-        writer.startSession(atSourceTime: .zero)
+        var started = false
+        guard GRCatch({ started = writer.startWriting() }) == nil, started else { throw Failure(writer.error?.localizedDescription ?? "the web copy could not be started") }
+        if GRCatch({ writer.startSession(atSourceTime: .zero) }) != nil { throw Failure("the web copy could not be started") }
 
         let count = LabWebCopyRules.frameCount(seconds: seconds)
         let black = try blackBuffer(size)
@@ -91,27 +92,34 @@ enum LabWebCopyEncoder {
             if !pictureDone, picture.isReadyForMoreMediaData {
                 let t = Double(frame) / Double(LabWebCopyRules.frameRate)
                 let buffer = try source.picture(at: t) ?? black
-                guard adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: Int32(LabWebCopyRules.frameRate))) else {
+                var added = false
+                let raised = GRCatch { added = adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: Int32(LabWebCopyRules.frameRate))) }
+                guard raised == nil, added else {
                     throw Failure(writer.error?.localizedDescription ?? "a picture could not be written")
                 }
                 frame += 1
                 moved = true
                 if frame % LabWebCopyRules.frameRate == 0 { progress(Double(frame) / Double(count)) }
-                if frame >= count { picture.markAsFinished(); pictureDone = true }
+                if frame >= count { _ = GRCatch { picture.markAsFinished() }; pictureDone = true }
             }
             if !voiceDone, let voice, let audio, voice.isReadyForMoreMediaData {
                 if let block = try audio.next() {
-                    guard voice.append(block) else { throw Failure(writer.error?.localizedDescription ?? "the sound could not be written") }
+                    var added = false
+                    guard GRCatch({ added = voice.append(block) }) == nil, added else { throw Failure(writer.error?.localizedDescription ?? "the sound could not be written") }
                 } else {
-                    voice.markAsFinished(); voiceDone = true
+                    _ = GRCatch { voice.markAsFinished() }; voiceDone = true
                 }
                 moved = true
             }
             if writer.status == .failed { throw Failure(writer.error?.localizedDescription ?? "the web copy stopped") }
             if !moved { try await Task.sleep(nanoseconds: 2_000_000) }
         }
-        writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600_000))
-        await writer.finishWriting()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            if GRCatch({
+                writer.endSession(atSourceTime: CMTime(seconds: seconds, preferredTimescale: 600_000))
+                writer.finishWriting { c.resume() }
+            }) != nil { c.resume() }
+        }
         guard writer.status == .completed else { throw Failure(writer.error?.localizedDescription ?? "the web copy did not close") }
         finished = true
         progress(1)

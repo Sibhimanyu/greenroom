@@ -2,8 +2,8 @@
 //  LabSessionParts.swift
 //
 //  The session window as drawn (drawings 12 to 17): the top bar, the controls under the screen, the side panel with the
-//  tester's camera and the notes, and the covers while it connects or could not. Crew, chat, roles and "Next tester"
-//  are not here: a Mac cannot host a crew yet (docs/specs/lab-crew.md CR39 step 2), so nothing pretends to.
+//  tester's camera and the notes, and the covers while it connects or could not. Crew and chat are in
+//  `LabCrewPanel`.
 //
 import SwiftUI
 
@@ -75,6 +75,10 @@ struct LabSessionControlValues {
     var pointWhy: String?
     var recorded = false
     var recordWhy: String?
+    /// A moderator cannot record.
+    var record = true
+    /// The button of a laptop that records itself, by the server's order.
+    var server: LabLiveRecordButton?
     /// While connecting: everything faded.
     var faded = false
 }
@@ -104,7 +108,7 @@ struct LabSessionControls: View {
 
     private func row(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 10) {
-            if values.talk { talk(compact) }
+            if values.talk { talk(compact).disabled(values.faded).opacity(values.faded ? 0.45 : 1) }
             if values.listen {
                 button(values.listening ? "Listening" : "Listen", "headphones", values.listening ? .on : .quiet, values.listenWhy,
                        help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", compact: compact, action: listen)
@@ -125,36 +129,43 @@ struct LabSessionControls: View {
                     LabSessionControl(title: compact ? nil : "Stop recording", symbol: compact ? "stop.fill" : nil, look: .stop, round: compact)
                 }
                 .buttonStyle(.plain).help("Stop the recording (\u{2318}.)").accessibilityLabel("Stop recording")
-            } else {
+            } else if values.record {
                 HStack(spacing: 0) {
                     Button(action: record) {
                         HStack(spacing: 8) {
-                            Circle().fill(LabColor.red).frame(width: 12, height: 12)
-                            if !compact { Text("Record").font(.lab(.body, .semibold)).fixedSize() }
+                            if values.server?.cancel != true { Circle().fill(LabColor.red).frame(width: 12, height: 12) }
+                            if !compact || values.server?.cancel == true { Text(values.server?.words ?? "Record").font(.lab(.body, .semibold)).fixedSize() }
                         }
                         .padding(.leading, 20).padding(.trailing, 14).frame(height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
+                    .disabled(values.server?.disabled == true && values.server?.why == nil)
+                    .unavailable(because: recordWhy).help(recordWhy ?? "Record this laptop").accessibilityLabel(values.server?.words ?? "Record")
                     Rectangle().fill(LabColor.quietDeep).frame(width: 1, height: 24)
                     Button { showOptions.wrappedValue.toggle() } label: {
                         Image(systemName: "chevron.down").labIcon(11, .bold).frame(width: 44, height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(values.faded)
+                    .disabled(faded)
                     .help("Camera and microphone in the recording").accessibilityLabel("Recording options")
                     .labCardPopover(isPresented: showOptions, name: "Record", above: true) { recordOptions }
                 }
                 .background(LabColor.quiet, in: Capsule())
-                .opacity(values.faded ? 0.45 : 1)
+                .opacity(faded ? 0.45 : 1)
+                .disabled(faded)
             }
         }
     }
+
+    /// A laptop that records itself goes on whether or not this Mac can reach it.
+    private var faded: Bool { values.server == nil && values.faded }
+    private var recordWhy: String? { values.server.map(\.why) ?? values.recordWhy }
 
     private func button(_ title: String, _ symbol: String, _ look: LabSessionControl.Look, _ why: String?, help: String,
                         compact: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) { LabSessionControl(title: compact ? nil : title, symbol: symbol, look: look, round: compact) }
             .buttonStyle(.plain)
+            .opacity(values.faded ? 0.7 : 1)
             .unavailable(because: why).help(why ?? help)
             .accessibilityLabel(title)
     }
@@ -290,7 +301,7 @@ struct LabSessionFailed: View {
         case .notOnThisNetwork: return "This Mac can\u{2019}t find \(laptop) on this network"
         case .looking: return "Looking for \(laptop) on this network\u{2026}"
         case .localNetworkOff: return "Greenroom Lab may not look for \(laptop)"
-        case .offline: return "\(laptop) is switched off or asleep"
+        case .offline: return "\(laptop) has not been heard"
         case .busy: return "Somebody else is using \(laptop)"
         case .oldAgent: return "\(laptop) needs an update"
         case .bookingOver: return "Your booking of \(laptop) is over"
@@ -306,7 +317,7 @@ struct LabSessionFailed: View {
         switch problem {
         case .notOnThisNetwork: return ["Check that both are on the same Wi-Fi.", "Check that the laptop is open and awake."]
         case .localNetworkOff: return ["Allow Greenroom Lab under Local Network in System Settings."]
-        case .offline: return ["Check that the laptop is open, awake and charged.", "Check that it is on the Wi-Fi."]
+        case .offline: return ["Check that it is awake and has internet."]
         case .oldAgent: return ["Ask a lab admin to update it, in Admin."]
         case .serverUnreachable: return ["Check this Mac\u{2019}s internet connection."]
         case .permissions(let missing):
@@ -350,15 +361,20 @@ struct LabSessionFailed: View {
 
 /// Drawing 17: five minutes left.
 struct LabEndingNotice: View {
+    let laptop: String
     let minutes: Int
     let bookMore: (() -> Void)?
+    let close: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "clock")
-            Text("\(minutes) minute\(minutes == 1 ? "" : "s") left in your booking. Recording carries on until you stop.")
+            Text(LabWords.endsSoon(laptop, minutes: minutes))
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             if let bookMore { Button("Book more time", action: bookMore).buttonStyle(.labPill(.quiet, .small)) }
+            Button(action: close) { Image(systemName: "xmark").labIcon(11, .semibold) }
+                .buttonStyle(.labPill(.plain, .small, round: true))
+                .accessibilityLabel("Close")
         }
         .font(.lab(.small, .semibold))
         .padding(.leading, 18).padding(.trailing, 6).padding(.vertical, 6)

@@ -7,10 +7,11 @@
 //   missing(owner, folder, req) -> [the notes file] for a folder listing that does not have it yet, else []
 //   markOf(session, userId) -> who a line was added by, without saying who
 const crypto = require('node:crypto');
-const R = require('./packages-rules');
+const D = require('./lab-drive');
 const LR = require('./lab-rules');
 const U = require('./recording-upload-rules');
 const { makeLocks } = require('./labs-store');
+const { makeShared } = require('./lab-shared');
 
 const MAX_TEXT = 1000;
 const MAX_NOTES = 2000;
@@ -30,44 +31,30 @@ const linesOf = (text) => text.split('\n').filter((l) => l !== '');
 const joined = (lines) => lines.map((l) => l + '\n').join('');
 
 function makeRecordingNotes({ workdrive, fetch = globalThis.fetch, clock = Date.now }) {
-  const lock = makeLocks();
+  const lock = makeLocks(), shared = makeShared({ clock });
 
   async function drive(owner, req) {
-    let t;
-    try { t = await workdrive.tokenFor(owner, req); } catch (e) {
-      if (e && (e.code === 'not_connected' || e.code === 'reconnect')) return no(409, 'host_workdrive', 'The owner of this recording has to connect WorkDrive again before notes can be saved.');
-      return unavailable();
-    }
+    const { t, problem } = await D.tokenOf(workdrive, owner, req);
+    if (problem === 'host_workdrive') return no(409, 'host_workdrive', 'The owner of this recording has to connect WorkDrive again before notes can be saved.');
+    if (problem) return unavailable();
     const send = async (url, o = {}) => {
       let r;
       try { r = await fetch(url, { ...o, headers: { Authorization: 'Zoho-oauthtoken ' + t.accessToken, Accept: 'application/vnd.api+json', ...o.headers }, signal: AbortSignal.timeout(30000) }); } catch (_) { return unavailable(); }
       return r.ok ? r : unavailable();
     };
     // The folder's own files. A listing that cannot be read is an error, never an empty folder.
-    const list = async (folder) => {
-      const all = [];
-      for (let offset = 0; offset < 5000; offset += 50) {
-        const r = await send(`${t.api}/workdrive/api/v1/files/${folder}/files?page%5Blimit%5D=50&page%5Boffset%5D=${offset}`);
-        const page = R.parseChildren(await r.json().catch(unavailable));
-        all.push(...page);
-        if (page.length < 50) break;
-      }
-      return all.filter((c) => !c.isFolder);
-    };
+    const list = async (folder) => (await D.children(t, folder, async (url) => (await send(url)).json().catch(unavailable))).filter((c) => !c.isFolder);
     // All of a file, or an error: a part of it must never be written back as the whole.
     const read = async (f) => {
       if (f.size > MAX_BYTES) no(409, 'full', 'This recording’s notes are too many to change here.');
-      const r = await send(`${t.download}/v1/workdrive/download/${f.id}`, { headers: { Accept: '*/*' } });
+      const r = await send(D.downloadUrl(t, f.id), { headers: { Accept: '*/*' } });
       const buf = Buffer.from(await r.arrayBuffer().catch(unavailable));
       if (buf.length !== f.size) unavailable();
       return buf.toString('utf8');
     };
     const write = async (folder, name, text) => {
-      const edge = 'greenroom-' + crypto.randomBytes(12).toString('hex');
-      const body = Buffer.concat([
-        Buffer.from(`--${edge}\r\nContent-Disposition: form-data; name="parent_id"\r\n\r\n${folder}\r\n--${edge}\r\nContent-Disposition: form-data; name="override-name-exist"\r\n\r\ntrue\r\n--${edge}\r\nContent-Disposition: form-data; name="content"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
-        Buffer.from(text, 'utf8'), Buffer.from(`\r\n--${edge}--\r\n`)]);
-      await send(`${t.api}/workdrive/api/v1/upload`, { method: 'POST', body, headers: { 'Content-Type': 'multipart/form-data; boundary=' + edge } });
+      const u = D.uploadOf(t, folder, name, text, { replace: true, edge: 'greenroom-' + crypto.randomBytes(12).toString('hex') });
+      await send(u.url, { method: 'POST', body: u.body, headers: u.headers });
     };
     return { list, read, write };
   }
@@ -101,7 +88,9 @@ function makeRecordingNotes({ workdrive, fetch = globalThis.fetch, clock = Date.
   // One change. edit(lines, take) -> {lines, changed, answer}; done(lines) -> is the change there?
   async function change(x, takeNo, edit, done) {
     const folder = String(x.pkg.folder_id);
-    return lock(String(x.row.id), async () => {
+    // One writer at a time: in this instance, then among all of them.
+    const alone = (fn) => lock(String(x.row.id), () => shared.holding(x.lib, 'notes:' + x.row.id, fn));
+    return alone(async () => {
       const d = await drive(String(x.row.owner_id), x.req);
       let files = await d.list(folder);
       const webFile = files.find((f) => f.name === LR.MANIFEST);

@@ -72,10 +72,10 @@ struct LabMenuBarView: View {
             if fleet.state.canStop {
                 entry("Stop recording", "stop.fill") { fleet.askToStop(in: .menu) }
             } else {
-                entry("Record all", "record.circle", reason: fleet.recordAllBlockReason) { model.record(fleet.recordAllIDs) }
+                entry("Record all", "record.circle", reason: model.recordAllBlockReason) { model.record(model.recordAllIDs) }
             }
             if let org = model.labs.current, !org.role.isAdmin {
-                entry("Ask for a laptop\u{2026}", "calendar") { showMain(); model.tab = .today; model.sheet = .book(nil) }
+                entry("Book a laptop\u{2026}", "calendar") { showMain(); model.tab = .today; model.sheet = .book(nil) }
             }
             entry("Open Greenroom Lab", "macwindow") { showMain() }
         }

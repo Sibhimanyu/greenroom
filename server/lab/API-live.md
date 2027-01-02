@@ -275,30 +275,13 @@ those of `/say`: `400` (a note, or to yourself), `409 not_crew` ("They are not i
 - Never in `GET /:session/log`, the ended view, `notes.jsonl`, `chat.jsonl`, `lab-web.json` or a server's log, and never sent to a laptop.
 - The words are deleted when the session ends, however it ends, for both; a purge finishes that if a server stopped in between.
 
-## Old: the Mac's own sessions (`/api/labs/live/mac`, CR39 step 1), to be removed
+## Removed: `/api/labs/live/mac`
 
-**Kept only until the Mac app has moved to "The Lab Mac app" above. Build nothing new on these.**
-
-A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, admin rights, removal, freeing up, CR14 and
-"one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of
-its own in the lab's history (web sessions write none either). Nothing records on the laptop. **Only a linked Mac** (device token) may call these; a web
-sign-in is 403 `forbidden`.
-
-| Route | Body → answer |
-|---|---|
-| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour", "missing"?}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `permissions` (`missing` names them, API-labs.md), `busy`. `until`: your booking's end, else 0 |
-| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `permissions` (with `missing`), `busy`. Your own earlier Mac session on that laptop ends first |
-| `GET mac/:session` | → `{"state": "on", "ready", "connected"}` (`ready`: the laptop has the order, connect now) or `{"state": "ended", "reason"}` |
-| `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
-| `POST mac/:session/end` | `{}` (twice is fine) |
-
-`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking over), `freed`, `removed`,
-`lab` (taken away), `host` (ended), `idle`, `night`.
-
-**To the laptop**, the `live` answer is `{"state": "linked", "time", "every": 1000, "session": null, "mac": {"id", "order"}}` (an older agent sees no
-session). The poll may carry `"mac_ready": "<id>"` once the order is held. Signed (same key and format as below): `mac` permit
-`{"kind": "mac", "laptop", "session", "person", "role": "host", "fp", "iat", "exp"}`, and `macorder`, the same fields under `"kind": "macorder"`,
-`fp` naming the one certificate this session may come from. Both live 2 minutes.
+The Mac app's own sessions (CR39 step 1) are gone; there is one way to start a session, `POST /api/labs/live`, for a page and the app
+alike. Any call under `/api/labs/live/mac`, signed in or not, is answered 426
+`{"error": "lab_update_required", "minVersion": "<MIN_LAB_APP_VERSION or empty>", "message": "Update Greenroom Lab to go on."}`. Only a
+build from before the app shared the website's sessions calls them. The laptop's `live` answer no longer carries `mac`, and no `macorder`
+is signed.
 
 ## Sections (CR38, LW9)
 
@@ -433,8 +416,9 @@ A "create files only" WorkDrive permission beside the main connection, asked for
 | `POST /finish` | `{"ok": true}`: checks it is the connected WorkDrive account, and stores it. 409 `other_account`, 410 `expired`, 502 `refused` |
 
 The refresh token is stored encrypted (`LabUploadPermission`, README). The permission is removed when next looked at (and by the daily purge) once
-that person's WorkDrive is disconnected, reconnected or another account. Zoho is not asked to revoke it. The state of a consent under way is in
-one server's memory: with several servers, `finish` may answer `expired` and the press is made again.
+that person's WorkDrive is disconnected, reconnected or another account. Zoho is not asked to revoke it. A consent under way is kept by the browser,
+encrypted (`WORKDRIVE_TOKEN_KEY`): the `state` Zoho gives back, a cookie that ties it to this browser, and a second cookie with Zoho's
+code between the callback and `finish`. Any server instance takes any step; Zoho takes a code once.
 
 ### The laptop: `POST /api/labs/agent/upload`
 
@@ -497,6 +481,9 @@ purge (a capped number each run). A message so emptied is left out of every answ
 
 ### What the pages are told
 
+Both this and the list's `upload` are one answer (`appsail/recording-where.js`): waiting, uploading (with `percent`), uploaded or failed.
+Today, Recordings, the recording page and the ended page say it in the same words (`web/upload-words.js`).
+
 In `ended.takes` and in the snapshot's `recordings` (there once a take has ended), each take has
 `"upload": {"state": "waiting" | "uploading" | "done" | "problem", "percent"?, "why"?: "workdrive" | "permission" | "stalled" | "failed",
 "offline"?: true, "seen"?: ms, "removed"?: true, "recording"?}`. `recording` (the id for `/session/?id=`) is only for the take's owner. Read from
@@ -525,10 +512,11 @@ snapshot (above); the words for somebody who is not the owner name the owner.
 
 | Beside `sessions` | |
 |---|---|
-| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload}]` (`upload.state` is `waiting`, with `need`, `offline`, `seen`, `removed` as above): the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
+| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload}]` (`upload.state` is `waiting`, with `need`, `offline`, `seen`, `removed` as above): the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened or renamed through it. `DELETE /api/lab/sessions/<id>` deletes it (CR33): the owner only, 404 for anybody else; 409 `uploading` once it has a package |
 
 A recording deleted for good (`DELETE`, or the purge after 30 days) writes `gone {take, laptop}` to its session's log: it is not listed in
-`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`. No table has a new column.
+`waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`: an agent after 0.1.14 removes its copy when it
+next asks, an older one and a laptop that has left the lab keep it. No table has a new column.
 
 **Only what is on its way.** `GET /api/lab/sessions?onway=<id>,<id>` (at most 30 ids; may be empty) answers `{sessions, waiting}` in the same shape,
 with only those of the named recordings the asker may still see (ready or not) and all of `waiting`. The page polls this every 3 to 5 seconds

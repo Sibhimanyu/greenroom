@@ -440,7 +440,7 @@ test('the microphone is asked for once, kept a short while after a talk, then le
 test('a web address: https:// added, other schemes, user names and passwords refused, the same on the page and the server', () => {
   const F = require('../appsail/live-fold.js');
   for (const [typed, sent] of [['shop.example.com', 'https://shop.example.com'], [' example.com/a?b=1 ', 'https://example.com/a?b=1'], ['localhost:3000', 'https://localhost:3000'],
-    ['HTTP://example.com', 'http://example.com'], ['https://example.com/x', 'https://example.com/x'], ['', '']]) {
+    ['HTTP://example.com', 'http://example.com'], ['example.com/?next=https://x.org', 'https://example.com/?next=https://x.org'], ['example.com/a://b#c://d', 'https://example.com/a://b#c://d'], ['https://example.com/x', 'https://example.com/x'], ['', '']]) {
     assert.strictEqual(R.address(typed), sent, typed);
     assert.strictEqual(F.website(typed), sent && new URL(sent).href, typed);
   }

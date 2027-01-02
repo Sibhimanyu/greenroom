@@ -62,8 +62,8 @@ final class LabNoticeRulesTests: XCTestCase {
     }
 
     func testALaptopLowOnDiskIsNamedAsOnTheWebsite() {
-        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 8_400_000_000), "Lab-01 has 8 GB left")
-        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 500_000_000), "Lab-01 has under 1 GB left")
+        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 8_400_000_000), "Lab-01 has 8 GB left.")
+        XCTAssertEqual(LabLaptopDisk.words("Lab-01", freeBytes: 500_000_000), "Lab-01 has under 1 GB left.")
         XCTAssertNil(LabLaptopDisk.words("Lab-01", freeBytes: 10_000_000_001))
         XCTAssertNil(LabLaptopDisk.words("Lab-01", freeBytes: nil))
     }

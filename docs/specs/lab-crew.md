@@ -82,7 +82,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac too (CR46); until that is built it records on the host's Mac. It uploads to the WorkDrive of whoever is
   the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
-- **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
+- **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload, On the website, the owner can delete a recording that still waits on its laptop: it asks first, says it cannot be undone, and the laptop removes its copy when it next asks to upload it. The 10 GB warning is in the session and beside each laptop where a session is started.
   or when an admin or the host says so. "Reset for next tester" never deletes one.
 - **CR34. Permissions.** The server signs each permission (laptop, session, person, role, expiry of at most 2 minutes, renewed while connected). The agent checks it itself, and checks the browser's
   connection fingerprint is the one named in it. Roles are enforced in the agent as well as on the server.
@@ -125,6 +125,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Exceptions, said before Record is pressed ("This one is saved on your Mac"): a laptop paired by code that is in no lab, This Mac, an agent too old for it, and Windows until it can record itself.
   - Recordings already on the host's Mac stay there and keep working.
   - The website shows the laptop's low disk warning at 10 GB, by name.
+  - Built in the Mac app, 2027-01-02. One case is left: a laptop paired by code that is also in a lab keeps the paired connection, so it is saved on the Mac, and the session window says so before Record.
 - **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
   - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
   - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).

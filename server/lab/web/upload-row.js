@@ -19,7 +19,8 @@
     return el("div", { class: "lb-up" + (w.warn ? " warn" : "") }, el("p", { class: "t" }, w.title), bar, w.line ? el("p", { class: "l" }, w.line) : null);
   }
 
-  // item: {key, title, href?, sub, thumb?, ready, words? (LabUpload.words, or {title, line, percent: null}), watch?, action?: {label, href?, run?}}
+  // item: {key, title, href?, sub, thumb?, ready, words? (LabUpload.words, or {title, line, percent: null}), watch?, action?: {label, href?, run?},
+  // remove?: fn(button), a Delete beside the action}
   function row(item) {
     const picture = el("span", { class: "th" + (item.ready ? "" : " q"), "aria-hidden": "true" }, Sh.icon("film"));
     if (item.thumb) {
@@ -31,9 +32,15 @@
       ? item.action.href ? el("a", { class: "btn white", href: item.action.href, "data-k": "act" }, item.action.label) : el("button", { type: "button", class: "btn white", "data-k": "act" }, item.action.label)
       : item.watch ? el("a", { class: "btn primary", href: item.watch, "data-k": "watch", "aria-label": "Watch " + item.title }, play(), "Watch") : el("span");
     if (item.action && item.action.run) act.addEventListener("click", () => item.action.run(act));
+    let last = act;
+    if (item.remove) {
+      const del = el("button", { type: "button", class: "btn white", "data-k": "del", "aria-label": "Delete " + item.title }, "Delete");
+      del.addEventListener("click", () => item.remove(del));
+      last = el("div", { class: "acts" }, item.action ? act : null, del);
+    }
     return el("li", { class: "lb-rc" + (item.words ? "" : " plain") }, picture,
       el("div", { class: "n" }, el("h2", null, item.href ? el("a", { href: item.href, "data-k": "name" }, item.title) : item.title), el("p", null, item.sub)),
-      status(item.words), act);
+      status(item.words), last);
   }
 
   window.LabRows = (label) => {
@@ -45,7 +52,7 @@
       const news = [];
       const nodes = items.map((item) => {
         // A signed picture address is new each time it is asked for: a row is not remade for that alone.
-        const sig = JSON.stringify([item.title, item.href, item.sub, !!item.thumb, item.ready, item.words, item.watch, item.action && item.action.label]);
+        const sig = JSON.stringify([item.title, item.href, item.sub, !!item.thumb, item.ready, item.words, item.watch, item.action && item.action.label, !!item.remove]);
         const said = item.words ? item.words.title.replace(/ [0-9]+%$/, "") : item.watch ? "Ready to watch" : "";
         const had = kept.get(item.key);
         if (had && had.sig === sig) return had.node;

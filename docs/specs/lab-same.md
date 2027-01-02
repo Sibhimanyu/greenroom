@@ -40,7 +40,7 @@ Where the two differed and no spec said which, both now do this:
 | Crew, invites, chat, roles, next tester, others' sessions in Live now | yes | no | CR39 step 2 |
 | Side panel, live heatmap | none | none (one map at a time) | CR47 |
 | Private messages | none | none | CR49 |
-| Everything under "Settled differences" | partly | partly | next round of each |
+| Everything under "Settled differences" | partly | all but: one page for all labs; the End dialog lists only recordings still running; asking and scheduling keep their own date pickers | next round of each |
 | Recording player, notes, upload percentage | yes | older player | LW12 |
 | Maps of a finished recording in any mix | no | no | CR47, LW12 |
 | Live gaze, and gaze in recordings | not computed | computed on the host's Mac | to be decided: where it runs, and the model's licence |

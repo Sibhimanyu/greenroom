@@ -74,7 +74,7 @@ Right ⌥ does not talk while you type or a laptop has your keyboard.
 | Keys | What it does |
 |---|---|
 | ⌘/ | Keyboard shortcuts |
-| ⌘N | Ask for a laptop |
+| ⌘N | Book a laptop |
 | ⌘F | Search, in the main window |
 | Hold right ⌥ | Talk to the connected laptops |
 | ⌘, | Settings |

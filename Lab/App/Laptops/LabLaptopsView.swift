@@ -5,6 +5,7 @@
 //  each laptop (`LabLaptopSessions`) and the recordings, hands `LabLaptopsPage` its values and does what is pressed.
 //  Also the sheets that need the model: asking for a laptop, cancelling, starting, and the paired laptops.
 //
+import AppKit
 import SwiftUI
 
 struct LabLaptopsView: View {
@@ -18,8 +19,22 @@ struct LabLaptopsView: View {
 
     var body: some View {
         // Bookings begin and end while the page is on show.
-        TimelineView(.periodic(from: .now, by: 20)) { time in
-            LabLaptopsPage(values: values(date: time.date), actions: actions)
+        VStack(spacing: 0) {
+            if let ended = laptops.ended, ended.takes?.isEmpty == false {
+                LabEndedCard(ended: ended, me: laptops.myEmail, openWebsite: { LabLaptopSessions.websiteLive.map { _ = NSWorkspace.shared.open($0) } },
+                             openRecordings: actions.allRecordings, close: { laptops.dismissEnded() })
+                    .padding(.horizontal, 20).padding(.top, 12)
+                    // Asked again while something is still going up.
+                    .task {
+                        while !Task.isCancelled, laptops.ended?.takes?.contains(where: LabLiveRecordRules.moving) == true {
+                            try? await Task.sleep(nanoseconds: 5_000_000_000)
+                            await laptops.refreshEnded()
+                        }
+                    }
+            }
+            TimelineView(.periodic(from: .now, by: 20)) { time in
+                LabLaptopsPage(values: values(date: time.date), actions: actions)
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -32,6 +47,8 @@ struct LabLaptopsView: View {
             await recordings.load()
         }
     }
+
+    private static let join = "join:"
 
     // MARK: Values
 
@@ -60,6 +77,11 @@ struct LabLaptopsView: View {
             let line = [org?.name ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
             v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
+        // Sessions I am crew of and not in: join from here.
+        v.running += laptops.others.filter { $0.session != laptops.sessionID }.map { s in
+            LabTodayRow(id: Self.join + s.session, name: s.name,
+                        line: [s.lab, "hosted by \(s.host)", s.laptops.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+        }
         let names = Dictionary((org?.laptops ?? []).map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
         v.bookedToday = labs.weekBookings.map { week in
             LabLaptopsRules.bookedToday(week, now: now).map { booking in
@@ -81,7 +103,14 @@ struct LabLaptopsView: View {
         a.start = { card in
             if let machine = card.machine { model.start(first: machine, open: openWindow) }
         }
-        a.openMachine = { openWindow.machine($0, model: model) }
+        a.openMachine = { id in
+            guard id.hasPrefix(Self.join) else { return openWindow.machine(id, model: model) }
+            Task {
+                await laptops.join(String(id.dropFirst(Self.join.count)))
+                if let first = laptops.snapshot?.laptops.first.flatMap({ laptops.rowID($0.laptop) }) { openWindow.machine(first, model: model) }
+                else { model.notice = laptops.refused ?? "No laptop of that session is connected now." }
+            }
+        }
         a.lookAgain = { model.hub.lookAgain() }
         a.openSystemSettings = LabSystemSettings.openLocalNetwork
         a.cancelCard = { model.sheet = .cancelBooking(request: $0.request, booking: $0.booking, what: "\($0.name), \($0.line)") }
@@ -132,8 +161,10 @@ extension LabModel {
         return rows.map { row in
             var why: String?
             let lab = labs.current?.laptops.first { $0.laptop == row.lab?.laptop }
-            let needs = lab?.asleep == true ? "\(row.name) went to sleep" : LabPlatformCopy.needs(missing: lab?.missing)
-            if !needs.isEmpty {
+            let needs = LabPlatformCopy.needs(missing: lab?.missing)
+            if lab?.asleep == true {
+                why = "Asleep"
+            } else if !needs.isEmpty {
                 why = needs
             } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
@@ -312,7 +343,8 @@ struct LabStartContainer: View {
 
     var body: some View {
         let list = model.startable(first: first)
-        LabStartSheet(laptops: list, start: { name, website, ids in
+        LabStartSheet(laptops: list, needs: laptops.needs(rows: list.map(\.id)),
+                      heading: [.owner, .admin].contains(model.labs.current?.role) ? "Laptops you can use now" : "Laptops booked now", start: { name, website, ids in
             done()
             model.startSession(name: name, website: website, ids: ids)
             if let first = ids.first { openWindow.machine(first, model: model) }

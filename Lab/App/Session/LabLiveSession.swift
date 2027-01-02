@@ -12,8 +12,11 @@ import Foundation
 @MainActor
 protocol LabSessionConnections: AnyObject {
     var rows: [LabLaptopRow] { get }
+    /// One session on these rows of the lab's laptops.
+    @discardableResult func start(_ ids: [String], name: String, website: String, crew: [(email: String, role: LabLiveRole)]) async -> Bool
     func start(_ id: String) async
     func end(_ id: String) async
+    func endSession() async
     func dismiss(_ id: String)
     func refresh() async
 }
@@ -39,10 +42,11 @@ final class LabLiveSession: ObservableObject {
     func start(name: String, website typed: String, ids: [String]) {
         pendingName = LabRenameRules.cleaned(name)
         let site = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        website = site.isEmpty ? nil : (site, Set(ids))
-        for id in ids where connections.rows.contains(where: { $0.id == id && !$0.paired && $0.lab != nil }) {
-            Task { await connections.start(id) }
-        }
+        let lab = ids.filter { id in connections.rows.contains { $0.id == id && !$0.paired && $0.lab != nil } }
+        // The lab's laptops open the website themselves, by the server's order; a paired one is asked from here.
+        let own = Set(ids).subtracting(lab)
+        website = site.isEmpty || own.isEmpty ? nil : (site, own)
+        if !lab.isEmpty { Task { await connections.start(lab, name: pendingName ?? "", website: site, crew: []) } }
     }
 
     /// The laptops of this session: the lab's that are running, and the one shown.
@@ -62,13 +66,11 @@ final class LabLiveSession: ObservableObject {
 
     /// End session: every lab laptop of it is given back.
     func end() {
-        let ids = laptopIDs
-        let lab = connections.rows.filter { ids.contains($0.id) && $0.lab != nil && $0.phase != .idle }.map(\.id)
         pendingName = nil
         website = nil
         panel = .crew
         unsaved = [:]
-        Task { for id in lab { await connections.end(id) } }
+        Task { await connections.endSession() }
     }
 
     // MARK: Its name and website

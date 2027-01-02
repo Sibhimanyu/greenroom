@@ -78,6 +78,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabSoundDelayRules.swift`, `LabSoundOutput.swift` | CR50: the live queue (silence left out first, then shortened), the delay numbers logged, Bluetooth and output latency from CoreAudio |
 | `LabTime.swift` | every time of day a person reads: 12-hour, "midnight" for a day's end |
 | `LabNoticeRules.swift` | how long a one-line notice stays; late network notices; a laptop low on disk |
+| `LabWords.swift` | the words both apps use (`docs/specs/lab-words.md`); `LabWordsTests` holds the Mac to every row |
 | `LabTalk.swift` | `LabTalkSender`: a press sends `talk.on`, encodes the mic and sends the packets, a release sends `talk.off` |
 | `LabTalkControl.swift` | the one talk control (card hover bar, selection bar, window toolbar; an `NSView` press) and the "Talking to …" pill |
 | `LabTalkKey.swift` | the press rules (a click under 0.3 s latches, a hold is push to talk) and the right ⌥ monitor: each window registers whom it talks to; it talks only after being held alone for 400 ms (`LabTalkHold`), never while a text field or a captured tester has the keyboard, any other key makes it an ordinary chord, and nothing is swallowed |
@@ -136,7 +137,12 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `App/LabCloud.swift` | the three stores wired together, `perform(action…)` (the one place every upload and share press goes), the sheet and confirm requests; `LabModel.cloud` (`.live()`), started after crash recovery |
 | `App/LabService.swift` | the two addresses, routed by exact path (`origin(for:)`): `accountOrigin` (Greenroom: `/api/workdrive/`, `/api/account/connections`; Debug = Development) and `labOrigin` (`/api/lab/`, `/api/labs/`, `<labOrigin>/session/?id=`, and sign-in: the `/api/account/link` routes, `me`, revoking this Mac). While `labOrigin` is the placeholder, sign-in stays with Greenroom and Upload and Share say "Not available yet". The token goes to these two hosts only, redirects are not followed; Lab sends `X-Greenroom-Lab`, no Greenroom version |
 | `App/LabAccountStore.swift` | device link, Lab's own token (Keychain via `Shims/SecretStore`), who is signed in |
-| `App/LabLaptopRules.swift`, `App/LabLaptopSessions.swift` | sessions on the lab's laptops without a pairing code (CR39): the rows (paired and lab laptops, each once) and their states, then list, start, renew, end through `LabDeviceHub.addLab` (certificate pinned and permit held in memory only). `LabPermitRules`: what a laptop reached by permit refuses, so it is not offered. The screens' model is `LabModel.laptops`; tests `Tests/LabLaptopTests.swift`, `LabLaptopLoopbackTests.swift` (real agent, stand-in lab) |
+| `App/LabLaptopRules.swift`, `App/LabLaptopSessions.swift` | the lab's laptops without a pairing code, and this Mac as one member of the website's session (CR39 step 2; `server/lab/API-live.md`): the rows (paired and lab laptops, each once), start, join, the state by polling, a `mac` permit per laptop renewed and taken back, control, talk and every other write (`say`), end or leave. `LabDeviceHub.addLab` pins the certificate in memory only. Tests `Tests/LabLaptopTests.swift`, and against the real agent `Tests/LabLaptopLoopbackTests.swift` |
+| `App/Session/LabCrewPanel.swift` | the Crew segment in a lab's session: who asks (control, to join), take over, people and roles, invite, Notes and Chat with private messages (CR49) |
+| `App/Session/LabLiveModels.swift` | what the server says of a session, and what follows: roles, what is done to the connections, messages, unread; tests `Tests/LabLiveModelsTests.swift` |
+| `App/Session/LabLiveRecordRules.swift`, `App/Session/LabLiveSections.swift`, `App/Session/LabEndedCard.swift` | recording in a lab's session (CR46): the laptop records by the server's order, this Mac writes nothing (`LabControlRoomModel.savedOnLaptop` refuses, `LabModel.record` routes). The Record button's states, what is said, uploads, in the website's words; sections through the server, also in full screen; the ended session's recordings on Today. Tests `Tests/LabLiveRecordRulesTests.swift`, `Tests/LabLaptopTests.swift` |
+| `Agent/protocol-examples/`, `Tests/LabProtocolExamplesTests.swift` | one set of messages for the agent, the website and this app: every one the laptop sends is read by the app's readers, every one the Mac sends is made by its writers |
+| `App/Net/LabMemberWire.swift` | a member's control stream (PROTOCOL.md 18): the browser's messages with `n` and `at`, `ready`, live heatmap, what is held in control. `LabRealAgent` uses it when `env.member` is set; tests `Tests/LabMemberWireTests.swift` |
 | `App/LabConnectionsStore.swift` | WorkDrive status, connect (browser, then polling), disconnect; the list of all connectors (`ConnectionsRules.shown` says which are listed: WorkDrive only) |
 | `App/LabUploadStore.swift` | one upload at a time; records per account in `Application Support/Greenroom Lab/Sharing/shares-<id>.json`; pause, resume, cancel; stops while recording; resumes after quit |
 | `App/LabShareModel.swift` | the Share sheet's people, roles, invitation answers |
@@ -337,12 +343,18 @@ those in `server/questions/appsail` and `server/short-link/site`, never the copi
 
 Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js`): `test/live-record-page.test.js` (the switches beside Record), `test/live-examples-page.test.js` (the laptop's messages from `Agent/protocol-examples/`), `test/buttons-page.test.js` (the side panel, the tester's camera, note tags, and in Admin and Today what wakes a laptop or gives a booking up).
 
-The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`). It also mails every cancelled booking (LA4, `test/labs-cancel-mail.test.js`).
+
+WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
+
+The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory; a consent under way rides with the browser, encrypted), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
 
 What the Recordings list says beyond the cloud copy (laptop, sections, upload state, recordings still on a laptop): `server/lab/appsail/recording-list.js`
 (`API-live.md` "The list of recordings"), read from package rows and the live session's log; it adds no column.
 Notes added to or deleted from a finished recording (LW12): `server/lab/appsail/recording-notes.js` (`notes.jsonl` and the manifest in the owner's
-WorkDrive, one writer at a time per instance; `test/recording-notes.test.js`).
+WorkDrive, one writer at a time across instances; `test/recording-notes.test.js`).
+What instances must agree on (a laptop's used signatures, a lock by name) is in `LabLiveSlot`: `appsail/lab-shared.js` (`test/lab-shared.test.js`).
+A recording still on its laptop is deleted from Recordings (CR33): `recording-list.js` `drop`, `web/list.js` (`test/recording-drop.test.js`).
 
 ### A laptop's recording going to WorkDrive (CR40)
 
@@ -380,7 +392,6 @@ agent code yet. The snapshot carries each laptop's public key (copied into the `
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
-| `live-mac.js` | `/api/labs/live/mac`: the Lab Mac app's sessions (CR39) over the same log, claims and upkeep; what the laptop is told (`mac`, `macorder`) |
 | `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload), limits, the night end |
 | `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |
@@ -407,5 +418,5 @@ Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (he
 from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
 
 
-- `docs/specs/lab-words.md`: the words both apps use (LA15 states so far); `server/lab/test/lab-words.test.js` holds the website to it.
+- `docs/specs/lab-words.md`: the words both apps use, and the sentences of starting a session; `server/lab/test/lab-words.test.js` holds the website to its table, `Lab/Tests/LabWordsTests.swift` the Mac.
 - The session page's side panel (CR47): `web/live/live-panel.js` (Test, Heatmap, Laptop; Crew is in `live.js`) and `web/live/live-heat.js` (the live heatmap's sums and drawing); tests `test/live-panel-page.test.js`, `test/live-heat.test.js`.

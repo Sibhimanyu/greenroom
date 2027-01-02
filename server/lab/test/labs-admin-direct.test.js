@@ -105,6 +105,6 @@ test('the Mac app starts the same way', async (t) => {
   const mac = s.w.mac('ada');
   await s.w.call('ada', 'GET', '/api/labs');
   must(await s.laptops[0].call('here', { laptop: s.ids[0], version: '0.2.0', care: 1, live: 1, mac: 1, tls: FP, bonjour: 'b', health: { permissions: { screen: true, camera: true }, session: false } }));
-  must(await mac('POST', `${s.L}/mac`, { place: s.place, laptop: s.ids[0], fingerprint: FP }));
+  must(await mac('POST', s.L, { place: s.place, name: 'From the Mac', laptops: [s.ids[0]] }));
   assert.equal(s.w.data('LabBooking').length, 0);
 });

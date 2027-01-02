@@ -8,6 +8,8 @@ import SwiftUI
 struct LabSessionColumn: View {
     @ObservedObject var fleet: LabControlRoomModel
     let laptops: [LabSessionSwitch]
+    /// The lab's word on a laptop that records itself: "04:12", "Starting…"; nil when it does not.
+    var lab: (String) -> String? = { _ in nil }
     @Binding var chosen: String
     static let width: CGFloat = 132
 
@@ -16,7 +18,7 @@ struct LabSessionColumn: View {
             VStack(spacing: 10) {
                 ForEach(laptops) { laptop in
                     if let tile = fleet.tile(laptop.id) {
-                        LabSessionColumnRow(fleet: fleet, tile: tile, name: laptop.name, chosen: chosen == laptop.id) { chosen = laptop.id }
+                        LabSessionColumnRow(fleet: fleet, tile: tile, name: laptop.name, chosen: chosen == laptop.id, lab: lab(laptop.id)) { chosen = laptop.id }
                     } else {
                         row(laptop.name, dot: .waiting, words: "Connecting", chosen: chosen == laptop.id, picture: nil) { chosen = laptop.id }
                     }
@@ -38,11 +40,12 @@ private struct LabSessionColumnRow: View {
     @ObservedObject var tile: LabTile
     let name: String
     let chosen: Bool
+    var lab: String?
     let press: () -> Void
 
     var body: some View {
         let state = LabSessionRailRules.state(connected: tile.isConnected, wasConnected: tile.wasConnected, silent: tile.silentSeconds != nil,
-                                              recorded: tile.recorded, clock: LabConsoleRules.clock(ms: fleet.clockMs))
+                                              recorded: tile.recorded || lab != nil, clock: lab ?? LabConsoleRules.clock(ms: fleet.clockMs))
         LabSessionColumnCard(name: name, dot: state.dot, words: state.words, chosen: chosen,
                              picture: tile.hasScreen ? AnyView(LabPictureView(port: tile.screenPort, gravity: .resizeAspect)) : nil, press: press)
     }

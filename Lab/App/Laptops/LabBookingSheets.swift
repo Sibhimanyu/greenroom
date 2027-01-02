@@ -67,7 +67,7 @@ struct LabBookingSheet: View {
     }
 
     var body: some View {
-        LabDialog(title: asking ? "Ask for a laptop" : "Book a laptop", width: 760) {
+        LabDialog(title: "Book a laptop", width: 760) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     label("Laptops in \(lab)")

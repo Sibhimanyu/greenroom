@@ -76,12 +76,41 @@ struct LabLevelSlider: View {
     let changed: (Double, Bool) -> Void
     @State private var dragging: Double?
 
+    @Environment(\.isEnabled) private var enabled
+
+    /// Drawn here: the system's slider is grey in a window that is not in front, and the drawing's is the brand green.
     var body: some View {
-        Slider(value: Binding(get: { dragging ?? value }, set: { v in
-            dragging = v
-            changed(v, false)
-        }), in: 0...1) { editing in
-            if !editing, let v = dragging { dragging = nil; changed(v, true) }
+        GeometryReader { geo in
+            let knob: CGFloat = 16
+            let x = CGFloat(min(1, max(0, dragging ?? value))) * max(0, geo.size.width - knob)
+            ZStack(alignment: .leading) {
+                Capsule().fill(LabColor.quietDeep).frame(height: 5)
+                Capsule().fill(enabled ? LabColor.act : LabColor.muted).frame(width: x + knob / 2, height: 5)
+                Circle().fill(LabColor.surface).frame(width: knob, height: knob).shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+                    .offset(x: x)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let v = at(drag.location.x, width: geo.size.width, knob: knob)
+                dragging = v
+                changed(v, false)
+            }.onEnded { drag in
+                let v = at(drag.location.x, width: geo.size.width, knob: knob)
+                dragging = nil
+                changed(v, true)
+            })
         }
+        .frame(height: 18)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityElement()
+        .accessibilityValue("\(Int(((dragging ?? value) * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            changed(min(1, max(0, value + (direction == .increment ? 0.1 : -0.1))), true)
+        }
+    }
+
+    private func at(_ x: CGFloat, width: CGFloat, knob: CGFloat) -> Double {
+        Double(min(1, max(0, (x - knob / 2) / max(1, width - knob))))
     }
 }

@@ -178,3 +178,15 @@ test('on its way: the list and the ended page say how far, which laptop is away,
     assert.equal((await list()).waiting[0].upload.need, 'workdrive');
   } finally { await s.close(); }
 });
+
+test('notes: two servers writing in the same moment both keep theirs', async () => {
+  const t = await published();
+  const { s, base, add, lines, checksOut } = t;
+  try {
+    const two = await s.w.server();
+    const other = (who, text) => two.call(who, 'POST', base + '/notes', { take: t.n, atMs: 4000, text, id: uuid() });
+    for (let i = 0; i < 3; i++) for (const r of await Promise.all([add('ada', 'here ' + i), other('ada', 'there ' + i)])) must(r);
+    assert.equal(lines().length, 6);
+    checksOut();
+  } finally { await s.close(); }
+});

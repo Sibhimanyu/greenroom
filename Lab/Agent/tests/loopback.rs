@@ -790,7 +790,7 @@ async fn power_commands_run_through_the_runner_only_when_confirmed() {
     let peer = pair_host(&l, &h).await;
     let mut c = control(&l, &h, &peer.fingerprint).await;
     match c.recv().await.unwrap() {
-        Some(Message::Hello { capabilities, .. }) => assert_eq!(capabilities, ["power.restart", "power.shutdown", "power.sleep"], "no helper needed"),
+        Some(Message::Hello { capabilities, .. }) => assert_eq!(capabilities, ["power.display_wake", "power.restart", "power.shutdown", "power.sleep"], "no helper needed"),
         other => panic!("{other:?}"),
     }
     send_command(&mut c, command("1", "power.shutdown")).await;

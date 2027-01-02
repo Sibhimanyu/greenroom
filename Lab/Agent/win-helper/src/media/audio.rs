@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use ropus::{Application, Bitrate, Channels, DecodeMode, Decoder, Encoder};
 
-use super::rules::{shortened, talk_plan, TalkPlay, AUDIO_RATE, BLOCK_FRAMES, TALK_HIGH_SECONDS};
+use super::rules::{shortened, talk_plan, TalkPlay, AUDIO_RATE, BLOCK_FRAMES};
 
 const REANCHOR_SECONDS: f64 = 0.05;
 
@@ -223,7 +223,7 @@ mod tests {
             j.pull(&mut out);
             j.push(&[0.3; 960]);
         }
-        assert!(j.queue.len() <= (TALK_HIGH_SECONDS * 48_000.0) as usize + 960, "{}", j.queue.len());
+        assert!(j.queue.len() <= (crate::media::rules::TALK_HIGH_SECONDS * 48_000.0) as usize + 960, "{}", j.queue.len());
         assert_eq!(talk_plan(9_600, &[0.0; 960]), TalkPlay::Skip, "quiet goes first");
         assert_eq!(talk_plan(0, &[0.0; 960]), TalkPlay::All);
         let cut = shortened(&(0..960).map(|i| i as f32 / 960.0).collect::<Vec<_>>(), 192);

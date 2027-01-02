@@ -28,6 +28,10 @@ pub trait Backend: Send {
     fn start(&mut self, display: bool) -> std::io::Result<Box<dyn Keeping>>;
     /// Turns a sleeping display on.
     fn wake(&mut self) {}
+    /// Keeps the system on while it is on the charger, and only then (LA15).
+    fn start_plugged(&mut self) -> std::io::Result<Box<dyn Keeping>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// Who holds what, and what runs for them.
@@ -39,15 +43,19 @@ pub struct Holder {
     /// Whether it holds the display too.
     running: Option<(bool, Box<dyn Keeping>)>,
     said_failure: bool,
+    /// A lab laptop that should stay on while plugged in, and what does that.
+    plugged: bool,
+    staying: Option<Box<dyn Keeping>>,
 }
 
 impl Holder {
     pub const fn new() -> Holder {
-        Holder { system: 0, display: 0, backend: None, running: None, said_failure: false }
+        Holder { system: 0, display: 0, backend: None, running: None, said_failure: false, plugged: false, staying: None }
     }
 
     pub fn install(&mut self, backend: Box<dyn Backend>) {
         self.running = None;
+        self.staying = None;
         self.backend = Some(backend);
         self.check();
     }
@@ -72,8 +80,22 @@ impl Holder {
         self.check();
     }
 
+    pub fn stay_plugged_in(&mut self, on: bool) {
+        self.plugged = on;
+        self.check_plugged();
+    }
+
+    fn check_plugged(&mut self) {
+        if !self.plugged {
+            self.staying = None;
+        } else if !self.staying.as_mut().is_some_and(|k| k.alive()) {
+            self.staying = self.backend.as_mut().and_then(|b| b.start_plugged().ok());
+        }
+    }
+
     /// Makes what runs match what is held, and starts again what stopped by itself.
     pub fn check(&mut self) {
+        self.check_plugged();
         let wanted = (self.display > 0).then_some(true).or((self.system > 0).then_some(false));
         let Some(display) = wanted else {
             self.running = None;
@@ -138,6 +160,11 @@ impl Drop for AwakeGuard {
     }
 }
 
+/// A laptop in a lab, until it is told otherwise, is not to sleep while plugged in (LA15).
+pub fn stay_plugged_in(on: bool) {
+    holder().stay_plugged_in(on);
+}
+
 /// Whether somebody holds the display on.
 pub fn display_held() -> bool {
     holder().display > 0
@@ -194,6 +221,15 @@ impl Backend for System {
         Ok(Box::new(Child(child)))
     }
 
+    /// `-s` is macOS's own "while on the charger": plugging in and out needs nothing from here.
+    fn start_plugged(&mut self) -> std::io::Result<Box<dyn Keeping>> {
+        if !self.screen {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        let child = std::process::Command::new("/usr/bin/caffeinate").args(["-s", "-w", &std::process::id().to_string()]).spawn()?;
+        Ok(Box::new(Child(child)))
+    }
+
     /// "Somebody is here" for a few seconds, which turns a sleeping display on.
     fn wake(&mut self) {
         if !self.screen {
@@ -217,6 +253,13 @@ impl Keeping for Thread {}
 
 #[cfg(windows)]
 impl Backend for System {
+    fn start_plugged(&mut self) -> std::io::Result<Box<dyn Keeping>> {
+        if !self.screen {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        System::while_on_ac()
+    }
+
     fn start(&mut self, _display: bool) -> std::io::Result<Box<dyn Keeping>> {
         use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
         let (end, ended) = std::sync::mpsc::channel::<()>();
@@ -226,6 +269,30 @@ impl Backend for System {
                 log("Windows did not take the keep-awake");
             }
             let _ = ended.recv();
+            // SAFETY: flags only.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        })?;
+        Ok(Box::new(Thread(end)))
+    }
+}
+
+#[cfg(windows)]
+impl System {
+    /// Asks Windows to stay on while it is on AC, looking every few seconds.
+    fn while_on_ac() -> std::io::Result<Box<dyn Keeping>> {
+        use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS};
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new().spawn(move || {
+            loop {
+                // SAFETY: a plain struct Windows fills.
+                let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+                let on_ac = unsafe { GetSystemPowerStatus(&mut status) } != 0 && status.ACLineStatus == 1;
+                // SAFETY: flags only, held by this thread.
+                unsafe { SetThreadExecutionState(if on_ac { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+                if !matches!(ended.recv_timeout(LOOK), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+                    break;
+                }
+            }
             // SAFETY: flags only.
             unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
         })?;
@@ -267,6 +334,14 @@ mod tests {
         }
     }
 
+    struct Plugged(Stub);
+    impl Keeping for Plugged {}
+    impl Drop for Plugged {
+        fn drop(&mut self) {
+            self.0.said.lock().unwrap().push("stop plugged".into());
+        }
+    }
+
     fn kind(display: bool) -> &'static str {
         if display { "display" } else { "system" }
     }
@@ -283,6 +358,11 @@ mod tests {
 
         fn wake(&mut self) {
             self.said.lock().unwrap().push("wake".into());
+        }
+
+        fn start_plugged(&mut self) -> std::io::Result<Box<dyn Keeping>> {
+            self.said.lock().unwrap().push("start plugged".into());
+            Ok(Box::new(Plugged(self.clone())))
         }
     }
 
@@ -341,6 +421,21 @@ mod tests {
         h.give(true);
         h.check();
         assert_eq!(stub.said(), ["stop display"]);
+    }
+
+    #[test]
+    fn staying_on_while_plugged_in_is_its_own_and_ends_on_leaving() {
+        let (mut h, stub) = holder();
+        h.stay_plugged_in(true);
+        h.stay_plugged_in(true);
+        h.check();
+        assert_eq!(stub.said(), ["start plugged"]);
+        // A session comes and goes beside it.
+        h.take(true);
+        h.give(true);
+        assert_eq!(stub.said(), ["start display", "wake", "stop display"]);
+        h.stay_plugged_in(false);
+        assert_eq!(stub.said(), ["stop plugged"]);
     }
 
     #[test]

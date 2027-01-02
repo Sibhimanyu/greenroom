@@ -20,6 +20,8 @@ pub enum Verb {
     Lock,
     Sleep,
     Reset,
+    ScreenOn,
+    Wake,
 }
 
 impl Verb {
@@ -31,6 +33,8 @@ impl Verb {
             "lock" => Verb::Lock,
             "sleep" => Verb::Sleep,
             "reset" => Verb::Reset,
+            "screen_on" => Verb::ScreenOn,
+            "wake" => Verb::Wake,
             _ => return None,
         })
     }
@@ -41,6 +45,8 @@ impl Verb {
 pub struct Ask {
     pub id: String,
     pub name: String,
+    /// `wake` only: the sleeping laptop's hardware address, already checked to be one device's.
+    pub mac: Option<[u8; 6]>,
 }
 
 /// The `do` of a `here` answer: its `id` and `name` and nothing else in it. None without a usable id (there is then
@@ -48,7 +54,9 @@ pub struct Ask {
 pub fn ask_of(answer: &Value) -> Option<Ask> {
     let id = answer["do"]["id"].as_str()?;
     let plain = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    plain.then(|| Ask { id: id.into(), name: answer["do"]["name"].as_str().unwrap_or("").into() })
+    let name = answer["do"]["name"].as_str().unwrap_or("");
+    let mac = answer["do"]["mac"].as_str().filter(|_| name == "wake").and_then(crate::reach::parse_mac);
+    plain.then(|| Ask { id: id.into(), name: name.into(), mac })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,7 +275,11 @@ mod tests {
 
     #[test]
     fn only_six_names_and_only_a_plain_id() {
-        for name in ["update", "restart_agent", "restart", "lock", "sleep", "reset"] {
+        // An address is read for `wake` alone, and only one device's.
+        let mac = |name: &str, mac: &str| ask_of(&json!({"do":{"id":"c","name":name,"mac":mac}})).unwrap().mac;
+        assert_eq!(mac("wake", "aa:bb:cc:00:11:22"), Some([0xaa, 0xbb, 0xcc, 0, 0x11, 0x22]));
+        assert_eq!((mac("wake", "ff:ff:ff:ff:ff:ff"), mac("lock", "aa:bb:cc:00:11:22")), (None, None));
+        for name in ["update", "restart_agent", "restart", "lock", "sleep", "reset", "screen_on", "wake"] {
             assert!(Verb::parse(name).is_some(), "{name}");
             assert_eq!(serde_json::to_value(Verb::parse(name).unwrap()).unwrap(), name);
         }
@@ -275,7 +287,7 @@ mod tests {
             assert_eq!(Verb::parse(name), None, "{name}");
         }
         let ask = ask_of(&json!({"state":"linked","do":{"id":"c_1","name":"lock","url":"https://evil.example","version":"9.9.9"},"text":"x"}));
-        assert_eq!(ask, Some(Ask { id: "c_1".into(), name: "lock".into() }));
+        assert_eq!(ask, Some(Ask { id: "c_1".into(), name: "lock".into(), mac: None }));
         for none in [json!({}), json!({"do":"lock"}), json!({"do":{"name":"lock"}}), json!({"do":{"id":"","name":"lock"}}), json!({"do":{"id":"a b","name":"lock"}}), json!({"do":{"id":7,"name":"lock"}}), json!({"do":{"id":"x".repeat(65)}})] {
             assert_eq!(ask_of(&none), None, "{none}");
         }

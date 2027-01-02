@@ -48,6 +48,13 @@ pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
     Some(Claim { shared: shared.clone(), update })
 }
 
+/// The address this computer reaches the internet from. Nothing is sent: a UDP "connect" only picks the route.
+fn own_address() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+
 /// What `here` says of this computer. What it cannot know is left out.
 pub(super) fn health(shared: &Shared) -> serde_json::Value {
     let mut health = serde_json::json!({ "session": shared.real_session() || shared.live_on.load(Ordering::SeqCst) || shared.mac_on() });
@@ -68,6 +75,25 @@ pub(super) fn health(shared: &Shared) -> serde_json::Value {
         }
         if let Some(v) = info.disk_free_bytes {
             health["disk_free"] = v.into();
+        }
+        if let Some(v) = info.on_ac {
+            health["on_battery"] = (!v).into();
+        }
+        if let Some(v) = info.screen_locked {
+            health["locked"] = v.into();
+        }
+        if let Some(v) = info.display_asleep {
+            health["screen"] = if v { "off" } else { "on" }.into();
+        }
+    }
+    // Nobody logged in: there is no helper to ask, and nothing is unlocked.
+    if !shared.helper_connected() && console_is_root() {
+        health["locked"] = true.into();
+    }
+    // The installed service says where a wake signal would find it.
+    if shared.cfg.wake.is_some() {
+        if let Some((_, mac)) = own_address().and_then(control::interface_of) {
+            health["wake_mac"] = mac.into();
         }
     }
     health
@@ -122,6 +148,35 @@ async fn after_restart(shared: &Arc<Shared>, lab: &Arc<LabService>) {
     flush(lab).await;
 }
 
+/// `screen_on` and `wake` (LA15): they stop nothing, so a session or a recording does not hold them back.
+fn reachable(shared: &Arc<Shared>, lab: &Arc<LabService>, laptop: String, ask: Ask, verb: Verb) {
+    let (shared, lab) = (shared.clone(), lab.clone());
+    log(format!("care: {verb:?}"));
+    tokio::spawn(async move {
+        let done = tokio::task::spawn_blocking(move || match verb {
+            Verb::ScreenOn => {
+                let runner = shared.cfg.power.clone().ok_or(Reason::NotInstalled)?;
+                let command = control::power_command("power.display_wake").ok_or(Reason::Other)?;
+                let ran = runner.0.lock().unwrap().run(&command);
+                ran.is_ok_and(|o| o.success).then_some(()).ok_or(Reason::Other)
+            }
+            _ => {
+                let send = shared.cfg.wake.clone().ok_or(Reason::NotInstalled)?;
+                (send.0)(&crate::reach::magic(ask.mac.ok_or(Reason::Other)?)).map_err(|_| Reason::Other)
+            }
+        })
+        .await
+        .unwrap_or(Err(Reason::Other));
+        let report = match done {
+            Ok(()) => Report::new(&ask.id, State::Done, None),
+            Err(reason) => Report::new(&ask.id, State::Failed, Some(reason)),
+        };
+        log(format!("care: {verb:?} {:?} {:?}", report.state, report.reason));
+        lab.with_care(Some(&laptop), |l, _| l.finish(report, true));
+        flush(&lab).await;
+    });
+}
+
 /// Decides, without waiting for anything, whether a request is carried out, and writes that down.
 fn take(shared: &Arc<Shared>, lab: &Arc<LabService>, laptop: String, ask: Ask) {
     let refused = |state: State, reason: Option<Reason>, remember: bool| {
@@ -139,10 +194,15 @@ fn take(shared: &Arc<Shared>, lab: &Arc<LabService>, laptop: String, ask: Ask) {
         Some(Seen::New) => {}
     }
     let Some(verb) = Verb::parse(&ask.name) else { return refused(State::Failed, Some(Reason::Unknown), true) };
+    if matches!(verb, Verb::ScreenOn | Verb::Wake) {
+        return reachable(shared, lab, laptop, ask, verb);
+    }
     // A busy update waits on the server and comes again; anything else busy is dropped.
     let Some(claim) = claim(shared, verb == Verb::Update) else { return refused(State::Busy, None, verb != Verb::Update) };
     let cannot = match verb {
         Verb::Update | Verb::RestartAgent => shared.cfg.updater.is_none().then_some(Reason::NotInstalled),
+        // Answered above.
+        Verb::ScreenOn | Verb::Wake => None,
         Verb::Restart | Verb::Sleep => shared.cfg.power.is_none().then_some(Reason::NotInstalled),
         Verb::Lock | Verb::Reset => {
             let needed = if verb == Verb::Lock { "power.lock" } else { "test.prepare" };
@@ -199,6 +259,7 @@ fn failed(reason: Reason) -> Outcome {
 /// The power commands, the updater, or the helper. A restart only returns if it did not happen.
 async fn carry_out(shared: &Arc<Shared>, verb: Verb, claim: Claim) -> Outcome {
     match verb {
+        Verb::ScreenOn | Verb::Wake => failed(Reason::Other),
         Verb::Restart | Verb::Sleep => {
             let name = if verb == Verb::Restart { "power.restart" } else { "power.sleep" };
             let (Some(runner), Some(command)) = (shared.cfg.power.clone(), control::power_command(name)) else { return failed(Reason::NotInstalled) };

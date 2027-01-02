@@ -78,6 +78,8 @@ pub struct AgentConfig {
     pub power: Option<PowerRunner>,
     /// What runs `pmset` for the energy mode (6.28): the installed Mac service only.
     pub energy: Option<PowerRunner>,
+    /// What puts a wake signal for another laptop on the network (LA15): the installed service only.
+    pub wake: Option<crate::reach::Sender>,
     /// Keeps Wi-Fi on (`keep_network_on`). None (the default) means the device never touches its network.
     pub network: Option<NetworkKeeper>,
     /// `run --this-mac`: the one host that is trusted. Every pairing is refused and only `this_mac`'s allow list runs.
@@ -112,6 +114,7 @@ impl AgentConfig {
             updater: None,
             power: None,
             energy: None,
+            wake: None,
             network: None,
             this_mac: None,
             lab: None,
@@ -166,6 +169,31 @@ async fn power_loop(shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
         let _ = tokio::task::spawn_blocking(move || shared.power_tick()).await;
     }
     let _ = tokio::task::spawn_blocking(move || shared.power_modes.as_ref().is_some_and(|m| m.restore())).await;
+}
+
+/// How often the lab's word about staying reachable is looked at.
+const REACH_LOOK: Duration = Duration::from_secs(5);
+
+/// A lab laptop stays reachable (LA15): on while plugged in, and its own wake-ups before bookings. Leaving the lab ends
+/// both within one look; stopping the agent ends the first, and the wake-ups stay for the next start.
+async fn reach_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch::Receiver<bool>) {
+    let wakes = shared.cfg.energy.clone().filter(|_| cfg!(target_os = "macos")).map(|r| Arc::new(crate::reach::Wakes::new(r, shared.cfg.state.root.join("wakes.json"))));
+    let mut look = tokio::time::interval(REACH_LOOK);
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = look.tick() => {}
+        }
+        let (lab, wakes) = (lab.clone(), wakes.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::awake::stay_plugged_in(lab.stays_online());
+            if let Some(w) = wakes {
+                w.sync(&lab.bookings(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64));
+            }
+        })
+        .await;
+    }
+    crate::awake::stay_plugged_in(false);
 }
 
 /// Sends finished recordings of web sessions to the host's WorkDrive (`upload.rs`), one at a time, while nothing else is on.
@@ -780,7 +808,7 @@ impl Shared {
     fn capabilities(&self) -> Vec<String> {
         let mut all = self.helper.lock().unwrap().as_ref().map(|h| h.controls.clone()).unwrap_or_default();
         if self.cfg.power.is_some() {
-            all.extend(control::SERVICE_COMMANDS.iter().filter(|c| **c != "power.mode").map(|s| s.to_string()));
+            all.extend(control::SERVICE_COMMANDS.iter().filter(|c| control::power_command(c).is_some()).map(|s| s.to_string()));
         }
         if self.power_seen.lock().unwrap().is_some() {
             all.push("power.mode".into());
@@ -1180,6 +1208,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         tasks.push(tokio::spawn(live_run::live_loop(shared.clone(), lab.clone(), live_hears, shutdown_rx.clone())));
         #[cfg(not(any(target_os = "macos", windows)))]
         drop(live_hears);
+        tasks.push(tokio::spawn(reach_loop(shared.clone(), lab.clone(), shutdown_rx.clone())));
         tasks.push(tokio::spawn(care_run::care_loop(shared.clone(), lab.clone(), asks, shutdown_rx.clone())));
         tasks.push(tokio::spawn(lab_run::watch_loop(shared.clone(), lab.clone(), shutdown_rx.clone())));
         if shared.cfg.this_mac.is_none() {

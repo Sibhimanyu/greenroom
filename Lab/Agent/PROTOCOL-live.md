@@ -143,7 +143,7 @@ The lobby's checks show only what `state` says.
 ### Commands (CR47)
 
 `ready.commands` lists the `command` names this connection may send and this laptop can carry out, of: `power.lock`,
-`power.sleep`, `power.restart`, `power.mode`, `display.appearance`, `display.night_shift`, `focus.dnd`,
+`power.sleep`, `power.restart`, `power.mode`, `power.display_wake`, `display.appearance`, `display.night_shift`, `focus.dnd`,
 `audio.list_outputs`, `audio.set_output`, `audio.set_input_volume`, `apps.list`, `apps.open`, `apps.open_url`,
 `test.prepare`, `test.finish`. It is empty for a moderator. Arguments, results, codes, `confirm` (restart) and rate limits
 are those of PROTOCOL.md 6.14. Anything else answers `command.result` with `unsupported`. `power.sleep` and

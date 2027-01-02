@@ -119,6 +119,11 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
 - **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
+- **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
+  - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
+  - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).
+  - Back to Normal by itself: next tester, end of the session, restart or stop of the agent, and 10 seconds without contact with Lab.
+  - Mac first (`pf` and `dnctl`); Windows needs another way. The rules, presets and safety code of the first version are in commit 788c6188 (agent) and 4f10a3b7 (host), never tried on a real laptop. Leaving out Lab's own traffic is new: try that first, on a test laptop, never on the owner's Mac.
 - **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
   - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.

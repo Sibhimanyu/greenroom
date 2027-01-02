@@ -56,7 +56,7 @@
 .lv-pic { position: absolute; inset: 0; border-radius: 12px; outline-offset: 0; touch-action: auto; }
 .lv-pic.control { outline: 3px solid var(--accent-lime); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lv-pic.control:not(:focus) { outline-style: dashed; }
-.lv-pic.draw { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lv-pic.draw, .lv-pic.point { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lv-screen { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
 .lv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .lv-cam { position: absolute; right: 14px; bottom: 14px; width: 18%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
@@ -81,16 +81,14 @@
 .lv-headmid .icon { width: 15px; height: 15px; }
 .lv-bar { display: flex; align-items: center; gap: 10px; flex: none; min-height: 56px; flex-wrap: wrap; }
 .lv-controls, .lv-ends, .lv-rec { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.lv-controls { margin-right: auto; }
-.lv-controls:empty { margin: 0; }
+.lv-controls:empty { display: none; }
 /* ---- sections (LW9): beside Record, outside the picture */
 .lv-sec { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .lv-sec[hidden] { display: none; }
 .lv-ends { margin-left: auto; justify-content: flex-end; min-width: 0; }
 .lv-ends[hidden], .lv-rec:empty { display: none; }
-.lb-page .btn.lv-sq { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
 .lv-more[hidden] { display: none; }
-.lv-more .choicebtn { width: 44px; min-height: 44px; padding: 0; justify-content: center; border: 0; background: var(--sand); }
+.lv-more .choicebtn { width: 52px; min-height: 52px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: var(--sand); }
 .lv-more .choicebtn > :not(.icon:last-child) { display: none; }
 .lv-more .choicebtn > .icon:last-child { display: block; stroke-width: 3; }
 .lb-page .btn.lv-secname { flex: 0 1 auto; min-width: 0; max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 10px; line-height: 38px; }
@@ -107,9 +105,16 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lv-secmenu .menu.choicemenu > button.danger { grid-column: 2; align-items: center; width: auto; }
 .lv-secmenu .menu.choicemenu button.danger .tick { display: none; }
 .lv-secmenu .menu.choicemenu .ct b { overflow-wrap: anywhere; }
-.lb-page .btn.lv-talk { min-height: 56px; padding: 0 26px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.lv-controls:empty + .lv-talk { margin: 0 auto; }
-.lb-page .btn.lv-talk.on { box-shadow: 0 0 0 4px var(--lime-tint), 0 0 0 6px var(--accent-lime); }
+/* The row as the Mac app has it (CR45): 52 high, quiet pills, pressed is soft lime, talk is the filled one. */
+.lb-page .btn.lv-ctl { min-height: 52px; padding: 0 20px; gap: 8px; border: 0; border-radius: 99px; background: var(--sand); color: var(--ink); font-weight: 600; }
+.lb-page .btn.lv-ctl:disabled { opacity: .5; }
+.lb-page .btn.lv-ctl.on { background: var(--lime-tint); color: var(--brand-green); }
+.lb-page .btn.lv-ctl.stop { background: var(--danger); color: #fff; }
+.lv-recdot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; }
+.lb-page .btn.lv-ctl.lv-talk { padding: 0 28px; background: var(--brand-deep); color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lb-page .btn.lv-ctl.lv-talk[hidden] { display: none; }
+.lb-page .btn.lv-ctl.lv-talk.on { box-shadow: 0 0 0 4px var(--lime-tint), 0 0 0 6px var(--accent-lime); }
+.lv-mode { margin-right: 4px; }
 .lb-page .btn.lv-on { background: var(--lime-tint); border-color: var(--lime-tint); color: var(--brand-green); }
 .lv-hint { margin: -4px 0 -4px; }
 /* ---- the draw bar, and volume and brightness: rows of their own under the picture, so that nothing covers the laptop's screen */
@@ -131,6 +136,17 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 .lb-page .lv-seg .btn, .lb-page .btn.lv-segbtn { min-height: 36px; border: 0; background: none; }
 .lb-page .lb-seg > .btn.lv-segbtn.on { background: var(--brand-deep); color: #fff; }
 .lb-page .lb-seg.small > .btn.lv-segbtn { min-height: 32px; font-size: 14px; }
+
+/* ---- full screen: the page is full, and only the picture with its bar is left on it; toasts, dialogs and notices stay visible */
+.lv-fullbar { display: none; }
+.lv-full .lv-mid { position: fixed; inset: 0; z-index: 20; gap: 8px; padding: 0 0 8px; background: #000; }
+.lv-full .lv-stage { border-radius: 0; background: #000; padding: 8px; }
+.lv-full .lv-stagehead, .lv-full .lv-row, .lv-full .lv-hint, .lv-full .lv-levels { display: none; }
+.lv-full .lv-fit { container-type: size; }
+.lv-full .lv-frame { width: min(100cqw, 160cqh); }
+.lv-full .lv-fullbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; flex: none; color: #fff; font-size: 13px; }
+.lv-full .lv-fullbar .btn.lv-ctl { min-height: 40px; padding: 0 14px; }
+.lv-full .lv-tools { justify-content: center; background: #fff; align-self: center; padding: 6px 12px; border-radius: 99px; }
 
 /* ---- crew, notes, chat */
 .lv-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px; border-radius: 32px; background: var(--sand); }
@@ -233,7 +249,9 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
   .lv-banner { box-shadow: none; }
   .lv-over.big { position: static; min-height: 180px; }
   .lv-over.big ~ * { display: none; }
-  .lv-bar .lv-talk { flex: 1; margin: 0; }
+  .lb-page .lv-row .btn.lv-ctl.lv-talk { flex: 1 1 140px; padding: 0 16px; }
+  .lv-row .lv-controls .btn.lv-ctl { width: 52px; padding: 0; justify-content: center; }
+  .lv-row .lv-controls .btn.lv-ctl span { display: none; }
   .lv-ends { flex: 1 1 100%; margin: 0; flex-wrap: wrap; }
   .lv-rec { flex: 1; }
   .lv-rec .btn { flex: 1; }

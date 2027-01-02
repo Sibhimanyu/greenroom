@@ -80,7 +80,7 @@
 
     // state: connecting | on | waiting (to try again) | closed. trouble: why it is not on, kept until it is.
     const link = { state: "connecting", trouble: "", words: "", conn: "", verified: false, caps: [], laptopState: null, screen: null, camera: null, sound: null, stalled: false };
-    let pc = null, channels = {}, stamp = {}, senders = {}, receivers = {}, timers = {}, failures = 0, fingerprint = "", everOn = false, open = !!o.open;
+    let pc = null, channels = {}, stamp = {}, senders = {}, receivers = {}, timers = {}, failures = 0, fingerprint = "", everOn = false, open = !!o.open, listen = !!o.listen;
     let buffer = { target: 0, quiet: 0 }, last = { lost: 0, freezes: 0, frames: 0 }, heard = 0, answered = false, track = null;
 
     const changed = () => { if (link.state !== "closed") o.onChange(link); };
@@ -102,18 +102,22 @@
       changed();
     }
 
-    link.send = (msg, name) => {
+    // `count`: whose numbering the message takes, when it is not the channel's it goes on. The laptop drops a control.move numbered under the
+    // newest it saw, so a move keeps the pointer channel's numbers also on the ordered one.
+    link.send = (msg, name, count) => {
       const c = channels[name || "keys"];
       if (!c || c.readyState !== "open") return false;
       if (name === "pointer" && c.bufferedAmount > 16384) return false;
-      try { c.send(JSON.stringify(stamp[name || "keys"](msg))); return true; } catch (_) { return false; }
+      try { c.send(JSON.stringify(stamp[count || name || "keys"](msg))); return true; } catch (_) { return false; }
     };
-    const choose = () => link.send({ type: "streams", screen: true, camera: open, sound: open, max: open ? 1920 : 640 });
+    const choose = () => link.send({ type: "streams", screen: true, camera: open, sound: open && listen, max: open ? 1920 : 640 });
     link.setOpen = (yes) => {
       if (open === !!yes) return;
       open = !!yes;
       if (choose() && open) link.send({ type: "keyframe", stream: "screen" });
     };
+    // The laptop's sound is sent only while it is listened to (CR45).
+    link.setListen = (yes) => { if (listen === !!yes) return; listen = !!yes; choose(); };
     // The voice of this person, or null. Also said over the channel, so the laptop opens its speaker.
     link.talk = (next) => {
       track = next;

@@ -1,2 +1,3 @@
 d447c25c1 the last App/ commit looked at when the files were copied or compared
 2027-01-02: StageEncoder's askingTheEncoder (App 371574445) brought over by hand; LayerRules and TakeLayers were not compared.
+2027-01-02: Greenroom's recording safety fixes since d447c25c1 (up to origin/main then) brought over by hand: StageEncoder, TakeLayers, TakeVoices, ObjCCatch, TakeLayerManifest, LayerTimeline, PauseClock, CrashRecovery(Rules).

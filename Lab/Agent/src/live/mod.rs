@@ -1,11 +1,13 @@
 //! Live web sessions (`PROTOCOL-live.md`): the laptop's half. The rules are pure and tested here;
 //! `engine` is the WebRTC connections (str0m, no I/O of its own); `agent_live.rs` drives both.
 
+pub mod decide;
 pub mod heat;
 pub mod media;
 pub mod permit;
 pub mod rate;
 pub mod rules;
+pub mod say;
 pub mod takes;
 pub mod talk;
 #[cfg(any(target_os = "macos", windows))]

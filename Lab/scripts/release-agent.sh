@@ -61,7 +61,7 @@ Not published. To publish (prerelease), run:
     --title "Greenroom Lab agent $VERSION" \\
     --notes "grlab $VERSION: the tester-device agent for Greenroom Lab. Install: curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
 
-Windows zips come from CI: download them with their .sha256, run "Lab/scripts/release-agent.sh sign-windows <zip>...",
+Windows zips come from CI, run by hand with "release" ticked (a push builds grlab-dev-* zips, which are not releases): download them with their .sha256, run "Lab/scripts/release-agent.sh sign-windows <zip>...",
 and upload the .sig files to the same release. Without its .sig no installed agent takes a package.
 
 Then write the version into docs/lab/latest (the installer reads it, no GitHub API) and push it with docs/lab/install.sh to main.

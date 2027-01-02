@@ -1,5 +1,9 @@
 # Builds and tests the Greenroom Lab agent on Windows. It only produces artifacts: publishing a release stays a
-# manual step.
+# manual step. Two kinds of build, never named alike:
+#   a push       the ordinary check. Needs no release key. Its zips are grlab-dev-windows-<arch>-<v>.zip, which
+#                release-agent.sh will not sign and no agent will download.
+#   for release  run by hand (Actions > Run workflow) with "release" ticked. Builds with --features release-build, so
+#                it fails while RELEASE_KEY is empty. Only these zips are named grlab-windows-<arch>-<v>.zip.
 name: Lab agent (Windows)
 
 on:
@@ -10,16 +14,22 @@ on:
       - 'docs/lab/install.ps1'
       - '.github/workflows/lab-agent-windows.yml'
   workflow_dispatch:
+    inputs:
+      release:
+        description: Build for a release (needs the release key in the source)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-agent-windows-${{ github.ref }}
+  group: lab-agent-windows-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  BUILD: ${{ inputs.release && 'release' || 'dev' }}
 
 jobs:
   x86_64:
@@ -57,7 +67,8 @@ jobs:
           # A clean PC may not have the Visual C++ runtime: link it in.
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo build --release --target x86_64-pc-windows-msvc
+          $features = @(); if ($env:BUILD -eq 'release') { $features = '--features', 'release-build' }
+          cargo build --release --target x86_64-pc-windows-msvc @features
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --release --target x86_64-pc-windows-msvc --manifest-path win-helper/Cargo.toml --target-dir target
       - name: Package
@@ -65,13 +76,14 @@ jobs:
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq labagent | Select-Object -ExpandProperty version
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "grlab-windows-x86_64-$version.zip"
+          $kind = if ($env:BUILD -eq 'release') { 'grlab' } else { 'grlab-dev' }
+          $name = "$kind-windows-x86_64-$version.zip"
           Compress-Archive -Path target/x86_64-pc-windows-msvc/release/grlab.exe, target/x86_64-pc-windows-msvc/release/grlab-helper.exe -DestinationPath "dist/$name"
           "$((Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower())  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
           "zip=$((Resolve-Path "dist/$name").Path)" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
-          name: grlab-windows-x86_64
+          name: grlab-${{ env.BUILD }}-windows-x86_64
           path: Lab/Agent/dist/*
           if-no-files-found: error
       # The runner is an elevated administrator, so the real thing can be tried: install.ps1, the service, its pipes,
@@ -136,18 +148,20 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: |
-          cargo build --release --target aarch64-pc-windows-msvc
+          $features = @(); if ($env:BUILD -eq 'release') { $features = '--features', 'release-build' }
+          cargo build --release --target aarch64-pc-windows-msvc @features
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --release --target aarch64-pc-windows-msvc --manifest-path win-helper/Cargo.toml --target-dir target
       - name: Package
         run: |
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq labagent | Select-Object -ExpandProperty version
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "grlab-windows-arm64-$version.zip"
+          $kind = if ($env:BUILD -eq 'release') { 'grlab' } else { 'grlab-dev' }
+          $name = "$kind-windows-arm64-$version.zip"
           Compress-Archive -Path target/aarch64-pc-windows-msvc/release/grlab.exe, target/aarch64-pc-windows-msvc/release/grlab-helper.exe -DestinationPath "dist/$name"
           "$((Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLower())  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: grlab-windows-arm64
+          name: grlab-${{ env.BUILD }}-windows-arm64
           path: Lab/Agent/dist/*
           if-no-files-found: error

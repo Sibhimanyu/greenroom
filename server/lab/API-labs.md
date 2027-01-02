@@ -106,6 +106,10 @@ started. The person is mailed. → `{"ok": true, "mail": "sent"}`
 
 The ids are the `request` and `booking` of a row in `GET …/calendar`.
 
+**Access goes with the booking.** A booking that is cancelled (by its person or an admin), freed, given to somebody else, or on a
+removed laptop takes back the host access it gave: the host row that approving or scheduling made, still unchanged. What the person still
+holds goes on covering them (that laptop, until that booking ends). Access set under People, admins and the owner are left alone.
+
 ## `GET /api/labs/:place/mine` (anyone allowed)
 
 ```json

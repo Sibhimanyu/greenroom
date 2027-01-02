@@ -79,7 +79,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   Still to try on two real machines before release: Safari, Wi-Fi, the firewall, Windows, an Intel Mac, a guest network, several viewers, more than ten minutes.
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
-- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac it comes later (see Later, below); until then that records on the host's Mac. It uploads to the WorkDrive of whoever is
+- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac too (CR46); until that is built it records on the host's Mac. It uploads to the WorkDrive of whoever is
   the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
 - **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
@@ -118,7 +118,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Missing on the web: the other laptop switches, live eye tracking.
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
-- **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
+- **CR46. From the Mac app too (owner, 2027-01-02: "It should always record on the tester's laptop").** This ends the delay agreed earlier the same day. It is built next, together with CR39 step 2, because both need the Mac's session to be a session on the server.
+  - A lab laptop's session started in the Mac app records on the tester's laptop exactly as one started on the website: same files, same limits (CR33), same upload by itself to the WorkDrive of the host at the start, same deletion on the laptop once the server confirms it. Nothing of it is written to the host's Mac, and the Mac's free space plays no part.
+  - The Mac app shows the laptop's recording state, its free space by name ("Lab-01 has 8 GB left") and the upload's progress, and plays the recording from Recordings like the website.
+  - If the laptop cannot record, Record says why. It never quietly records on the Mac instead.
+  - Exceptions, said before Record is pressed ("This one is saved on your Mac"): a laptop paired by code that is in no lab, This Mac, an agent too old for it, and Windows until it can record itself.
+  - Recordings already on the host's Mac stay there and keep working.
+  - The website shows the laptop's low disk warning at 10 GB, by name.
 - **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
   - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
   - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).

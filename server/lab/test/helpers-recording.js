@@ -96,7 +96,11 @@ async function upload(s, n, i = 0) {
 
 const live = (z) => [...z.files.values()].filter((f) => f.status === '1');
 const pathOf = (z, f) => { const p = z.files.get(f.parent); return p && p.name !== 'Greenroom Lab' && p.parent && z.files.get(p.parent).name !== 'Greenroom Lab' ? pathOf(z, p) + '/' + f.name : f.name; };
-const folderOf = (z) => live(z).filter((f) => f.folder && z.files.get(f.parent) && z.files.get(f.parent).name === 'Greenroom Lab');
+// The recordings' own folders (not "Crew chats", which is beside them).
+const folderOf = (z) => live(z).filter((f) => f.folder && z.files.get(f.parent) && z.files.get(f.parent).name === 'Greenroom Lab' && / [0-9a-f]{6}$/.test(f.name));
+// Every recording's chat file (CR52), wherever it is; and the one of the recording in `folder`.
+const chats = (z) => live(z).filter((f) => !f.folder && f.name.endsWith(' chat.jsonl'));
+const chatOf = (z, folder) => chats(z).find((f) => f.name.slice(-23, -17) === folder.name.slice(-6));
 const inFolder = (z, folder) => {
   const out = new Map();
   const go = (id, prefix) => { for (const f of live(z).filter((x) => x.parent === id)) if (f.folder) go(f.id, prefix + f.name + '/'); else out.set(prefix + f.name, f.data); };
@@ -104,4 +108,4 @@ const inFolder = (z, folder) => {
   return out;
 };
 
-module.exports = { setup, recording, sendWhole, sendChunk, sendFile, upload, live, pathOf, folderOf, inFolder, said, hashOf, BIG, ZOHO_ENV };
+module.exports = { setup, recording, sendWhole, sendChunk, sendFile, upload, live, pathOf, folderOf, inFolder, chats, chatOf, said, hashOf, BIG, ZOHO_ENV };

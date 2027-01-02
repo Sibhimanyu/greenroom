@@ -27,7 +27,7 @@ const no = (status, code) => { throw new Refused(status, code); };
 const ok = (body = {}) => ({ status: 200, body: { ok: true, ...body } });
 const num = (v) => Number(v) || 0;
 
-function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, laptopOf = async () => null, env = process.env, clock = Date.now, send, big = U.BIG }) {
+function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, chatOf = async () => '', laptopOf = async () => null, env = process.env, clock = Date.now, send, big = U.BIG }) {
   const lock = makeLocks();
   const shared = makeShared({ clock });
   const ONCE = ['start', 'finish'];   // these make folders and files: one server at a time, so that two make one of each
@@ -79,6 +79,46 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     return { there: false, dir };
   }
 
+  // ---- the folders every recording of one person shares: found or made by one upload at a time, so that there is one of each.
+  const ownFolder = (d, lib, owner, ...names) => lock('folders:' + owner, () => shared.holding(lib, 'folders:' + owner, async () => {
+    let at = await d.home();
+    for (const name of names) at = await d.folder(at, name);
+    return at;
+  }));
+
+  // ---- a recording's chat (CR52). Looked for in every folder beside the recordings' own, so that a "Crew chats" the host renamed is still read.
+  async function chatsOf(d, key) {
+    const root = (await d.list(await d.home())).find((c) => c.isFolder && c.name === ROOT);
+    if (!root) return [];
+    const tail = U.chatTail(key), found = [];
+    for (const dir of (await d.list(root.id)).filter((c) => c.isFolder && !U.isRecordingFolder(c.name))) {
+      found.push(...(await d.list(dir.id)).filter((f) => !f.isFolder && f.name.endsWith(tail)));
+    }
+    return found;
+  }
+  async function trashChat(d, id) {
+    const r = await d.call('PATCH', d.api(`files/${id}`), { json: { attributes: { status: '51' }, type: 'files' } });
+    if (r.status >= 300 && r.status !== 404) no(503, 'unavailable');
+  }
+  // Written afresh, and seen there in its size before anything is said of it. -> its id.
+  async function keepChat(d, x, text) {
+    for (const f of await chatsOf(d, x.key)) await trashChat(d, f.id);
+    const dir = await ownFolder(d, x.lib, x.me.userId, ROOT, U.CHATS);
+    await d.write(dir, U.chatName(x.key, x.session, x.take.tester, x.take.take, x.take.started), text);
+    const made = (await d.list(dir)).find((f) => !f.isFolder && f.name.endsWith(U.chatTail(x.key)) && f.size === Buffer.byteLength(text));
+    return made ? made.id : no(503, 'unavailable');
+  }
+  // The recording is deleted for good (lab.js, before its folder): its chat goes too. Throws when WorkDrive did not do it.
+  async function dropChat(req, pkg) {
+    const m = pkg && pkg.folder_id ? /^w-([0-9a-f]{32})-([0-9a-f]{32})-([0-9]{1,6})$/.exec(String(pkg.pkg_key)) : null;
+    if (!m) return;
+    const known = await chatOf(req, m[1], m[2], Number(m[3]));
+    const d = await driveOf(String(pkg.owner_id), req);
+    const ids = new Set((await chatsOf(d, pkg.pkg_key)).map((f) => f.id));
+    if (known) ids.add(known);
+    for (const id of ids) await trashChat(d, id);
+  }
+
   // ---- the recording
   async function packageOf(lib, owner, key) {
     const pkg = (await lib.select('LibPackage', { owner_id: owner, pkg_key: key }))[0];
@@ -119,7 +159,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
       const status = r.json && r.json.data && r.json.data.attributes && String(r.json.data.attributes.status);
       if (r.status === 404 || status === '51' || status === '61') folder = '';
     }
-    if (!folder) folder = await d.folder(await d.folder(await d.home(), ROOT), U.folderName(x.key, x.session, x.take.tester, x.take.take, x.take.started));
+    if (!folder) folder = await d.folder(await ownFolder(d, x.lib, x.me.userId, ROOT), U.folderName(x.key, x.session, x.take.tester, x.take.take, x.take.started));
     const r = await lifecycle({ ...x, row }, 'begin', { folderId: folder, totalBytes: body.bytes });
     if (r.status !== 200) no(503, 'unavailable');
     return ok({ folder });
@@ -184,16 +224,18 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     const d = await driveOf(x.me.userId, x.req);
     const root = y.pkg.folder_id, dirs = new Map();
     for (const f of files) if (!(await place(d, root, f.path, f.size, dirs)).there) no(409, 'missing');
-    const own = [...words, [U.WEB, web]];
+    const own = [...words.filter(([name]) => name !== U.CHAT), [U.WEB, web]];
+    const chat = words.find(([name]) => name === U.CHAT);
     const sized = ([path, text]) => ({ path, size: Buffer.byteLength(text) });
-    // The chat file is in the folder and checked, but is not one of the recording's files: nobody it is shared with is given it (CR42).
-    const all = [...files, ...own.filter(([name]) => name !== U.CHAT).map(([path, text]) => ({ ...sized([path, text]), hash: U.hashOf(text) }))];
+    const all = [...files, ...own.map(([path, text]) => ({ ...sized([path, text]), hash: U.hashOf(text) }))];
     const link = (await D.linkOf(x.lib, x.me.userId)) || {};
     const share = U.manifest({ title: y.row.title || '', owner: x.me.name, zuid: String(link.zuid || ''), started: x.take.started, seconds: JSON.parse(web).takes[0].seconds, files: all });
     // Written afresh each time: one of an earlier, cut off try may be there.
     for (const c of await d.list(root)) if (!c.isFolder && [U.WEB, U.MANIFEST, U.NOTES, U.CHAT].includes(c.name)) await d.trash(c.id);
     for (const [name, text] of own) await d.write(root, name, text);
     await d.write(root, U.MANIFEST, share);
+    // The chat is not in the recording's folder and nothing there names it (CR52): nobody it is shared with is given it.
+    const chatId = chat ? await keepChat(d, x, chat[1]) : '';
     const main = U.mainVideo(files);
     const claimed = [{ path: U.MANIFEST, size: Buffer.byteLength(share) }, ...own.map(sized), ...(main ? [main] : []),
       ...files.filter((f) => f.path === 'thumbnail.jpg').map((f) => ({ ...f, poster: true }))];
@@ -203,19 +245,28 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     });
     if (r.status !== 200) no(...(r.body && r.body.code === 'verify_failed' ? [409, 'verify'] : [503, 'unavailable']));
     // Checked, with these files in it: said in the session's log, and the words may then leave it. A failure here fails the call, and the next one checks again.
-    await x.filed(body.entry.seconds);
+    await x.filed(body.entry.seconds, chatId);
     return ok({ done: true });
   }
 
   // The recording is up but the log does not say its words are in it (the server stopped in between): look in WorkDrive, and say so only if they are.
   async function recheck(x, pkg) {
     const words = wordsOf(x);
+    let chatId = '';
     if (words.length) {
       const d = await driveOf(x.me.userId, x.req);
       const there = await d.list(pkg.folder_id);
-      if (!words.every(([name, text]) => there.some((f) => !f.isFolder && f.name === name && f.size === Buffer.byteLength(text)))) return;
+      for (const [name, text] of words) {
+        const size = Buffer.byteLength(text);
+        // The notes, or a chat saved in the recording's folder before CR52.
+        if (there.some((f) => !f.isFolder && f.name === name && f.size === size)) continue;
+        if (name !== U.CHAT) return;
+        const chat = (await chatsOf(d, x.key)).find((f) => f.size === size);
+        if (!chat) return;
+        chatId = chat.id;
+      }
     }
-    await x.filed();
+    await x.filed(undefined, chatId);
   }
 
   const DO = { start, file, pass, commit, progress, fail, finish };
@@ -233,7 +284,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
       const run = async () => {
         const { pkg, row } = await packageOf(lib, owner.user, key);
         if (row && LS.isTrashed(row)) no(409, 'deleted');
-        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, nameOf: found.nameOf, notes: found.notes, chat: found.chat, filed: (seconds) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds)), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
+        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, nameOf: found.nameOf, notes: found.notes, chat: found.chat, filed: (seconds, chat) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds), chat), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
         if (pkg && S.isLive(pkg)) {
           // A disconnected host has nothing to be looked at: the words stay. Anything else that fails is tried again by the laptop.
           if (!found.filed) try { await recheck(x, pkg); } catch (e) { if (!(e instanceof Refused) || e.answer.body.code !== 'host_workdrive') throw e; }
@@ -280,7 +331,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     return hit.map;
   }
 
-  return { agent, statuses, needs };
+  return { agent, statuses, needs, dropChat };
 }
 
 // A key anywhere in Zoho's answer: the documents do not say where upload_id and chunk_size sit.

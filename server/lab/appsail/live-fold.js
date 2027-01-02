@@ -308,7 +308,7 @@ const APPLY = {
   end(s, e, a) { end(s, e, a.why); },
   filed(s, e, a) {                                  // CR42: this recording's notes and chat files are checked in WorkDrive. They were made from
     const key = a.laptop + ':' + a.take, had = s.filed.get(key) || { upto: 0, till: 0 };   // events up to `upto`, with the chat up to the time `till`
-    s.filed.set(key, { upto: Math.max(a.upto, had.upto), till: Math.max(a.till, had.till) });
+    s.filed.set(key, { upto: Math.max(a.upto, had.upto), till: Math.max(a.till, had.till), ...(a.chat || had.chat ? { chat: a.chat || had.chat } : {}) });
   },
   blank(s, e, a) {                                  // CR42: these messages' words are no longer in the log
     const gone = new Set(a.ns);

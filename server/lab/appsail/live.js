@@ -132,8 +132,9 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   // The words can wait: what asked for this has done its own work.
   const tried = async (fn) => { try { await fn(); } catch (e) { console.error('lab words not removed', e && (e.code || e.name) ? e.code || e.name : 'unknown'); } };
   // A recording's files are checked in WorkDrive (recording-upload.js). The fact must be written: a failure is the caller's.
-  async function filed(v, id, laptop, take, upto, till) {
-    await system(v, id, (s) => { const f = s.filed.get(laptop + ':' + take); return f && f.upto >= upto && f.till >= till ? null : { event: 'filed', about: { laptop, take, upto, till } }; });
+  // `chat`: the id of the recording's chat file in the host's WorkDrive (CR52), kept so that the server knows it wherever it is moved.
+  async function filed(v, id, laptop, take, upto, till, chat = '') {
+    await system(v, id, (s) => { const f = s.filed.get(laptop + ':' + take); return f && f.upto >= upto && f.till >= till && (!chat || f.chat === chat) ? null : { event: 'filed', about: { laptop, take, upto, till, ...(chat ? { chat } : {}) } }; });
     await tried(() => scrub(v, id, WORDS_AT_ONCE));
   }
 

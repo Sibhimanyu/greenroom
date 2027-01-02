@@ -191,6 +191,11 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const access = accessOf(lib, req);
     for (const a of await lib.select('LibAccess', { session: String(row.id) })) if (a.role !== 'owner') await access.revoke(row, a.email);
     const pkg = (await lib.select('LibPackage', { session: String(row.id) }))[0];
+    // CR52: its chat is not in its folder, so it goes first and on its own.
+    try { if (live && live.dropChat) await live.dropChat(req, pkg); } catch (e) {
+      console.error('lab chat not removed', e && e.code ? e.code : 'unknown');
+      return err(503, 'The cloud copy could not be removed yet. Try again.');
+    }
     const bad = await packages.purgeCopy({ lib, row, req });
     if (bad) return bad;
     try { await recordings.forget(req, pkg); } catch (e) { console.error('lab recording not forgotten', e && e.code ? e.code : 'unknown'); }

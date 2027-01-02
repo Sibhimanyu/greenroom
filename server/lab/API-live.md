@@ -16,6 +16,9 @@ servers. Until a table exists, Development keeps its rows in memory and Producti
 | `LabLiveSlot` | `slot` Varchar 80 **unique** (`l:<laptop>` a laptop held by a session, `p:<live_id>:<who>` who was last seen), `live_id` Varchar 32, `holder` Varchar 40 (a claim: the place; else the person or laptop), `at_ms` bigint |
 | `LabLiveSignal` | `signal_id` Varchar 32, `live_id` Varchar 32, `laptop` Varchar 32, `person` Varchar 40, `direction` Varchar 8 (`laptop`, `page`), `conn` Varchar 32, `kind` Varchar 8, `about` Text, `expires_ms` bigint |
 
+A start that cannot write its first log line removes its `LabLive` row and lets the laptop go. An `open` row with no log line five
+minutes after it was made (left by an older start) is removed the next time the open sessions are looked through.
+
 `LabLiveEvent` is the session: an append-only log, numbered without gaps. A session's state is that log read in order, so every server works out the
 same state. To change something a server reads the log, decides, and writes the next number; if the unique column refuses, somebody else was first
 and it decides again.

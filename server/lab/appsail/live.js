@@ -17,6 +17,7 @@ const API = '/api/labs/live';
 const WRITES_A_MINUTE = 240;
 const SIGNALS_A_MINUTE = 600;
 const SWEEP_MS = 15000;            // how often a session's laptops are checked against the bookings and roles
+const EMPTY_MS = 5 * 60000;          // an open session with no line in its log this long after it was made is what a failed start left
 const SIGNAL_LIFE = 60000;
 const SIGNAL_MAX = 8000;
 const SIGNALS_WAITING = 40;
@@ -180,7 +181,12 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const rows = await v.lib.select('LabLive', place ? { place, state: 'open' } : { state: 'open' });
     const list = [];
     for (const row of rows) {
-      const c = await settle(v, row.live_id);
+      let c = await settle(v, row.live_id);
+      // Left by a start that could not write its first line: nothing is in it, and nothing ever will be.
+      if (!c.state.n && clock() - num(row.started_ms) >= EMPTY_MS) {
+        c = await log.refresh(v, row.live_id, { fresh: true });
+        if (!c.state.n) await v.lib.remove('LabLive', row.id);
+      }
       if (c.state.n && !c.state.ended) list.push({ id: row.live_id, s: c.state });
     }
     return list;
@@ -373,6 +379,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
     const id = L.newId();
     const claimed = [];
+    let row = null;
     const letGo = async () => { for (const l of claimed) await log.release(v, place.place, l, id); };
     try {
       const busy = [];
@@ -380,7 +387,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         if (await log.claim(v, place.place, l.laptop, id)) claimed.push(l.laptop); else busy.push(l.laptop);
       }
       if (busy.length) { await letGo(); return err(409, 'A laptop is in another session.', 'busy', { laptops: busy }); }
-      const row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
+      row = await v.lib.insert('LabLive', { live_id: id, place: place.place, state: 'open', host_email: who, started_ms: now, ended_ms: 0 });
       const host = { user: me.userId, email: who, name: L.clean(me.name, L.NAME_MAX) };
       const first = await log.append(v, id, me.userId, (s) => (s.n ? null : {
         event: 'start',
@@ -393,6 +400,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (first.answer) { await letGo(); await v.lib.remove('LabLive', row.id); return first.answer; }
     } catch (e) {
       try { await letGo(); } catch (_) { /* found stale by the next start */ }
+      try { if (row) await v.lib.remove('LabLive', row.id); } catch (_) { /* closed later: openSessions */ }
       throw e;
     }
     await log.touch(v, id, me.userId);

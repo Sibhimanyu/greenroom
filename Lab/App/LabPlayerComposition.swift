@@ -20,12 +20,17 @@ enum LabPlayerComposition {
         var micID: CMPersistentTrackID?
         var controlID: CMPersistentTrackID?
         var soundID: CMPersistentTrackID?
+        /// Where the camera lies over the screen, 0 to 1 from the top left; nil when there is no box to move.
+        var camera: CGRect?
+        /// The same picture with the camera's top left at this place of the frame (0 to 1).
+        var moved: ((CGPoint) -> (video: AVVideoComposition, camera: CGRect))?
     }
 
     /// `asset`: how a file is opened (a streamed one needs its loader). `offsets`: when a sound starts, in seconds after
     /// the take's zero. `fromZero`: every picture starts at zero, as the copies made for the web do.
     static func build(device: LabTakeContents.DeviceTracks, control: URL?, showScreen: Bool = true, showCamera: Bool = true,
-                      asset open: (URL) -> AVURLAsset = { AVURLAsset(url: $0) }, offsets: [URL: Double] = [:], fromZero: Bool = false) async -> Built? {
+                      asset open: (URL) -> AVURLAsset = { AVURLAsset(url: $0) }, offsets: [URL: Double] = [:], fromZero: Bool = false,
+                      cameraAt: CGPoint? = nil) async -> Built? {
         let comp = AVMutableComposition()
         var duration = 0.0
         var screenSize: CGSize?
@@ -75,31 +80,46 @@ enum LabPlayerComposition {
         guard screenSize != nil || cameraSize != nil || micID != nil || soundID != nil else { return nil }
 
         var video: AVVideoComposition?
+        var camera: CGRect?
+        var moved: ((CGPoint) -> (video: AVVideoComposition, camera: CGRect))?
         if let render = screenSize, comp.duration > .zero, screenTrack != nil || cameraTrack != nil {
-            let instruction = AVMutableVideoCompositionInstruction()
-            instruction.timeRange = CMTimeRange(start: .zero, duration: comp.duration)
-            var layers: [AVMutableVideoCompositionLayerInstruction] = []
-            if let cameraTrack, let cameraSize {
-                let full = CGRect(origin: .zero, size: render)
-                let aspect = cameraSize.width / max(1, cameraSize.height)
-                // In the corner over the screen; with the screen hidden it has the whole frame.
-                let rect = screenTrack != nil ? LabGeometryRules.cameraRect(in: full, cameraAspect: aspect)
-                    : AVMakeRect(aspectRatio: cameraSize, insideRect: full)
-                let li = AVMutableVideoCompositionLayerInstruction(assetTrack: cameraTrack)
-                let scale = rect.width / max(1, cameraSize.width)
-                li.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)), at: .zero)
-                layers.append(li)
+            let duration = comp.duration, screen = screenTrack, second = cameraTrack, small = cameraSize
+            func make(_ spot: CGPoint?) -> (video: AVVideoComposition, camera: CGRect?) {
+                let instruction = AVMutableVideoCompositionInstruction()
+                instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+                var layers: [AVMutableVideoCompositionLayerInstruction] = []
+                var box: CGRect?
+                if let second, let small {
+                    let full = CGRect(origin: .zero, size: render)
+                    let aspect = small.width / max(1, small.height)
+                    // In the corner over the screen, or where it was dragged; with the screen hidden it has the whole frame.
+                    var rect = screen != nil ? LabGeometryRules.cameraRect(in: full, cameraAspect: aspect)
+                        : AVMakeRect(aspectRatio: small, insideRect: full)
+                    if screen != nil {
+                        if let spot { rect.origin = LabGeometryRules.keptInside(CGPoint(x: spot.x * render.width, y: spot.y * render.height), size: rect.size, in: render) }
+                        box = CGRect(x: rect.minX / render.width, y: rect.minY / render.height, width: rect.width / render.width, height: rect.height / render.height)
+                    }
+                    let li = AVMutableVideoCompositionLayerInstruction(assetTrack: second)
+                    let scale = rect.width / max(1, small.width)
+                    li.setTransform(CGAffineTransform(scaleX: scale, y: scale).concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)), at: .zero)
+                    layers.append(li)
+                }
+                if let screen { layers.append(AVMutableVideoCompositionLayerInstruction(assetTrack: screen)) }
+                instruction.layerInstructions = layers
+                let vc = AVMutableVideoComposition()
+                vc.renderSize = render
+                vc.frameDuration = CMTime(value: 1, timescale: 30)
+                vc.instructions = [instruction]
+                return (vc, box)
             }
-            if let screenTrack { layers.append(AVMutableVideoCompositionLayerInstruction(assetTrack: screenTrack)) }
-            instruction.layerInstructions = layers
-            let vc = AVMutableVideoComposition()
-            vc.renderSize = render
-            vc.frameDuration = CMTime(value: 1, timescale: 30)
-            vc.instructions = [instruction]
-            video = vc
+            let made = make(cameraAt)
+            video = made.video
+            camera = made.camera
+            if camera != nil { moved = { spot in let m = make(spot); return (m.video, m.camera ?? .zero) } }
         }
         return Built(composition: comp, video: video, screenSize: screenSize, screenStart: screenStart, duration: duration,
-                     micID: micID, controlID: controlID, soundID: soundID)
+                     micID: micID, controlID: controlID, soundID: soundID,
+                     camera: camera, moved: moved)
     }
 }
 

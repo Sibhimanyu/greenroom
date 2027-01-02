@@ -682,6 +682,8 @@ final class LabControlRoomModel: ObservableObject {
     func answerStop(_ yes: Bool) { take.answerStop(yes) }
     func stopWithoutAsking() { take.stopWithoutAsking() }
     func laptopLeaving(_ id: String, _ why: LabDeparture) { take.laptopLeaving(id, why) }
+    /// A recording on this Mac holds this machine.
+    func isTaking(_ id: String) -> Bool { take.state != .idle && take.recordedIDs.contains(id) }
     func reloadTakes() { take.reloadTakes() }
     func nowMs() -> Int { take.nowMs() }
     func log(_ event: LabEvent) { take.log(event) }
@@ -1269,9 +1271,24 @@ final class LabControlRoomModel: ObservableObject {
         }
     }
 
+    /// Calibrating is not live gaze: a lab laptop shows the dots itself and notes them in its recording, so it is offered
+    /// when the website offers it (`ready.caps` has `calibrate`, and there is a camera).
+    func offersCalibration(_ tile: LabTile) -> Bool {
+        !savedOnLaptop(tile.id) || (hub.capabilities(for: tile.id).names.contains("calibrate") && tile.permissions?.camera != false)
+    }
+
+    func calibrationBlockReason(for tile: LabTile) -> String? {
+        guard savedOnLaptop(tile.id) else { return gazeBlockReason(for: tile) }
+        return tile.isConnected ? nil : "\(tile.device.name) is not connected."
+    }
+
     /// One click: the camera session starts, then the dots show on the tester's screen (`lookAtGaze`).
     func calibrateGaze(on tile: LabTile) {
-        guard gazeBlockReason(for: tile) == nil else { return }
+        guard offersCalibration(tile), calibrationBlockReason(for: tile) == nil else { return }
+        if savedOnLaptop(tile.id) {
+            connection(of: tile)?.send(.gazeCalibrate(id: "laptop", points: [], dwellMs: 0))
+            return
+        }
         let tap = liveGaze[tile.id] ?? makeLiveGaze()
         let id = tile.id
         tap.onFrame = { [weak self, weak tap] ms, face, sample in
@@ -1643,6 +1660,7 @@ final class LabControlRoomModel: ObservableObject {
 
     /// Mouth to ear for a laptop's voice, for its details (CR50). Nil before it has been listened to.
     func soundDelayMs(of tile: LabTile) -> Int? { router.monitor.delayMs(device: tile.id) }
+    func soundBufferMs(of tile: LabTile) -> Int? { router.monitor.bufferMs(device: tile.id) }
 
     /// The talk microphone made ready before the first press (CR50). The session window asks.
     func prepareTalk() {

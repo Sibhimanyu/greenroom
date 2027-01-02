@@ -457,6 +457,7 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             guard linkedNow, levels?.bluetooth != nil else { return }
             sendHost(.deviceSetBluetooth(on: on))
         case let .gazeCalibrate(id, points, dwellMs):
+            if env.member != nil { say(LabMemberRules.calibrate); return }
             guard sessionRunning, !sentPreview else { sink?.labSignal(.gazeCalibrated(id: id, dots: [], completed: false), device: deviceID); return }
             sendHost(.gazeCalibrate(calibrationID: id, points: points, dwellMs: dwellMs))
         }

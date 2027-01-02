@@ -17,6 +17,13 @@ import AppKit
 import Combine
 import Foundation
 
+/// The two writes of a WorkDrive recording's notes. `add`: at, words, id; back comes the line as written.
+struct LabNotesServer {
+    var owner: Bool
+    var add: (Int, String, UUID) async throws -> Data
+    var remove: (UUID) async throws -> Void
+}
+
 @MainActor
 final class LabPlayerModel: ObservableObject {
     let session: LabSessionSummary
@@ -57,6 +64,11 @@ final class LabPlayerModel: ObservableObject {
     @Published private(set) var totalMs = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var screenAspect: CGFloat = 16.0 / 9
+    /// The camera's box over the screen (0 to 1), nil when there is none to move.
+    @Published private(set) var cameraBox: CGRect?
+    /// Where the watcher dragged it (its top left, 0 to 1); kept while the recording is open.
+    private var cameraSpot: CGPoint?
+    private var moveCameraIn: ((CGPoint) -> (video: AVVideoComposition, camera: CGRect))?
     /// When the screen file's first picture is (it can be seconds after the take began).
     @Published private(set) var screenStartMs = 0
     /// What the watcher turned off in this take.
@@ -74,12 +86,25 @@ final class LabPlayerModel: ObservableObject {
     /// Where this tester's Mac was playing something (the sound lane).
     @Published private(set) var soundSpans: [(start: Int, end: Int)] = []
     @Published private(set) var message: String?
-    /// The heatmap (R43, R44): off, building with the playhead, or the whole take, over the video.
-    @Published var heatMode: LabPlayerHeatMode = .off {
-        didSet { if heatMode != .off, oldValue == .off { pickHeatSource() } }
+    /// The maps over the video (R43, R44; LW12): any mix of the three, none until one is chosen.
+    @Published var heatOn: Set<LabHeatmapMode> = []
+    /// Builds up with the playhead, or the whole take.
+    @Published var heatLive = true
+    /// The one the screen cards and a single map are of.
+    private var heatPreferred: LabHeatmapMode = .clicks
+    var heatModes: [LabHeatmapMode] { LabHeatWords.order.filter(heatOn.contains) }
+    var heatSource: LabHeatmapMode {
+        get { heatModes.contains(heatPreferred) ? heatPreferred : heatModes.first ?? heatPreferred }
+        set { heatPreferred = newValue; if !heatOn.isEmpty { heatOn = [newValue] } }
     }
-    /// What the map is of: clicks, pointer or gaze (never `.off`).
-    @Published var heatSource: LabHeatmapMode = .clicks
+    var heatMode: LabPlayerHeatMode {
+        get { heatOn.isEmpty ? .off : heatLive ? .live : .whole }
+        set {
+            guard newValue != .off else { heatOn = []; return }
+            heatLive = newValue == .live
+            if heatOn.isEmpty { heatOn = [heatPreferred]; pickHeatSource() }
+        }
+    }
     /// In Live: everything up to the playhead, or only the last seconds.
     @Published var heatRange: LabHeatRange = .soFar
     @Published private(set) var heatData: LabHeatmapData?
@@ -100,6 +125,13 @@ final class LabPlayerModel: ObservableObject {
 
     let player = AVPlayer()
     private(set) var events: [LabEvent] = []
+    private var takeNotes: [ScreenroomNote] = []
+    private var takeMarks: [UUID: LabNoteMark] = [:]
+    private var speakerNames: [String: String] = [:]
+    /// Writes a note of a WorkDrive recording, and takes one out; set by its page for the owner and people who can edit.
+    var notesServer: LabNotesServer?
+    private var mine: Set<UUID> = []
+    @Published private(set) var noteProblem: String?
     private var observer: Any?
     private var mix: [AVMutableAudioMixInputParameters] = []
     private var micTrackID: CMPersistentTrackID?
@@ -127,10 +159,10 @@ final class LabPlayerModel: ObservableObject {
         self.selected = contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? contents.devices.first?.folderName ?? ""
         let take = LabTakeFiles.takeURL(name: takeName, in: folder)
         events = LabEventStore.load(for: take)
-        let notes = LabNoteRules.notes(ScreenroomNotesFile.load(in: folder), take: takeName)
-        items = LabTimelineRules.items(events: events, notes: notes, deviceNames: deviceNames,
-                                       speakerNames: Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels)),
-                                       marks: LabNotesFile.marks(in: folder))
+        takeNotes = LabNoteRules.notes(ScreenroomNotesFile.load(in: folder), take: takeName)
+        takeMarks = LabNotesFile.marks(in: folder)
+        speakerNames = Dictionary(uniqueKeysWithValues: zip(file.devices.map(\.id), file.testerLabels))
+        rebuildItems()
         start()
     }
 
@@ -152,7 +184,10 @@ final class LabPlayerModel: ObservableObject {
         self.contents = take.contents
         self.selected = take.contents.devices.first(where: LabPlayerRules.isPlayable)?.folderName ?? folders.first ?? ""
         self.events = take.events
-        self.items = LabTimelineRules.items(events: take.events, notes: take.notes, deviceNames: deviceNames, speakerNames: [:], marks: take.marks)
+        takeNotes = take.notes
+        takeMarks = take.marks
+        speakerNames = [:]
+        rebuildItems()
         self.totalMs = Int((take.seconds * 1000).rounded())
         start()
     }
@@ -216,6 +251,75 @@ final class LabPlayerModel: ObservableObject {
         self.soundSpans = sound
         self.stillImage = still
         self.speech = LabPlayerRules.laneFractions(spans: events.filter { $0.kind == .testerSpeech }.map { (start: $0.t, end: $0.payload.endMs ?? $0.t) }, totalMs: totalMs)
+    }
+
+    // MARK: Notes (LW12): everybody reads; the owner and people who can edit add one at the playhead and delete their own
+
+    private func rebuildItems() {
+        items = LabTimelineRules.items(events: events, notes: takeNotes, deviceNames: deviceNames, speakerNames: speakerNames, marks: takeMarks)
+    }
+
+    var canAddNotes: Bool { remote == nil ? folder.path != "/dev/null" : canEdit && notesServer != nil }
+
+    /// A session on this Mac is this person's own; in WorkDrive the owner takes out any, somebody who can edit what they added.
+    func mayDeleteNote(_ item: LabTimelineItem) -> Bool {
+        guard item.isNote, let id = UUID(uuidString: item.id), canAddNotes else { return false }
+        guard let remote else { return true }
+        if notesServer?.owner == true { return true }
+        return remote.you != nil && addedByNow[id] == remote.you
+    }
+
+    private var addedByNow: [UUID: String] { (remote?.addedBy ?? [:]).merging(addedHere) { $1 } }
+    /// Notes added while this page is open are this person's.
+    private var addedHere: [UUID: String] {
+        guard let you = remote?.you else { return [:] }
+        return Dictionary(uniqueKeysWithValues: mine.map { ($0, you) })
+    }
+
+    /// False with `noteProblem` saying why; the words stay in the box.
+    func addNote(_ words: String, atMs: Int, id: UUID = UUID()) async -> Bool {
+        guard canAddNotes, let note = LabNoteRules.note(text: words, firstKeystrokeMs: atMs, takeName: takeName, id: id) else { return false }
+        noteProblem = nil
+        if remote == nil {
+            guard ScreenroomNotesFile.append(note, in: folder) else { noteProblem = "Couldn\u{2019}t save the note. Your words are still here. Try again."; return false }
+            takeNotes.append(note)
+        } else {
+            guard let server = notesServer else { return false }
+            do {
+                let line = try await server.add(note.atMs, note.text, id)
+                let read = LabCloudTakeRules.notes(line, take: takeName, takeCount: 1).notes.first ?? note
+                takeNotes.removeAll { $0.id == read.id }
+                takeNotes.append(read)
+                mine.insert(read.id)
+            } catch {
+                noteProblem = (error as? LabRecordingsError)?.words ?? "Couldn\u{2019}t save the note. Your words are still here. Try again."
+                return false
+            }
+        }
+        takeNotes.sort { $0.atMs < $1.atMs }
+        rebuildItems()
+        return true
+    }
+
+    func deleteNote(_ item: LabTimelineItem) async {
+        guard mayDeleteNote(item), let id = UUID(uuidString: item.id) else { return }
+        noteProblem = nil
+        if remote == nil {
+            LabNotesFile.remove([id], in: folder)
+        } else {
+            do { try await notesServer?.remove(id) }
+            catch { noteProblem = (error as? LabRecordingsError)?.words ?? "Couldn\u{2019}t delete the note. Try again."; return }
+        }
+        takeNotes.removeAll { $0.id == id }
+        rebuildItems()
+    }
+
+    /// The section under the playhead, as "Section 2. Checkout".
+    var sectionNow: String? {
+        let at = Double(currentMs) / 1000
+        guard let i = sectionSpans.firstIndex(where: { at >= $0.from && at < $0.to }) else { return nil }
+        let name = sectionSpans[i].name
+        return name == "Section \(i + 1)" ? name : "Section \(i + 1). \(name)"
     }
 
     // MARK: Lanes (the watch page's timeline)
@@ -352,10 +456,12 @@ final class LabPlayerModel: ObservableObject {
         let built = await LabPlayerComposition.build(device: device, control: contents.controlRoomVoice,
                                                      showScreen: showScreen, showCamera: showCamera,
                                                      asset: { loader?.asset($0) ?? AVURLAsset(url: $0) },
-                                                     offsets: remote?.offsets ?? [:], fromZero: remote != nil)
+                                                     offsets: remote?.offsets ?? [:], fromZero: remote != nil, cameraAt: cameraSpot)
         guard selected == folderName else { return }
         guard let built else { message = "This take could not be opened."; return }
         mix = []
+        cameraBox = built.camera
+        moveCameraIn = built.moved
         micTrackID = built.micID; controlTrackID = built.controlID; soundTrackID = built.soundID
         screenAspect = built.screenSize.map { $0.width / max(1, $0.height) } ?? 16.0 / 9
         totalMs = Int((built.duration * 1000).rounded())
@@ -376,7 +482,6 @@ final class LabPlayerModel: ObservableObject {
                                            aspect: Double(screenAspect), totalMs: totalMs)
         }
         testerClicks = heatData?.pointer?.clicks.map(\.t) ?? []
-        if heatMode != .off { pickHeatSource() }
         keysMs = remote.map { $0.keys[folderName] ?? [] } ?? Self.keyTimes(take: takeURL, device: folderName)
         openScreens(device: device)
         findTrouble()
@@ -462,14 +567,33 @@ final class LabPlayerModel: ObservableObject {
 
     /// A map that has something to show: the one picked, else clicks, else the pointer.
     private func pickHeatSource() {
-        guard let data = heatData, !data.has(heatSource) else { return }
+        guard let data = heatData, !data.has(heatPreferred) else { return }
         if data.has(.clicks) { heatSource = .clicks } else if data.has(.pointer) { heatSource = .pointer }
     }
 
-    /// The Heatmap tab came or went: its map is drawn over the picture only while it is the tab shown.
-    func showHeat(_ on: Bool) {
-        if on, heatMode == .off { heatMode = .whole }
-        else if !on, heatMode != .off { heatMode = .off }
+    /// The three switches (LW12), each with what it draws or why it cannot.
+    var heatChoices: [LabHeatChoice] {
+        let data = heatData
+        return LabHeatWords.choices(loading: data == nil, clicks: data?.pointer?.clicks.count ?? 0, pointer: data?.has(.pointer) == true,
+                                    gaze: data?.has(.gaze) == true, gazeError: data?.gaze?.calibration?.errorPercent,
+                                    calibrated: events.contains { $0.kind == .gazeCalibration }, web: remote?.fromWeb == true)
+    }
+
+    func switchHeat(_ mode: LabHeatmapMode, on: Bool) {
+        if on { heatOn.insert(mode); heatPreferred = mode } else { heatOn.remove(mode) }
+    }
+
+    /// Clicks and the pointer were not being read for part of it.
+    var inputWasOff: Bool { LabInputRules.wasOff(events, device: selectedDeviceID) }
+
+    /// The camera dragged to `spot` (its top left, 0 to 1 of the picture).
+    func moveCamera(to spot: CGPoint) {
+        guard let moved = moveCameraIn?(spot), let item = player.currentItem else { return }
+        cameraSpot = moved.camera.origin
+        cameraBox = moved.camera
+        item.videoComposition = moved.video
+        // A paused picture is drawn again.
+        if !isPlaying { player.seek(to: CMTime(value: Int64(currentMs), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) }
     }
 
     /// What the map draws of `source`: up to the playhead in Live, everything in Whole take.
@@ -482,11 +606,11 @@ final class LabPlayerModel: ObservableObject {
     }
 
     /// Click marks shown with the map (the pointer map carries them too).
-    func heatClicks() -> [LabHeatPoint] { heatSource == .gaze ? [] : heatPoints(.clicks) }
+    func heatClicks() -> [LabHeatPoint] { !heatOn.isEmpty && !heatOn.contains(.clicks) && !heatOn.contains(.pointer) ? [] : heatPoints(.clicks) }
 
     /// Why there is no map, said instead of a blank one. Nil while the take is still being read.
     var heatNoData: String? {
-        guard let data = heatData else { return nil }
+        guard let data = heatData, !heatModes.contains(where: data.has) else { return nil }
         return LabHeatWords.noData(source: heatSource, hasSource: data.has(heatSource), hasInput: data.has(.clicks) || data.has(.pointer),
                                    inputWasOff: LabInputRules.wasOff(events, device: selectedDeviceID),
                                    machine: selectedDeviceID.flatMap { deviceNames[$0] } ?? selected, mac: selectedFamily == .mac)
@@ -494,6 +618,9 @@ final class LabPlayerModel: ObservableObject {
 
     /// The line over the picture while a map is on.
     var heatBadge: String {
+        if heatModes.count > 1 {
+            return LabHeatWords.names(heatModes) + (heatLive ? " so far" : " in the whole take")
+        }
         let shown = heatPoints(heatSource).count, clicks = heatClicks().count
         // Before the screens are known the map is the whole take's, and says what it always did.
         guard screenFile != nil else {
@@ -504,33 +631,33 @@ final class LabPlayerModel: ObservableObject {
     }
 
     var gazeNote: LabHeatmapRules.Note? {
-        guard heatSource == .gaze, let data = heatData else { return nil }
+        guard heatOn.contains(.gaze), let data = heatData else { return nil }
         let gaze = data.gaze
         return LabHeatmapRules.gazeNote(calibrationErrorPercent: gaze?.calibration?.errorPercent, hasGaze: gaze != nil,
                                         honest: gaze?.calibration?.honestErrorPercent != nil,
                                         basic: gaze?.method == LabGazeMethod.vision.rawValue)
     }
 
-    var canExportHeatmap: Bool { heatMode != .off && !heatPoints(heatSource).isEmpty }
+    var canExportHeatmap: Bool { heatModes.contains { !heatPoints($0).isEmpty } }
 
-    /// Asks where to save, then writes the map over a still with its caption (for gaze, "Experimental" is in the file name and on it).
+    /// Asks where to save, then writes the maps over the frame on screen, with its caption (for gaze, "Experimental" is in the
+    /// file name and on it).
     func exportHeatmap() {
         guard canExportHeatmap, let data = heatData else { return }
-        let mode = heatSource, points = heatPoints(heatSource), clicks = heatClicks()
-        // Of one screen, the picture is that screen's own.
+        let modes = heatModes, layers = modes.map { (mode: $0, points: heatPoints($0)) }
+        let clicks = modes.contains(.clicks) || modes.contains(.pointer) ? heatPoints(.clicks) : []
         let screen = heatScreen
-        let still = screen.flatMap { id in screenFile?.screens.first { $0.id == id }?.stillMs }
-        let stillMs = still ?? max(screenStartMs, heatMode == .live ? currentMs : 0)
+        let stillMs = max(screenStartMs, currentMs)
         let place = screenFile == nil ? nil : LabScreenShowRules.exportPlace(scope: heatScope, screen: screen, cards: screenCards)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = LabHeatmapRules.exportName(take: takeName, device: selected, mode: mode, place: place)
+        panel.nameFieldStringValue = LabHeatmapRules.exportName(take: takeName, device: selected, modes: modes, place: place)
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let takeLabel = takeName, device = selected
         let asset = data.screenFile.map { remote?.stream.asset($0) ?? AVURLAsset(url: $0) }
         Task { [weak self] in
-            guard let image = await data.exportImage(mode: mode, points: points, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device, place: place, asset: asset),
+            guard let image = await data.exportImage(layers: layers, clicks: clicks, stillMs: stillMs, take: takeLabel, device: device, place: place, asset: asset),
                   let png = LabHeatmapRender.png(image) else {
                 self?.heatmapError = "The heatmap could not be saved."; return
             }

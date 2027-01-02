@@ -9,9 +9,32 @@
 //
 import Foundation
 
+/// A laptop of a lab, by the server's ids.
+struct LabOwner: Codable, Equatable {
+    var place: String
+    var laptop: String
+}
+
+enum LabOwnerRules {
+    /// CR53: a laptop in a lab is the lab's, also for a Mac paired with it. The server is asked and the answer kept, so
+    /// it holds while it cannot be asked. `named`: by Bonjour id, the lab laptops it has just named. `listed`: by lab,
+    /// every laptop of the labs it has just listed. A mark goes only when its lab is listed without that laptop: a lab
+    /// that is not listed (left, or removed from) says nothing of where the laptop is.
+    static func marked(_ devices: [LabPairedDevice], named: [String: LabOwner], listed: [String: Set<String>]) -> [LabPairedDevice] {
+        devices.map { device in
+            var device = device
+            if let owner = named[device.id] { device.labOwner = owner }
+            else if let owner = device.labOwner, let laptops = listed[owner.place], !laptops.contains(owner.laptop) { device.labOwner = nil }
+            return device
+        }
+    }
+}
+
 /// What is remembered about a paired device (written to devices.json).
 struct LabPairedDevice: Codable, Equatable, Identifiable {
     var id: String
+    /// CR53: the lab's laptop this one is, as last heard of. While set, the pairing does not count.
+    var labOwner: LabOwner? = nil
     var name: String
     /// Seconds since 1970 of the pairing.
     var pairedAt: Double

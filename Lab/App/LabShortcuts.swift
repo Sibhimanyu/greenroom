@@ -156,7 +156,7 @@ enum LabShortcuts {
     static let drawDone = LabShortcut(id: "drawDone", group: .drawing, title: "Finish and clear the marks", chords: [key("escape")], places: [.drawing])
 
     // MARK: Full screen
-    static let leaveFullScreen = LabShortcut(id: "leaveFullScreen", group: .fullScreen, title: "Leave full screen", chords: [key("escape")], hold: true,
+    static let leaveFullScreen = LabShortcut(id: "leaveFullScreen", group: .fullScreen, title: "Leave full screen; in control, end control too (so does \u{2303}\u{2325})", chords: [key("escape")], hold: true,
                                              places: [.fullScreen, .fullScreenControl])
     static let fullScreenTalk = LabShortcut(id: "fullScreenTalk", group: .fullScreen, title: "Talk to this laptop, while viewing", chords: [key("space")], hold: true, places: [.fullScreen])
     static let fullScreenListen = LabShortcut(id: "fullScreenListen", group: .fullScreen, title: "Listen, or stop listening, while viewing", chords: [key("m")], places: [.fullScreen])

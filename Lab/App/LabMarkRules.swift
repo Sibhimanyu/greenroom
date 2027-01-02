@@ -110,4 +110,9 @@ enum LabGeometryRules {
         let margin = max(6, tile.width * 0.02)
         return CGRect(x: tile.maxX - w - margin, y: tile.maxY - h - margin, width: w, height: h)
     }
+
+    /// A box of `size` dragged to `origin`, kept inside a frame.
+    static func keptInside(_ origin: CGPoint, size: CGSize, in frame: CGSize) -> CGPoint {
+        CGPoint(x: min(max(0, origin.x), max(0, frame.width - size.width)), y: min(max(0, origin.y), max(0, frame.height - size.height)))
+    }
 }

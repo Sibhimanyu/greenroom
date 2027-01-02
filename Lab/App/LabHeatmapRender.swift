@@ -39,7 +39,9 @@ enum LabHeatmapRender {
 
     /// The still with the heat over it. With no still, a dark plate of the screen's shape. `caption` (exports) goes on a band along
     /// the bottom. Top-left origin in `clicks` (0 to 1).
-    static func compose(still: CGImage?, grid: LabHeatGrid, clicks: [CGPoint], aspect: Double, caption: String?) -> CGImage? {
+    /// `tinted`: several maps, each in its own colour, instead of `grid`.
+    static func compose(still: CGImage?, grid: LabHeatGrid, clicks: [CGPoint], aspect: Double, caption: String?,
+                        tinted: [(LabHeatGrid, LabHeatTint)] = []) -> CGImage? {
         let width = still?.width ?? 1920
         let height = still?.height ?? max(1, Int((1920 / max(aspect, 0.2)).rounded()))
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -49,7 +51,8 @@ enum LabHeatmapRender {
         // A veil so a bright screen does not wash the heat out.
         ctx.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28)); ctx.fill(rect)
         ctx.interpolationQuality = .high
-        if let heat = heatImage(LabHeatmapRules.upsample(grid, by: 6)) { ctx.draw(heat, in: rect) }
+        if tinted.isEmpty, let heat = heatImage(LabHeatmapRules.upsample(grid, by: 6)) { ctx.draw(heat, in: rect) }
+        for (one, tint) in tinted { if let heat = heatImage(LabHeatmapRules.upsample(one, by: 6), tint: tint) { ctx.draw(heat, in: rect) } }
         // CGContext's origin is bottom-left; clicks are top-left.
         let radius = max(4, CGFloat(width) * 0.0055)
         for p in clicks {
@@ -151,12 +154,15 @@ struct LabHeatmapData {
         }
     }
 
-    /// The map over a still of the screen at `stillMs`, with its caption, for a file.
-    func exportImage(mode: LabHeatmapMode, points: [LabHeatPoint], clicks: [LabHeatPoint], stillMs: Int, take: String, device: String, place: String? = nil, asset: AVAsset? = nil) async -> CGImage? {
-        let grid = LabHeatmapRules.grid(points: points, aspect: aspect, sigma: LabHeatmapRules.sigma(mode))
+    /// The maps over a still of the screen at `stillMs`, with its caption, for a file.
+    func exportImage(layers: [(mode: LabHeatmapMode, points: [LabHeatPoint])], clicks: [LabHeatPoint], stillMs: Int, take: String, device: String,
+                     place: String? = nil, asset: AVAsset? = nil) async -> CGImage? {
+        let grids = layers.map { (mode: $0.mode, grid: LabHeatmapRules.grid(points: $0.points, aspect: aspect, sigma: LabHeatmapRules.sigma($0.mode))) }
+        guard let first = grids.first else { return nil }
         let still: CGImage?
         if let screenFile { still = await LabHeatmapRender.still(of: asset ?? AVURLAsset(url: screenFile), atMs: stillMs) } else { still = nil }
-        return LabHeatmapRender.compose(still: still, grid: grid, clicks: clicks.map { CGPoint(x: $0.x, y: $0.y) }, aspect: aspect,
-                                        caption: LabHeatmapRules.caption(take: take, device: device, mode: mode, place: place))
+        return LabHeatmapRender.compose(still: still, grid: first.grid, clicks: clicks.map { CGPoint(x: $0.x, y: $0.y) }, aspect: aspect,
+                                        caption: LabHeatmapRules.caption(take: take, device: device, modes: layers.map(\.mode), place: place),
+                                        tinted: grids.count > 1 ? grids.map { ($0.grid, LabHeatShow.tint($0.mode)) } : [])
     }
 }

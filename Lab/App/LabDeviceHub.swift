@@ -40,6 +40,10 @@ struct LabFoundDevice: Equatable, Identifiable {
 @MainActor
 final class LabDeviceHub: ObservableObject {
     @Published private(set) var paired: [LabPairedDevice]
+    /// Paired, and a lab's laptop (CR53): saved with its key, but neither shown as paired nor connected by pairing.
+    private var held: [LabPairedDevice] = []
+    /// A recording of it on this Mac runs: it is not taken away under it.
+    var inUse: (String) -> Bool = { _ in false }
     /// Lab laptops in a session of `LabLaptopSessions` (CR39): in `machines` for as long as it runs, saved nowhere.
     @Published private(set) var lab: [LabPairedDevice] = []
     /// The Bonjour ids of the lab's laptops: they get no Pair button of their own.
@@ -85,7 +89,9 @@ final class LabDeviceHub: ObservableObject {
         self.latestRelease = self.releases?.cached
         self.store = store
         self.trust = trust
-        self.paired = store.load()
+        let saved = store.load()
+        self.paired = saved.filter { $0.labOwner == nil }
+        self.held = saved.filter { $0.labOwner != nil }
         agents = paired.map { makeAgent($0) }
         startThisMacEntry()
         refreshStatuses()
@@ -139,6 +145,30 @@ final class LabDeviceHub: ObservableObject {
     }
 
     // MARK: Lab laptops (CR39)
+
+    private func save() { store.save(paired + held) }
+
+    /// CR53 (`LabOwnerRules.marked`): the pairings of a lab's laptops stop counting, and count again once it has left.
+    func heldByLabs(_ named: [String: LabOwner], listed: [String: Set<String>] = [:]) {
+        let all = paired + held
+        let next = LabOwnerRules.marked(all, named: named, listed: listed)
+        let aside = next.filter { $0.labOwner != nil && !inUse($0.id) }
+        let counting = next.filter { device in !aside.contains { $0.id == device.id } }.sorted { $0.pairedAt < $1.pairedAt }
+        guard counting != paired || aside != held else { return }
+        for device in aside where paired.contains(where: { $0.id == device.id }) {
+            guard let agent = agents.first(where: { $0.deviceID == device.id }) else { continue }
+            agent.endUpdate(now: true)
+            agent.disconnect()
+            agents.removeAll { $0.deviceID == device.id }
+            updatePhases[device.id] = nil; updateTimers[device.id]?.cancel()
+        }
+        let back = counting.filter { device in held.contains { $0.id == device.id } }
+        paired = counting
+        held = aside
+        agents += back.map { makeAgent($0) }
+        save()
+        refreshStatuses()
+    }
 
     func setLabLaptops(_ ids: Set<String>) { if ids != labLaptops { labLaptops = ids } }
 
@@ -214,7 +244,7 @@ final class LabDeviceHub: ObservableObject {
         for (i, device) in paired.enumerated() where statuses[device.id]?.reachable == true {
             if device.lastSeen.map({ now - $0 > 60 }) ?? true { paired[i].lastSeen = now; changed = true }
         }
-        if changed { store.save(paired) }
+        if changed { save() }
     }
 
     private func noteAddresses() {
@@ -223,7 +253,7 @@ final class LabDeviceHub: ObservableObject {
             guard let mac = statuses[device.id]?.info?.mac, mac != device.mac else { continue }
             paired[i].mac = mac; changed = true
         }
-        if changed { store.save(paired) }
+        if changed { save() }
     }
 
     private func noteHardware() {
@@ -238,7 +268,7 @@ final class LabDeviceHub: ObservableObject {
             }
             if next != device { paired[i] = next; changed = true }
         }
-        if changed { store.save(paired) }
+        if changed { save() }
     }
 
     /// The OS glyph and short label of a paired machine: what it says now, else what it last said.
@@ -257,7 +287,7 @@ final class LabDeviceHub: ObservableObject {
             guard let version = statuses[device.id]?.agentVersion, !version.isEmpty, version != device.agentVersion else { continue }
             paired[i].agentVersion = version; changed = true
         }
-        if changed { store.save(paired) }
+        if changed { save() }
     }
 
     // MARK: Agent updates (on request only)
@@ -369,7 +399,7 @@ final class LabDeviceHub: ObservableObject {
         if let why = LabDeviceViewRules.renameBlockReason(clean, others: others) { return why }
         guard let i = paired.firstIndex(where: { $0.id == id }) else { return "That device is no longer paired." }
         paired[i].name = clean
-        store.save(paired)
+        save()
         objectWillChange.send()
         return nil
     }
@@ -556,8 +586,9 @@ final class LabDeviceHub: ObservableObject {
             let entry = LabPairedDevice(id: result.agent.deviceID, name: result.agent.name, pairedAt: result.agent.pairedAt)
             if let old = agents.first(where: { $0.deviceID == entry.id }) { old.endUpdate(now: true); old.disconnect(); agents.removeAll { $0.deviceID == entry.id } }
             updatePhases[entry.id] = nil; updateTimers[entry.id]?.cancel()
+            held.removeAll { $0.id == entry.id }
             paired = LabDeviceRules.removing(id: entry.id, from: paired) + [entry]
-            store.save(paired)
+            save()
             agents.append(makeAgent(entry))
             agents.last?.refreshVersion()
             refreshStatuses()
@@ -587,7 +618,7 @@ final class LabDeviceHub: ObservableObject {
         updatePhases[id] = nil; updateTimers[id]?.cancel()
         LabThumbnailStore.shared.remove(id)
         paired = LabDeviceRules.removing(id: id, from: paired)
-        store.save(paired)
+        save()
         refreshStatuses()
     }
 

@@ -143,6 +143,7 @@ final class LabModel: ObservableObject {
         self.live = LabLiveSession(connections: laptops)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         laptops.onLeaving = { [weak fleet] id, why in fleet?.laptopLeaving(id, why) }
+        hub.inUse = { [weak fleet] id in fleet.map { f in MainActor.assumeIsolated { f.isTaking(id) } } ?? false }
         fleet.savedOnLaptop = { [weak laptops] id in laptops.map { l in MainActor.assumeIsolated { l.records(id) } } ?? false }
         fleet.laptopCard = { [weak fleet] tile, state in
             guard let fleet else { return AnyView(EmptyView()) }

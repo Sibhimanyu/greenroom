@@ -68,6 +68,7 @@ enum LabMemberRules {
         names.append("system_audio")
         if caps.contains("point") { names.append("pointer") }
         if caps.contains("ask") { names.append("permissions.ask") }
+        if caps.contains("calibrate") { names.append("calibrate") }
         // It can leave the microphone out of a recording.
         if caps.contains("microphone") { names.append("microphone") }
         return names
@@ -75,6 +76,9 @@ enum LabMemberRules {
 
     /// Asks for the laptop's clicks and pointer (the heatmap).
     static let heatOn = #"{"type":"heat","on":true}"#
+
+    /// The laptop shows the dots itself and notes them in the recording; nothing comes back to a member.
+    static let calibrate = #"{"type":"calibrate"}"#
 
     /// A member asks with its own message, never with `command`, which the laptop refuses a member for this.
     static func permissionAsk(_ permission: String) -> String { #"{"type":"permission.ask","permission":"\#(permission)"}"# }

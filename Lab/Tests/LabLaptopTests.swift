@@ -246,15 +246,101 @@ final class LabLaptopSessionsTests: XCTestCase {
         XCTAssertEqual(sessions.messages.map(\.n), [3])
     }
 
-    func testAPairedLaptopIsNotStarted() async {
-        let device = LabDeviceStore(directory: dir.appendingPathComponent("paired"))
-        device.save([LabPairedDevice(id: id, name: "Mine", pairedAt: 0)])
-        let other = LabDeviceHub(store: device, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
+    /// A Mac paired with the laptop by code, before or after it joined a lab.
+    private func pairedBefore() -> (LabDeviceStore, LabTrustStore) {
+        let store = LabDeviceStore(directory: dir.appendingPathComponent("paired"))
+        store.save([LabPairedDevice(id: id, name: "Mine", pairedAt: 0)])
+        let trust = LabTrustStore(keychain: LabMemoryKeychain())
+        XCTAssertTrue(trust.save(LabTrustedAgent(deviceID: id, name: "Mine", fingerprint: String(repeating: "a", count: 64), pairedAt: 0)))
+        return (store, trust)
+    }
+
+    private func hub(_ saved: (LabDeviceStore, LabTrustStore)) -> LabDeviceHub {
+        LabDeviceHub(store: saved.0, trust: saved.1, network: false)
+    }
+
+    private func labs(_ laptops: [[String: Any]]) {
+        answer("/api/labs", ["me": ["email": "me@example.com", "name": "Asha"], "offers": [],
+                             "labs": [["place": "lb_1", "name": "Lab", "role": "host", "offered": "", "until": 0, "laptops": laptops]]])
+    }
+
+    private func inTheLab(bonjour: Bool = true) -> [String: Any] {
+        var l: [String: Any] = ["laptop": "lp_1", "name": "Bench 1", "kind": "mac", "state": "free", "freeAt": 0, "allowed": false]
+        if bonjour { l["bonjour"] = id }
+        return l
+    }
+
+    /// CR53: the pairing does not count while the laptop is a lab's, also with no booking, and the lab's answer is kept.
+    func testAPairedLaptopOfALabIsTheLabs() async {
+        let saved = pairedBefore()
+        let other = hub(saved)
+        XCTAssertEqual(other.machines.map(\.id), [id])
+        list(empty: true)
+        labs([inTheLab()])
+        let model = LabLaptopSessions(account: account, hub: other, available: true)
+        await model.refresh()
+        XCTAssertTrue(other.paired.isEmpty)
+        XCTAssertTrue(other.machines.isEmpty)
+        XCTAssertNil(other.connection(for: id))
+        XCTAssertFalse(model.rows.contains { $0.paired })
+        // Nothing of the pairing is deleted.
+        XCTAssertEqual(saved.0.load().map(\.id), [id])
+        XCTAssertNotNil(saved.1.agent(id))
+        // Started again with no server to ask: still the lab's.
+        XCTAssertTrue(hub(saved).paired.isEmpty)
+        // A lab that is no longer listed says nothing of where the laptop is.
+        answer("/api/labs", ["me": ["email": "me@example.com", "name": "Asha"], "offers": [], "labs": []])
+        await model.refresh()
+        XCTAssertTrue(other.paired.isEmpty)
+    }
+
+    /// Known from what I may start on, when the list of labs says no network id.
+    func testAPairedLaptopIsKnownByWhatMayBeStarted() async {
+        let other = hub(pairedBefore())
+        labs([inTheLab(bonjour: false)])
+        let model = LabLaptopSessions(account: account, hub: other, available: true)
+        await model.refresh()
+        XCTAssertTrue(other.paired.isEmpty)
+        XCTAssertEqual(model.rows.map(\.paired), [false])
+    }
+
+    func testAPairingCountsAgainOnceTheLaptopHasLeftTheLab() async {
+        let saved = pairedBefore()
+        let other = hub(saved)
+        list(empty: true)
+        labs([inTheLab()])
+        let model = LabLaptopSessions(account: account, hub: other, available: true)
+        await model.refresh()
+        labs([])
+        await model.refresh()
+        XCTAssertEqual(other.paired.map(\.name), ["Mine"])
+        XCTAssertNil(other.paired.first?.labOwner)
+        XCTAssertNotNil(other.connection(for: id))
+        XCTAssertEqual(model.rows.map(\.paired), [true])
+        XCTAssertEqual(hub(saved).paired.map(\.id), [id])
+    }
+
+    func testAPairedLaptopOfNoLabStaysPairedAndIsNotStarted() async {
+        let other = hub(pairedBefore())
+        list(empty: true)
         let model = LabLaptopSessions(account: account, hub: other, available: true)
         await model.refresh()
         await model.start(id)
         XCTAssertEqual(model.rows.map(\.paired), [true])
+        XCTAssertFalse(model.records(id))
         XCTAssertNil(model.sessionID)
+    }
+
+    func testARecordingOnThisMacIsNotTakenAway() async {
+        let other = hub(pairedBefore())
+        other.inUse = { _ in true }
+        labs([inTheLab()])
+        let model = LabLaptopSessions(account: account, hub: other, available: true)
+        await model.refresh()
+        XCTAssertEqual(other.paired.map(\.id), [id])
+        other.inUse = { _ in false }
+        await model.refresh()
+        XCTAssertTrue(other.paired.isEmpty)
     }
 
     func testRecordingIsTheServersOrderAndNeverThisMacs() async throws {

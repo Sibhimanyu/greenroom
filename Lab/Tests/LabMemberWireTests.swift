@@ -7,8 +7,8 @@ final class LabMemberWireTests: XCTestCase {
     }
 
     func testWhatTheLaptopOffersBecomesWhatTheScreensRead() {
-        let names = LabMemberRules.capabilities(caps: ["draw", "point", "ask"], commands: ["power.mode", "power.lock"])
-        XCTAssertEqual(Set(names), ["power.mode", "power.lock", "system_audio", "pointer", "permissions.ask"])
+        let names = LabMemberRules.capabilities(caps: ["draw", "point", "ask", "calibrate"], commands: ["power.mode", "power.lock"])
+        XCTAssertEqual(Set(names), ["power.mode", "power.lock", "system_audio", "pointer", "permissions.ask", "calibrate"])
     }
 
     func testWhatOnlyAMemberIsTold() {

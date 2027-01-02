@@ -50,10 +50,9 @@ extension LabPlayerModel {
         return p
     }
 
-    /// A card was chosen: go to the screen, and show a map if none is on.
+    /// A card was chosen: go to the screen. A map is over what plays.
     func showScreen(_ card: LabScreenCard) {
         seek(toMs: card.stillMs)
-        if heatMode == .off { heatMode = .whole }
     }
 
     func forgetScreenCaches() {

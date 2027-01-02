@@ -203,6 +203,23 @@ enum LabHeatmapRules {
         return String(safe) + ".png"
     }
 
+    /// Of one map, its own; of several, all their names.
+    static func exportName(take: String, device: String, modes: [LabHeatmapMode], place: String? = nil) -> String {
+        guard modes.count > 1 else { return exportName(take: take, device: device, mode: modes.first ?? .clicks, place: place) }
+        let name = LabHeatWords.names(modes) + (modes.contains(.gaze) ? " (Experimental)" : "")
+        let raw = [take, device, name, "heatmap", place].compactMap { $0 }.joined(separator: " ")
+        let safe = raw.unicodeScalars.map { "/:\\".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) }
+        return String(safe) + ".png"
+    }
+
+    static func caption(take: String, device: String, modes: [LabHeatmapMode], place: String? = nil) -> String {
+        guard modes.count > 1 else { return caption(take: take, device: device, mode: modes.first ?? .clicks, place: place) }
+        var line = "\(take) \u{00B7} \(device) \u{00B7} \(LabHeatWords.names(modes)) heatmap"
+        if let place { line += " \u{00B7} \(place)" }
+        if modes.contains(.gaze) { line += " \u{00B7} Experimental" }
+        return line
+    }
+
     /// The line printed on an exported picture.
     static func caption(take: String, device: String, mode: LabHeatmapMode, place: String? = nil) -> String {
         var line = "\(take) \u{00B7} \(device) \u{00B7} \(mode.title) heatmap"

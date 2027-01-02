@@ -75,6 +75,20 @@ struct LabRecordingsClient {
 
     func view(_ id: String) async throws -> LabWebView { try decode(LabWebView.self, await call(Self.path(id, "/view"))) }
 
+    /// A note added to a finished recording (API-live.md "Notes in a finished recording"): the line as written.
+    func addNote(_ id: String, take: Int, atMs: Int, text: String, noteID: UUID) async throws -> Data {
+        let data = try await call(Self.path(id, "/notes"), method: "POST", body: ["take": take, "atMs": atMs, "text": text, "id": noteID.uuidString.lowercased()])
+        guard let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let note = said["note"] as? [String: Any],
+              let line = try? JSONSerialization.data(withJSONObject: note) else {
+            throw LabRecordingsError.refused(status: 200, message: "Couldn\u{2019}t save the note.", code: nil)
+        }
+        return line
+    }
+
+    func deleteNote(_ id: String, noteID: UUID) async throws {
+        _ = try await call(Self.path(id, "/notes/" + noteID.uuidString.lowercased()), method: "DELETE", body: [:])
+    }
+
     /// One data file of a recording, by the address `view` gave. "Too many at once" is waited out.
     func data(at address: String) async throws -> Data { try await busy { try await call(address) } }
 

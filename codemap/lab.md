@@ -402,3 +402,6 @@ Video elements, the talk button and the text boxes are made once; only the parts
 Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (headless Chrome against the real server code, with a pretend laptop
 from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
 
+
+- `docs/specs/lab-words.md`: the words both apps use (LA15 states so far); `server/lab/test/lab-words.test.js` holds the website to it.
+- The session page's side panel (CR47): `web/live/live-panel.js` (Test, Heatmap, Laptop; Crew is in `live.js`) and `web/live/live-heat.js` (the live heatmap's sums and drawing); tests `test/live-panel-page.test.js`, `test/live-heat.test.js`.

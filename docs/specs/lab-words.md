@@ -1,0 +1,46 @@
+# Lab: the words both apps use
+
+The website's words, and the Mac follows them. `{name}` is the laptop's name. The website keeps them in
+`server/lab/web/lab-rules.js`, and `server/lab/test/lab-words.test.js` fails when a row here and the code differ.
+Edit both together.
+
+## Asleep, locked, on battery, waking (LA15)
+
+| key | words |
+|---|---|
+| asleep | {name} is asleep. Open its lid or press a key. |
+| locked | {name} is locked. Someone there has to unlock it. |
+| screen_off | {name}’s screen is off. |
+| on_battery | On battery. Plug it in to keep it online. |
+| waking | Trying to wake {name}… |
+| wake_failed | Nothing happened. The wake signal often does not get through on Wi-Fi. Open its lid or press a key. |
+| windows_reach | A Windows laptop stays on when plugged in. Its screen cannot be turned on from here, and it sets no wake-up before a booking. |
+
+Buttons and setting, the same in both apps: `Wake screen`, `Try to wake it`, `Stay online when plugged in`.
+
+Who sees what: the switch and `Try to wake it` are for the owner and admins; `Wake screen` is for them and for the
+host inside their session. `Try to wake it` is there only when another laptop of the lab, awake and plugged in, is on
+the same network. Starting a session turns the screen on by itself.
+
+## Updates (LA16)
+
+| key | words |
+|---|---|
+| unsigned_update | This update is not signed by Greenroom Lab, so it was not installed. |
+
+## Lost, not heard, permissions, battery, disk, ending soon
+
+`lost` is a laptop in a session that stopped answering (`has not been heard`), and `not_heard` the line under it.
+`permissions` is shown with the two missing ones of the example; the names are macOS's own: Screen Recording, Camera,
+Microphone, Accessibility, Input Monitoring.
+
+| key | words |
+|---|---|
+| lost | {name} has not been heard |
+| not_heard | Check that it is awake and has internet. |
+| permissions | Needs Screen Recording and Microphone on that laptop. |
+| low_disk | {name} has 8 GB left. |
+| battery_low | The battery is low. |
+| disk_full | The disk is almost full. |
+| ends_in_10 | The booking of {name} ends in 10 minutes. |
+| ends_in_2 | The booking of {name} ends in 2 minutes. |

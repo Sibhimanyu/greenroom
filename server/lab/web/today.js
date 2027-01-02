@@ -55,14 +55,16 @@
     }
 
     const heldRows = (lab) => (mine[lab.place] || []).flatMap((q) => q.rows.filter((r) => r.state === "held").map((r) => Object.assign({}, r, { request: q.request })));
-    function cancelRequest(lab, q, cls) {
-      const held = q.rows.some((r) => r.state === "held");
-      const names = L.list(L.laptopNames(q.rows)), when = L.dateRange(q.rows.map((r) => r.starts)) + ", " + L.hoursLabel(q.rows);
+    // Cancel is for one booking (`row`); a request still waiting is cancelled whole.
+    function cancelRequest(lab, q, cls, row) {
+      const rows = row ? [row] : q.rows, held = !!row || q.rows.some((r) => r.state === "held");
+      const names = L.list(L.laptopNames(rows)), when = L.dateRange(rows.map((r) => r.starts)) + ", " + L.hoursLabel(rows);
+      const running = !!row && row.starts <= Date.now();
       return U.btn(held ? "Cancel booking" : "Cancel request", cls, (b) => U.confirm({
-        title: held ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". All of it is cancelled" + (held ? ", and somebody else can then book the time." : ". The admins will no longer see it."),
+        title: held ? "Cancel this booking?" : "Cancel your request?", words: names + ", " + when + ". " + (running ? "It is running now, so you lose the laptop at once." : held ? "Only this one time is cancelled, and somebody else can then book it." : "All of it is cancelled. The admins will no longer see it."),
         yes: held ? "Cancel booking" : "Cancel request", opener: b,
         run: async () => {
-          const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/requests/" + U.enc(q.request), "DELETE");
+          const r = await U.call(ctx.me, "/" + U.enc(lab.place) + "/requests/" + U.enc(q.request), "DELETE", row ? { booking: row.booking } : undefined);
           if (r.status !== 200 && r.status !== 404) return U.why(r);
           Sh.toast(r.status === 404 ? "That was already cancelled or over." : "Cancelled."); await load(); return "";
         },
@@ -76,24 +78,25 @@
     }
     function laptopCard(lab, card, several) {
       const r = card.row, p = lab.laptops.find((x) => x.laptop === r.laptop) || { laptop: r.laptop, name: r.laptopName, state: "not_ready" };
-      const needs = p.asleep ? L.asleep(p.name) : L.needs(p.missing), where = several ? lab.name + ". " : "";
+      const needs = p.asleep ? L.asleep(p.name) : L.needs(p.missing), battery = p.onBattery ? " " + L.ON_BATTERY : "", where = several ? lab.name + ". " : "";
       if (!card.running) {
         const q = (mine[lab.place] || []).find((x) => x.request === r.request);
-        return lead(p.name, where + L.time(r.starts) + " to " + L.end(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : ""),
-          U.tag("Booked", "g"), q ? [cancelRequest(lab, q, "white")] : [], true);
+        return lead(p.name, where + L.time(r.starts) + " to " + L.end(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : "") + battery,
+          U.tag("Booked", "g"), q ? [cancelRequest(lab, q, "white", r)] : [], true);
       }
       // Already in my own session: that is opened from "Live now".
       const busy = live.some((s) => s.role === "host" && s.lab === lab.name && (s.laptops || []).includes(p.name));
       const wrong = needs || (p.state === "not_ready" ? "Not connected" : "");
       const tag = busy ? U.tag("In a session", "r") : wrong ? U.tag(p.asleep ? "Asleep" : wrong, "off", "amber") : U.tag("Ready", "g");
       const start = !busy && !wrong && p.allowed ? [U.link("Start session", "/live/?place=" + U.enc(lab.place) + "&laptop=" + U.enc(p.laptop), "primary")] : [];
-      return lead(p.name, where + "Yours until " + L.end(r.ends) + (p.asleep ? ". " + L.asleep(p.name) + "." : ""), tag, start, true);
+      const mineNow = (mine[lab.place] || []).find((x) => x.request === r.request);
+      return lead(p.name, where + "Yours until " + L.end(r.ends) + (p.asleep ? ". " + L.asleep(p.name) + "." : battery ? "." + battery : ""), tag, start.concat(mineNow ? [cancelRequest(lab, mineNow, "white", r)] : []), true);
     }
     function nothing(labs, next) {
       const ask = labs.filter((l) => l.laptops.length);
       const sub = !ask.length ? "There are no laptops to ask for yet."
-        : next ? "Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.end(next.ends) + "." : "Ask for a laptop to run a test.";
-      return lead("Nothing booked today", sub, null, ask.map((l) => U.link(ask.length > 1 ? "Ask in " + l.name : "Ask for a laptop", askHref(l.place), "primary")), false);
+        : next ? "Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.end(next.ends) + "." : "Book a laptop to run a test.";
+      return lead("Nothing booked today", sub, null, ask.map((l) => U.link(ask.length > 1 ? "Book a laptop in " + l.name : "Book a laptop", askHref(l.place), "primary")), false);
     }
 
     // ---- for the owner and admins: who has booked today
@@ -110,18 +113,21 @@
     }
     // Everything of mine that the cards above do not already show, so that it can be cancelled.
     function bookings(lab, several, cards) {
-      const shown = (q) => q.rows.every((r) => r.state === "held" && cards.some((c) => c.row.request === q.request && c.row.laptop === r.laptop && c.row.starts === r.starts));
-      const list = (mine[lab.place] || []).filter((q) => !shown(q));
       if (mine[lab.place] === null) return el("p", { class: "lb-block lb-muted" }, "Couldn’t read your bookings. Reload to try again.");
+      // One line for each booking; a request that waits or was declined is one line.
+      const list = (mine[lab.place] || []).flatMap((q) => {
+        const held = q.rows.filter((r) => r.state === "held"), rest = q.rows.filter((r) => r.state !== "held");
+        return held.filter((r) => !cards.some((c) => c.row.booking === r.booking)).map((r) => ({ q, rows: [r], row: r })).concat(rest.length ? [{ q, rows: rest }] : []);
+      });
       if (!list.length) return null;
       const head = several ? "My bookings in " + lab.name : "My bookings";
       return el("section", { class: "lb-block", "aria-label": head }, el("h3", null, head),
-        el("ul", { class: "lb-rows" }, ...list.map((q) => {
-          const states = new Set(q.rows.map((r) => r.state));
+        el("ul", { class: "lb-rows" }, ...list.map(({ q, rows, row }) => {
+          const states = new Set(rows.map((r) => r.state));
           const tag = states.has("asked") ? U.tag("Waiting", "a", "amber") : states.has("held") ? U.tag("Booked", "g") : U.tag("Declined", "r", "bad");
-          const names = L.list(L.laptopNames(q.rows)), when = L.dateRange(q.rows.map((r) => r.starts)) + ", " + L.hoursLabel(q.rows);
-          const cancel = states.has("asked") || states.has("held") ? cancelRequest(lab, q, "white small") : null;
-          const by = L.scheduledBy(q.rows.find((r) => r.scheduledBy));
+          const names = L.list(L.laptopNames(rows)), when = L.dateRange(rows.map((r) => r.starts)) + ", " + L.hoursLabel(rows);
+          const cancel = states.has("asked") || states.has("held") ? cancelRequest(lab, q, "white small", row) : null;
+          const by = L.scheduledBy(rows.find((r) => r.scheduledBy));
           const named = U.named(names, when);
           if (by) named.append(el("p", { class: "lb-sub" }, by));
           return el("li", { class: "lb-row lb-book" }, named, tag, el("div", { class: "acts" }, cancel));
@@ -179,7 +185,7 @@
         parts.push(...cards);
         // With a laptop today the card has no Ask of its own.
         const more = cards.length ? books.filter((l) => l.laptops.length) : [];
-        if (more.length) parts.push(el("p", { class: "lb-more" }, ...more.map((l) => U.link(more.length > 1 ? "Ask for a laptop in " + l.name : "Ask for another time", askHref(l.place), "ghost small"))));
+        if (more.length) parts.push(el("p", { class: "lb-more" }, ...more.map((l) => U.link(more.length > 1 ? "Book a laptop in " + l.name : "Book a laptop", askHref(l.place), "ghost small"))));
         parts.push(...runs.map((l) => bookedToday(l, runs.length > 1, now)));
         parts.push(...labs.map((l) => bookings(l, several, days.has(l) ? days.get(l).cards : [])));
         parts.push(recordings(now));

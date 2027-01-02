@@ -44,7 +44,7 @@
         const timed = () => { touched = true; clear(); };
         const to = U.dateField("To", last, { onChange: timed });
         const from = U.dateField("From", first, { onChange: (t) => { if (to.value() < t) to.set(t); timed(); } });
-        const hours = U.hoursField("Hours each day", was ? minutes(was[0].starts) : 10 * 60, was ? minutes(was[0].ends) : 13 * 60, timed);
+        const hours = U.hoursField("Hours each day", was ? minutes(was[0].starts) : L.firstHours(Date.now()).from, was ? minutes(was[0].ends) : L.firstHours(Date.now()).to, timed);
         const uneven = !!was && (L.hoursLabel(was) === "different each day" || was.some((x, i) => i && L.addDays(L.dayStart(was[i - 1].starts), 1) !== L.dayStart(x.starts)));
         const note = uneven ? el("p", { class: "lb-sub" }, "Now: " + L.dateRange(was.map((x) => x.starts)) + ", " + L.hoursLabel(was) + ". If you change a date or the hours, every day from From to To gets the same hours.") : null;
         const about = el("input", { class: "field", type: "text", id: "lb-for", maxlength: "1000", autocomplete: "off", style: "width:100%" });
@@ -53,7 +53,7 @@
         const form = el("form", { novalidate: true, class: "lb-form" }, person0.node,
           el("fieldset", null, el("legend", { class: "label" }, "Laptops"), el("div", { class: "lb-choices" }, ...tiles.map((t) => t.node))),
           el("div", { class: "lb-two-dates" }, from.node, to.node), hours.node, note,
-          el("div", null, el("label", { class: "label", for: "lb-for" }, "What is it for? (if you like)"), about),
+          el("div", null, el("label", { class: "label", for: "lb-for" }, "What are you testing?"), about),
           msg, el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), go));
         form.addEventListener("submit", async (e) => {
           e.preventDefault();

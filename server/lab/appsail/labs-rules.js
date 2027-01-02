@@ -79,7 +79,12 @@ const missingOf = (laptop, now) => {
 const asleep = (laptop) => num(laptop.asleep) > 0;
 const laptopState = (laptop, held, now) => (asleep(laptop) || !online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
 // The field every laptop in an answer has when one is missing, and not otherwise.
-const missingField = (laptop, now) => { const missing = missingOf(laptop, now); return { ...(missing.length ? { missing } : {}), ...(asleep(laptop) ? { asleep: true } : {}) }; };
+// LA15: what else a laptop that is there says of itself, only when it is so.
+const reachField = (laptop, now) => {
+  if (asleep(laptop) || !online(laptop, now)) return {};
+  try { const h = JSON.parse(laptop.health) || {}; return { ...(h.screen === 'off' ? { screenOff: true } : {}), ...(h.locked === true ? { locked: true } : {}), ...(h.on_battery === true ? { onBattery: true } : {}) }; } catch (_) { return {}; }
+};
+const missingField = (laptop, now) => { const missing = missingOf(laptop, now); return { ...(missing.length ? { missing } : {}), ...(asleep(laptop) ? { asleep: true } : {}), ...reachField(laptop, now) }; };
 
 // ---- what was sent. Each answers {value} or {error: 'words'}.
 function parseDays(days, now) {
@@ -130,7 +135,7 @@ module.exports = {
   DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
   offeredOf, isOwnerRow, roleOf, isAdmin, mayUseNow,
-  isTheirs, overlaps, first, freeAt, online, asleep, laptopState, PERMISSIONS, missingOf, missingField,
+  isTheirs, overlaps, first, freeAt, online, asleep, laptopState, PERMISSIONS, missingOf, missingField, reachField,
   parseDays, parseLaptops,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

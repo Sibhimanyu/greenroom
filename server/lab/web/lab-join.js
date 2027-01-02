@@ -59,15 +59,15 @@
       });
       node.replaceChildren(
         el("div", { class: "lb-mid-head" }, el("h1", null, o.first ? "Add your first laptop" : "Add a laptop"), el("p", { class: "lb-muted" }, "Do this with the laptop next to you. Its administrator password is needed.")),
-        step(1, "On the laptop, run two commands", "Mac: in Terminal. Windows: in PowerShell, as administrator. Run them one after the other.", ...cmds),
-        step(2, "Type the code the laptop shows", "The code works once, for 10 minutes.", f, msg),
+        step(1, "On the laptop, run", "A set-up window then opens on the laptop. Allow what it asks for, then press Get a code. Mac: in Terminal. Windows: in PowerShell, as administrator.", ...cmds),
+        step(2, "Type the code the laptop shows", "It works once, and is good for 10 minutes. Then say yes on the laptop. A Mac also asks for an administrator’s password.", f, msg),
         o.foot());
     }
 
     function wait(claim) {
       let misses = 0;
       node.replaceChildren(el("div", { class: "lb-mid lb-answer wait" }, el("span", { class: "lb-circle", "aria-hidden": "true" }, U.icon("laptop")),
-        el("h1", null, "Now answer on the laptop"), el("p", { class: "lb-muted", role: "status" }, claim.name + " asks whether to join " + o.lab.name + ". Type y there, then press Return."),
+        el("h1", null, "Now answer on the laptop"), el("p", { class: "lb-muted", role: "status" }, claim.name + " asks whether to join " + o.lab.name + ". Say yes there."),
         el("div", { class: "lb-actions" }, U.btn("Start again", "soft", () => { clearTimeout(timer); turn++; form(); }))), o.foot());
       const mine = ++turn;
       const poll = async () => {

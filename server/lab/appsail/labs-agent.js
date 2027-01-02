@@ -3,6 +3,7 @@
 // live and signal, which live.js answers once the signature is checked, and upload (recording-upload.js). No account and no cookie: only the signature of the laptop's own key.
 // Only the answer to `here` carries a request, by name, from the fixed list of LA7.
 // Never log a code, a key, a name or what a laptop reports.
+const crypto = require('node:crypto');
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
 const { joinId } = require('./labs-codes');
@@ -17,6 +18,8 @@ const JOINS_A_MINUTE = 10;         // per address
 const MAX_JOINING = 500;           // codes live at once
 const NONCES_MAX = 50000;
 const HEX64 = /^[0-9a-f]{64}$/;
+const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
+const WAKE_AHEAD_MS = 7 * 24 * 3600 * 1000;
 
 const { num } = L;
 
@@ -184,10 +187,22 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         if (tls && bonjour && (laptop.tls_fp !== tls || laptop.bonjour_id !== bonjour)) {
           try { await v.lib.update('LabLaptop', laptop.id, { tls_fp: tls, bonjour_id: bonjour }); } catch (_) { /* the columns are not there yet */ }
         }
+        // LA15: its wake address and which network it is on (a hash of the address it calls from). Shown to nobody, logged nowhere.
+        const wake = String((body.health && body.health.wake_mac) || '').toLowerCase();
+        if (MAC.test(wake) && ip !== 'unknown') {
+          const net = crypto.createHash('sha256').update('net:' + ip).digest('hex').slice(0, 32);
+          care.saw(laptop.laptop, { mac: wake, net });
+          if (laptop.wake_mac !== wake || laptop.net !== net) {
+            try { await v.lib.update('LabLaptop', laptop.id, { wake_mac: wake, net }); } catch (_) { /* the columns are not there yet */ }
+          }
+        }
         // LA7 "never during a test": a session holding the laptop counts, whatever the agent says.
         const held = health.care === 1 && !!(await live.holds(v, laptop.place, laptop.laptop));
         const next = await care.hand(v, { ...laptop, seen: now }, held ? { ...health, session: true } : health, now);
-        return answer(200, { state: 'linked', ...(next ? { do: next } : {}), ...permitKey(body) });
+        // LA15: stay on while plugged in unless an admin said no; and when its bookings begin, to wake itself before them.
+        const starts = (await v.heldOf(laptop.place)).filter((b) => b.laptop === laptop.laptop && num(b.starts) > now && num(b.starts) < now + WAKE_AHEAD_MS)
+          .map((b) => num(b.starts)).sort((a, b) => a - b).slice(0, 5);
+        return answer(200, { state: 'linked', ...(next ? { do: next } : {}), ...(num(laptop.stay_off) === 1 ? { stay_online: false } : {}), ...(starts.length ? { wake_before: starts } : {}), ...permitKey(body) });
       }
       if (what === 'did') {
         const known = await care.did(v, laptop, body, now);

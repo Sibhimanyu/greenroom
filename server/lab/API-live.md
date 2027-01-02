@@ -125,6 +125,8 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
               "ask": null, "talk": {"email": "arun@example.com", "name": "Arun"}, "finishing": ""}],
  "left": [{"laptop": "2b…", "name": "Lab-02", "reason": "freed", "by"?: "Priya", "at": 1798700800000}]}
 ```
+`laptops[].until` is when the booking the laptop is used under ends (left out when there is none); both apps say the last 10 and 2 minutes of it.
+
 `crew[].starter` is there for who started the session only; they cannot be changed or removed. `laptops[].key` is the laptop's enrolled public key (SPKI DER, base64): the page refuses an answer it did not sign.
 `knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
 `rec.asked` (ms, the server's clock) is there while `starting`: when Record was pressed.
@@ -137,6 +139,7 @@ web (told apart by its version).
 
 ### A laptop that is not heard from (pages and the Mac app say the same)
 
+- A connected laptop with its screen off, locked or on battery has `screenOff`, `locked`, `onBattery` (as `API-labs.md`, LA15).
 - A laptop with 10 GB or less free at its last `here` has `freeBytes`: "Lab-01 has 8 GB left".
 - A laptop that went to sleep (API-labs.md, `asleep`) is at once `asleep: true` and `connected: false`: "<name> went to sleep".
 - A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
@@ -194,10 +197,11 @@ All `POST` unless said, with `x-greenroom: 1`; each answers `{"ok": true}` unles
 | `/control` | host, operator | `{"laptop", "do": "take"\|"ask"\|"yes"\|"no"\|"release"\|"use"}` |
 | `/talk` | crew | `{"laptop", "on": true}`; repeat every 4 seconds while held (it lapses after 10), `false` on release |
 | `/section` | host, operator | `{"do": "add", "laptop" \| "all": true, "name"?, "ago"?}` → `{"ok": true, "sections": [{"laptop", "take", "id", "n"}]}`; `{"do": "rename", "sections": [{"laptop", "take", "id"}], "name"}`; `{"do": "remove", "sections": […]}` |
-| `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text", "to"?}` (1 to 1000; `to`: "Private messages") |
+| `/say` | crew | `{"laptop", "kind": "chat"\|"note", "text", "to"?, "tag"?}` (1 to 1000; `to`: "Private messages"). `tag` (a note only): `confused`, `bug`, `quote` or `delight`, the Mac's quick tags; with a tag `text` may be empty. A message read back has `tag`, and `bare: true` when it was a tag alone (its `text` is then the tag's name); `notes.jsonl` has `tag`, `tagName` and the typed words only |
 | `/end` | host | `{}` (twice is fine) |
 | `/signal` | crew | `{"laptop", "conn", "kind": "offer"\|"answer"\|"address", "data"}` (data at most 8000) |
 | `/permit` | crew | `{"laptop", "fingerprint"}` → `{"permit": "…", "expires": …}` (a browser's) |
+| `/screen-on` | host | `{"laptop"}`: turns its dark screen on (LA15). 409 `screen_on`: it is on. Starting a session does it by itself |
 | `/mac-permit` | crew, from a linked Mac | `{"laptop", "fingerprint"}`: "The Lab Mac app" |
 
 **Control (CR12, CR26).** `take`: the host always; an operator only when nobody has it. `ask`: while somebody else has it; they answer `yes` or `no`

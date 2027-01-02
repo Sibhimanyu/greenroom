@@ -209,7 +209,7 @@
 
     let timeline = null, extra = { notes: [], lines: [], activity: null, tasks: [], voices: [], heat: null, gaze: null, heatError: "loading", calibrated: false }, total = 0, now = 0;
     // The map over the video: none until one is chosen. `live` builds up to the playhead.
-    const heat = { mode: null, live: true, drawnAt: 0, drawnKey: "" };
+    const heat = { on: [], live: true, drawnAt: 0, drawnKey: "" };
 
     // ---- the stage
     const stage = el("div", { class: "rp-stage" });
@@ -454,68 +454,61 @@
     }
 
     // ---- the heatmap: over the video as it plays (LW12), never over a still
-    const points = () => (heat.mode === "gaze" ? extra.gaze.points : (extra.heat && extra.heat[heat.mode]) || []);
+    const points = (mode) => (mode === "gaze" ? extra.gaze.points : (extra.heat && extra.heat[mode]) || []);
     const modes = () => P.heatModes({ heat: extra.heat, error: extra.heatError, gaze: extra.gaze, calibrated: extra.calibrated, web: !!d.session.device });
     const places = () => (extra.heat ? extra.heat.places : []);
-    const shownPoints = (place) => (places().length && !place ? [] : P.heatPoints(points(), place, heat.live ? now : null));
+    const layers = (place) => heat.on.map((mode) => ({ mode, points: places().length && !place ? [] : P.heatPoints(points(mode), place, heat.live ? now : null) }));
     // Drawn again when the page on screen, the choice or half a second of playing has gone by; not on every frame.
     function drawMap(force) {
-      if (!heat.mode || !screen) { if (!map.hidden) map.hidden = true; return; }
-      const place = P.placeAt(places(), now), key = heat.mode + "/" + heat.live + "/" + (place ? place.id : "");
+      if (!heat.on.length || !screen) { if (!map.hidden) map.hidden = true; return; }
+      const place = P.placeAt(places(), now), key = heat.on.join("+") + "/" + heat.live + "/" + (place ? place.id : "");
       if (!force && key === heat.drawnKey && (!heat.live || Math.abs(now - heat.drawnAt) < 500)) return;
       const moved = key !== heat.drawnKey;
       heat.drawnKey = key; heat.drawnAt = now;
-      H.map(map, shownPoints(place), heat.mode, screen.videoWidth ? screen.videoWidth / screen.videoHeight : 16 / 10);
+      H.map(map, layers(place), screen.videoWidth ? screen.videoWidth / screen.videoHeight : 16 / 10);
       map.hidden = false;
       if (moved || force) {
-        const words = "Heatmap of " + heat.mode + " over the video" + (place ? ", " + place.name : "");
+        const words = "Heatmap of " + P.heatWords(heat.on) + " over the video" + (place ? ", " + place.name : "");
         map.setAttribute("aria-label", words);
         for (const row of panel.node.querySelectorAll(".rp-page")) row.setAttribute("aria-current", String(!!place && row.getAttribute("data-place") === place.id));
       }
     }
-    function chooseMode(mode, focus) {
-      heat.mode = mode; heat.drawnKey = "";
+    function choose(on, focus) {
+      heat.on = on; heat.drawnKey = "";
       drawMap(true); panel.redraw(); drawHeatFoot();
       if (focus) { const b = panel.node.querySelector(focus); if (b) b.focus(); }
     }
-    const turnOff = btn("btn white", () => { chooseMode(null, ".rp-mode[tabindex='0']"); }, null, "Turn off");
+    const turnOff = btn("btn white", () => { choose([], ".rp-mode:not([aria-disabled])"); }, null, "Turn off");
     const savePicture = btn("btn white", async (b) => {
       const pic = H.frameOf(screen), place = P.placeAt(places(), now);
       if (!pic) return Sh.toast("The video has no picture yet. Play it, then save.", true);
       b.disabled = true;
       let ok = false;
-      try { ok = await H.save(pic, shownPoints(place), heat.mode, P.caption(t.name, dev.name, heat.mode, place && place.name) + " \u00b7 " + P.clock(now), P.exportName(t.name, dev.name, heat.mode, place && place.name)); } catch (_) { /* said below */ }
+      const what = heat.on.length === 1 ? heat.on[0] : heat.on;
+      try { ok = await H.save(pic, layers(place), P.caption(t.name, dev.name, what, place && place.name) + " \u00b7 " + P.clock(now), P.exportName(t.name, dev.name, what, place && place.name)); } catch (_) { /* said below */ }
       if (!ok) Sh.toast("Couldn\u2019t save the picture. Try again.", true);
       b.disabled = false;
     }, null, "Save picture");
     const heatFoot = el("div", { class: "rp-mapacts" });
-    function drawHeatFoot() { if (heat.mode) { if (!heatFoot.firstChild) heatFoot.append(turnOff, savePicture); } else heatFoot.replaceChildren(); }
+    function drawHeatFoot() { if (heat.on.length) { if (!heatFoot.firstChild) heatFoot.append(turnOff, savePicture); } else heatFoot.replaceChildren(); }
     function heatTab() {
       const list = modes(), usable = list.filter((m) => m.ok);
       const box = el("div", { class: "rp-heat" });
-      const group = el("div", { class: "rp-modes", role: "radiogroup", "aria-label": "Map over the video" }, ...list.map((m) => {
-        const on = heat.mode === m.key, tab = on || (!heat.mode && usable[0] && usable[0].key === m.key);
-        return btn("rp-mode", () => { if (m.ok) chooseMode(m.key, ".rp-mode[data-mode='" + m.key + "']"); }, { role: "radio", "aria-checked": String(on), "aria-disabled": m.ok ? null : "true", tabindex: tab ? "0" : "-1", "data-mode": m.key },
-          el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "w" }, el("b", null, m.label, m.key === "gaze" ? el("span", { class: "rp-exp" }, "Experimental") : null), el("small", null, m.hint)));
+      const group = el("div", { class: "rp-modes", role: "group", "aria-label": "Maps over the video" }, ...list.map((m) => {
+        const on = heat.on.includes(m.key);
+        return btn("rp-mode", () => { if (m.ok) choose(P.heatSwitch(heat.on, m.key, !on), ".rp-mode[data-mode='" + m.key + "']"); }, { role: "switch", "aria-checked": String(on), "aria-disabled": m.ok ? null : "true", "data-mode": m.key },
+          el("span", { class: "dot", "aria-hidden": "true", style: "--tint: rgb(" + P.TINT[m.key].join(",") + ")" }), el("span", { class: "w" }, el("b", null, m.label, m.key === "gaze" ? el("span", { class: "rp-exp" }, "Experimental") : null), el("small", null, m.hint)), el("span", { class: "rp-switch", "aria-hidden": "true" }));
       }));
       // `aria-disabled` only when it is: an empty attribute would say every one is.
       for (const b of group.children) if (b.getAttribute("aria-disabled") !== "true") b.removeAttribute("aria-disabled");
-      group.addEventListener("keydown", (e) => {
-        const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-        if (!step || !usable.length) return;
-        e.preventDefault(); e.stopPropagation();
-        const here = usable.findIndex((m) => m.key === (e.target.getAttribute("data-mode")));
-        const next = usable[(here + step + usable.length) % usable.length];
-        chooseMode(next.key, ".rp-mode[data-mode='" + next.key + "']");
-      });
       box.append(group);
       if (extra.heatError === "failed") box.append(el("div", { class: "rp-plain", role: "alert" }, el("p", null, "Couldn\u2019t load the map of clicks and the pointer."), btn("btn small soft", () => loadHeat(), null, "Try again")));
-      if (!heat.mode) {
-        if (usable.length) box.append(el("p", { class: "rp-say" }, "Choose one to draw it over the video."));
+      if (!heat.on.length) {
+        if (usable.length) box.append(el("p", { class: "rp-say" }, "Switch on what to draw over the video."));
         return box;
       }
       const seg = U.seg("How much of the recording", [{ value: true, label: "Live" }, { value: false, label: "Whole recording" }], heat.live, null);
-      const follow = () => { if (seg.value() !== heat.live) { heat.live = seg.value(); chooseMode(heat.mode, ".rp-scope [aria-checked=true]"); } };
+      const follow = () => { if (seg.value() !== heat.live) { heat.live = seg.value(); choose(heat.on, ".rp-scope [aria-checked=true]"); } };
       seg.node.addEventListener("click", follow);
       seg.node.addEventListener("keyup", follow);
       seg.node.classList.add("rp-scope");
@@ -535,7 +528,7 @@
         })));
         if (new Set(all.map((p) => p.name)).size < all.length) box.append(el("p", { class: "rp-plain" }, "A page scrolled far is listed again, for the part further down."));
       }
-      if (heat.mode === "gaze") { const n = P.gazeNote(extra.gaze); box.append(el("p", { class: "rp-plain" + (n.warn ? " warn" : "") }, n.text)); }
+      if (heat.on.includes("gaze")) { const n = P.gazeNote(extra.gaze); box.append(el("p", { class: "rp-plain" + (n.warn ? " warn" : "") }, n.text)); }
       if (extra.heat && extra.heat.inputOff) box.append(el("p", { class: "rp-plain warn" }, "Clicks and the pointer were not being read for part of this recording."));
       return box;
     }

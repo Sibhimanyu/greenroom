@@ -45,7 +45,6 @@ private struct LabSessionRoot: View {
             }
         }
         .navigationTitle(title)
-        .overlay(alignment: .top) { LabTakeEndedBanner(model: model, fleet: fleet).padding(.top, LabSpace.topBar) }
         .background(LabWindowReader(window: $window, willClose: { close() }))
         .labStopQuestion(fleet, in: .session)
         .background(Color.clear.sheet(isPresented: $ending) {
@@ -124,6 +123,7 @@ private struct LabSessionRoot: View {
                                  .buttonStyle(.labPill(.quiet, .medium))
                                  LabAccountButton(cloud: model.cloud)
                              }))
+            LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
                 VStack(spacing: 10) {
                     ZStack {
@@ -219,6 +219,7 @@ private struct LabMachineContent: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            LabTakeEndedBanner(model: model, fleet: fleet)
             HStack(spacing: 16) {
                 VStack(spacing: 10) {
                     stage

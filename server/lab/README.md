@@ -1,7 +1,7 @@
 # Greenroom Lab on the web
 
 Lab's own AppSail app, `greenroom-lab`, in the same Catalyst project as Greenroom: the same Data Store and accounts, its own address, code,
-limits and tables (five of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
+limits and tables (five of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. It runs in Development only; nothing is in Production.
 
 ## What is where
 
@@ -12,11 +12,10 @@ limits and tables (five of recordings, seven of labs, four of live sessions). Gr
 | `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
-| `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only) |
+| `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only), and the one HTTP call it and the uploads use |
 | `appsail/upload-grant.js` | the host's lasting permission (`LabUploadPermission`) and the short-lived passes made from it |
 | `appsail/recording-upload.js`, `recording-upload-rules.js` | a laptop's upload of a recording ([API-live.md](API-live.md), "Uploading") |
-| `appsail/upload-trial.js`, `upload-trial-run.js`, `upload-trial-rules.js`, `web/upload-trial/` | the trial of that permission (below). The run lives in one process |
-| `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
+| `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab, by a create link only), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
 | `test/` | `npm test` here (runs `build.sh` first). `live-page.test.js` drives a headless Chrome with a throwaway profile and fake media devices (about a minute; skipped where there is no Chrome, `CHROME_PATH` to point at one) |
@@ -39,7 +38,6 @@ Put them in `server/lab/dev.env` (gitignored), one `NAME=value` per line.
 | `MAIL_FROM` | the fixed sender, as Greenroom's, when the person's own Zoho Mail is not allowed |
 | `LAB_EMAIL_DOMAINS` | comma separated, e.g. `example.com`: whose members may use Lab: uploading, watching and being shared recordings, and the labs features. Exact domain, no subdomains. Empty: nobody. **Required** |
 | `LAB_PERMIT_KEY` | Ed25519 private key, PKCS#8 DER in base64 on one line, that signs live sessions' permissions: `openssl genpkey -algorithm ed25519 -outform DER \| base64`. One per environment, and keep it: joined laptops pin the public half, so a new key means joining them again. Unset: no session can be started (503) |
-| `LAB_UPLOAD_TRIAL` | `1`: the upload trial is there. Anything else: its page and routes are 404. Development only |
 | `LIVE_CACHE_SEGMENT` | the Catalyst Cache segment: sign-in link state (needed with more than one instance) and laptops’ status (CR42). Unset: every check-in is written to `LabLaptop` |
 
 Do not set `PUBLIC_ORIGIN` here (it would override `LAB_ORIGIN`), nor `ROOMS_FRONT` or `WEB_DARK`.
@@ -73,20 +71,11 @@ It asks the Development server, with `LAB_ORIGIN` and `CREATE_LINK_SECRET` from 
 address (of `LAB_EMAIL_DOMAINS`), works once and ends after 7 days. It is not stored anywhere, so it cannot be taken back before it ends
 (short of changing `LAB_PERMIT_KEY`, which also means joining every laptop again). The server must be deployed with the same secret.
 
-## The upload trial (CR40)
+## The upload permission (CR40)
 
-Tries, with junk files, whether a "create files only" permission lets a laptop upload straight to the host's WorkDrive.
-
-1. In the Zoho API console, the client of `ZOHO_CLIENT_ID`: add the redirect address `<LAB_ORIGIN>/api/labs/upload-permission/callback`.
-2. In `dev.env`: `LAB_ORIGIN`, `LAB_UPLOAD_TRIAL=1`, and the settings above. Deploy to Development. One instance only (the trial keeps its permission in memory).
-3. Open `<LAB_ORIGIN>/upload-trial/`, signed in, with WorkDrive connected: **Allow uploads**, approve on Zoho's page, then **Run with the
-   70-minute wait** (or **Run the trial**, without it), and **Copy results**. Keep the page open until it says Done.
-
-**Allow uploads** asks for `ZohoFiles.files.CREATE` alone; **Allow the wider permission** adds `WorkDrive.files.CREATE`, which the first run (2027-01-01) showed can
-also replace files, copy them, make folders and make share links, given their ids. WorkDrive refuses chunked uploads of small files (33 MiB refused, 200 MiB taken).
-
-The trial's refresh token stays in memory and is dropped after the run, not revoked. Zoho keeps at most 20 per person and client and
-drops the oldest, so approving very many times could end the main connection.
+A host allows Lab, once, to create files in their WorkDrive, and their laptops upload recordings with short-lived passes from it. In the
+Zoho API console, the client of `ZOHO_CLIENT_ID` needs the redirect address `<LAB_ORIGIN>/api/labs/upload-permission/callback`. Zoho keeps at
+most 20 refresh tokens per person and client and drops the oldest. What the trials showed is in `docs/specs/lab-crew.md`, CR40.
 
 ## Tables
 
@@ -132,11 +121,11 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 |---|---|
 | `LabPlace` | `place` Varchar 32 (unique: it keeps a create link to one lab also across two servers), `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
 | `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
-| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying) |
-| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying), `asleep_ms` bigint, `stay_off` bigint, `wake_mac` Varchar 17, `net` Varchar 32 (these four optional, LA15) |
+| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40 and `name` Varchar 80 (both **not mandatory**: empty until the person signs in), `scheduled_by` Varchar 254 (optional, LA8), `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
 | `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
 | `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
-| `LabCare` | `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12, `by_email` Varchar 254, `asked_ms` bigint, `expires_ms` bigint, `started_ms` bigint, `done_ms` bigint, `reason` Varchar 24 |
+| `LabCare` | `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12, `by_email` Varchar 254, `asked_ms` bigint, `expires_ms` bigint, `started_ms` bigint, `done_ms` bigint, `reason` Varchar 24, `target` Varchar 32 (optional, LA15: which laptop a wake is for) |
 
 No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
 503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
@@ -149,7 +138,12 @@ by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
 
 `LabLiveSlot` also keeps what server instances must agree on (`lab-shared.js`, no new column): a laptop's used signatures
 (`live_id` `nonce`, one row for every signed call but the polls, about one a minute for each laptop, cleared after 10 minutes) and the
-lock on a recording's notes (`live_id` `lock`, gone when the note is written). So it is needed for joining a laptop too.
+locks on a recording's notes and on the start and finish of its upload (`live_id` `lock`, gone when that is done). So it is needed for
+joining a laptop too.
+
+The limits on how often somebody may call (`labs.js`, `live.js`, `labs-agent.js`) are counted in each instance's memory: with N instances a
+caller may be allowed up to N times as much. Left so on purpose: they stop runaway loops and guessing of short codes, and rows for every
+call would cost more than they guard.
 
 | Table | Columns |
 |---|---|
@@ -169,7 +163,7 @@ only an account of `LAB_EMAIL_DOMAINS`, else 403 `labs_domain`) and `POST /api/a
 `auth.js`'s, as on Greenroom's address; with more than one instance `LIVE_CACHE_SEGMENT` must be set or a sign-in can miss its link.
 The device list, `/api/account/connections`, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
 
-A signed address is made with a key of Lab's own, so it works only here. Streams: 6 per person and 12 in all for video and sound, 8 and 16 for
+A signed address is made with a key of Lab's own, so it works only here. Streams: 12 per person and 24 in all for video and sound, 8 and 16 for
 data files, 2 logs being cleaned at once.
 
 ## What must be tested live

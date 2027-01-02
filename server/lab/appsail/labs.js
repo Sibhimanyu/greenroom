@@ -95,14 +95,10 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const booked = held.filter(isMine);
       const admin = L.roleOf(place, member);
       const role = admin || (booked.length ? 'host' : '');
-      // A session may hold a laptop with no booking behind it (an admin's, or one running over): it is in use all the same.
-      const busy = new Map();
-      const linked = await laptopsOf(v, place.place);
-      for (const l of linked) { const found = await live.holds(v, place.place, l.laptop); if (found) busy.set(l.laptop, found); }
+      const linked = await laptopsOf(v, place.place), busy = await live.holders(v, place.place);
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
-        const state = L.laptopState(l, own, now);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now, busy.get(l.laptop)), freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role === 'host' ? Math.max(...booked.map((b) => num(b.ends))) : 0, laptops });
@@ -484,20 +480,26 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const by = email === ctx.who ? '' : ctx.who;
       const next = L.newId();
       const moved = [];
+      // Back to how they were: only the rows that still carry our change. One another server has since given on stays theirs.
+      const undo = async () => {
+        const ours = new Set((await v.bookings({ place: place.place, request: next })).map((b) => b.booking));
+        for (const b of moved.filter((x) => ours.has(x.booking))) await v.patchBooking(b, { request, email: b.email, user_id: b.user_id || '', name: b.name || '', scheduled_by: b.scheduled_by || '', decided_by: b.decided_by || '' });
+      };
       try {
         for (const b of rows) {
           await v.patchBooking(b, { request: next, email, user_id: person.user_id, name: person.name, scheduled_by: by, decided_by: ctx.who });
           moved.push(b);
         }
+        // Another server may have given or cancelled it in the same moment: then ours go back.
+        const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
+        if (now2.length !== rows.length) {
+          await undo();
+          return err(409, 'Somebody else changed this booking. Look again.', 'changed');
+        }
       } catch (e) {
-        try {
-          for (const b of moved) await v.patchBooking(b, { request, email: b.email, user_id: b.user_id || '', name: b.name || '', scheduled_by: b.scheduled_by || '', decided_by: b.decided_by || '' });
-        } catch (_) { /* the rows that moved stay moved: still one person each, never two on one time */ }
+        try { await undo(); } catch (_) { /* the rows that moved stay moved: still one person each, never two on one time */ }
         throw e;
       }
-      // Another server may have given or cancelled it in the same moment.
-      const now2 = (await v.bookings({ place: place.place, request: next, state: 'held' })).filter((b) => b.email === email);
-      if (now2.length !== rows.length) return err(409, 'Somebody else changed this booking. Look again.', 'changed');
 
       return async () => {
       const name = namesOf(await laptopsOf(v, place.place));
@@ -543,7 +545,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const health = C.readHealth(l.health), isBehind = C.behind(l.version, newest);
     return {
       laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
-      state: found && L.laptopState(l, own, now) === 'free' ? 'in_use' : L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
+      state: L.laptopState(l, own, now, found), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
       ...forAdmins(found, own, me, now, people),
       stayOnline: num(l.stay_off) !== 1,
       // null: nothing said yet. false: its agent is too old to take requests.
@@ -564,10 +566,11 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     const newest = await care.latest(now);
     const open = await care.openOfPlace(v, place.place, namesOf(linked), now);
     const people = await namesByEmail(v, place.place);
+    const busy = await live.holders(v, place.place);
     const list = [];
     for (const l of linked) {
       const mine = open.filter((r) => r.laptop === l.laptop);
-      list.push({ ...(L.asleep(l) || !L.online(l, now) ? { ...(care.helperFor(linked, l, now) ? { canWake: true } : {}) } : {}), ...laptopOut(l, held, newest, who, now, people, await live.holds(v, place.place, l.laptop)), ...batteryOf(l, now), requests: mine.filter((r) => !C.REACH.includes(r.verb)).map((r) => ({ verb: r.verb, state: r.state })) });
+      list.push({ ...(L.asleep(l) || !L.online(l, now) ? { ...(care.helperFor(linked, l, now) ? { canWake: true } : {}) } : {}), ...laptopOut(l, held, newest, who, now, people, busy.get(l.laptop)), ...batteryOf(l, now), requests: mine.filter((r) => !C.REACH.includes(r.verb)).map((r) => ({ verb: r.verb, state: r.state })) });
     }
     list.sort((a, b) => a.name.localeCompare(b.name));
     const joining = (await v.lib.select('LabJoin', { place: place.place }))

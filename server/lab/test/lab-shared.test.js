@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { world, lab, joined } = require('./helpers-labs');
-const { makeShared, STALE_MS } = require('../appsail/lab-shared');
+const { makeShared, STALE_MS, RENEW_MS } = require('../appsail/lab-shared');
 const { makeLib, makeMemory } = require('../appsail/libstore');
 const { makeStore } = require('../appsail/store');
 const { makeTables } = require('../appsail/tables');
@@ -17,11 +17,32 @@ function libOver(fake) {
   return makeLib({ backend: store.lib, memory: makeMemory() });
 }
 
+test('a lock is marked while its work runs, and no longer once it ends or fails', async () => {
+  const fake = makeFakeDatastore({ unique: { LabLiveSlot: ['slot'] } });
+  let now = 1000000;
+  const ticks = new Set();   // what runs each time RENEW_MS passes
+  const every = (fn, ms) => { assert.equal(ms, RENEW_MS); ticks.add(fn); return () => ticks.delete(fn); };
+  const pass = async (ms) => { for (let t = 0; t < ms; t += RENEW_MS) { now += RENEW_MS; for (const fn of ticks) await fn(); } };
+  const one = makeShared({ clock: () => now, every }), two = makeShared({ clock: () => now, every, wait: async () => {} });
+  const a = libOver(fake), b = libOver(fake);
+  for (const ends of ['well', 'badly']) {
+    let finish;
+    const long = one.holding(a, 'z', () => new Promise((ok, no) => { finish = ends === 'well' ? ok : () => no(new Error('broke')); }));
+    while (!finish) await new Promise((r) => setImmediate(r));
+    await pass(5 * STALE_MS);
+    assert.equal(fake.data.LabLiveSlot[0].at_ms, now);
+    await assert.rejects(two.holding(b, 'z', async () => {}), { code: 'locked' }, 'long work is not taken for a stopped instance');
+    finish();
+    await (ends === 'well' ? long : assert.rejects(long, /broke/));
+    assert.deepEqual([ticks.size, fake.data.LabLiveSlot.length], [0, 0], ends);
+  }
+});
+
 for (const unique of [true, false]) {
   test('a key is used once and a name held by one, across instances' + (unique ? '' : ', also without the unique column'), async () => {
     const fake = makeFakeDatastore({ unique: unique ? { LabLiveSlot: ['slot'] } : {} });
     let now = 1000000;
-    const one = makeShared({ clock: () => now }), two = makeShared({ clock: () => now, wait: async () => { await new Promise((r) => setTimeout(r, 5)); now += 1000; } });
+    const one = makeShared({ clock: () => now, every: () => () => {} }), two = makeShared({ clock: () => now, wait: async () => { await new Promise((r) => setTimeout(r, 5)); now += 1000; } });
     const a = libOver(fake), b = libOver(fake);
     assert.equal(await one.once(a, 'k1', 60000), true);
     assert.equal(await two.once(b, 'k1', 60000), false);

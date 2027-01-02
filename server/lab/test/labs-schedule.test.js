@@ -150,6 +150,28 @@ test('giving moves every laptop and day; the first loses only what the booking g
   } finally { await w.close(); }
 });
 
+test('a booking that changes while it is given is not left half given', async () => {
+  const { w, place, a, b } = await two();
+  try {
+    const r = must(await schedule(w, place, 'sam', [a, b], [slot(w, 48)]));
+    w.mails.length = 0;
+    // Another server cancels the second laptop's row just as the first is moved.
+    const real = w.fake.ds.table;
+    let once = true;
+    w.fake.ds.table = (name) => {
+      const t = real(name);
+      return name !== 'LabBooking' ? t : { ...t, updateRow: async (row) => {
+        const out = await t.updateRow(row);
+        if (once && row.request_id && row.request_id !== r.request) { once = false; held(w).find((x) => x.request_id === r.request).state = 'cancelled'; }
+        return out;
+      } };
+    };
+    assert.deepEqual(await status(give(w, place, r.request, 'lin')), [409, 'changed']);
+    assert.deepEqual(w.data('LabBooking').map((x) => [x.email, x.request_id]), [['sam@example.com', r.request], ['sam@example.com', r.request]]);
+    assert.equal(w.mails.length, 0);
+  } finally { await w.close(); }
+});
+
 test('giving one booking leaves what the other gives', async () => {
   const { w, place, a, b } = await two();
   try {

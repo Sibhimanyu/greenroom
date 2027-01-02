@@ -34,9 +34,6 @@
 !upload-http.js
 !upload-permission.js
 !upload-permission-rules.js
-!upload-trial.js
-!upload-trial-rules.js
-!upload-trial-run.js
 !app-config.json
 !package.json
 !package-lock.json

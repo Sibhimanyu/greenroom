@@ -203,8 +203,20 @@ function makeLabsStore({ libFor, tablesFor = null, clock = Date.now, wait = (ms)
       return { rows: rows.slice(0, PAGE_SIZE), next: rows.length > PAGE_SIZE ? L.num(rows[PAGE_SIZE - 1].at) : 0 };
     }
 
-    return { req, lib, freshen: status.freshen, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
+    // The sessions started since `since`, of one lab or of all: newest first, at most `max`. Ordered by the table layer, so that it is
+    // the oldest that fall outside a bounded read, never just some.
+    async function lives({ place = '', since = 0 }, max = SESSIONS_MAX) {
+      const tables = tablesFor && (!place || L.isId(place)) ? tablesFor(req) : null;
+      const where = [place ? `place = '${place}'` : '', `started_ms >= ${Math.max(0, Math.floor(since))}`].filter(Boolean).join(' AND ');
+      const rows = tables ? await tables.scan('LabLive', where, { order: 'started_ms DESC', max }) : null;
+      if (rows !== null) return rows;
+      return (await lib.select('LabLive', place ? { place } : {})).filter((r) => L.num(r.started_ms) >= since).sort((a, b) => L.num(b.started_ms) - L.num(a.started_ms)).slice(0, max);
+    }
+
+    return { req, lib, lives, freshen: status.freshen, one, place, places, members, memberships, memberOf, adopt, bookings, bookingsOf, heldOf, hold, patchBooking, cancel, record, history, lock };
   };
 }
+
+const SESSIONS_MAX = 2000;
 
 module.exports = { makeLabsStore, makeLocks, PAGE_SIZE, COLUMNS };

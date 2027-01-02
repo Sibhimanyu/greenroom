@@ -1,5 +1,5 @@
 'use strict';
-// A pretend Zoho (accounts, WorkDrive API, upload and download hosts in one local server) for the upload permission and its trial, and Lab's
+// A pretend Zoho (accounts, WorkDrive API, upload and download hosts in one local server) for the upload permission and the recordings that use it, and Lab's
 // app over it. Tokens: MAIN-… may do everything, NARROW-… only what `zoho.narrow` allows. `zoho.seen` holds every call.
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -11,8 +11,8 @@ const { makeHttp } = require('../appsail/upload-http');
 const WR = require('../appsail/workdrive-rules');
 const { makeFakeDatastore } = require('../../questions/test/fake-datastore');
 
-const ENV = { ZOHO_CLIENT_ID: 'client-id', ZOHO_CLIENT_SECRET: 'client-secret', LAB_ORIGIN: 'https://lab.example', LAB_EMAIL_DOMAINS: 'example.com', LAB_UPLOAD_TRIAL: '1' };
-const UNIT = 1024, CHUNK = 64 * UNIT;
+const ENV = { ZOHO_CLIENT_ID: 'client-id', ZOHO_CLIENT_SECRET: 'client-secret', LAB_ORIGIN: 'https://lab.example', LAB_EMAIL_DOMAINS: 'example.com' };
+const CHUNK = 64 * 1024;
 const SECRETS = /MAIN-RT|MAIN-AT|NARROW-RT|NARROW-AT|client-secret|the-code|ada@|ID-OF-|private\.txt/;
 
 async function fakeZoho(options = {}) {
@@ -24,7 +24,7 @@ async function fakeZoho(options = {}) {
   };
   const add = (name, parent, data = null, folder = false) => { const id = (z.idPrefix || 'ID-OF-') + (++z.n); z.files.set(id, { id, name, parent, data, folder, status: '1' }); return id; };
   z.files.set('ID-OF-MYFOLDERS', { id: 'ID-OF-MYFOLDERS', name: 'My Folders', parent: '', folder: true, status: '1' });
-  add('private.txt', 'ID-OF-MYFOLDERS', Buffer.from('not the trial’s'));
+  add('private.txt', 'ID-OF-MYFOLDERS', Buffer.from('somebody’s own file'));
   const children = (id) => [...z.files.values()].filter((f) => f.parent === id && f.status === '1');
   const attrs = (f) => ({ name: f.name, is_folder: f.folder, status: f.status, storage_info: { size_in_bytes: f.data ? f.data.length : 0 }, ...(f.data ? { md5_checksum: crypto.createHash('md5').update(f.data).digest('hex') } : {}) });
   const born = new Map();   // access token -> when it was made
@@ -145,7 +145,7 @@ const PEOPLE = { 'ada@example.com': '1', 'vic@example.com': '3', 'out@other.exam
 // What the browser holds after the callback.
 const withCode = (cookie, back) => [cookie, (back.headers.get('set-cookie') || '').split(';')[0]].filter(Boolean).join('; ');
 
-async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {}) {
+async function app({ env = ENV, zoho = {}, connected = ['1'] } = {}) {
   let ahead = 0;
   const clock = () => Date.now() + ahead;
   const z = await fakeZoho({ clock, ...zoho });
@@ -155,17 +155,16 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
   const lookup = async (req) => (PEOPLE[req.headers['x-test-user']] ? { user_id: PEOPLE[req.headers['x-test-user']], email_id: req.headers['x-test-user'], first_name: 'P' } : null);
   let lib = null;
   const auth = makeAuth({ lookup, libFor: (req) => lib(req), clock });
-  const sleep = async (ms) => { ahead += ms; await new Promise((r) => setImmediate(r)); };
   const fetch = (url, o) => { const to = z.rewrite(url); return globalThis.fetch(to.url, { ...o, headers: { ...(o && o.headers), ...to.headers } }); };
-  const made = makeLabApp({ storeFor: () => store, auth, env, fetch, clock, trialOptions: { send: makeHttp({ rewrite: z.rewrite, headStart: 20 }), unit: UNIT, sleep, ...trial } });
+  const made = makeLabApp({ storeFor: () => store, auth, env, fetch, clock, uploadSend: makeHttp({ rewrite: z.rewrite, headStart: 20 }) });
   lib = made.modules.libFor;
   const server = http.createServer(made.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const h = { z, fake, trial: made.modules.trial, later: (ms) => { ahead += ms; } };
+  const h = { z, fake, later: (ms) => { ahead += ms; } };
   const others = [];
   // One more server over the same tables and the same pretend Zoho; `on` of call() takes what this answers.
   h.server = async () => {
-    const more = http.createServer(makeLabApp({ storeFor: () => store, auth, env, fetch, clock, trialOptions: { send: makeHttp({ rewrite: z.rewrite, headStart: 20 }), unit: UNIT, sleep, ...trial } }).handler);
+    const more = http.createServer(makeLabApp({ storeFor: () => store, auth, env, fetch, clock, uploadSend: makeHttp({ rewrite: z.rewrite, headStart: 20 }) }).handler);
     await new Promise((r) => more.listen(0, '127.0.0.1', r));
     others.push(more);
     return more;
@@ -177,7 +176,7 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
     return { status: res.status, headers: res.headers, body: json, text };
   };
   // Press Allow uploads: start -> (Zoho) -> callback -> finish.
-  h.allow = async (as = 'ada@example.com', query = {}, body = undefined) => {
+  h.allow = async (as = 'ada@example.com', query = {}, body = { lasting: true }) => {
     const s = await h.call('POST', '/api/labs/upload-permission/start', { as, body });
     if (s.status !== 200) return s;
     const state = new URL(s.body.url).searchParams.get('state'), cookie = s.headers.get('set-cookie').split(';')[0];
@@ -187,15 +186,9 @@ async function app({ env = ENV, zoho = {}, trial = {}, connected = ['1'] } = {})
     const finish = await h.call('POST', '/api/labs/upload-permission/finish', { as, cookie: both });
     return { ...finish, start: s, state, cookie, back, both };
   };
-  h.run = async (body = {}) => {
-    const r = await h.call('POST', '/api/labs/upload-trial/run', { body });
-    if (r.status !== 200) return r;
-    await h.trial.idle();
-    return (await h.call('GET', '/api/labs/upload-trial')).body.results;
-  };
   h.port = () => server.address().port;
   h.close = async () => { for (const s of [server, ...others]) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } await z.close(); };
   return h;
 }
 
-module.exports = { app, withCode, fakeZoho, ENV, UNIT, CHUNK, SECRETS };
+module.exports = { app, withCode, fakeZoho, ENV, CHUNK, SECRETS };

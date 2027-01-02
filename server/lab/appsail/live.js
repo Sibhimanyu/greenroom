@@ -75,14 +75,15 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const held = await v.heldOf(place.place);
     const running = held.filter((b) => num(b.starts) <= now && num(b.ends) > now);
     const may = mayUseLabs(person.email, domains());
-    const admin = L.isAdmin(L.roleOf(place, member));
+    const role = L.roleOf(place, member);
+    const isMine = (b) => L.isTheirs(b, person.user, person.email);
     return (laptop) => {
       const here = running.filter((b) => b.laptop === laptop);
-      const mine = here.filter((b) => L.isTheirs(b, person.user, person.email));
-      if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
+      const allowed = may && L.mayUseNow(role, here, isMine), mine = here.filter(isMine);
+      if (allowed && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
       // LA13: on it with no booking, who has it next is said (within a day).
       const next = held.filter((b) => b.laptop === laptop && num(b.starts) > now && num(b.starts) < now + L.DAY).sort((a, b) => num(a.starts) - num(b.starts))[0];
-      return { may: may && admin && !here.length, until: 0, ...(next ? { next: { starts: num(next.starts), name: next.name || next.email } } : {}) };
+      return { may: allowed, until: 0, ...(next ? { next: { starts: num(next.starts), name: next.name || next.email } } : {}) };
     };
   }
 
@@ -916,7 +917,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     // Sessions since `since` that this person was the owner of: newest first, at most `max`.
     async recent(req, me, since, max) {
       const v = store(req);
-      const rows = (await v.lib.select('LabLive', {})).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
+      const rows = await v.lives({ since });
       const mine = [];
       for (const r of rows) {
         if (mine.length >= max) break;
@@ -935,9 +936,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     },
     // The sessions of one lab since `since`, newest first, at most `max`.
     async ofPlace(req, place, since, max) {
-      const rows = (await store(req).lib.select('LabLive', { place })).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
       const states = [];
-      for (const r of rows.slice(0, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
+      for (const r of await store(req).lives({ place, since }, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
       return states;
     },
     async gone(req, id, laptop, take) {
@@ -951,6 +951,16 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     if (!id) return null;
     const c = await settle(v, id);
     return c.state.n && !c.state.ended && c.state.laptops.has(laptop) ? { id, s: c.state } : null;
+  }
+  // The same for every laptop of one lab at once, each session settled once. -> Map(laptop -> {id, s})
+  async function holders(v, place) {
+    const settled = new Map(), map = new Map();
+    for (const [laptop, id] of await log.held(v, place)) {
+      if (!settled.has(id)) settled.set(id, await settle(v, id));
+      const s = settled.get(id).state;
+      if (s.n && !s.ended && s.laptops.has(laptop)) map.set(laptop, { id, s });
+    }
+    return map;
   }
   // CR25: an admin takes a laptop back. -> {session, host} | null
   async function freeUp(v, place, laptop, by) {
@@ -1043,7 +1053,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, watch, laptopSleeps, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, holders, freeUp, watch, laptopSleeps, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

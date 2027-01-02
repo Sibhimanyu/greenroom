@@ -5,9 +5,8 @@
 (function (root) {
   const W = {};
   const pad = (n) => String(n).padStart(2, "0");
-  // A time of day, 12-hour whatever the computer is set to: "4:05 PM", never broken over two lines (docs/specs/lab-same.md "Times of day").
-  // The one place for it here and on the recording and ended pages: to become lab-rules.js's function when the two are merged.
-  W.time = (ms) => { const d = new Date(Number(ms)); return (d.getHours() % 12 || 12) + ":" + pad(d.getMinutes()) + "\u00a0" + (d.getHours() < 12 ? "AM" : "PM"); };
+  // A time of day: lab-rules.js's, the one function for it on every page.
+  W.time = (ms) => (root.LabRules || require("./lab-rules.js")).time(Number(ms));
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const date = (d, now) => d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() === new Date(now).getFullYear() ? "" : " " + d.getFullYear());

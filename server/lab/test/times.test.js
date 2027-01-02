@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const L = require('../web/lab-rules');
 const R = require('../web/live/live-rules');
+const W = require('../web/upload-words');
 const M = require('../appsail/labs-mail');
 
 const at = (h, m) => new Date(2027, 0, 4, h, m).getTime();
@@ -15,10 +16,13 @@ test('pages: midnight, noon, and a day’s end', () => {
   assert.equal(L.time(at(9, 5)), '9:05\u00a0AM');
   assert.equal(L.time(at(12, 0)), '12:00\u00a0PM');
   assert.equal(L.time(at(20, 0)), '8:00\u00a0PM');
-  assert.equal(L.time(at(23, 59)), 'midnight');
+  assert.equal(L.time(at(23, 59)), '11:59\u00a0PM');
+  assert.equal(L.end(at(23, 59)), 'midnight');
   assert.equal(L.end(at(0, 0)), 'midnight');
   assert.equal(L.end(at(12, 0)), '12:00\u00a0PM');
   assert.equal(R.timeOfDay(at(16, 0)), '4:00\u00a0PM');
+  // A chat message or anything else at the day's last minute is a time like any other.
+  for (const f of [R.timeOfDay, W.time]) assert.equal(f(at(23, 59)), '11:59\u00a0PM');
   assert.equal(L.hoursLabel([{ starts: at(16, 0), ends: at(23, 59) }]), '4:00\u00a0PM to midnight');
 });
 

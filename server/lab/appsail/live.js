@@ -12,6 +12,7 @@ const M = require('./labs-mail');
 const { mayUseLabs, labDomains } = require('./lab-who');
 const { fromOurPage } = require('./auth');
 const { originOf } = require('./sessions');
+const { makeLiveRecordings } = require('./live-recordings');
 
 const API = '/api/labs/live';
 const WRITES_A_MINUTE = 240;
@@ -89,6 +90,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
   // ---- the session's own upkeep: there are no timers, so whoever looks first settles what time and the lab have changed
   const system = (v, id, decide) => log.append(v, id, '', decide);
+  const { takeFor, recordings } = makeLiveRecordings({ store, log, clock, system });
   const lastHeard = (seen, l) => Math.max(seen.get(l.laptop) || 0, l.rec.at || 0);
 
   async function outOf(v, id, laptop, why, by = '') {
@@ -228,6 +230,11 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const lowDisk = (laptop, now) => {
     const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
     return h && h.disk_free !== undefined && h.disk_free <= DISK_LOW ? h.disk_free : undefined;
+  };
+  // CR33: recordings still on the laptop, said where it is chosen.
+  const waitingField = (laptop, now) => {
+    const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
+    return h && h.waiting ? { waiting: h.waiting } : {};
   };
   // A laptop that has just said it sleeps, or woken (labs-agent.js), before the session reads its row again.
   const sleeps = new Map();
@@ -375,7 +382,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
     const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
-      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...(lowDisk(l, now) !== undefined ? { freeBytes: lowDisk(l, now) } : {}), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...(lowDisk(l, now) !== undefined ? { freeBytes: lowDisk(l, now) } : {}), ...waitingField(l, now), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
     const workdrive = await hasWorkDrive(v, me.userId);
@@ -882,15 +889,6 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     return full ? { status: full.status, ...full.body } : null;
   }
 
-  // One laptop's own recording of a session, open or over, for its upload: {name, take, tasks, notes, chat (take, seconds), upto, till(seconds), filed} | null.
-  async function takeFor(v, id, laptop, take) {
-    const s = (await log.refresh(v, id, { fresh: true })).state;
-    const found = s.n ? F.takeOf(s, laptop, take) : null;
-    if (!found || !found.started) return null;
-    const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
-    return { name: s.name, take: found, tasks, nameOf: (person) => s.names.get(person) || '', notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
-  }
-
   // The scheduled and hourly sweep's share of CR42: ended sessions, a few at a time, going round. One that ended a day ago and has nothing left to
   // lose is marked 'clean' and not looked at again. It stops at the first failure; the next run takes it up.
   let sweptTo = 0;
@@ -906,44 +904,6 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (s.ended && clock() - s.ended >= F.WORDS_WAIT && !F.wordsLeft(s)) await v.lib.update('LabLive', row.id, { state: 'clean' });
     }
   }
-
-  // ---- what the list of recordings reads (recording-list.js). An ended session's log only changes when a recording is deleted.
-  const recordings = {
-    async session(req, id, { fresh = false } = {}) {
-      let c = log.entry(id, clock());
-      if (fresh || !c.state.ended) c = await log.refresh(store(req), id);
-      return c.state.n ? c.state : null;
-    },
-    // Sessions since `since` that this person was the owner of: newest first, at most `max`.
-    async recent(req, me, since, max) {
-      const v = store(req);
-      const rows = await v.lives({ since });
-      const mine = [];
-      for (const r of rows) {
-        if (mine.length >= max) break;
-        const s = await recordings.session(req, r.live_id);
-        if (s && s.takes.some((t) => t.owner && String(t.owner.user) === String(me.userId))) mine.push(r.live_id);
-      }
-      return mine;
-    },
-    // A laptop's row, to say whether it is there. Asked again before it is called offline. One that left the lab: {state: 'removed'}.
-    async laptop(req, id) {
-      const v = store(req);
-      const rows = await v.lib.select('LabLaptop', { laptop: id });
-      const row = rows.find((r) => r.state === 'linked');
-      if (row && !L.online(row, clock())) await v.freshen([row]);
-      return row || (rows.length ? { state: 'removed' } : null);
-    },
-    // The sessions of one lab since `since`, newest first, at most `max`.
-    async ofPlace(req, place, since, max) {
-      const states = [];
-      for (const r of await store(req).lives({ place, since }, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
-      return states;
-    },
-    async gone(req, id, laptop, take) {
-      await system(store(req), id, (s) => { const t = F.takeOf(s, laptop, take); return t && !t.gone ? { event: 'gone', about: { laptop, take } } : null; });
-    },
-  };
 
   // ---- what the rest of labs tells the sessions. Each acts at once; the sweep would find the same a little later.
   async function holds(v, place, laptop, { fresh = false } = {}) {

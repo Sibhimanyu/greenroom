@@ -10,8 +10,9 @@ const clean = (p) => assert.deepEqual(p.errors.filter((e) => !/ERR_BLOCKED|heres
 
 test('a create link: signed out, signed in, the three steps; then it is used', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
   const w = await world();
+  t.after(() => w.close());
   const b = await browser();
-  t.after(async () => { await b.close(); await w.close(); });
+  t.after(() => b.close());
   w.clock.now = Date.now();
   const link = linkFor(w, 'ada');
   const page = await b.page({ who: '' });
@@ -52,8 +53,9 @@ test('a create link: signed out, signed in, the three steps; then it is used', {
 
 test('another person’s link says the same; where there is no lab, there is no way to make one', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
   const w = await world();
+  t.after(() => w.close());
   const b = await browser();
-  t.after(async () => { await b.close(); await w.close(); });
+  t.after(() => b.close());
   w.clock.now = Date.now();
   const sam = await b.page({ who: 'sam' });
   await sam.goto(w.base + '/new/#' + linkFor(w, 'ada'));

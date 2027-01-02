@@ -572,7 +572,8 @@ session: they are remembered by the instance that took them. One played again wr
 ```json
 {"laptop": "1a…", "version": "0.1.1", "care": 1,
  "health": {"permissions": {"screen": true, "camera": true, "mic": true, "accessibility": true, "input": true},
-            "battery": 82, "charging": true, "disk_free": 164000000000, "session": false, "update_failed": "checksum"}}
+            "battery": 82, "charging": true, "disk_free": 164000000000, "session": false, "update_failed": "checksum",
+            "waiting": {"count": 1, "bytes": 1234}}}
 ```
 → `{"state": "linked", "time": …}`, with `"do": {"id": "5b…", "name": "restart"}` when there is something to do, or
 `{"state": "removed", "time": …}` (forget the lab). 404 for an id the server does not know: change nothing.
@@ -582,7 +583,8 @@ CR39 (a Mac agent): `"mac": 1` says the laptop can let the Lab Mac app in by a p
 carry them.
 
 `care: 1` says the agent takes requests; without it none is ever handed out. Every key of `health` is optional, unknown ones are ignored
-and a value of the wrong kind is left out. `disk_free` is bytes. A PC sends only the permissions it has. `update_failed` is one of
+and a value of the wrong kind is left out. `disk_free` is bytes. `waiting` (CR33) is the recordings not up yet, `count` 1 to 10000 and their
+`bytes`; left out when there are none. It is in the laptop page's `health`. A PC sends only the permissions it has. `update_failed` is one of
 `download`, `checksum`, `start`, `newest`, `not_installed`, `no_helper`, `unknown`, `other`.
 
 A request is handed out once, and is `started` from then on. Nothing is handed out while `session` is true or another is started; during a

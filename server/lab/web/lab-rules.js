@@ -176,6 +176,13 @@
   };
   L.problem = (code) => PROBLEMS[code] || "";
 
+  // Disk (CR33): little room left from 10 GB free, and the recordings that still wait on the laptop to upload.
+  const gb = (bytes) => (bytes >= 1e9 ? Math.floor(bytes / 1e9) : "under 1") + " GB";
+  L.LOW_DISK = 10e9;
+  L.left = (bytes) => gb(bytes) + " left";
+  L.lowDisk = (name, bytes) => name + " has " + L.left(bytes);
+  L.waitingUpload = (w) => (w && w.count >= 1 ? (w.count === 1 ? "1 recording is" : w.count + " recordings are") + " waiting to upload (" + gb(w.bytes) + ")." : "");
+
   // Only what the laptop reports is shown: a PC has other permissions.
   L.health = (h) => {
     const p = (h && h.permissions) || {};
@@ -184,6 +191,7 @@
     if (h && typeof h.battery === "number") lines.push(h.battery + "% battery" + (h.charging === true ? ", charging" : h.charging === false ? ", not charging" : "") + ".");
     if (h && typeof h.disk_free === "number") lines.push(Math.floor(h.disk_free / 1e9) + " GB free disk space.");
     if (h && h.session) lines.push("A session is running.");
+    if (h && h.waiting) lines.push(L.waitingUpload(h.waiting));
     return { items, summary: lines.join(" ") };
   };
 
@@ -304,6 +312,8 @@
       behind: lap.behind ? "Update available: " + page.newest : "",
       notes: L.careNotes(page, now),
       health: L.health(page.health),
+      // Only while it is online: an older figure says nothing about now.
+      lowDisk: lap.online && page.health && page.health.disk_free <= L.LOW_DISK ? L.lowDisk(lap.name, page.health.disk_free) + "." : "",
       healthOld: page.health && !lap.online ? "Old: from " + by(page.healthAt, now) : "",
     };
   };

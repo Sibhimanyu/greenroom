@@ -134,6 +134,7 @@ async function fakeZoho(options = {}) {
     return no(404, 'URL_RULE_NOT_CONFIGURED');
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  server.unref();
   z.base = 'http://127.0.0.1:' + server.address().port;
   z.rewrite = (u) => { const x = new URL(u); return { url: z.base + x.pathname + x.search, headers: { 'x-host': x.host } }; };
   z.close = async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); };
@@ -160,12 +161,14 @@ async function app({ env = ENV, zoho = {}, connected = ['1'] } = {}) {
   lib = made.modules.libFor;
   const server = http.createServer(made.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  server.unref();
   const h = { z, fake, later: (ms) => { ahead += ms; } };
   const others = [];
   // One more server over the same tables and the same pretend Zoho; `on` of call() takes what this answers.
   h.server = async () => {
     const more = http.createServer(makeLabApp({ storeFor: () => store, auth, env, fetch, clock, uploadSend: makeHttp({ rewrite: z.rewrite, headStart: 20 }) }).handler);
     await new Promise((r) => more.listen(0, '127.0.0.1', r));
+    more.unref();
     others.push(more);
     return more;
   };

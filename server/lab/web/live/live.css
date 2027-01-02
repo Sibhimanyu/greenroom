@@ -154,11 +154,27 @@ span.lv-secname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white
 /* ---- full screen: the page is full, and only the picture with its bar is left on it; toasts, dialogs and notices stay visible */
 .lv-fullbar { display: none; }
 .lv-full .lv-mid { position: fixed; inset: 0; z-index: 20; gap: 8px; padding: 0 0 8px; background: #000; }
-.lv-full .lv-stage { border-radius: 0; background: #000; padding: 8px; }
+.lv-full .lv-stage { flex: 1; border-radius: 0; background: #000; padding: 8px; }
 .lv-full .lv-stagehead, .lv-full .lv-row, .lv-full .lv-hint { display: none; }
-.lv-full .lv-fit { container-type: size; }
+.lv-full .lv-fit { flex: 1; container-type: size; }
 .lv-full .lv-frame { width: min(100cqw, 160cqh); }
-.lv-full .lv-fullbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; flex: none; color: #fff; font-size: 13px; }
+.lv-full .lv-fullbar { display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 8px; flex: none; min-width: 0; padding: 0 8px; color: #fff; font-size: 13px; }
+.lv-full .lv-fullbar[hidden] { display: none; }
+.lv-fullpart { display: contents; }
+.lv-fullbar .btn, .lv-fullbar .lv-rectag, .lv-fullbar .lv-fullsays { white-space: nowrap; flex: none; }
+.lv-fullbar .lv-rectag, .lv-rectime { font-variant-numeric: tabular-nums; }
+.lv-full .lv-fullbar .lv-sec { flex: 0 1 auto; }
+.lv-full .lv-fullbar .btn.lv-secname { flex: 0 1 auto; max-width: 220px; color: #fff; }
+.lv-full .lv-fullbar span.lv-secname { max-width: 220px; }
+.lv-full .lv-fullbar .lv-sectime { color: #fff; }
+.lv-full .lv-fullbar .lv-secin { min-width: 180px; color: var(--ink); }
+.lv-full .lv-fullbar .lv-secmenu .menu.choicemenu { color: var(--ink); top: calc(100% + 8px); bottom: auto; }
+.lv-fullhint { display: none; }
+.lv-full .lv-fullhint:not([hidden]) { display: block; flex: none; text-align: center; color: #fff; font-size: 13px; }
+/* When it does not fit: first without "You control …", then pictures only, and the clock without its word. */
+.lv-fullbar.tight { gap: 6px; }
+.lv-full .lv-fullbar.tight .btn.lv-ctl, .lv-full .lv-fullbar.tight .lv-talk, .lv-full .lv-fullbar.tight .btn[data-k="secadd"] { width: 44px; padding: 0; justify-content: center; }
+.lv-fullbar.tight .btn.lv-ctl span, .lv-fullbar.tight .lv-talk span, .lv-fullbar.tight .btn[data-k="secadd"] span, .lv-fullbar.short .lv-fullsays, .lv-fullbar.tight .lv-rectag:has(.lv-rectime) .lv-recword { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lv-full .lv-fullbar .btn.lv-ctl { min-height: 40px; padding: 0 14px; }
 .lv-full .lv-tools { justify-content: center; background: #fff; align-self: center; padding: 6px 12px; border-radius: 99px; }
 

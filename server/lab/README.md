@@ -9,7 +9,7 @@ limits and tables (five of recordings, seven of labs, four of live sessions). Gr
 |---|---|
 | `appsail/app.js`, `lab-app.js` | the server: what is mounted |
 | `appsail/lab.js`, `lab-lib.js`, `lab-rules.js`, `lab-heat-rules.js`, `lab-who.js` | routes, Lab's view of the tables, what may be read, who may use Lab |
-| `appsail/labs.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
+| `appsail/labs.js`, `labs-bookings.js`, `labs-answers.js`, `labs-agent.js`, `labs-store.js`, `labs-rules.js`, `labs-codes.js`, `labs-mail.js`, `labs-care.js`, `labs-care-rules.js` | labs: the pages' routes, the laptops' calls, the seven tables and bookings, the pure rules, join codes, emails, requests to a laptop (LA7) |
 | `appsail/live.js`, `live-fold.js`, `live-log.js`, `live-permit.js` | live sessions (`docs/specs/lab-crew.md`): the routes and checks, the pure rules read off a session's log, the four tables and the short memory in front of them, the signed permissions |
 | `appsail/static-rules.js` | which file an address means |
 | `appsail/upload-permission.js`, `upload-permission-rules.js`, `upload-http.js` | CR40's second WorkDrive consent (create files only), and the one HTTP call it and the uploads use |

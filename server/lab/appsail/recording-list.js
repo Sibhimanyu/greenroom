@@ -7,6 +7,7 @@
 //   laptop(req, id), needs(req, owner)} (the last two say why an upload is not moving; without them nothing is said of it)
 const S = require('./package-state');
 const U = require('./recording-upload-rules');
+const W = require('./recording-where');
 const F = require('./live-fold');
 
 const KEY = /^w-([0-9a-f]{32})-([0-9a-f]{32})-([0-9]{1,6})$/;
@@ -51,10 +52,8 @@ function makeRecordingList({ live = null, clock = Date.now } = {}) {
   // An upload that has made no live copy yet. A percentage only when the server was told one.
   async function upload(req, pkg) {
     if (!pkg || S.isLive(pkg)) return null;
-    const d = S.derive(pkg, clock());
-    const state = d.state === 'uploading' ? 'uploading' : d.state === 'failed' ? 'failed' : d.state === 'stale' && S.stored(pkg) === 'uploading' ? 'stalled' : 'waiting';
     const found = live ? await takeOfPackage(live, req, pkg).catch(() => null) : null;
-    return { state, ...U.percentOf(S.percentOf(pkg)), ...(found ? await why(req, String(pkg.owner_id), found.take.laptop, new Map()) : {}) };
+    return { ...W.forList(W.where(pkg, clock())), ...(found ? await why(req, String(pkg.owner_id), found.take.laptop, new Map()) : {}) };
   }
 
   // Finished recordings this person owns that have nothing in the cloud yet: they are on the laptop that made them.

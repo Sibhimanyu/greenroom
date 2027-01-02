@@ -338,6 +338,8 @@ Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js
 
 Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`).
 
+WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
+
 The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
 
 What the Recordings list says beyond the cloud copy (laptop, sections, upload state, recordings still on a laptop): `server/lab/appsail/recording-list.js`

@@ -5,6 +5,7 @@
 // SERVER signed in. Never log an email, a name, a title, chat, a note, a permit or a key.
 const crypto = require('node:crypto');
 const F = require('./live-fold');
+const D = require('./lab-drive');
 const L = require('./labs-rules');
 const C = require('./labs-care-rules');
 const M = require('./labs-mail');
@@ -265,7 +266,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const everyOf = (s, now) => (now - s.changedAt < L.MINUTE || [...s.laptops.values()].some((l) => F.recording(l) || F.talkOf(l, now)) ? 1000 : 3000);
   const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, sections, made, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
   // Recordings go to the host's WorkDrive (CR15), so none starts for a host who has not connected it.
-  const hasWorkDrive = async (v, user) => !!user && (await v.lib.select('WorkDriveLink', { user_id: String(user) })).length > 0;
+  const hasWorkDrive = (v, user) => D.connected(v.lib, user);
   // What `who` has not seen yet: the crew's, and the private ones they sent or were sent (CR49).
   const messagesSince = (s, n, who) => [...s.messages, ...s.private.filter((m) => m.email === who || m.to.email === who)].filter((m) => m.n > n).sort((a, b) => a.n - b.n);
   // After the end (CR15): the starter, the last host and whoever owns a recording, unless they were removed.

@@ -496,6 +496,9 @@ purge (a capped number each run). A message so emptied is left out of every answ
 
 ### What the pages are told
 
+Both this and the list's `upload` are one answer (`appsail/recording-where.js`): waiting, uploading (with `percent`), uploaded or failed.
+Today, Recordings, the recording page and the ended page say it in the same words (`web/upload-words.js`).
+
 In `ended.takes` and in the snapshot's `recordings` (there once a take has ended), each take has
 `"upload": {"state": "waiting" | "uploading" | "done" | "problem", "percent"?, "why"?: "workdrive" | "permission" | "stalled" | "failed",
 "offline"?: true, "seen"?: ms, "removed"?: true, "recording"?}`. `recording` (the id for `/session/?id=`) is only for the take's owner. Read from

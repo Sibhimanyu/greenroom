@@ -191,15 +191,16 @@
         if (has("apps.open_url")) {
           const box = el("input", { class: "field", type: "text", maxlength: "2000", autocomplete: "off", spellcheck: "false", placeholder: "example.com", "aria-label": "Web address" });
           const form = el("form", { class: "lv-add", novalidate: true }, box, el("button", { class: "btn primary", type: "submit" }, "Open"));
+          const wrong = el("p", { class: "msg err", role: "alert" });
           form.addEventListener("submit", (e) => {
             e.preventDefault();
-            let url = box.value.trim();
+            const url = window.LiveRules.address(box.value);
+            wrong.textContent = url === null ? "That is not a web address. Use http or https, with no user name or password." : "";
             if (!url) return box.focus();
-            if (!/^https?:\/\//i.test(url)) url = "https://" + url;
             command("apps.open_url", { url });
             close();
           });
-          body.append(form);
+          body.append(form, wrong);
           setTimeout(() => box.focus(), 0);
         }
         if (has("apps.open") && has("apps.list")) {

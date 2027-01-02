@@ -351,13 +351,26 @@ function nightAfter(from, tz) {
   return from - (from % 1000) + (86400 - since) * 1000;
 }
 
-// A website to open on a laptop: '' or a plain http(s) address. null: not one.
+// A website to open on a laptop: '' for none, else a plain http(s) address, https:// added to one typed without it. null: not one.
+// The same rule as the page's R.address (web/live/live-rules.js) and the Mac app's LabWebLink.check: change them together.
 function website(v) {
-  if (v === undefined || v === '') return '';
-  if (typeof v !== 'string' || v.length > SITE_MAX || /[\s\u0000-\u001f\u007f]/.test(v)) return null;
+  if (v === undefined) return '';
+  if (typeof v !== 'string') return null;
+  let text = v.trim();
+  if (!text) return '';
+  if (/[\s\u0000-\u001f\u007f\\]/.test(text)) return null;
+  const split = text.indexOf('://'), colon = text.indexOf(':');
+  if (split >= 0) {
+    if (!/^https?$/i.test(text.slice(0, split)) || text[split + 3] === '/') return null;
+  } else {
+    // "mailto:someone" and "javascript:..." are other schemes; "localhost:3000" has a port.
+    if (colon >= 0 && !/[/.]/.test(text.slice(0, colon)) && !/^[0-9]/.test(text.slice(colon + 1))) return null;
+    if (text[0] === '/') return null;
+    text = 'https://' + text;
+  }
   try {
-    const u = new URL(v);
-    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password && u.href.length <= SITE_MAX ? u.href : null;
+    const u = new URL(text);
+    return u.hostname && !u.username && !u.password && u.href.length <= SITE_MAX ? u.href : null;
   } catch (_) { return null; }
 }
 

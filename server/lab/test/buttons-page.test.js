@@ -49,6 +49,14 @@ test('session page: play through, open, prepare, put back, the tester’s camera
   await sleep(300);
   assert.strictEqual((await sent('apps.open_url')).at(-1).url, 'https://shop.example.com');
   assert.strictEqual(await ada.eval('!!' + q('dialog[open]')), false);
+  // Another scheme is refused in the dialog, and nothing is sent.
+  await press(ada, '.lv-side [data-k="open"]');
+  await ada.until('!!' + q('dialog input'));
+  await ada.eval(q('dialog input') + '.value = "ftp://example.com"; ' + q('dialog form') + '.requestSubmit()');
+  await sleep(300);
+  assert.match(await ada.eval(q('dialog') + '.innerText'), /That is not a web address\./);
+  assert.strictEqual((await sent('apps.open_url')).length, 1);
+  await ada.click('Close', 'dialog');
   await press(ada, '.lv-side [data-k="open"]');
   await sleep(200);
   await answer('apps.list', { apps: [{ bundle_id: 'com.example.notes', name: 'Notes' }] });

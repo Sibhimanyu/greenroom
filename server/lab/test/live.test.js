@@ -345,3 +345,11 @@ test('the laptop is never sent a name, an email, a title, chat or a note (CR16)'
     assert.deepEqual([a.session.control, a.session.talk], ['2', '3']);
   } finally { await w.close(); }
 });
+
+test('a website typed without http:// or https:// starts as https://', async () => {
+  const s = await studio({ laptops: 1 });
+  try {
+    await s.begin({ website: ' shop.example.com ' });
+    assert.equal(must(await s.get('ada')).website || (await s.state()).website, 'https://shop.example.com/');
+  } finally { await s.w.close(); }
+});

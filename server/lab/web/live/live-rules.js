@@ -218,10 +218,26 @@
     if (o.laptops.length > 10) return "At most 10 laptops.";
     if (!o.name.trim()) return "Give the session a name.";
     const site = o.website.trim();
-    if (site && !R.website(site)) return "The website must start with http:// or https:// and have no user name or password in it.";
+    if (site && R.address(site, 500) === null) return "The website must be a web address (http or https), with no user name or password in it.";
     return "";
   };
-  R.website = (v) => { try { const u = new URL(v); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && !/\s/.test(v) && v.length <= 500; } catch (_) { return false; } };
+  // A typed web address as it is sent: https:// added to one typed without it; another scheme, a user name or a password is
+  // refused. "" for nothing typed, null for not one. The same rule as the server's (appsail/live-fold.js) and the Mac app's.
+  R.address = (typed, max = 2000) => {
+    let text = String(typed || "").trim();
+    if (!text) return "";
+    if (/[\s\u0000-\u001f\u007f\\]/.test(text)) return null;
+    const split = text.indexOf("://"), colon = text.indexOf(":");
+    if (split >= 0) {
+      if (!/^https?$/i.test(text.slice(0, split)) || text[split + 3] === "/") return null;
+      text = text.slice(0, split).toLowerCase() + text.slice(split);
+    } else {
+      if (colon >= 0 && !/[/.]/.test(text.slice(0, colon)) && !/^[0-9]/.test(text.slice(colon + 1))) return null;
+      if (text[0] === "/") return null;
+      text = "https://" + text;
+    }
+    try { const u = new URL(text); return u.hostname && !u.username && !u.password && text.length <= max ? text : null; } catch (_) { return null; }
+  };
   R.startError = (body, laptops) => {
     const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
     const who = R.list(names), one = names.length === 1;

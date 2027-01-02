@@ -89,7 +89,7 @@ Only laptops I may use now (a booking of mine running now, or I am owner or admi
 {"place": "0f…", "name": "Checkout test", "website": "https://shop.example.com", "laptops": ["1a…", "2b…"],
  "crew": [{"email": "arun@example.com", "role": "operator"}], "tz": "Europe/London"}
 ```
-→ `{"session": "a1…", "mail"?: "sent"}`. `name` 1 to 80; `website` empty or `http(s)://`, at most 500, no user name or password in it; 1 to 10
+→ `{"session": "a1…", "mail"?: "sent"}`. `name` 1 to 80; `website` empty or a web address (`https://` added to one without a scheme; only `http` and `https`, no user name or password, at most 500: docs/specs/lab-words.md, "Web addresses"); 1 to 10
 laptops; at most 12 crew; `tz` decides when "overnight" is (3 o'clock there; UTC when absent). All laptops or none. There are no tasks to give
 (LW9): a `tasks` from an old page is ignored, as is the one in an old session's log.
 

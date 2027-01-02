@@ -87,7 +87,7 @@ test('the list gives battery and charging to the owner and admins only, and only
     must(await w.call('grace', 'POST', `/api/labs/${place}/accept`, {}));
     assert.equal((await row('grace')).battery, 82);
 
-    must(await w.call('ada', 'POST', at + '/people', { email: emailOf('lin'), role: 'host' }));
+    must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('lin'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 100)] }));
     for (const who of ['lin', 'sam']) {
       assert.equal((await w.call(who, 'GET', at + '/laptops')).status, 404, who);
       for (const path of ['/api/labs', at + '/mine']) {
@@ -159,8 +159,7 @@ test('a failure keeps a known reason; busy puts an update back and drops the res
 test('a session on the laptop or somebody else’s booking: an update waits, the rest is refused', async () => {
   const { w, at, here, ask } = await set();
   try {
-    must(await w.call('ada', 'POST', at + '/people', { email: emailOf('lin'), role: 'host' }));
-    must(await w.call('lin', 'POST', at + '/requests', { laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 1, 2)] }));
+    must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('lin'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 1, 2)] }));
     const lock = must(await ask('lock')).id;              // asked before the booking starts
     w.tick(HOUR + 1000);
     assert.equal((await here()).do, undefined, 'not during somebody’s booking');
@@ -237,7 +236,7 @@ test('cancel only while waiting', async () => {
 test('only an owner or admin of this lab: not a host, not another lab’s admin, not a stranger or another site', async () => {
   const { w, at, mine, here, ask } = await set();
   try {
-    must(await w.call('ada', 'POST', at + '/people', { email: emailOf('lin'), role: 'host' }));
+    must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('lin'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 100)] }));
     const other = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two' })).place;
     const id = must(await ask('update')).id;
     const calls = [['GET', mine], ['POST', mine + '/care', { verb: 'lock' }], ['DELETE', `${mine}/care/${id}`, {}], ['POST', at + '/care/update-all', {}]];

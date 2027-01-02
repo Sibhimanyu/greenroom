@@ -9,7 +9,6 @@ const MINUTE = 60000;
 const MAX_LAPTOPS = 20;            // in one request
 const MAX_DAYS = 31;               // in one request
 const MAX_AHEAD = 366 * DAY;
-const MAX_LIST = 200;              // laptops on one member
 const NAME_MAX = 80;
 const ABOUT_MAX = 1000;
 const KEEP_PAST = 14 * DAY;        // after this a finished booking is marked 'ended' and no list reads it again
@@ -35,7 +34,7 @@ function memberEmail(v, domains) {
 }
 
 // ---- people
-const active = (member, now) => !!member && (num(member.until) === 0 || num(member.until) > now);
+// LabMember holds the owner and the admins (LA9). A host is somebody with a booking, and has no row.
 const offeredOf = (member) => (member && (member.offered === 'admin' || member.offered === 'owner') ? member.offered : '');
 // The lab's row says who the owner is, so there is always exactly one, and handing over is one write.
 function isOwnerRow(place, member) {
@@ -43,26 +42,13 @@ function isOwnerRow(place, member) {
   if (member.user_id) return String(member.user_id) === String(place.owner_id);
   return lower(member.email) === lower(place.owner_email);
 }
-function roleOf(place, member, now) {
+// What a member row makes somebody: 'owner', 'admin' or ''. A row still waiting for a yes, and a host row from before, give nothing.
+function roleOf(place, member) {
   if (!member) return '';
   if (isOwnerRow(place, member)) return 'owner';
-  if (!active(member, now)) return '';
-  return member.role === 'owner' || member.role === 'admin' ? 'admin' : 'host';
+  return member.role === 'owner' || member.role === 'admin' ? 'admin' : '';
 }
 const isAdmin = (role) => role === 'owner' || role === 'admin';
-function laptopList(v) {
-  if (Array.isArray(v)) return v.filter(isId);
-  try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a.filter(isId) : []; } catch (_) { return []; }
-}
-// Does this member's role cover these laptops? Admins: every laptop. A host: theirs ([] = all).
-function covers(place, member, laptops, now) {
-  const role = roleOf(place, member, now);
-  if (!role) return false;
-  const own = laptopList(member.laptops);
-  return isAdmin(role) || !own.length || laptops.every((l) => own.includes(l));
-}
-// CR23: a role with no end date books free time without asking.
-const booksAtOnce = (place, member, laptops, now) => covers(place, member, laptops, now) && (roleOf(place, member, now) === 'owner' || num(member.until) === 0);
 
 // A booking is a person's by their account, or by their address while it has none (an admin scheduled it before they ever signed in, LA8).
 const isTheirs = (booking, userId, email) => (booking.user_id ? String(booking.user_id) === String(userId) : lower(booking.email) === lower(email));
@@ -72,15 +58,9 @@ const isTheirs = (booking, userId, email) => (booking.user_id ? String(booking.u
 const overlaps = (a, b) => num(a.starts) < num(b.ends) && num(b.starts) < num(a.ends);
 // LA3: who was there first. Lowest `updated`, then lowest `booking`.
 const first = (a, b) => num(a.updated) - num(b.updated) || (a.booking < b.booking ? -1 : a.booking > b.booking ? 1 : 0);
-// May this person use this laptop now? A booking of theirs running now is enough by itself, and so is a role that covers the laptop.
-// `held`: that person's held bookings.
-const mayUseNow = (place, member, laptop, held, now) => covers(place, member, [laptop], now) ||
-  held.some((b) => b.laptop === laptop && num(b.starts) <= now && num(b.ends) > now);
-// Is this booking within what a member row gives, whatever the time is now?
-function within(member, booking) {
-  const own = laptopList(member.laptops);
-  return (!own.length || own.includes(booking.laptop)) && (num(member.until) === 0 || num(booking.ends) <= num(member.until));
-}
+// LA9: may this person use a laptop now? A booking of theirs running now, or being owner or admin while nobody else's runs.
+// `running`: the held bookings of that laptop that are running now.
+const mayUseNow = (role, running, isMine) => running.some(isMine) || (isAdmin(role) && !running.length);
 // When a laptop booked now is next free: the end of the bookings that run on from now without a gap. 0: free now.
 function freeAt(held, now) {
   let at = now;
@@ -112,7 +92,6 @@ function parseLaptops(v, max = MAX_LAPTOPS) {
   const out = [...new Set(v)];
   return out.length > max ? { error: `At most ${max} laptops.` } : { value: out };
 }
-const parseUntil = (v, now) => (v === 0 || (Number.isSafeInteger(v) && v > now) ? { value: v } : { error: 'The end date must be in the future, or none.' });
 
 // ---- a laptop's key and signature (LA5)
 const fingerprintOf = (der) => crypto.createHash('sha256').update(der).digest('hex');
@@ -137,10 +116,10 @@ function signatureOk(key, parts, signature) {
 }
 
 module.exports = {
-  DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, MAX_LIST, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
+  DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
-  active, offeredOf, isOwnerRow, roleOf, isAdmin, laptopList, covers, booksAtOnce, mayUseNow, within,
+  offeredOf, isOwnerRow, roleOf, isAdmin, mayUseNow,
   isTheirs, overlaps, first, freeAt, online, laptopState,
-  parseDays, parseLaptops, parseUntil,
+  parseDays, parseLaptops,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

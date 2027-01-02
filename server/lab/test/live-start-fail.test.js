@@ -38,7 +38,7 @@ test('an open session with no line in its log, left from before, is closed once 
     (w.fake.data.LabLive ||= []).push(row);
     // Anything that goes through the open sessions; here, removing somebody under People.
     const look = async () => {
-      must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: 'sam@example.com', role: 'host' }));
+      must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: 'sam@example.com', role: 'admin' }));
       must(await w.call('ada', 'DELETE', `/api/labs/${place}/people/sam%40example.com`));
     };
     await look();

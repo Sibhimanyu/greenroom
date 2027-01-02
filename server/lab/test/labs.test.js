@@ -6,7 +6,9 @@ const { world, laptop, lab, joined, slot, must, emailOf, HOUR, DAY } = require('
 
 const status = async (p) => { const r = await p; return [r.status, r.body && r.body.code]; };
 const who = async (w, place, as = 'ada') => Object.fromEntries(must(await w.call(as, 'GET', `/api/labs/${place}/people`)).people.map((p) => [p.email.split('@')[0], p]));
-const add = (w, place, name, more = {}, as = 'ada') => w.call(as, 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'host', ...more });
+const add = (w, place, name, more = {}, as = 'ada') => w.call(as, 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'admin', ...more });
+const admin = async (w, place, name) => { must(await add(w, place, name)); must(await w.call(name, 'POST', `/api/labs/${place}/accept`, {})); };
+const schedule = async (w, place, name, laptops, days) => must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf(name), laptops, days }));
 const patch = (w, place, name, body, as = 'ada') => w.call(as, 'PATCH', `/api/labs/${place}/people/${encodeURIComponent(emailOf(name))}`, body);
 
 test('who gets in: signed in, of the company, and by role', async () => {
@@ -28,7 +30,7 @@ test('who gets in: signed in, of the company, and by role', async () => {
     const admin = [['GET', 'requests'], ['POST', `requests/${'a'.repeat(32)}/approve`], ['GET', 'calendar?from=1'], ['GET', 'laptops'], ['POST', 'laptops/claim'],
       ['PATCH', `laptops/${l.id}`], ['DELETE', `laptops/${l.id}`], ['POST', `laptops/${l.id}/free`], ['GET', 'people'], ['POST', 'people'],
       ['PATCH', 'people/ada%40example.com'], ['DELETE', 'people/ada%40example.com'], ['GET', 'history'], ['PATCH', ''], ['DELETE', '']];
-    must(await add(w, place, 'lin'));
+    await schedule(w, place, 'lin', [l.id], [slot(w, 24)]);
     for (const as of ['grace', 'lin']) {
       for (const [method, path] of admin) assert.deepEqual(await status(w.call(as, method, `/api/labs/${place}/${path}`, method === 'GET' ? undefined : {})), [404, 'not_found'], as + ' ' + method + ' ' + path);
     }
@@ -41,8 +43,7 @@ test('rename and delete are the owner’s; a deleted lab is not there', async ()
   const w = await world();
   try {
     const place = await lab(w);
-    must(await add(w, place, 'grace', { role: 'admin' }));
-    must(await w.call('grace', 'POST', `/api/labs/${place}/accept`, {}));
+    await admin(w, place, 'grace');
     assert.deepEqual(await status(w.call('grace', 'PATCH', `/api/labs/${place}`, { name: 'x' })), [403, 'owner_only']);
     assert.deepEqual(await status(w.call('grace', 'DELETE', `/api/labs/${place}`, { name: 'Design lab' })), [403, 'owner_only']);
     must(await w.call('ada', 'PATCH', `/api/labs/${place}`, { name: 'UX lab' }));
@@ -54,7 +55,7 @@ test('rename and delete are the owner’s; a deleted lab is not there', async ()
   } finally { await w.close(); }
 });
 
-test('asking, approving some, other times, declining, cancelling; approval makes a host until the last booking ends', async () => {
+test('asking, approving some, other times, declining, cancelling; approval makes a host by holding', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B');
@@ -71,13 +72,13 @@ test('asking, approving some, other times, declining, cancelling; approval makes
     assert.deepEqual([some.held.map((h) => h.laptop), some.held[0].rows.length, some.notHeld, some.mail], [[a.id], 2, [], 'sent']);
     let lin = (await who(w, place)).lin;
     assert.deepEqual([lin.role, lin.laptops, lin.until, lin.signedIn], ['host', [a.id], days[1].ends, true]);
-    const made = { ...w.data('LabMember').find((m) => m.email === 'lin@example.com') };
+    assert.equal(w.data('LabMember').length, 1, 'approving writes no member row');
 
     // The other laptop, on other days: the asked rows give way to them.
     const other = [slot(w, 49, 1)];
     const moved = must(await w.call('ada', 'POST', `${at}/requests/${asked.request}/approve`, { days: other }));
     assert.deepEqual([moved.held[0].laptop, moved.held[0].rows.length], [b.id, 1]);
-    assert.deepEqual(w.data('LabMember').find((m) => m.email === 'lin@example.com'), made, 'the row an earlier approval made is live: left alone');
+    assert.equal(w.data('LabMember').length, 1);
     const mine = must(await w.call('lin', 'GET', at + '/mine')).requests;
     assert.deepEqual(mine[0].rows.map((r) => r.state), ['held', 'held', 'held']);
     assert.equal((await w.call('ada', 'POST', `${at}/requests/${asked.request}/approve`, {})).status, 404, 'nothing waits');
@@ -100,73 +101,6 @@ test('asking, approving some, other times, declining, cancelling; approval makes
   } finally { await w.close(); }
 });
 
-// Lin's laptops by name, as the list says they may be used.
-const usable = async (w, as) => must(await w.call(as, 'GET', '/api/labs')).labs[0].laptops.filter((l) => l.allowed).map((l) => l.name);
-const rowOf = (w, name) => ({ ...w.data('LabMember').find((m) => m.email === emailOf(name)) });
-
-test('approval never widens or extends a live row: the held booking is the right, while it runs', async () => {
-  const w = await world();
-  try {
-    const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
-    const approved = async (name, id, from) => {
-      const r = must(await w.call(name, 'POST', at + '/requests', { laptops: [id], days: [slot(w, from)] }));
-      assert.equal(r.state, 'asked');
-      must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
-    };
-    // An end date and one laptop; no end date and one laptop; an end date and every laptop.
-    must(await add(w, place, 'lin', { until: w.clock.now + 30 * DAY, laptops: [a.id] }));
-    must(await add(w, place, 'sam', { laptops: [a.id] }));
-    must(await add(w, place, 'grace', { until: w.clock.now + DAY }));
-    for (const n of ['lin', 'sam', 'grace']) await usable(w, n);   // signed in once: the account id is filled in (LA2)
-    const before = ['lin', 'sam', 'grace'].map((n) => rowOf(w, n));
-    await approved('lin', b.id, 2);
-    await approved('sam', b.id, 4);
-    await approved('grace', a.id, 48);
-    assert.deepEqual(['lin', 'sam', 'grace'].map((n) => rowOf(w, n)), before, 'no row changed');
-
-    assert.deepEqual(await usable(w, 'lin'), ['A'], 'the booking has not started');
-    w.tick(2 * HOUR + 1000);
-    assert.deepEqual([await usable(w, 'lin'), await usable(w, 'sam')], [['A', 'B'], ['A']], 'a booking running now counts by itself');
-    w.tick(HOUR);
-    assert.deepEqual(await usable(w, 'lin'), ['A']);
-    w.tick(45 * HOUR);
-    assert.deepEqual([await usable(w, 'grace'), must(await w.call('grace', 'GET', '/api/labs')).labs[0].role], [['A'], ''], 'the role ended, the approved booking has not');
-  } finally { await w.close(); }
-});
-
-test('narrowing a row takes only what the row gave: an approved booking beyond it stands', async () => {
-  const w = await world();
-  try {
-    const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
-    must(await add(w, place, 'lin', { until: w.clock.now + 30 * DAY, laptops: [a.id] }));
-    const r = must(await w.call('lin', 'POST', at + '/requests', { laptops: [b.id], days: [slot(w, 2)] }));
-    must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
-    must(await patch(w, place, 'lin', { until: w.clock.now + 60 * DAY }));
-    assert.deepEqual(w.data('LabBooking').map((x) => x.state), ['held']);
-  } finally { await w.close(); }
-});
-
-test('no live row: a host of exactly the approved laptops until the last booking ends, never an admin again', async () => {
-  const w = await world();
-  try {
-    const place = await lab(w), a = await joined(w, place, 'A'), at = `/api/labs/${place}`;
-    await joined(w, place, 'B');
-    must(await add(w, place, 'grace'));
-    const old = w.data('LabMember').find((m) => m.email === 'grace@example.com');
-    Object.assign(old, { role: 'admin', until_ms: w.clock.now - 1, laptops: '[]' });
-    assert.equal((await w.call('grace', 'GET', at + '/people')).status, 404);
-    const day = slot(w, 5);
-    for (const name of ['grace', 'lin']) {
-      const r = must(await w.call(name, 'POST', at + '/requests', { laptops: [a.id], days: [name === 'lin' ? slot(w, 7) : day] }));
-      must(await w.call('ada', 'POST', `${at}/requests/${r.request}/approve`, {}));
-    }
-    const people = await who(w, place);
-    assert.deepEqual([people.grace.role, people.grace.laptops, people.grace.until], ['host', [a.id], day.ends]);
-    assert.deepEqual([people.lin.role, people.lin.laptops, people.lin.until], ['host', [a.id], slot(w, 7).ends]);
-    assert.equal((await w.call('grace', 'GET', at + '/people')).status, 404);
-  } finally { await w.close(); }
-});
-
 test('at most three open labs a person', async () => {
   const w = await world();
   try {
@@ -182,21 +116,22 @@ test('at most three open labs a person', async () => {
   } finally { await w.close(); }
 });
 
-test('a host with no end date books at once, within their laptops, all or nothing', async () => {
+test('only the owner and admins book at once, all or nothing; everybody else asks', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
-    must(await add(w, place, 'lin', { laptops: [a.id] }));
-    must(await add(w, place, 'sam'));
-    must(await add(w, place, 'grace', { until: w.clock.now + 30 * DAY }));
+    await admin(w, place, 'lin');
+    await admin(w, place, 'sam');
     const ask = (name, ids, from) => w.call(name, 'POST', at + '/requests', { laptops: ids, days: [slot(w, from, 2)] });
     assert.equal(must(await ask('lin', [a.id], 1)).state, 'held');
-    assert.equal(must(await ask('lin', [a.id, b.id], 10)).state, 'asked', 'one of them is not theirs');
-    assert.equal(must(await ask('grace', [b.id], 20)).state, 'asked', 'access with an end date asks');
+    assert.equal(must(await ask('ada', [a.id, b.id], 10)).state, 'held');
+    assert.equal(must(await ask('grace', [b.id], 20)).state, 'asked');
+    await schedule(w, place, 'grace', [a.id], [slot(w, 30)]);
+    assert.equal(must(await ask('grace', [a.id], 40)).state, 'asked', 'a host asks too');
     const clash = await ask('sam', [b.id, a.id], 2);
     assert.deepEqual([clash.status, clash.body.code, clash.body.taken.map((t) => t.laptop)], [409, 'taken', [a.id]]);
     assert.equal(w.data('LabBooking').filter((x) => x.email === 'sam@example.com').length, 0, 'nothing is left of it');
-    assert.equal(must(await w.call('sam', 'GET', '/api/labs')).labs[0].laptops.find((l) => l.name === 'A').state, 'free');
+    assert.equal(must(await w.call('sam', 'GET', '/api/labs')).labs[0].laptops.find((l) => l.name === 'B').state, 'free');
   } finally { await w.close(); }
 });
 
@@ -229,17 +164,18 @@ test('roles: only the owner makes admins and owners, offers wait for a yes, and 
   try {
     const place = await lab(w), at = `/api/labs/${place}`;
     assert.deepEqual(await status(add(w, place, 'out')), [400, 'bad_request'], 'outside the domain');
-    must(await add(w, place, 'grace', { role: 'admin' }));
+    must(await add(w, place, 'grace'));
     assert.deepEqual(await status(add(w, place, 'grace')), [409, 'already']);
     let offers = must(await w.call('grace', 'GET', '/api/labs')).offers;
     assert.deepEqual(offers, [{ place, name: 'Design lab', role: 'admin', by: 'ada@example.com' }]);
     assert.equal((await w.call('grace', 'GET', at + '/people')).status, 404, 'not before the yes');
     assert.deepEqual(must(await w.call('grace', 'POST', at + '/accept', {})), { role: 'admin' });
-    must(await add(w, place, 'lin', {}, 'grace'));
+    assert.deepEqual(await status(add(w, place, 'lin', {}, 'grace')), [403, 'owner_only'], 'admins add nobody');
+    await admin(w, place, 'lin');
 
     // An admin raises nobody, themselves included, and leaves other admins alone.
-    assert.deepEqual(await status(add(w, place, 'sam', { role: 'admin' }, 'grace')), [403, 'owner_only']);
-    for (const [name, role] of [['lin', 'admin'], ['lin', 'owner'], ['grace', 'owner'], ['grace', 'admin'], ['grace', 'host']]) assert.deepEqual(await status(patch(w, place, name, { role }, 'grace')), [403, 'owner_only'], name + ' ' + role);
+    assert.deepEqual(await status(add(w, place, 'sam', {}, 'grace')), [403, 'owner_only']);
+    for (const [name, role] of [['lin', 'owner'], ['lin', 'host'], ['grace', 'owner'], ['grace', 'admin'], ['grace', 'host']]) assert.deepEqual(await status(patch(w, place, name, { role }, 'grace')), [403, 'owner_only'], name + ' ' + role);
     assert.deepEqual(await status(w.call('grace', 'DELETE', at + '/people/grace%40example.com', {})), [403, 'owner_only']);
     // Nobody touches the owner.
     for (const as of ['ada', 'grace']) {
@@ -248,12 +184,11 @@ test('roles: only the owner makes admins and owners, offers wait for a yes, and 
     }
     assert.deepEqual(await status(w.call('ada', 'POST', at + '/leave', {})), [409, 'owner']);
     assert.deepEqual(await status(w.call('ada', 'POST', at + '/accept', {})), [404, 'not_found']);
-    assert.deepEqual(await status(patch(w, place, 'lin', { role: 'owner' })), [409, 'not_admin']);
-
-    must(await patch(w, place, 'lin', { role: 'admin' }));
-    assert.equal((await who(w, place)).lin.offered, 'admin');
-    must(await patch(w, place, 'lin', { role: 'host' }));
-    assert.equal((await w.call('lin', 'POST', at + '/accept', {})).status, 404, 'the offer was taken back');
+    must(await add(w, place, 'sam'));
+    assert.deepEqual(await status(patch(w, place, 'sam', { role: 'owner' })), [409, 'not_admin']);
+    assert.equal((await who(w, place)).sam.offered, 'admin');
+    must(await patch(w, place, 'sam', { role: 'host' }));
+    assert.equal((await w.call('sam', 'POST', at + '/accept', {})).status, 404, 'the offer was taken back');
 
     must(await patch(w, place, 'grace', { role: 'owner' }));
     assert.equal(w.data('LabPlace')[0].owner_id, '1', 'not before the yes');
@@ -266,24 +201,14 @@ test('roles: only the owner makes admins and owners, offers wait for a yes, and 
   } finally { await w.close(); }
 });
 
-test('removing a person, ending or narrowing access: their bookings go and they are not in the lab', async () => {
+test('removing a person: their bookings go and they are not in the lab', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
-    const state = () => w.data('LabBooking').map((x) => x.state).sort();
-    must(await add(w, place, 'lin'));
-    for (const [id, from] of [[a.id, 1], [b.id, 1], [a.id, 100]]) must(await w.call('lin', 'POST', at + '/requests', { laptops: [id], days: [slot(w, from)] }));
-    must(await patch(w, place, 'lin', { laptops: [a.id] }));
-    assert.deepEqual(state(), ['cancelled', 'held', 'held']);
-    must(await patch(w, place, 'lin', { until: w.clock.now + 50 * HOUR }));
-    assert.deepEqual(state(), ['cancelled', 'cancelled', 'held']);
-    w.tick(51 * HOUR);
-    assert.equal(must(await w.call('lin', 'GET', '/api/labs')).labs[0].role, '', 'ended');
-    assert.deepEqual([(await who(w, place)).lin.active], [false]);
-    must(await add(w, place, 'lin'));
-    must(await w.call('lin', 'POST', at + '/requests', { laptops: [a.id], days: [slot(w, 1)] }));
+    await schedule(w, place, 'lin', [a.id, b.id], [slot(w, 1), slot(w, 100)]);
+    assert.equal(must(await w.call('lin', 'GET', '/api/labs')).labs[0].role, 'host');
     must(await w.call('ada', 'DELETE', at + '/people/lin%40example.com', {}));
-    assert.equal(state().includes('held') && w.data('LabBooking').some((x) => x.state === 'held' && x.ends_ms > w.clock.now), false);
+    assert.ok(w.data('LabBooking').every((x) => x.state === 'cancelled'));
     assert.equal(must(await w.call('lin', 'GET', '/api/labs')).labs[0].role, '');
     assert.equal((await w.call('lin', 'POST', at + '/leave', {})).status, 404);
   } finally { await w.close(); }
@@ -293,8 +218,7 @@ test('free up ends the booking running now and tells the person', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), at = `/api/labs/${place}`;
-    must(await add(w, place, 'lin'));
-    must(await w.call('lin', 'POST', at + '/requests', { laptops: [a.id], days: [slot(w, 0, 2)] }));
+    await schedule(w, place, 'lin', [a.id], [slot(w, 0, 2)]);
     must(await a.call('here', { laptop: a.id }));
     const l = must(await w.call('ada', 'GET', at + '/laptops')).laptops[0];
     assert.deepEqual([l.state, l.now.email, l.freeAt], ['in_use', 'lin@example.com', w.clock.now + 2 * HOUR]);
@@ -310,12 +234,10 @@ test('an owner or admin cancels one approved booking that has not started; hosts
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), at = `/api/labs/${place}`;
-    must(await add(w, place, 'lin'));
-    must(await add(w, place, 'sam'));
-    must(await add(w, place, 'grace', { role: 'admin' }));
-    must(await w.call('grace', 'POST', at + '/accept', {}));
-    const made = must(await w.call('lin', 'POST', at + '/requests', { laptops: [a.id], days: [slot(w, 0, 1), slot(w, 24), slot(w, 48), slot(w, 72)] }));
-    const [running, one, two, three] = made.rows.map((r) => r.booking);
+    await admin(w, place, 'grace');
+    await schedule(w, place, 'sam', [a.id], [slot(w, 200)]);
+    const made = await schedule(w, place, 'lin', [a.id], [slot(w, 0, 1), slot(w, 24), slot(w, 48), slot(w, 72)]);
+    const [running, one, two, three] = made.rows.sort((x, y) => x.starts - y.starts).map((r) => r.booking);
     const cancel = (as, booking, request = made.request, path = at) => w.call(as, 'DELETE', `${path}/requests/${request}`, booking === undefined ? {} : { booking });
     const stateOf = (id) => w.data('LabBooking').find((x) => x.booking === id).state;
     const none = await cancel('ada', 'f'.repeat(32));
@@ -358,7 +280,7 @@ test('a mail that fails never fails the action', async () => {
     w.mails.down = true;
     const r = must(await add(w, place, 'lin'));
     assert.equal(r.mail, 'not_sent');
-    assert.equal((await who(w, place)).lin.role, 'host');
+    assert.equal((await who(w, place)).lin.offered, 'admin');
   } finally { await w.close(); }
 });
 

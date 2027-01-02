@@ -8,51 +8,44 @@ const R = require('../web/live/live-rules');
 
 const codes = (r) => [r.status, r.body && r.body.code];
 
-async function running(hosts = ['sam']) {
-  const s = await studio({ laptops: 2, hosts });
-  s.id = must(await s.start('sam', { crew: [{ email: emailOf('grace'), role: 'operator' }] })).session;
-  must(await s.get('grace'));
-  await s.beat();
-  return s;
-}
-
-test('narrowing under People takes the laptop at once: nothing more is done on it, the recording is saved, then it leaves', async () => {
-  const s = await running();
+test('an admin whose role goes loses the laptops at once: nothing more is done on them, the recording is saved, then they leave', async () => {
+  const s = await studio({ admins: ['sam'] });
   const { w, place } = s;
   try {
+    s.id = must(await s.start('sam', { crew: [{ email: emailOf('grace'), role: 'operator' }] })).session;
+    must(await s.get('grace'));
+    await s.beat();
     await s.record(0, 'sam');
     must(await s.do('grace', 'control', { laptop: s.ids[0], do: 'take' }));
     assert.equal((await s.agent(0)).session.crew.length, 2);
-    must(await w.call('ada', 'PATCH', `/api/labs/${place}/people/${encodeURIComponent(emailOf('sam'))}`, { laptops: [s.ids[1]] }));
+    must(await w.call('ada', 'PATCH', `/api/labs/${place}/people/${encodeURIComponent(emailOf('sam'))}`, { role: 'host' }));
 
     // No time has passed: the laptop is told with its next question.
     const a = (await s.agent(0)).session;
     assert.deepEqual([a.crew, a.control, a.talk, a.record], [[], '', '', false]);
     const l = await s.laptop(0, 'grace');
     assert.deepEqual([l.finishing, l.access, l.rec.state, l.control], ['freed', true, 'stopping', null]);
-    assert.equal((await s.laptop(1, 'grace')).finishing, '', 'what is still theirs goes on');
     for (const [what, body] of [['record', { laptops: [s.ids[0]], on: true }], ['control', { laptop: s.ids[0], do: 'take' }], ['talk', { laptop: s.ids[0], on: true }], ['next', { laptop: s.ids[0], round: 1 }], ['permit', { laptop: s.ids[0], fingerprint: 'a'.repeat(64) }]]) {
       assert.deepEqual(codes(await s.do('grace', what, body)), [409, 'finishing'], what);
     }
     assert.equal((await s.agent(0, { rec: { session: s.id, take: 1, state: 'off' } })).session, null);
-    const after = await s.state('grace');
-    assert.deepEqual([after.left[0].reason, after.left[0].access], ['freed', true]);
+    assert.ok(must(await s.get('grace')).ended, 'nothing is left, so the session is over');
+    assert.equal(w.data('LabLive')[0].state, 'ended');
   } finally { await w.close(); }
 });
 
-test('the same for an admin cancelling the booking their access came from, and removing the person', async () => {
+test('one booking cancelled takes its laptop only; removing the person ends the session', async () => {
   const s = await studio({ laptops: 2 });
   const { w, place } = s;
   try {
-    const r = must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf('sam'), laptops: s.ids, days: [slot(w, 24)] }));
+    const made = [];
+    for (const id of s.ids) made.push(must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf('sam'), laptops: [id], days: [slot(w, 0)] })));
     s.id = must(await s.start('sam', { crew: [{ email: emailOf('grace'), role: 'operator' }] })).session;
     must(await s.get('grace'));
     await s.beat();
-    must(await w.call('ada', 'DELETE', `/api/labs/${place}/requests/${r.request}`, { booking: r.rows[0].booking }));
-    const [taken, kept] = [r.rows[0].laptop, r.rows[1].laptop];
-    // The other booking goes on covering the other laptop.
-    let snap = await s.state('grace');
-    assert.deepEqual([snap.left.map((x) => [x.laptop, x.reason, x.access]), snap.laptops.map((x) => [x.laptop, x.finishing])], [[[taken, 'freed', true]], [[kept, '']]]);
+    must(await w.call('sam', 'DELETE', `/api/labs/${place}/requests/${made[0].request}`, {}));
+    const snap = await s.state('grace');
+    assert.deepEqual([snap.left.map((x) => [x.laptop, x.reason, x.access]), snap.laptops.map((x) => [x.laptop, x.finishing])], [[[s.ids[0], 'freed', true]], [[s.ids[1], '']]]);
     must(await w.call('ada', 'DELETE', `/api/labs/${place}/people/${encodeURIComponent(emailOf('sam'))}`));
     assert.equal(w.data('LabLive')[0].state, 'ended');
     assert.equal(w.data('LabLiveSlot').length, 0);

@@ -36,8 +36,10 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
   // The laptops this person may use now, over every lab of theirs.
   async function list({ v, me, who, now }) {
     const laptops = [];
-    for (const m of await v.memberships(me)) {
-      const place = await v.place(m.place);
+    // Labs I am a member of, and labs where a booking of mine is held (LA9: a host has no member row).
+    const places = [...await v.memberships(me), ...await v.bookingsOf(me, { state: 'held' })].map((x) => x.place);
+    for (const id of new Set(places)) {
+      const place = await v.place(id);
       if (!place) continue;
       const may = await rights(v, place, { user: me.userId, email: who });
       const linked = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may);
@@ -64,7 +66,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     const fp = fingerprintOf(body.fingerprint);
     if (!fp) return err(400, 'Which Mac?', 'bad_request');
     const place = await v.place(body.place);
-    if (!place || !L.isId(body.laptop) || !await v.memberOf(place.place, me)) return notFound();
+    if (!place || !L.isId(body.laptop)) return notFound();
     if (!permits.ready) return notReady();
     const laptop = (await linkedLaptops(v, place.place)).find((l) => l.laptop === body.laptop);
     if (!laptop) return notFound();
@@ -111,11 +113,10 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     const s = (await settle(ctx.v, id, { sweep })).state;
     return s.n && s.mac && s.mac.user === ctx.me.userId ? s : null;
   }
-  // Why it is over, as the log says: 'time' the booking or role ran out, 'freed' or 'removed' or 'lab' access was taken away.
+  // Why it is over, as the log says: 'time' the booking ran out, 'freed' or 'removed' or 'lab' access was taken away.
   // The upkeep may find a person who was just removed to be out of time: no longer a member is taken away.
   async function reasonOf(ctx, s) {
-    const why = (s.left.length ? s.left[0].reason : s.reason) || 'host';
-    return why === 'time' && !await ctx.v.memberOf(s.place, ctx.me) ? 'freed' : why;
+    return (s.left.length ? s.left[0].reason : s.reason) || 'host';
   }
   const over = (s) => s.ended || !s.laptops.size || [...s.laptops.values()].some((l) => l.finishing);
 

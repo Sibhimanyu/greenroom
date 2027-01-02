@@ -68,17 +68,18 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
   // ---- what a session needs of the lab's own tables
   const linkedLaptops = (v, place) => v.lib.select('LabLaptop', { place, state: 'linked' });
-  // Whose time a laptop is (CR6): a booking of theirs running now, or their role and nobody else's booking. -> {may, until}
+  // Whose time a laptop is (CR6, LA9): a booking of theirs running now, or being owner or admin and nobody else's booking. -> {may, until}
   async function rights(v, place, person) {
     const now = clock();
     const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(person.user) : L.lower(m.email) === person.email)) || null;
     const running = (await v.heldOf(place.place)).filter((b) => num(b.starts) <= now && num(b.ends) > now);
     const may = mayUseLabs(person.email, domains());
+    const admin = L.isAdmin(L.roleOf(place, member));
     return (laptop) => {
       const here = running.filter((b) => b.laptop === laptop);
       const mine = here.filter((b) => L.isTheirs(b, person.user, person.email));
       if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
-      return { may: may && !here.length && L.covers(place, member, [laptop], now), until: 0 };
+      return { may: may && admin && !here.length, until: 0 };
     };
   }
 

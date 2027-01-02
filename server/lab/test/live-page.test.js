@@ -221,7 +221,7 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
 });
 
 test('the lobby without a camera, the crew dialog, the host taking over and back, giving control', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
-  const s = await studio({ laptops: 2, hosts: ['sam'] });
+  const s = await studio({ laptops: 2, admins: ['sam'] });
   const b = await browser();
   let fakes = null;
   t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });

@@ -9,9 +9,10 @@ test('heatmap, laptop commands and a private message', { timeout: 90000 }, async
   const s = await studio({ laptops: 1 });
   await s.begin();
   const b = await browser();
-  t.after(async () => { await b.close(); await s.w.close(); });
+  let fakes;
+  t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });
   s.extras = [{ caps: ['draw', 'heat', 'ask', 'identify'], commands: ['power.lock', 'power.restart', 'display.appearance', 'test.prepare', 'test.finish'] }];
-  const fakes = await laptops(b, s);
+  fakes = await laptops(b, s);
   const ada = await b.page({ who: 'ada' });
   await ada.goto(s.w.base + '/live/?id=' + s.id);
   await ada.until('!!document.querySelector(".lv-row [data-k=\\"draw\\"]")', 30000);

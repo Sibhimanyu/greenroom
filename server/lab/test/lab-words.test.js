@@ -15,6 +15,7 @@ const SAYS = {
   waking: () => L.waking(NAME, 'trying'),
   wake_failed: () => L.waking(NAME, 'failed'),
   windows_reach: () => L.WINDOWS_REACH,
+  unsigned_update: () => L.UNSIGNED,
 };
 const doc = path.join(__dirname, '../../../docs/specs/lab-words.md');
 const rows = () => fs.readFileSync(doc, 'utf8').split('\n').map((l) => /^\| ([a-z_]+) \| (.*) \|$/.exec(l)).filter((m) => m && m[1] !== 'key');
@@ -23,6 +24,12 @@ test('every row of the table is what the website says', () => {
   const found = rows();
   assert.deepEqual(found.map((m) => m[1]).sort(), Object.keys(SAYS).sort());
   for (const [, key, words] of found) assert.equal(SAYS[key](), words.replaceAll('{name}', NAME), key);
+});
+
+test('a laptop may say an update was not signed, and Admin says it in the table’s words', () => {
+  assert.ok(require('../appsail/labs-care-rules.js').REASONS.includes('signature'));
+  const page = { laptop: { name: NAME, online: true, care: true, behind: true, version: '0.1.0' }, newest: '0.2.0', health: { update_failed: 'signature' }, requests: [] };
+  assert.equal(L.careNotes(page, 1000)[0].text, L.UNSIGNED);
 });
 
 test('an online laptop says only what is wrong with it', () => {

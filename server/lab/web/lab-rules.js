@@ -199,7 +199,10 @@
   const at = (ms, now) => L.when(ms, now).replace(", ", " at ");
   const by = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.time(ms) : L.day(ms, now) + ", " + L.time(ms));
 
+  // LA16.
+  L.UNSIGNED = "This update is not signed by Greenroom Lab, so it was not installed.";
   const WHY = {
+    signature: L.UNSIGNED,
     download: "The laptop could not download the new version. Check its internet connection.",
     checksum: "The download did not match the official release, so it was not installed.",
     start: "The new version did not start. It went back to the old one by itself and works as before.",

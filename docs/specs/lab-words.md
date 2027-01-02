@@ -21,3 +21,9 @@ Buttons and setting, the same in both apps: `Wake screen`, `Try to wake it`, `St
 Who sees what: the switch and `Try to wake it` are for the owner and admins; `Wake screen` is for them and for the
 host inside their session. `Try to wake it` is there only when another laptop of the lab, awake and plugged in, is on
 the same network. Starting a session turns the screen on by itself.
+
+## Updates (LA16)
+
+| key | words |
+|---|---|
+| unsigned_update | This update is not signed by Greenroom Lab, so it was not installed. |

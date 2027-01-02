@@ -112,14 +112,20 @@
         run(); return "";
       },
     }), key("rename"));
-    const remove = (p) => U.btn("Remove from lab", "ghost small danger", (b) => U.confirm({
-      title: "Remove " + p.name + " from the lab?", words: "It leaves " + o.lab.name + " and its bookings are cancelled. To use it again you add it with a new code.", yes: "Remove", opener: b,
-      run: async () => {
-        const r = await call(path, "DELETE");
-        if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t remove it.");
-        keep.again(run, 0); location.href = o.back; return "";
-      },
-    }), key("remove"));
+    const remove = (p) => U.btn("Remove from lab", "ghost small danger", async (b) => {
+      b.disabled = true;
+      const u = await call(path + "/unsent");
+      b.disabled = false;
+      const waiting = u.status === 200 ? L.unsentWords(u.body.unsent, p.name) : "";
+      U.confirm({
+        title: "Remove " + p.name + " from the lab?", words: [waiting, "It leaves " + o.lab.name + " and its bookings are cancelled. To use it again you add it with a new code."].filter(Boolean), yes: "Remove", opener: b,
+        run: async () => {
+          const r = await call(path, "DELETE");
+          if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t remove it.");
+          keep.again(run, 0); location.href = o.back; return "";
+        },
+      });
+    }, key("remove"));
     const free = (p, who) => U.btn("Free up", "white", (b) => U.confirm({
       title: "Free up " + p.name + "?", words: who + " loses the laptop now. A recording that is running is finished first.", yes: "Free up", opener: b,
       run: async () => {

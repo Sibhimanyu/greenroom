@@ -828,6 +828,13 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       }
       return mine;
     },
+    // The sessions of one lab since `since`, newest first, at most `max`.
+    async ofPlace(req, place, since, max) {
+      const rows = (await store(req).lib.select('LabLive', { place })).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));
+      const states = [];
+      for (const r of rows.slice(0, max)) { const s = await recordings.session(req, r.live_id); if (s) states.push([r.live_id, s]); }
+      return states;
+    },
     async gone(req, id, laptop, take) {
       await system(store(req), id, (s) => { const t = F.takeOf(s, laptop, take); return t && !t.gone ? { event: 'gone', about: { laptop, take } } : null; });
     },

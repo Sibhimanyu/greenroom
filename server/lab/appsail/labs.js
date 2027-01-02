@@ -32,7 +32,7 @@ const { num } = L;
 const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
-function makeLabs({ auth, store, care, codes, live, env = process.env, clock = Date.now, deliver = null }) {
+function makeLabs({ auth, store, care, codes, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -617,6 +617,12 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
   }
 
   const careAnswer = (r, body) => (r.status ? err(r.status, r.error, r.code) : ok(body));
+  // M3: asked when a dialog is about to remove a laptop or delete the lab, never on the polled lists.
+  async function unsentAnswer({ v, req, place }, only = null) {
+    const count = unsent ? await unsent(req, place.place) : new Map();
+    const ids = only ? [only] : (await laptopsOf(v, place.place)).map((l) => l.laptop);
+    return ok({ unsent: ids.reduce((n, id) => n + (count.get(id) || 0), 0) });
+  }
   async function askCare(ctx, laptop) {
     const verb = ctx.body.verb;
     if (!C.VERBS.includes(verb)) return bad('That is not something a laptop can be asked to do.');
@@ -919,6 +925,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
 
     // The rest is for admins: to anyone else it is not there.
     if (!admin) return notFound();
+    if (what === 'unsent' && count === 2) return method !== 'GET' ? wrongMethod() : ctx.role !== 'owner' ? ownerOnly() : unsentAnswer(ctx);
     if (what === 'requests') {
       if (count === 2) return method === 'GET' ? waiting(ctx) : wrongMethod();
       if (count === 4 && L.isId(id) && (then === 'approve' || then === 'decline')) return method !== 'POST' ? wrongMethod() : then === 'approve' ? approve(ctx, id) : decline(ctx, id);
@@ -940,6 +947,7 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
         if (count === 4) return method === 'POST' ? askCare(ctx, laptop) : wrongMethod();
         if (count === 5) return method === 'DELETE' ? cancelCare(ctx, laptop, parts[4]) : wrongMethod();
       }
+      if (count === 4 && then === 'unsent') return method === 'GET' ? unsentAnswer(ctx, laptop.laptop) : wrongMethod();
       if (count === 4 && then === 'free') return method === 'POST' ? free(ctx, laptop) : wrongMethod();
       return notFound();
     }

@@ -410,9 +410,14 @@
             lab.name = r.body.name; ctx.bar.setLab(lab.name); Sh.toast("Renamed."); return "";
           },
         }));
-        const del = U.btn("Delete lab", "soft small danger", (b) => U.ask({
+        const del = U.btn("Delete lab", "soft small danger", async (b) => {
+          b.disabled = true;
+          const u = await call("/unsent");
+          b.disabled = false;
+          const waiting = u.status === 200 ? L.unsentWords(u.body.unsent) : "";
+          U.ask({
           title: "Delete " + lab.name + "?", label: "Type the lab’s name to delete it", yes: "Delete lab", cls: "stop", opener: b,
-          hint: "Its laptops are unlinked and its bookings cancelled. Recordings stay with their hosts. Type " + lab.name + " to delete it.",
+          hint: [waiting, "Its laptops are unlinked and its bookings cancelled. " + (waiting ? "Uploaded recordings" : "Recordings") + " stay with their hosts. Type " + lab.name + " to delete it."].filter(Boolean),
           run: async (t) => {
             if (t !== lab.name) return "That is not the lab’s name.";
             const r = await call("", "DELETE", { name: t });
@@ -420,7 +425,8 @@
             if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t delete the lab.");
             location.href = "/"; return "";
           },
-        }));
+          });
+        });
         return el("section", { class: "lb-owner", "aria-label": "This lab" }, el("h3", null, "This lab"), el("div", { class: "lb-actions" }, rename, del));
       }
       function draw() {

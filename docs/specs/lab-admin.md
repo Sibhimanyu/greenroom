@@ -160,3 +160,12 @@ The owner: creating a lab "should be hard to find. i dont want too many people c
 - The server holds to it: `POST /api/labs` without a good link is refused, whatever the page shows.
 - Closed half-way, the lab exists from step 1. What is left is done in Admin.
 - Labs made before this stay as they are. Takes the place of what LA1, LA9 and lab-web.md say about where a lab is created.
+
+## LA12. A laptop in a session stays awake (owner, 2027-01-02)
+
+"When the laptop is in a session, the tester device should not sleep."
+
+- From the start of a session to its end, and while it records, neither the laptop nor its display sleeps by itself, and no screen saver or idle lock comes. A display that is asleep when the session starts is woken.
+- It ends with the session, and also if the agent stops or crashes. Nothing in the laptop's own energy settings is changed.
+- A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 went to sleep" and not only that it is silent.
+- Mac and Windows alike.

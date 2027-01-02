@@ -95,10 +95,10 @@ struct LabHeatTimeline: Equatable {
     }
 }
 
-/// What is happening on a live machine's screen, on the host clock (ms). Kept as long as the map can show it: from the
-/// running recording's start, or five minutes, whichever reaches further back.
+/// What is happening on a live machine's screen, on the host clock (ms). Kept for "Since the start", two hours at most.
 struct LabLiveHeat: Equatable {
-    static let keepMs = 5 * 60 * 1000
+    /// "Since the start" of a session reaches this far back at most.
+    static let keepMs = 2 * 60 * 60 * 1000
 
     private(set) var clicks: [LabPointerClick] = []
     private(set) var pointer: [LabHeatmapRules.Sample] = []
@@ -119,18 +119,14 @@ struct LabLiveHeat: Equatable {
         gaze.append(.init(t: t, x: x, y: y))
     }
 
-    /// The first time kept and shown: the recording's start while one runs, else five minutes ago.
-    static func scopeStartMs(nowMs: Int, recordingSinceMs: Int?) -> Int { recordingSinceMs ?? nowMs - keepMs }
-
-    mutating func trim(nowMs: Int, recordingSinceMs: Int?) {
-        let cut = min(nowMs - Self.keepMs, recordingSinceMs ?? Int.max)
+    mutating func trim(nowMs: Int) {
+        let cut = nowMs - Self.keepMs
         clicks.removeAll { $0.t < cut }
         pointer.removeAll { $0.t < cut }
         gaze.removeAll { $0.t < cut }
     }
 
-    func points(_ mode: LabHeatmapMode, nowMs: Int, recordingSinceMs: Int?) -> [LabHeatPoint] {
-        let from = Self.scopeStartMs(nowMs: nowMs, recordingSinceMs: recordingSinceMs)
+    func points(_ mode: LabHeatmapMode, nowMs: Int, fromMs from: Int) -> [LabHeatPoint] {
         let events: [LabHeatEvent]
         switch mode {
         case .off: return []

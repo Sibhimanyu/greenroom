@@ -12,15 +12,24 @@ import Foundation
 
 enum LabHeatmapRender {
     /// The grid as a small RGBA picture (one pixel a cell), premultiplied.
+    /// One colour, stronger where there is more: the live map, where several kinds lie over each other.
+    static func heatImage(_ grid: LabHeatGrid, tint: LabHeatTint) -> CGImage? {
+        image(grid) { v in (tint.red, tint.green, tint.blue, min(1, v * 1.6) * 0.75) }
+    }
+
     static func heatImage(_ grid: LabHeatGrid) -> CGImage? {
+        image(grid) { let c = LabHeatmapRules.color($0); return (c.r, c.g, c.b, c.a) }
+    }
+
+    private static func image(_ grid: LabHeatGrid, _ colour: (Double) -> (Double, Double, Double, Double)) -> CGImage? {
         guard grid.columns > 0, grid.rows > 0, grid.values.count == grid.columns * grid.rows else { return nil }
         var bytes = [UInt8](repeating: 0, count: grid.values.count * 4)
         for (i, v) in grid.values.enumerated() {
-            let c = LabHeatmapRules.color(Double(v))
-            bytes[i * 4] = UInt8((c.r * c.a * 255).rounded())
-            bytes[i * 4 + 1] = UInt8((c.g * c.a * 255).rounded())
-            bytes[i * 4 + 2] = UInt8((c.b * c.a * 255).rounded())
-            bytes[i * 4 + 3] = UInt8((c.a * 255).rounded())
+            let (r, g, b, a) = colour(Double(v))
+            bytes[i * 4] = UInt8((r * a * 255).rounded())
+            bytes[i * 4 + 1] = UInt8((g * a * 255).rounded())
+            bytes[i * 4 + 2] = UInt8((b * a * 255).rounded())
+            bytes[i * 4 + 3] = UInt8((a * 255).rounded())
         }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
         return CGImage(width: grid.columns, height: grid.rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: grid.columns * 4,

@@ -44,6 +44,9 @@ enum LabConfirmRules {
                         recording: String? = nil, recordedCount: Int = 1) -> LabConfirm? {
         let title: String, message: String, button: String, verb: String
         switch command {
+        case .sleep:
+            (title, button, verb) = ("Put \(machine) to sleep?", "Sleep", "sleep")
+            message = "Its picture and sound stop until it wakes."
         case .restart:
             (title, button, verb) = ("Restart \(machine)?", "Restart \(machine)", "restart")
             message = "Unsaved work on it may be lost."

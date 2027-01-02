@@ -52,9 +52,10 @@ enum LabAppSheet: Identifiable, Equatable {
 /// Settings' recording option.
 enum LabRecordingPrefs {
     static let recordCamera = "labRecordCamera"
+    static let recordMic = "labRecordMic"
     static func options(_ defaults: UserDefaults = .standard) -> LabSessionOptions {
         let camera = defaults.object(forKey: recordCamera) as? Bool ?? true
-        return LabSessionOptions(recordCamera: camera)
+        return LabSessionOptions(recordCamera: camera, recordMic: defaults.object(forKey: recordMic) as? Bool ?? true)
     }
 }
 
@@ -64,13 +65,12 @@ final class LabModel: ObservableObject {
     @Published var sheet: LabAppSheet?
     /// The Admin page to open next ("Open laptops").
     @Published var adminGoTo: LabAdminTab?
+    /// The session's one owner (`LabLiveSession`).
+    let live: LabLiveSession
     /// The laptop the session window shows.
-    @Published var shownMachine: String?
-    /// What the start sheet asked for, until the recording has a name and the laptop can open a website.
-    private var pendingName: String?
+    var shownMachine: String? { get { live.shown } set { live.shown = newValue } }
     /// The running session's name, for "Live now".
-    var liveName: String { [pendingName, fleet.session?.title].compactMap { $0 }.first { !$0.isEmpty } ?? "Session" }
-    private var pendingWebsite: (url: String, ids: Set<String>)?
+    var liveName: String { live.name(recorded: fleet.session?.title) }
     /// The toolbar search (recordings).
     @Published var search = ""
     /// The server's side of the Recordings place.
@@ -140,16 +140,22 @@ final class LabModel: ObservableObject {
         self.cloud = cloud ?? .live()
         self.laptops = LabLaptopSessions(account: self.cloud.account, hub: hub)
         self.labs = LabLabsStore(account: self.cloud.account)
+        self.live = LabLiveSession(connections: laptops)
         self.fleet = LabControlRoomModel(hub: hub, store: sessionStore, preview: preview, options: { LabRecordingPrefs.options() })
         laptops.onLeaving = { [weak fleet] id, why in fleet?.laptopLeaving(id, why) }
+        fleet.laptopCard = { [weak fleet] tile, state in
+            guard let fleet else { return AnyView(EmptyView()) }
+            return AnyView(LabFullScreenLaptop(model: fleet, tile: tile, state: state).labBase())
+        }
         fleet.onTakeSaved = { LabTranscriptQueue.shared.enqueue(takeName: $0, session: $1, deviceFolders: $2) }
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()
+        live.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         reloadSessions()
         labs.onGone = { [weak self] name in self?.labGone(name) }
         // The grid and the menu bar follow the hub and the fleet (not the 10 Hz clock: that is read where it is shown).
         hub.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
-        fleet.$state.removeDuplicates().sink { [weak self] state in
+        fleet.take.$state.removeDuplicates().sink { [weak self] state in
             // Uploads stop before anything records, and go on after.
             self?.cloud.uploads.setRecording(state != .idle)
             DispatchQueue.main.async { self?.objectWillChange.send() }
@@ -157,10 +163,10 @@ final class LabModel: ObservableObject {
         fleet.$tiles.sink { [weak self] tiles in
             DispatchQueue.main.async { self?.selection.formIntersection(tiles.map(\.id)); self?.objectWillChange.send() }
         }.store(in: &bag)
-        fleet.$session.compactMap { $0 }.sink { [weak self] session in
+        fleet.take.$session.compactMap { $0 }.sink { [weak self] session in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.nameSession(session) } }
         }.store(in: &bag)
-        fleet.$lastSaved.compactMap { $0 }.sink { [weak self] _ in
+        fleet.take.$lastSaved.compactMap { $0 }.sink { [weak self] _ in
             DispatchQueue.main.async { self?.reloadSessions() }
         }.store(in: &bag)
         fleet.open()
@@ -203,44 +209,31 @@ final class LabModel: ObservableObject {
 
     // MARK: The session (drawings 11 to 17)
 
-    /// Start on the booked laptops. The name goes on the first recording; the website opens once a laptop can.
-    func startSession(name: String, website: String, ids: [String]) {
-        pendingName = LabRenameRules.cleaned(name)
-        let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
-        pendingWebsite = site.isEmpty ? nil : (site, Set(ids))
-        objectWillChange.send()
-        for id in ids where laptops.rows.contains(where: { $0.id == id && !$0.paired }) { Task { await laptops.start(id) } }
-    }
+    func startSession(name: String, website: String, ids: [String]) { live.start(name: name, website: website, ids: ids) }
 
-    func sessionEnded() {
-        pendingName = nil
-        pendingWebsite = nil
+    /// "Design lab · hosted by Ada", under the session's name.
+    func sessionHost() -> String {
+        [labs.current?.name, cloud.account.profile.map { "hosted by \($0.name)" }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
     /// "Checkout test · Design lab".
-    func sessionSubtitle() -> String {
-        [pendingName ?? fleet.session?.title, labs.current?.name].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-    }
+    func sessionSubtitle() -> String { live.title(recorded: fleet.session?.title, lab: labs.current?.name) }
 
     private func nameSession(_ session: LabSessionSummary) {
-        guard let name = pendingName else { return }
-        pendingName = nil
+        guard let name = live.claimName() else { return }
         if sessionStore.rename(session.folderName, to: name) { reloadSessions() }
     }
 
     /// What is wrong with the session's website on this laptop, nil when it has none or it is open (CR44).
     func websiteProblem(_ id: String) -> String? {
         let test = fleet.web.tests[id]
-        return LabSessionRailRules.website(wanted: test != nil || pendingWebsite?.ids.contains(id) == true,
+        return LabSessionRailRules.website(wanted: test != nil || live.wantsWebsite(on: id),
                                            open: test?.state == .open, line: test == nil ? nil : fleet.web.line(id))
     }
 
     func openPendingWebsite(on id: String) {
-        guard var pending = pendingWebsite, pending.ids.contains(id), fleet.web.openBlockReason([id]) == nil else { return }
-        let refused = fleet.web.open(pending.url, on: [id])
-        pending.ids.remove(id)
-        pendingWebsite = pending.ids.isEmpty ? nil : pending
-        if let why = refused.first { notice = why }
+        let refused = live.openWebsite(on: id, canOpen: fleet.web.openBlockReason([id]) == nil) { fleet.web.open($0, on: [id]).first }
+        if let refused { notice = refused }
     }
 
     /// The lab's id of the laptop behind a hub id.
@@ -354,7 +347,7 @@ final class LabModel: ObservableObject {
         let path = sessionStore.folder(session.folderName).path
         player.viewChanged = { [weak self] in self?.cloud.uploads.hiddenChanged(path) }
         // Before its first tester is opened: screens are never looked for while a recording runs.
-        player.screens.follow(recording: fleet.$state.map { $0 != .idle })
+        player.screens.follow(recording: fleet.take.$state.map { $0 != .idle })
         return player
     }
 

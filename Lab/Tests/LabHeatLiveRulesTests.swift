@@ -34,20 +34,14 @@ final class LabHeatLiveRulesTests: XCTestCase {
         XCTAssertEqual(timeline.points(.soFar, nowMs: 9000).map(\.weight), [2.0])
     }
 
-    func testTheLiveBufferKeepsFiveMinutesOrTheRecording() {
+    func testTheLiveBufferKeepsTwoHoursAndShowsFromWhereAsked() {
         var live = LabLiveHeat()
         live.click(atMs: 1000, x: 0.5, y: 0.5)
         live.click(atMs: 200_000, x: 0.5, y: 0.5)
         live.click(atMs: 500_000, x: 0.5, y: 0.5)
-        XCTAssertEqual(live.points(.clicks, nowMs: 500_000, recordingSinceMs: nil).count, 2, "the last five minutes")
-        XCTAssertEqual(live.points(.clicks, nowMs: 500_000, recordingSinceMs: 400_000).count, 1, "this recording only")
-        XCTAssertEqual(live.points(.clicks, nowMs: 500_000, recordingSinceMs: 500).count, 3, "a long recording, all of it")
-        var recording = live
-        recording.trim(nowMs: 500_000, recordingSinceMs: 500)
-        XCTAssertEqual(recording.clicks.count, 3)
-        recording.trim(nowMs: 500_000, recordingSinceMs: 400_000)
-        XCTAssertEqual(recording.clicks.count, 2, "a short recording leaves the five minutes for afterwards")
-        live.trim(nowMs: 500_000, recordingSinceMs: nil)
+        XCTAssertEqual(live.points(.clicks, nowMs: 500_000, fromMs: LabHeatSince.start.fromMs(nowMs: 500_000)).count, 3)
+        XCTAssertEqual(live.points(.clicks, nowMs: 500_000, fromMs: LabHeatSince.recent.fromMs(nowMs: 500_000)).count, 1)
+        live.trim(nowMs: LabLiveHeat.keepMs + 2000)
         XCTAssertEqual(live.clicks.map(\.t), [200_000, 500_000])
     }
 
@@ -57,6 +51,6 @@ final class LabHeatLiveRulesTests: XCTestCase {
         XCTAssertEqual(live.pointer.count, 10)
         live.pointer(atMs: 2000, x: .nan, y: 0)
         XCTAssertEqual(live.pointer.count, 10)
-        XCTAssertTrue(live.points(.off, nowMs: 1000, recordingSinceMs: nil).isEmpty)
+        XCTAssertTrue(live.points(.off, nowMs: 1000, fromMs: 0).isEmpty)
     }
 }

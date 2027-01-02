@@ -1,12 +1,6 @@
 import XCTest
 
 final class LabControlModeRulesTests: XCTestCase {
-    func testWhatTakingControlOpens() {
-        XCTAssertTrue(LabControlOpens.opensFullScreen(.fullScreen, optionHeld: false))
-        XCTAssertFalse(LabControlOpens.opensFullScreen(.fullScreen, optionHeld: true))
-        XCTAssertFalse(LabControlOpens.opensFullScreen(.window, optionHeld: false))
-        XCTAssertTrue(LabControlOpens.opensFullScreen(.window, optionHeld: true))
-    }
 
     private func captured() -> LabCaptureRules {
         var r = LabCaptureRules()

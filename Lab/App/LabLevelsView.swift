@@ -71,7 +71,7 @@ struct LabLevelsView: View {
 }
 
 /// A slider that says when it is being dragged and when it is let go.
-private struct LabLevelSlider: View {
+struct LabLevelSlider: View {
     let value: Double
     let changed: (Double, Bool) -> Void
     @State private var dragging: Double?

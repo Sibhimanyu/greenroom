@@ -75,14 +75,15 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const held = await v.heldOf(place.place);
     const running = held.filter((b) => num(b.starts) <= now && num(b.ends) > now);
     const may = mayUseLabs(person.email, domains());
-    const admin = L.isAdmin(L.roleOf(place, member));
+    const role = L.roleOf(place, member);
+    const isMine = (b) => L.isTheirs(b, person.user, person.email);
     return (laptop) => {
       const here = running.filter((b) => b.laptop === laptop);
-      const mine = here.filter((b) => L.isTheirs(b, person.user, person.email));
-      if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
+      const allowed = may && L.mayUseNow(role, here, isMine), mine = here.filter(isMine);
+      if (allowed && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
       // LA13: on it with no booking, who has it next is said (within a day).
       const next = held.filter((b) => b.laptop === laptop && num(b.starts) > now && num(b.starts) < now + L.DAY).sort((a, b) => num(a.starts) - num(b.starts))[0];
-      return { may: may && admin && !here.length, until: 0, ...(next ? { next: { starts: num(next.starts), name: next.name || next.email } } : {}) };
+      return { may: allowed, until: 0, ...(next ? { next: { starts: num(next.starts), name: next.name || next.email } } : {}) };
     };
   }
 

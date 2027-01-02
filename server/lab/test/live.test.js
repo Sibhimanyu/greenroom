@@ -184,6 +184,23 @@ test('CR37: record without the camera, said to the laptop only when it was asked
   } finally { await w.close(); }
 });
 
+test('record without the microphone: kept with the take and signed into the order, only when asked', async () => {
+  const s = await studio({ laptops: 1 });
+  try {
+    await s.begin();
+    const told = async (more) => { const a = (await s.agent(0, more)).session; return [a.record, a.microphone, opened(a.order).microphone, 'camera' in a]; };
+    assert.equal((await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: 'no' })).status, 400);
+    must(await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: false }));
+    assert.deepEqual(await told(), [true, false, false, false]);
+    assert.deepEqual(s.events().filter((e) => e.event === 'rec').map((e) => JSON.parse(e.about).microphone), [false]);
+    must(await s.do('ada', 'record', { laptops: s.ids, on: false }));
+    await s.agent(0, { rec: { session: s.id, take: 1, state: 'off' } });
+    must(await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: true }));
+    const a = (await s.agent(0)).session;
+    assert.deepEqual(['microphone' in a, 'microphone' in opened(a.order)], [false, false], 'left out means with it');
+  } finally { await s.w.close(); }
+});
+
 for (const unique of [true, false]) {
   test(`control: two take it at once on two servers, one has it${unique ? '' : ' (also without the unique column)'}`, async () => {
     const s = await studio({ unique });

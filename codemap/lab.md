@@ -396,6 +396,7 @@ agent code yet. The snapshot carries each laptop's public key (copied into the `
 | File (`server/lab/appsail/`) | Role |
 |---|---|
 | `live.js` | routes for the crew and the laptop (`agentLive`, `agentSignal`, reached through `labs-agent.js`): who may do what, settling what has run out, endings; `labs.js` asks it who holds a laptop and tells it what a lab takes away |
+| `live-recordings.js` | what is read of sessions' recordings: for the list of recordings and for a laptop's upload |
 | `live-fold.js` | pure: the events, control, talk, tester, recording, sections (`secAdd`/`secName`/`secDel`, `sectionTasks` to LW8 `tasks` for the upload), limits, the night end |
 | `live-log.js` | the four tables, appending with a unique slot, one-session-per-laptop claims, who was last seen, introductions, short per-server memory |
 | `live-permit.js` | Ed25519 permissions and orders under `LAB_PERMIT_KEY` |

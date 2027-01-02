@@ -15,9 +15,17 @@
   L.addDays = (ms, n) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes()).getTime(); };
   L.weekStart = (ms) => { const d = new Date(L.dayStart(ms)); return L.addDays(d.getTime(), -((d.getDay() + 6) % 7)); };   // Monday
   L.monthName = (ms) => MONTH[new Date(ms).getMonth()] + " " + new Date(ms).getFullYear();
-  L.time = (ms) => { const d = new Date(ms); return d.getHours() + ":" + two(d.getMinutes()); };
+  // "Times of day" (docs/specs/lab-same.md): 12-hour with AM or PM, never broken over two lines; 23:59 is the "midnight" the hours list offers.
+  L.clock = (mins) => {
+    const m = mins % 1440;
+    if (mins >= 1439) return "midnight";
+    const h = Math.floor(m / 60);
+    return (h % 12 || 12) + ":" + two(m % 60) + "\u00a0" + (h < 12 ? "AM" : "PM");
+  };
+  L.time = (ms) => { const d = new Date(ms); return L.clock(d.getHours() * 60 + d.getMinutes()); };
+  // The end of something: a day's end is "midnight".
+  L.end = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes() === 0 ? "midnight" : L.time(ms); };
   L.minutes = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
-  L.clock = (mins) => Math.floor(mins / 60) + ":" + two(mins % 60);
   // "Mon 4 Jan"; the year is added when it is not this one and `now` is given.
   L.day = (ms, now) => { const d = new Date(ms); return WD[d.getDay()] + " " + d.getDate() + " " + MO[d.getMonth()] + (now && Math.abs(ms - now) > 300 * 864e5 ? " " + d.getFullYear() : ""); };
   L.longDay = (ms) => { const d = new Date(ms); return WEEKDAY[d.getDay()] + " " + d.getDate() + " " + MONTH[d.getMonth()]; };
@@ -72,7 +80,7 @@
     return days.map((t, i) => short(t) + (i === days.length - 1 || month(days[i + 1]) !== month(t) ? " " + month(t) : "")).join(", ");
   };
   L.hoursLabel = (rows) => {
-    const all = uniq((rows || []).map((r) => L.time(r.starts) + " to " + L.time(r.ends)));
+    const all = uniq((rows || []).map((r) => L.time(r.starts) + " to " + L.end(r.ends)));
     return all.length > 1 ? "different each day" : all[0] || "";
   };
   L.list = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
@@ -84,7 +92,7 @@
   const PERMISSION = { screen: "Screen Recording", camera: "Camera", mic: "Microphone", accessibility: "Accessibility", input: "Input Monitoring" };
   L.permission = (k) => PERMISSION[k] || "";
   L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
-  const until = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.time(ms) + " today" : L.time(ms) + " on " + L.day(ms));
+  const until = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.end(ms) + " today" : L.end(ms) + " on " + L.day(ms));
   // The line under "Free now / In use / Not ready" for somebody asking: never a name.
   L.freeLine = (lap, now) => {
     if (lap.state === "in_use") return lap.freeAt > now ? "Free from " + until(lap.freeAt, now) + "." : "Being used now.";
@@ -227,7 +235,7 @@
       : page.next ? "Next booking: " + (page.next.name || page.next.email) + ", " + L.day(page.next.starts, now) + ", " + L.time(page.next.starts) : "No bookings coming up";
     const sub = [lap.kind, lap.os, when].filter(Boolean).join(" · ");
 
-    const using = lap.now ? { title: lap.now.mine ? "You have it booked" : (lap.now.name || lap.now.email) + " is using it", line: "Today, until " + L.time(lap.now.ends) + "." + (lap.session ? " A session is running." : ""), name: lap.now.name || lap.now.email } : null;
+    const using = lap.now ? { title: lap.now.mine ? "You have it booked" : (lap.now.name || lap.now.email) + " is using it", line: "Today, until " + L.end(lap.now.ends) + "." + (lap.session ? " A session is running." : ""), name: lap.now.name || lap.now.email } : null;
 
     const waits = booked ? "the booking ends" : lap.session ? "the session ends" : !lap.online ? "it is back" : "";
     let update = null;
@@ -309,8 +317,8 @@
   L.hostLine = (p, names, now) => {
     const laps = (p.laptops || []).map((id) => names[id]).filter(Boolean), n = p.next;
     const today = (ms) => new Date(ms).toDateString() === new Date(now).toDateString();
-    const when = !n ? "" : n.running ? "Booked now, until " + (today(n.ends) ? "" : L.day(n.ends, now) + ", ") + L.time(n.ends)
-      : "Next: " + L.day(n.starts, now) + ", " + L.time(n.starts) + " to " + L.time(n.ends);
+    const when = !n ? "" : n.running ? "Booked now, until " + (today(n.ends) ? "" : L.day(n.ends, now) + ", ") + L.end(n.ends)
+      : "Next: " + L.day(n.starts, now) + ", " + L.time(n.starts) + " to " + L.end(n.ends);
     return [laps.length ? L.list(laps) : "", when].filter(Boolean).map((x) => x + ".").join(" ");
   };
   L.person = (p) => p.name || p.email;
@@ -335,7 +343,7 @@
   // a waiting one for Decline.
   L.canCancel = (b, now) => b.state === "held" && b.starts > now;
   L.cancelWords = (b, laptop, me) => {
-    const when = laptop + ", " + L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends) + ".";
+    const when = laptop + ", " + L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.end(b.ends) + ".";
     return !!me && String(b.email || "").toLowerCase() === String(me).toLowerCase()
       ? "Your booking: " + when + " Only this one time is cancelled. Your other times stay."
       : (b.name || b.email) + ": " + when + " They get an email, and somebody else can then book the time.";
@@ -349,7 +357,7 @@
     const t = (taken || [])[0];
     if (!t) return "Nothing was " + done + ": some of that time is taken. Change the laptops, days or hours.";
     const at = t.held || t, who = t.held ? t.held.name || t.held.email : "";
-    const when = L.day(at.starts) + ", " + L.time(at.starts) + " to " + L.time(at.ends);
+    const when = L.day(at.starts) + ", " + L.time(at.starts) + " to " + L.end(at.ends);
     const more = taken.length - 1;
     return "Nothing was " + done + ". " + (who ? who + " has " + nameOf(t.laptop) + " on " + when : nameOf(t.laptop) + " is taken on " + when) + "." +
       (more ? " " + more + (more === 1 ? " more time is" : " more times are") + " taken too." : "") + " Change the laptops, days or hours.";

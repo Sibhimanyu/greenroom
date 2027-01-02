@@ -197,15 +197,15 @@
           const admins = members.some((m) => m.email === b.email && (m.role === "owner" || m.role === "admin"));
           const move = upcoming && b.whole && !admins ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
           const give = upcoming && b.whole && !admins ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
-          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
+          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.end(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
             move || give || cancel ? el("div", { class: "lb-foot stack" }, move, give, cancel)
               : el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }
       const block = (b, lapName) => {
-        const x = el("button", { type: "button", class: "lb-bk t-" + L.tone(b.email) + (b.state === "asked" ? " asked" : ""), "aria-label": (b.name || b.email) + ", " + L.time(b.starts) + " to " + L.time(b.ends) + ", " + lapName + ", " + L.longDay(b.starts) + (b.state === "asked" ? ", asked, not yet approved" : "") },
-          el("b", null, b.name || b.email), el("span", null, L.time(b.starts) + " – " + L.time(b.ends)));
+        const x = el("button", { type: "button", class: "lb-bk t-" + L.tone(b.email) + (b.state === "asked" ? " asked" : ""), "aria-label": (b.name || b.email) + ", " + L.time(b.starts) + " to " + L.end(b.ends) + ", " + lapName + ", " + L.longDay(b.starts) + (b.state === "asked" ? ", asked, not yet approved" : "") },
+          el("b", null, b.name || b.email), el("span", null, L.time(b.starts) + " – " + L.end(b.ends)));
         x.addEventListener("click", () => detail(b, lapName, x));
         return x;
       };

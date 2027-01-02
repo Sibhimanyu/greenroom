@@ -30,14 +30,14 @@ test('Today shows one’s own bookings, or who booked today to an admin; an admi
   await book('sam', 1, 3 * HOUR, 4 * HOUR);
   await book('lin', 0, -60000, HOUR);
   let text = await today(sam);
-  assert.match(text, /Lab-02[\s\S]*You can start at \d+:\d\d\./);
+  assert.match(text, /Lab-02[\s\S]*You can start at \d+:\d\d [AP]M\./);
   assert.match(text, /Booked/);
   assert.doesNotMatch(text, /Nothing booked today|My bookings|My laptops today|Ask to use/);
   assert.equal(await sam.has('Start session'), false);
   assert.equal(await sam.eval('!!document.querySelector(".lb-lead button[aria-label^=\\"Cancel Lab-02\\"]")'), true);
 
   text = await today(lin);
-  assert.match(text, /Lab-01[\s\S]*Yours until \d+:\d\d/);
+  assert.match(text, /Lab-01[\s\S]*Yours until \d+:\d\d [AP]M/);
   assert.match(text, /Ready/);
   assert.equal(await lin.eval('new URL(document.querySelector(".lb-lead a.btn").href).searchParams.get("laptop")'), s.ids[0]);
 
@@ -59,12 +59,12 @@ test('Today shows one’s own bookings, or who booked today to an admin; an admi
   assert.equal(await ada.has('Start session on Lab-01'), false, 'Lin has it now');
   assert.equal(await ada.has('Start session on Lab-02'), true);
   text = await ada.text();
-  assert.match(text, /Booked[\s\S]*Lin, until \d+:\d\d\./);
-  assert.match(text, /Sam has it from \d+:\d\d\./);
+  assert.match(text, /Booked[\s\S]*Lin, until \d+:\d\d [AP]M\./);
+  assert.match(text, /Sam has it from \d+:\d\d [AP]M\./);
   assert.match(text, /Free/);
   await ada.click('Start session on Lab-02');
   await ada.until('!!document.querySelector(".lv-pick input")');
   assert.equal(await ada.eval('[...document.querySelectorAll(".lv-pick input")].filter((i) => i.checked).map((i) => i.getAttribute("aria-label")).join()'), 'Use Lab-02');
-  assert.match(await ada.text(), /Sam has it from \d+:\d\d/);
+  assert.match(await ada.text(), /Sam has it from \d+:\d\d [AP]M/);
   for (const p of [ada, sam, lin]) assert.deepEqual(errors(p), []);
 });

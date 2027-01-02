@@ -179,7 +179,7 @@
       return c.host;
     };
     const node = el("div", { class: "lb-hours" }, el("span", { class: "label" }, label),
-      el("div", { class: "lb-field" }, Sh.icon("clock"), one("Start time", items(0, 23 * 60 + 30), a, (v) => (a = v)), el("span", null, "to"), one("End time", items(30, 23 * 60 + 30).concat({ value: 24 * 60 - 1, label: "23:59" }), b, (v) => (b = v))));
+      el("div", { class: "lb-field" }, Sh.icon("clock"), one("Start time", items(0, 23 * 60 + 30), a, (v) => (a = v)), el("span", null, "to"), one("End time", items(30, 23 * 60 + 30).concat({ value: 24 * 60 - 1, label: L.clock(24 * 60 - 1) }), b, (v) => (b = v))));
     return { node, start: () => a, end: () => b };
   };
 

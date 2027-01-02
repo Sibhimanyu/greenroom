@@ -79,7 +79,7 @@
       const needs = L.needs(p.missing), where = several ? lab.name + ". " : "";
       if (!card.running) {
         const q = (mine[lab.place] || []).find((x) => x.request === r.request);
-        return lead(p.name, where + L.time(r.starts) + " to " + L.time(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : ""),
+        return lead(p.name, where + L.time(r.starts) + " to " + L.end(r.ends) + ". You can start at " + L.time(r.starts) + "." + (needs ? " " + needs + "." : ""),
           U.tag("Booked", "g"), q ? [cancelRequest(lab, q, "white")] : [], true);
       }
       // Already in my own session: that is opened from "Live now".
@@ -87,12 +87,12 @@
       const wrong = needs || (p.state === "not_ready" ? "Not connected" : "");
       const tag = busy ? U.tag("In a session", "r") : wrong ? U.tag(wrong, "off", "amber") : U.tag("Ready", "g");
       const start = !busy && !wrong && p.allowed ? [U.link("Start session", "/live/?place=" + U.enc(lab.place) + "&laptop=" + U.enc(p.laptop), "primary")] : [];
-      return lead(p.name, where + "Yours until " + L.time(r.ends), tag, start, true);
+      return lead(p.name, where + "Yours until " + L.end(r.ends), tag, start, true);
     }
     function nothing(labs, next) {
       const ask = labs.filter((l) => l.laptops.length);
       const sub = !ask.length ? "There are no laptops to ask for yet."
-        : next ? "Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.time(next.ends) + "." : "Ask for a laptop to run a test.";
+        : next ? "Next: " + next.laptopName + ", " + L.day(next.starts) + ", " + L.time(next.starts) + " to " + L.end(next.ends) + "." : "Ask for a laptop to run a test.";
       return lead("Nothing booked today", sub, null, ask.map((l) => U.link(ask.length > 1 ? "Ask in " + l.name : "Ask for a laptop", askHref(l.place), "primary")), false);
     }
 
@@ -106,7 +106,7 @@
         !rows ? el("p", { class: "lb-muted" }, "Couldn’t read the bookings. Reload to try again.")
           : !rows.length ? el("p", { class: "lb-muted" }, "Nobody has booked a laptop today.")
           : el("ul", { class: "lb-rows" }, ...rows.map((b) => el("li", { class: "lb-row lb-book" },
-            U.named(b.name || b.email, name(b.laptop)), el("span", { class: "lb-sub" }, L.time(b.starts) + " to " + L.time(b.ends))))));
+            U.named(b.name || b.email, name(b.laptop)), el("span", { class: "lb-sub" }, L.time(b.starts) + " to " + L.end(b.ends))))));
     }
     // Everything of mine that the cards above do not already show, so that it can be cancelled.
     function bookings(lab, several, cards) {

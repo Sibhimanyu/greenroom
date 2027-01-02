@@ -24,7 +24,7 @@
     const n = Math.max(0, Math.floor(Number(sec) || 0)), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, "0");
     return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
   };
-  R.timeOfDay = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  R.timeOfDay = (ms) => (root.LabRules || require("../lab-rules.js")).time(ms);
   R.recordedFor = (rec, now) => (rec.state === "on" && rec.since ? R.clock((now - rec.since) / 1000) : "");
 
   // ---- one laptop as this person sees it
@@ -182,7 +182,7 @@
 
   // ---- the start page
   R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
-  R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : "",
+  R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + (root.LabRules || require("../lab-rules.js")).end(l.until) : "",
     l.next && new Date(l.next.starts).toDateString() === new Date(now).toDateString() ? l.next.name + " has it from " + R.timeOfDay(l.next.starts) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
     if (!o.laptops.length) return "Choose at least one laptop.";

@@ -86,7 +86,7 @@
     if (s === "on") return { words: "Stop recording", disabled: false, stop: true, on: false };
     return { words: "Record", disabled: !l.connected || !!l.finishing, stop: false, on: true };
   };
-  // Its camera is refused or not there, and nothing records yet: the lobby offers to record without it (9d).
+  // Its camera is refused or not there, and nothing records yet: Record without camera is offered instead of Record.
   R.noCamera = (l, state) => l.rec.state === "off" && (state.camera === "denied" || state.camera === "missing");
   // "Record both" (CR21): the laptops that could start now, when there is more than one.
   R.recordAll = (laptops) => {
@@ -102,8 +102,28 @@
     return { words: "Hold to talk to " + l.name, disabled: false };
   };
 
-  // The lobby until something has been recorded anywhere.
-  R.inLobby = (snap) => snap.laptops.length > 0 && snap.laptops.every((l) => l.rec.state === "off" && !l.rec.take) && !(snap.left || []).length;
+  // CR44: only what is wrong with a laptop is said, beside its name on the picture. state: what the laptop says of itself over its connection.
+  // -> [{text, ask: the permission to ask for on it, or "", what: words for the Ask button's name}]
+  R.wrong = (l, state, website) => {
+    const out = [], say = (text, ask, what) => out.push({ text, ask: ask || "", what: what || "" });
+    // The laptop's connection says nothing of these two, so the server's word is shown. `askable` is empty for an agent before 0.1.15.
+    for (const [key, name] of [["accessibility", "Accessibility"], ["input", "Input Monitoring"]]) if ((l.missing || []).includes(key)) say(name + " is not allowed", (l.askable || []).includes(key) ? key : "", name);
+    const bad = (key) => state[key] !== undefined && state[key] !== "ok" && state[key] !== true;
+    const denied = (key) => (state[key] === "denied" ? key : "");
+    if (bad("screen")) say("Screen recording is not allowed", denied("screen"), "screen recording");
+    if (website && bad("browser")) say("Test website is not open");
+    if (bad("camera")) say(state.camera === "denied" ? "Camera is not allowed" : state.camera === "missing" ? "No camera found" : "Camera is not ready", denied("camera"), "the camera");
+    if (bad("mic")) say(state.mic === "denied" ? "Microphone is not allowed" : "Microphone is not ready", denied("mic"), "the microphone");
+    return out;
+  };
+  // A laptop in the narrow column: its dot (ready, recording, lost), what is said beside its name, and that in words.
+  R.tile = (l, now) => {
+    if (!l.connected) return { dot: "off", since: 0, word: "Lost", said: l.lostAt ? "Lost since " + R.timeOfDay(l.lostAt) : "Lost" };
+    if (l.rec.state === "off") return { dot: "g", since: 0, word: "", said: "Not recording" };
+    if (l.rec.state === "on") return { dot: "r", since: l.rec.since || 0, word: "", said: "Recording" };
+    const word = R.unanswered(l, now) ? "No answer" : l.rec.state === "starting" ? "Starting…" : "Saving…";
+    return { dot: "r", since: 0, word, said: word };
+  };
 
   R.roleTag = (you) => (you.role === "moderator" ? "You are a moderator: watch, talk, write" : you.role === "operator" ? "You are an operator" : "");
 
@@ -143,10 +163,10 @@
     return out;
   };
 
-  R.crewLine = (c, snap, lobby) => {
+  R.crewLine = (c, snap) => {
     const role = R.roleName(c.role);
-    if (lobby) return role + (c.here ? ", here" : ", not yet");
-    return c.role === "host" && snap.host.away ? role + ", away" : role;
+    if (c.role === "host") return snap.host.away ? role + ", away" : role;
+    return c.here ? role : role + ", not here";
   };
 
   // ---- chat and notes (CR17)

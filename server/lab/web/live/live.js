@@ -13,17 +13,16 @@
 
     let mode = "first";                    // first | outside | crew | over
     let snap = null, messages = [], since = 0, hash = "", offset = 0, offline = false;
-    let open = "", lobbyOpen = false, crewShown = true, tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
+    let open = "", crewShown = true, tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
     const got = new Set(), hidden = new Set(), seenChat = { n: 0 };
     const links = new Map();               // laptop -> {link, holder}
-    const tiles = new Map(), cards = new Map();
+    const tiles = new Map();
     const view = {};                       // the persistent nodes of the session
 
     const serverNow = () => Date.now() + offset;
     const lap = (which) => (snap ? snap.laptops.find((l) => l.laptop === which) : null) || null;
     const openLap = () => lap(open);
     const linkOf = (which) => (links.get(which) || {}).link || null;
-    const lobby = () => !!snap && R.inLobby(snap) && !lobbyOpen;
     const sections = window.LiveSections({
       call: (body) => U.call(me, api + "/section", "POST", body), serverNow, lap,
       laptops: () => (snap ? snap.laptops : []), mayOperate: () => may("operate"), changed: () => poller.now(),
@@ -102,7 +101,7 @@
         if (link) link.signal(s);
       }
       for (const [which, x] of links) {
-        x.link.setOpen(which === open && !lobby());
+        x.link.setOpen(which === open);
         const l = lap(which);
         if (x.holder.held() && !mine(l)) x.holder.releaseAll();
       }
@@ -110,7 +109,7 @@
     function connect(l) {
       const which = l.laptop, x = {};
       x.link = K.connect({
-        session: id, laptop: which, key: l.key, certificate, open: which === open && !lobby(),
+        session: id, laptop: which, key: l.key, certificate, open: which === open,
         permit: async (fingerprint) => { const r = await U.api(api + "/permit", "POST", { laptop: which, fingerprint }); return r.status === 200 ? { permit: r.body.permit } : { status: r.status, error: U.why(r, "") }; },
         signal: (kind, conn, data) => U.api(api + "/signal", "POST", { laptop: which, conn, kind, data }),
         stamp: () => I.stamper(() => performance.now()),
@@ -142,8 +141,7 @@
         open = which;
         drawing = false;
       }
-      if (snap && R.inLobby(snap)) lobbyOpen = !!which;
-      for (const [w, x] of links) x.link.setOpen(w === open && !lobby());
+      for (const [w, x] of links) x.link.setOpen(w === open);
       render();
     }
 
@@ -395,10 +393,6 @@
       view.acts = el("div", { class: "lv-headacts" });
       view.right = el("div", { class: "lv-right" }, view.acts, account);
       view.head.append(el("div", { class: "lv-headleft" }, view.back, view.who), view.mid, view.right);
-      // The lobby (9d)
-      view.cards = el("div", { class: "lv-cards" });
-      view.lobby = el("div", { class: "lv-lobbymain" }, view.cards);
-      // Live (9a, 10, 10b)
       view.rail = el("nav", { class: "lv-rail", "aria-label": "Laptops" });
       view.stagehead = el("div", { class: "lv-stagehead" });
       view.screen = P.video("lv-screen");
@@ -423,13 +417,18 @@
       view.talk.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startTalk(); } });
       view.talk.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopTalk(); } });
       view.talk.addEventListener("contextmenu", (e) => e.preventDefault());
-      view.bar1 = el("div", { class: "lv-bar" }, view.controls, view.talk);
       view.tester = testerField(() => open);
       view.testerBox = el("label", { class: "lv-tester" }, el("span", { class: "sr" }, "Tester"), view.tester);
-      view.after = el("div", { class: "lv-after" });
       view.recbox = el("div", { class: "lv-rec" });
-      view.bar2 = el("div", { class: "lv-bar" }, view.testerBox, view.after, sections.node, view.recbox);
-      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.tools, view.levels, view.bar1, view.hint, view.bar2);
+      // What is not needed all the time is behind "…".
+      view.moreItems = [];
+      view.more = Sh.choiceMenu({ label: "More", items: view.moreItems, current: null, alignRight: true, onPick: (it) => it.run() });
+      view.more.host.classList.add("lv-more");
+      const dots = view.more.host.querySelector("button");
+      dots.title = "More"; dots.setAttribute("data-k", "more"); dots.append(P.icon("more"));
+      view.ends = el("div", { class: "lv-ends" }, view.testerBox, sections.node, view.recbox, view.more.host);
+      view.row = el("div", { class: "lv-bar" }, view.controls, view.talk, view.ends);
+      view.stagecol = el("div", { class: "lv-mid" }, view.stage, view.tools, view.levels, view.row, view.hint);
       view.sound = el("audio", { "aria-hidden": "true" });
       view.sound.autoplay = true;
       // The side panel
@@ -442,7 +441,8 @@
       view.sayForm = el("form", { class: "lv-say2", novalidate: true, autocomplete: "off" }, view.say, el("button", { class: "btn primary round", type: "submit", "aria-label": "Send" }, P.icon("send")));
       view.sayForm.addEventListener("submit", say);
       view.sideNote = el("p", { class: "lb-sub lv-sidenote" });
-      view.side = el("aside", { class: "lv-side", "aria-label": "Crew, notes and chat" }, view.sideHead, view.crew, view.leave, view.tabs, view.feed, view.sayForm, view.sideNote);
+      view.takes = el("div", { class: "lv-lefts" });
+      view.side = el("aside", { class: "lv-side", "aria-label": "Crew, notes and chat" }, view.sideHead, view.crew, view.leave, view.takes, view.tabs, view.feed, view.sayForm, view.sideNote);
       view.main = el("main", { class: "lv-main", id: "content", tabindex: "-1" });
       app.replaceChildren(el("a", { class: "skip", href: "#content" }, "Skip to content"), view.head, view.main, view.sound);
       app.classList.add("lv-app", "lb-page");
@@ -483,6 +483,10 @@
       const r = R.recordButton(l, serverNow());
       if (!r.stop) return press(button, "/record", { laptops: [l.laptop], on: r.on });
       U.confirm({ title: "Stop recording " + l.name + "?", words: l.tester + "’s recording is saved on the laptop.", yes: "Stop recording", opener: button, run: () => send("/record", { laptops: [l.laptop], on: false }) });
+    }
+    function testerDialog(l) {
+      U.ask({ title: "Tester on " + l.name, label: "Tester’s name", value: l.tester, yes: "Save", cls: "primary", opener: view.more.host.querySelector("button"),
+        run: async (t) => (t ? send("/tester", { laptop: l.laptop, label: t.slice(0, 40) }) : "Give the tester a name.") });
     }
     function nextTester(l, opener) {
       const round = l.round, laptops = snap.laptops;
@@ -558,15 +562,16 @@
     function render() {
       if (mode !== "crew" || !snap) return;
       if (!lap(open)) { letGo(); open = (snap.laptops[0] || {}).laptop || ""; }
-      if (!R.inLobby(snap)) lobbyOpen = false;
-      const inLobby = lobby();
-      header(inLobby);
-      const parts = !snap.laptops.length ? [view.side] : inLobby ? [view.lobby].concat(crewShown ? [view.side] : []) : [view.rail, view.stagecol].concat(crewShown ? [view.side] : []);
+      header();
+      // One laptop needs no list of them.
+      const one = snap.laptops.length === 1;
+      const parts = !snap.laptops.length ? [view.side] : (one ? [view.stagecol] : [view.rail, view.stagecol]).concat(crewShown ? [view.side] : []);
       if (parts.length !== view.main.children.length || parts.some((p, i) => view.main.children[i] !== p)) view.main.replaceChildren(...parts);
-      view.main.className = "lv-main " + (inLobby ? "lobby" : "live") + (crewShown ? "" : " noside");
-      if (inLobby) drawLobby(); else { drawRail(); drawStage(); }
-      drawSide(inLobby);
-      drawSound(inLobby);
+      view.main.className = "lv-main live " + (one ? "one" : "slim") + (crewShown ? "" : " noside");
+      if (!one) drawRail();
+      drawStage();
+      drawSide();
+      drawSound();
       if (dialogRefresh) dialogRefresh();
       // A browser pauses a video that was taken out of the page and put back.
       for (const v of app.querySelectorAll("video")) if (v.srcObject && v.paused) v.play().catch(() => {});
@@ -574,11 +579,11 @@
       document.title = snap.name + " - Greenroom Lab";
     }
 
-    function header(inLobby) {
+    function header() {
       P.patch(view.who, JSON.stringify([snap.name, snap.lab, snap.host.name]), () => [el("h1", null, snap.name), el("p", { class: "lb-sub" }, snap.lab + " · hosted by " + R.first(snap.host))]);
       const tag = offline ? [navigator.onLine === false ? "You are offline" : "Can’t reach Greenroom Lab. Trying again.", "amber"]
         : snap.host.away && snap.you.role !== "host" ? [R.first(snap.host) + " is not connected", "amber"]
-        : R.roleTag(snap.you) ? [R.roleTag(snap.you), "sand"] : inLobby ? ["Waiting to record", "sand"] : ["", ""];
+        : R.roleTag(snap.you) ? [R.roleTag(snap.you), "sand"] : ["", ""];
       P.patch(view.mid, tag.join("|"), () => (tag[0] ? el("span", { class: "lb-tag " + tag[1] }, tag[0] === R.roleTag(snap.you) ? P.icon("eye") : null, tag[0]) : null));
       const all = may("operate") ? R.recordAll(snap.laptops) : null;
       P.patch(view.acts, JSON.stringify([all, may("end"), crewShown]), () => [
@@ -588,70 +593,13 @@
       ]);
     }
 
-    // ---- the lobby
-    function drawLobby() {
-      const want = snap.laptops.map((l) => {
-        if (!cards.has(l.laptop)) cards.set(l.laptop, lobbyCard(l.laptop));
-        const c = cards.get(l.laptop), link = linkOf(l.laptop), st = (link && link.state === "on" && link.laptopState) || {};
-        P.attach(c.video, link && link.state === "on" ? link.screen : null);
-        c.video.hidden = !(link && link.state === "on");
-        const words = !l.connected ? { title: R.lost(l) } : link && link.state !== "on" ? K.words(link, l.name) : null;
-        P.patch(c.words, words ? words.title : "", () => (words ? el("span", null, words.title) : null));
-        c.open.setAttribute("aria-label", "Open " + l.name);
-        P.patch(c.title, JSON.stringify([l.name, l.kind, l.connected]), () => [el("h2", null, l.name), el("span", { class: "lb-sub" }, l.kind || "")]);
-        const checks = checksOf(l, link, st);
-        P.patch(c.checks, JSON.stringify(checks), () => checks.map(([ok, text, ask]) => el("li", { class: ok ? "ok" : "no" }, el("span", { class: "mark" }, ok ? P.icon("check") : P.icon("x")), el("span", null, text),
-          ask ? P.btn("Ask on " + l.name, "soft small", "ask" + ask, () => link.send({ type: "permission.ask", permission: ask })) : null)));
-        setTester(c.tester, l);
-        const rec = R.recordButton(l, serverNow()), calibrate = link && link.state === "on" && link.caps.includes("calibrate");
-        const note = R.unanswered(l, serverNow()) ? R.notRecording(l) : R.finishing(l) || R.problem(l) || (l.connected ? "" : R.CHECK);
-        // Nothing to record with on a laptop that is not there; an order already given can still be cancelled or stopped.
-        const offered = may("operate") && (l.connected || l.rec.state !== "off");
-        // No camera to be had (9d): record without it, or ask for it on the laptop.
-        const blind = R.noCamera(l, st), askCamera = blind && st.camera === "denied" && link.caps.includes("ask");
-        P.patch(c.acts, JSON.stringify([may("operate"), rec, calibrate, note, blind, askCamera]), () => [
-          note ? el("p", { class: "lb-warn" }, note) : null,
-          may("operate") && calibrate && !blind ? P.btn(["Calibrate eyes", el("span", { class: "lb-tag sand" }, "Experimental")], "white small", "cal", () => link.send({ type: "calibrate" })) : null,
-          offered && (!blind || rec.cancel) ? P.btn(rec.words, "primary small", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words + " " + l.name }) : null,
-          offered && blind && !rec.cancel ? P.btn("Record without camera", askCamera ? "white small" : "primary small", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled }) : null,
-          may("operate") && askCamera ? P.btn("Ask on " + l.name, "primary small", "askcamera", () => link.send({ type: "permission.ask", permission: "camera" })) : null,
-        ]);
-        return c.node;
-      });
-      for (const which of [...cards.keys()]) if (!lap(which)) cards.delete(which);
-      if (want.length !== view.cards.children.length || want.some((n, i) => view.cards.children[i] !== n)) view.cards.replaceChildren(...want);
-      view.cards.classList.toggle("one", want.length === 1);
-    }
-    function lobbyCard(which) {
-      const c = { video: P.video("lv-screen"), words: el("span", { class: "lv-nopic" }), title: el("div", { class: "lv-cardtitle" }), checks: el("ul", { class: "lv-checks" }), acts: el("div", { class: "lv-cardacts" }) };
-      c.open = el("button", { class: "lv-preview", type: "button" }, c.video, c.words);
-      c.open.addEventListener("click", () => show(which));
-      c.tester = testerField(() => which);
-      c.node = el("section", { class: "lb-card lv-card" }, c.open, c.title, c.checks, el("div", { class: "lv-cardfoot" }, c.tester, c.acts));
-      return c;
-    }
-    // Only what the laptop itself reports: a row per thing it says something about.
-    function checksOf(l, link, st) {
-      if (!l.connected) return [[false, "Not heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "")]];
-      if (!link || link.state !== "on") return [[false, "Connecting"]];
-      const rows = [[true, "Connected"]], ask = link.caps.includes("ask") && may("operate");
-      // LA10: the laptop’s `state` says nothing of these two, so the server’s word (from what the laptop reports each minute) is shown. `askable`
-      // is empty for an agent before 0.1.15, which does not take them from the web.
-      for (const key of ["accessibility", "input"]) if ((l.missing || []).includes(key)) rows.push([false, window.LabRules.permission(key) + " is not allowed", ask && (l.askable || []).includes(key) ? key : ""]);
-      const one = (key, good, bad, permission) => { if (st[key] === undefined) return; const ok = st[key] === "ok" || st[key] === true; rows.push([ok, ok ? good : bad, !ok && st[key] === "denied" && ask ? permission : ""]); };
-      one("screen", "Screen ready", "Screen recording is not allowed", "screen");
-      one("browser", "Test website open", "Test website is not open");
-      one("camera", "Camera ready", st.camera === "denied" ? "The camera is not allowed. Allow it on the laptop." : st.camera === "missing" ? "No camera found" : "Camera not ready", R.noCamera(l, st) ? "" : "camera");   // then its Ask is at the foot of the card
-      one("mic", "Microphone ready", "Microphone not ready", "mic");
-      return rows;
-    }
-
-    // ---- the laptops down the side
+    // ---- the laptops in a narrow column, when there are several: a small picture, the name, a dot and the recording's time or "Lost"
     function drawRail() {
       const want = snap.laptops.map((l) => {
         if (!tiles.has(l.laptop)) {
-          const t = { video: P.video("lv-screen"), meta: el("div", { class: "lv-meta" }) };
-          t.node = el("button", { class: "lv-tile", type: "button" }, el("span", { class: "lv-mini" }, t.video), t.meta);
+          const t = { video: P.video("lv-screen"), pic: el("span", { class: "lv-mini" }), meta: el("span", { class: "lv-meta" }), talking: el("span", { class: "lv-talking", "aria-hidden": "true" }, P.icon("sound")) };
+          t.pic.append(t.video, t.talking);
+          t.node = el("button", { class: "lv-tile", type: "button" }, t.pic, t.meta);
           t.node.addEventListener("click", () => show(l.laptop));
           tiles.set(l.laptop, t);
         }
@@ -663,19 +611,24 @@
         t.node.setAttribute("aria-current", l.laptop === open ? "true" : "false");
         const speaking = !!(on && link.laptopState && link.laptopState.speaking);
         const talking = l.talk && l.talk.email !== snap.you.email ? R.first(l.talk) + " is talking" : speaking ? l.tester + " is talking" : "";
-        P.patch(t.meta, JSON.stringify([R.unanswered(l, serverNow()), l.name, l.connected, l.rec.state, l.rec.since, l.tester, l.lostAt, R.controlWords(l, snap.you.email), talking]), () => [
-          el("span", { class: "lv-line" }, el("span", { class: "lb-name" }, l.name), !l.connected ? U.tag("Not connected", "a", "amber")
-            : l.rec.state === "on" ? el("span", { class: "lv-time" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), el("span", { class: "sr" }, "Recording "), el("span", { "data-since": String(l.rec.since || "") })) : el("span", { class: "lb-sub" }, l.rec.state === "off" ? "Not recording" : R.unanswered(l, serverNow()) ? "No answer" : l.rec.state === "starting" ? "Starting…" : "Saving…")),
-          el("span", { class: "lv-line lb-sub" }, el("span", null, l.tester), el("span", null, l.connected ? R.controlWords(l, snap.you.email) : l.lostAt ? "Since " + R.timeOfDay(l.lostAt) : "")),
-          talking ? el("span", { class: "lv-talking" }, P.icon("sound"), talking) : null,
-        ]);
+        const m = R.tile(l, serverNow());
+        t.talking.hidden = !talking;
+        const said = [l.name, m.said, l.tester, l.connected ? R.controlWords(l, snap.you.email) : "", talking].filter(Boolean).join(", ");
+        t.node.setAttribute("aria-label", said);
+        t.node.title = said;
+        P.patch(t.meta, JSON.stringify([l.name, m, l.rec.since]), () => [el("span", { class: "lb-dot " + m.dot, "aria-hidden": "true" }), el("span", { class: "lv-name" }, l.name),
+          m.since ? el("span", { class: "lv-time", "data-since": String(m.since) }) : m.word ? el("span", { class: "lv-time" }, m.word) : null]);
         return t.node;
       });
       for (const which of [...tiles.keys()]) if (!lap(which)) tiles.delete(which);
-      const left = (snap.left || []).map((x) => el("p", { class: "lb-sub lv-left" }, R.leftWords(x) + "."));
-      for (const t of snap.recordings || []) left.push(el("p", { class: "lb-sub lv-left" }, t.tester + " · " + t.laptopName + ": ", ...uploadWords(t)));
-      const key = JSON.stringify([snap.laptops.map((l) => l.laptop), snap.left, snap.recordings]);
-      if (view.railKey !== key) { view.railKey = key; view.rail.replaceChildren(...want, ...left); }
+      const key = JSON.stringify(snap.laptops.map((l) => l.laptop));
+      if (view.railKey !== key || view.rail.childElementCount !== want.length) { view.railKey = key; view.rail.replaceChildren(...want); }
+    }
+    // Laptops that have left, and where each finished recording is on its way.
+    function drawTakes() {
+      const lines = () => (snap.left || []).map((x) => el("p", { class: "lb-sub lv-left" }, R.leftWords(x) + "."))
+        .concat((snap.recordings || []).map((t) => el("p", { class: "lb-sub lv-left" }, t.tester + " · " + t.laptopName + ": ", ...uploadWords(t))));
+      P.patch(view.takes, JSON.stringify([snap.left, snap.recordings]), lines);
     }
 
     // ---- the open laptop
@@ -685,10 +638,14 @@
       const link = linkOf(l.laptop), on = !!link && link.state === "on", you = snap.you.email;
       const controlling = mine(l) && !narrow();
       const rec = l.rec.state === "on", silent = R.unanswered(l, serverNow());
-      P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, R.inLobby(snap)]), () => [
-        R.inLobby(snap) ? P.btn(P.icon("back"), "white small", "tolobby", () => show(""), { "aria-label": "Back to the lobby" }) : null,
+      // Only what is wrong is said, with Ask where the laptop takes it.
+      const wrong = l.connected ? R.wrong(l, on ? link.laptopState || {} : {}, snap.website) : [];
+      const askable = on && link.caps.includes("ask") && may("operate");
+      P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable]), () => [
         el("span", { class: "lb-tag lv-lapname" }, l.name),
         !l.connected ? el("span", { class: "lb-tag amber" }, "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you)),
+        ...wrong.map((w) => el("span", { class: "lv-wrong" }, el("span", { class: "lb-tag amber" }, P.icon("warn"), w.text),
+          askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null)),
         el("span", { class: "sp" }),
         l.rec.state === "off" ? null : el("span", { class: "lb-tag bad" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), rec ? "Recording " : silent ? R.notRecording(l) : l.rec.state === "starting" ? "Starting…" : "Saving…", rec ? el("span", { "data-since": String(l.rec.since || "") }) : null),
       ]);
@@ -804,7 +761,7 @@
       const show1 = !narrow() && bar.operate && l.connected;
       const others = l.connected ? [] : snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
       view.talk.hidden = !l.connected;
-      view.bar1.classList.toggle("lost", !l.connected);
+      view.row.classList.toggle("lost", !l.connected);
       const x = links.get(l.laptop), got = on && may("operate") && l.finishing !== "freed" && x.levelsConn === link.conn ? x.levels : null, levels = got && (got.volume !== undefined || got.brightness !== undefined) ? got : null;
       drawTools(drawable && drawing, link);
       drawLevels(levelsShown ? levels : null);
@@ -814,11 +771,14 @@
         show1 && bar.seg ? el("div", { class: "lb-seg", role: "group", "aria-label": "Control" },
           P.btn("View", "lv-segbtn", "view", release, { title: "Give control back" }), P.btn("Control", "lv-segbtn on", "control", () => view.pic.focus(), { "aria-pressed": "true" })) : null,
         show1 && bar.take ? P.btn(bar.take, "soft", "take", (b) => press(b, "/control", { laptop: l.laptop, do: bar.takeDo }).then((ok) => { if (ok && bar.takeDo === "take") view.wantFocus = l.laptop; }), { disabled: bar.disabled }) : null,
-        drawable ? P.btn([P.icon("pen"), "Draw"], "soft" + (drawing ? " lv-on" : ""), "draw", () => { letGo(); if (drawing) return stopDrawing(); drawing = true; tool = "arrow"; render(); }, { "aria-pressed": String(drawing) }) : null,
-        levels ? P.btn([P.icon(levels.volume !== undefined ? "sound" : "sun"), levelsName(levels)], "soft" + (levelsShown ? " lv-on" : ""), "levels", () => { levelsShown = !levelsShown; render(); }, { "aria-expanded": String(levelsShown) }) : null,
+        drawable ? P.btn(P.icon("pen"), "soft lv-sq" + (drawing ? " lv-on" : ""), "draw", () => { letGo(); if (drawing) return stopDrawing(); drawing = true; tool = "arrow"; render(); }, { "aria-pressed": String(drawing), "aria-label": "Draw", title: "Draw" }) : null,
+        levels ? P.btn(P.icon(levels.volume !== undefined ? "sound" : "sun"), "soft lv-sq" + (levelsShown ? " lv-on" : ""), "levels", () => { levelsShown = !levelsShown; render(); }, { "aria-expanded": String(levelsShown), "aria-label": levelsName(levels), title: levelsName(levels) }) : null,
       ]);
       const t = R.talkButton(l, snap.you, on), talking = talk.laptop === l.laptop;
-      view.talk.lastChild.textContent = talking ? "Talking to " + l.name : t.words;
+      const words = talking ? "Talking to " + l.name : t.words;
+      view.talk.lastChild.textContent = words === "Hold to talk to " + l.name ? "Hold to talk" : words;
+      view.talk.setAttribute("aria-label", words);
+      view.talk.title = words;
       // Never disabled while held: that would lose the press.
       view.talk.disabled = t.disabled && !talking;
       view.talk.classList.toggle("on", talking);
@@ -827,35 +787,45 @@
       view.hint.hidden = !view.hint.textContent;
 
       const operate = may("operate") && l.finishing !== "freed" && l.connected;
-      view.testerBox.hidden = !operate;
-      if (operate) setTester(view.tester, l);
-      const rec = R.recordButton(l, serverNow());
+      const rec = R.recordButton(l, serverNow()), st = (on && link.laptopState) || {};
+      // No camera to be had: record without it (the Ask is beside the words on the picture).
+      const blind = R.noCamera(l, st) && !rec.cancel;
+      // While it records, the tester's name is under "…".
+      const naming = operate && l.rec.state === "off";
+      view.testerBox.hidden = !naming;
+      if (naming) setTester(view.tester, l);
       // Also for a laptop that is not there: its order to record can be cancelled.
       const recorder = operate || (!!rec.cancel && may("operate"));
-      P.patch(view.after, JSON.stringify([operate, !!l.finishing]), () => (operate ? P.btn("Next tester", "soft", "next", (b) => nextTester(lap(l.laptop), b), { disabled: !!l.finishing }) : null));
-      P.patch(view.recbox, JSON.stringify([recorder, rec]), () => (recorder ? P.btn(rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled }) : null));
-      const section = sections.draw(l);
-      view.bar2.hidden = !recorder && !section;
+      P.patch(view.recbox, JSON.stringify([recorder, rec, blind]), () => (!recorder ? null
+        : blind ? P.btn("Record without camera", "primary", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled })
+        : P.btn(rec.stop ? "Stop" : rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words })));
+      sections.draw(l);
+
+      const more = view.moreItems;
+      more.length = 0;
+      if (operate && !l.finishing) more.push({ label: "Next tester", hint: "Close this recording and start clean", run: () => nextTester(lap(l.laptop), view.more.host.querySelector("button")) });
+      if (operate && l.rec.state !== "off") more.push({ label: "Tester’s name", hint: l.tester, run: () => testerDialog(lap(l.laptop)) });
+      if (operate && on && link.caps.includes("calibrate") && !R.noCamera(l, st)) more.push({ label: "Calibrate eyes", hint: "Experimental", run: () => link.send({ type: "calibrate" }) });
+      view.more.host.hidden = !more.length;
+      view.ends.hidden = !recorder && !more.length;
 
       // Control just taken: the keys go there without another click (unless a name is being typed).
       if (view.wantFocus === l.laptop && controlling && on) { view.wantFocus = ""; if (!sections.node.contains(document.activeElement)) view.pic.focus(); }
     }
 
     // ---- the side panel
-    function drawSide(inLobby) {
+    function drawSide() {
+      drawTakes();
       P.patch(view.sideHead, JSON.stringify([may("crew")]), () => [
         el("h2", null, "Crew"),
         may("crew") ? P.btn([P.icon("person"), "Invite"], "white small", "invite", crewDialog) : null,
         P.btn(P.icon("x"), "ghost small", "hidecrew", () => { crewShown = false; render(); const b = view.acts.querySelector('[data-k="showcrew"]'); if (b) b.focus(); }, { "aria-label": "Close the panel" }),
       ]);
-      P.patch(view.crew, JSON.stringify([inLobby, snap.host.away, snap.crew.map((c) => [c.email, c.name, c.role, c.here])]), () => snap.crew.map((c) =>
-        el("li", null, U.avatar(c.name, c.email, true), el("span", { class: "n" }, R.first(c) + (c.email === snap.you.email ? " (you)" : "")), el("span", { class: "lb-sub" }, R.crewLine(c, snap, inLobby)))));
+      P.patch(view.crew, JSON.stringify([snap.host.away, snap.crew.map((c) => [c.email, c.name, c.role, c.here])]), () => snap.crew.map((c) =>
+        el("li", null, U.avatar(c.name, c.email, true), el("span", { class: "n" }, R.first(c) + (c.email === snap.you.email ? " (you)" : "")), el("span", { class: "lb-sub" }, R.crewLine(c, snap)))));
       P.patch(view.leave, String(R.mayLeave(snap.you)), () => (R.mayLeave(snap.you) ? P.btn("Leave this session", "ghost small", "leave", (b) =>
         U.confirm({ title: "Leave the session?", words: "You stop watching. The host can invite you again.", yes: "Leave", opener: b, run: async () => { leaving = true; const said = await send("/leave", {}); if (said) leaving = false; return said; } })) : null));
-      view.side.classList.toggle("crewonly", inLobby);
-      view.sideNote.textContent = inLobby ? "Testers never see notes, chat or names." : "Testers never see notes or chat.";
-      view.tabs.hidden = view.feed.hidden = view.sayForm.hidden = inLobby;
-      if (inLobby) return;
+      view.sideNote.textContent = "Testers never see notes or chat.";
       const chats = messages.filter((m) => m.kind === "chat" && m.email !== snap.you.email);
       const newest = chats.length ? chats[chats.length - 1].n : 0;
       if (tab === "chat") seenChat.n = newest;
@@ -879,8 +849,8 @@
     }
 
     // ---- sound: only the open laptop is heard
-    function drawSound(inLobby) {
-      const link = inLobby ? null : linkOf(open), stream = link && link.state === "on" ? link.sound : null;
+    function drawSound() {
+      const link = linkOf(open), stream = link && link.state === "on" ? link.sound : null;
       if (view.sound.srcObject === stream) return;
       view.sound.srcObject = stream;
       view.blocked = false;
@@ -908,7 +878,7 @@
     const away = () => { letGo(); stopTalk(); };
     // Command (or Ctrl) and Return adds a section, unless the keys are the laptop's.
     window.addEventListener("keydown", (e) => {
-      if (mode !== "crew" || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat || lobby() || e.target === view.pic || document.querySelector("dialog[open]")) return;
+      if (mode !== "crew" || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.repeat || e.target === view.pic || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       sections.add();
     });

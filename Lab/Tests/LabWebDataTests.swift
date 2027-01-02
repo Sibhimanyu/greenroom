@@ -99,6 +99,7 @@ final class LabWebDataTests: XCTestCase {
         XCTAssertEqual(LabWebLink.check("HTTP://Example.com"), .ok("http://Example.com"))
         XCTAssertEqual(LabWebLink.check("localhost:3000/x"), .ok("https://localhost:3000/x"))
         XCTAssertEqual(LabWebLink.check("example.com:8080"), .ok("https://example.com:8080"))
+        XCTAssertEqual(LabWebLink.check("example.com/?next=https://x.org"), .ok("https://example.com/?next=https://x.org"))
         for bad in ["", "  ", "two words", "ftp://example.com", "file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.com",
                     "chrome://settings", "https://", "https://user:pw@example.com",
                     "https://example.com\\@x.org", "example.com/" + String(repeating: "a", count: 2000)] {

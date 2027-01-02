@@ -1,7 +1,7 @@
 # Greenroom Lab on the web
 
 Lab's own AppSail app, `greenroom-lab`, in the same Catalyst project as Greenroom: the same Data Store and accounts, its own address, code,
-limits and tables (five of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. **Nothing here has been deployed.**
+limits and tables (five of recordings, seven of labs, four of live sessions). Greenroom's app has nothing of Lab in it. Spec: `docs/specs/lab-web.md`. It runs in Development only; nothing is in Production.
 
 ## What is where
 
@@ -16,7 +16,7 @@ limits and tables (five of recordings, seven of labs, four of live sessions). Gr
 | `appsail/upload-grant.js` | the host's lasting permission (`LabUploadPermission`) and the short-lived passes made from it |
 | `appsail/recording-upload.js`, `recording-upload-rules.js` | a laptop's upload of a recording ([API-live.md](API-live.md), "Uploading") |
 | `appsail/upload-trial.js`, `upload-trial-run.js`, `upload-trial-rules.js`, `web/upload-trial/` | the trial of that permission (below). The run lives in one process |
-| `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` (the agent does not do them yet) |
+| `web/live/` | the live session pages, `/live/?place=` (start) and `/live/?id=` (the session). The connection to a laptop is `live-link.js`; the messages on it are `Lab/Agent/PROTOCOL-live.md` |
 | `web/` | Lab's pages: `/` (labs, or Today), `/request/`, `/new/` (create a lab, by a create link only), `/admin/`, `/recordings/`, `/session/?id=`, `/deleted/`, sign-in. The labs pages are `docs/specs/lab-admin.md` LA6 over `/api/labs`; their words and sums are `web/lab-rules.js` (tested by `test/pages-rules.test.js`), the frame `frame.js`, shared parts `lab-ui.js`, `lab.css` |
 | `build.sh` | copies Greenroom's modules (whatever Lab's files require) and the shared web files into `appsail/`; the copies are not in git |
 | `test/` | `npm test` here (runs `build.sh` first). `live-page.test.js` drives a headless Chrome with a throwaway profile and fake media devices (about a minute; skipped where there is no Chrome, `CHROME_PATH` to point at one) |
@@ -132,11 +132,11 @@ Production answers 503, for reads too (an unread table must not look like "nobod
 |---|---|
 | `LabPlace` | `place` Varchar 32 (unique: it keeps a create link to one lab also across two servers), `name` Varchar 80, `owner_id` Varchar 40, `owner_email` Varchar 254, `created` bigint, `state` Varchar 12 |
 | `LabMember` | `place` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `role` Varchar 12, `offered` Varchar 12 (`none`, `admin`, `owner`), `laptops` Text, `until_ms` bigint, `added_by` Varchar 254, `updated` bigint |
-| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying) |
-| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40, `name` Varchar 80, `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
+| `LabLaptop` | `laptop` Varchar 32, `place` Varchar 32, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `fingerprint` Varchar 64, `public_key` Text, `seen` bigint, `state` Varchar 12, `created` bigint, `health` Text, `health_ms` bigint, `tls_fp` Varchar 64, `bonjour_id` Varchar 64 (CR39; make both **before** deploying), `asleep_ms` bigint, `stay_off` bigint, `wake_mac` Varchar 17, `net` Varchar 32 (these four optional, LA15) |
+| `LabBooking` | `booking`, `request_id`, `place`, `laptop` Varchar 32, `email` Varchar 254, `user_id` Varchar 40 and `name` Varchar 80 (both **not mandatory**: empty until the person signs in), `scheduled_by` Varchar 254 (optional, LA8), `starts_ms` bigint, `ends_ms` bigint, `state` Varchar 12, `about` Text, `decided_by` Varchar 254, `updated` bigint |
 | `LabHistory` | `place` Varchar 32, `at_ms` bigint, `who_email` Varchar 254, `action` Varchar 32, `about` Text |
 | `LabJoin` | `code_hash` Varchar 64, `fingerprint` Varchar 64, `public_key` Text, `name` Varchar 80, `kind` Varchar 80, `os_name` Varchar 80, `version` Varchar 40, `expires` bigint, `place` Varchar 32, `state` Varchar 12, `tries` bigint |
-| `LabCare` | `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12, `by_email` Varchar 254, `asked_ms` bigint, `expires_ms` bigint, `started_ms` bigint, `done_ms` bigint, `reason` Varchar 24 |
+| `LabCare` | `care_id` Varchar 32, `place` Varchar 32, `laptop` Varchar 32, `verb` Varchar 16, `state` Varchar 12, `by_email` Varchar 254, `asked_ms` bigint, `expires_ms` bigint, `started_ms` bigint, `done_ms` bigint, `reason` Varchar 24, `target` Varchar 32 (optional, LA15: which laptop a wake is for) |
 
 No new setting. A laptop's code is stored as an HMAC under `WORKDRIVE_TOKEN_KEY` (else `ZOHO_CLIENT_SECRET`); with neither, `join` answers
 503. Invitations and request mails go the way share mails do, and link to `LAB_ORIGIN`.
@@ -169,7 +169,7 @@ only an account of `LAB_EMAIL_DOMAINS`, else 403 `labs_domain`) and `POST /api/a
 `auth.js`'s, as on Greenroom's address; with more than one instance `LIVE_CACHE_SEGMENT` must be set or a sign-in can miss its link.
 The device list, `/api/account/connections`, `/api/workdrive/token` and `disconnect` stay on Greenroom's address.
 
-A signed address is made with a key of Lab's own, so it works only here. Streams: 6 per person and 12 in all for video and sound, 8 and 16 for
+A signed address is made with a key of Lab's own, so it works only here. Streams: 12 per person and 24 in all for video and sound, 8 and 16 for
 data files, 2 logs being cleaned at once.
 
 ## What must be tested live

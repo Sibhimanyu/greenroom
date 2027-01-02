@@ -147,6 +147,16 @@ enum LabLaptopsRules {
             ? "Start on a free laptop now, or book one for later." : "Book a laptop for later."
     }
 
+    // MARK: A lab that stops being there while the app is open
+
+    /// The chosen lab, when the list no longer has it and it was not me who left or deleted it.
+    static func gone(_ chosen: LabOrg?, from labs: [LabOrg], left: Set<String>) -> LabOrg? {
+        guard let chosen, !left.contains(chosen.place), !labs.contains(where: { $0.place == chosen.place }) else { return nil }
+        return chosen
+    }
+
+    static func goneLine(_ name: String) -> String { "\(name) is no longer available." }
+
     private static func apply(_ problem: LabLaptopProblem, to card: inout LabLaptopCard) {
         card.still = words(problem)
         switch problem {

@@ -92,6 +92,7 @@ private struct LabRootContent: View {
     private var adminEvents: LabAdminEvents {
         LabAdminEvents(requestCount: { [labs] in labs.setWaiting($0) },
                        renamed: { [labs] _ in Task { await labs.refresh() } },
+                       left: { [labs] in labs.willLeave($0) },
                        gone: { [labs, model] in model.tab = .laptops; Task { await labs.refresh() } })
     }
 

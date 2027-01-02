@@ -27,6 +27,13 @@ enum LabTab: String, CaseIterable, Identifiable {
 enum LabAppSheet: Identifiable, Equatable {
     case book(String?), myBookings, cancelRequest(String), refuse(String), leaveLab, createLab
     case start([LabStartLaptop])
+    /// It is about the chosen lab, so it closes when that lab goes.
+    var isOfTheLab: Bool {
+        switch self {
+        case .book, .myBookings, .cancelRequest, .leaveLab, .start: return true
+        case .refuse, .createLab: return false
+        }
+    }
     var id: String {
         switch self {
         case .book: return "book"
@@ -109,6 +116,7 @@ final class LabModel: ObservableObject {
         self.arrangement = (UserDefaults.standard.data(forKey: Self.arrangementKey))
             .flatMap { try? JSONDecoder().decode(LabArrangement.self, from: $0) } ?? LabArrangement()
         reloadSessions()
+        labs.onGone = { [weak self] name in self?.labGone(name) }
         // The grid and the menu bar follow the hub and the fleet (not the 10 Hz clock: that is read where it is shown).
         hub.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }.store(in: &bag)
         fleet.$state.removeDuplicates().sink { [weak self] state in
@@ -148,6 +156,13 @@ final class LabModel: ObservableObject {
     func setMainWindowVisible(_ visible: Bool) {
         mainWindowVisible = visible
         publishVisibility()
+    }
+
+    /// The chosen lab is no longer there (deleted, or not mine any more): its page gives way to Laptops, with one line.
+    private func labGone(_ name: String) {
+        if tab == .admin { tab = .laptops }
+        if sheet?.isOfTheLab == true { sheet = nil }
+        notice = LabLaptopsRules.goneLine(name)
     }
 
     private func publishVisibility() {

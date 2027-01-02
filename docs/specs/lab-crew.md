@@ -142,6 +142,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
     - The Mac renews the permit on the control connection; 30 seconds after the last one ends the laptop closes every connection of that session. End, take-away and removal work as in a web session.
     - Everything of CR20 stays: the server cannot itself see or control a laptop. One use at a time: a web session, a permitted Mac or a paired Mac; the others hear busy.
   - Step 1: the Mac connects this way. Step 2: a Mac host and web crew in one session at once (today the laptop is held by one or the other).
+  - **Step 2, the design (2027-01-02).** There is one kind of session. The Mac app is one more page of it that happens to get its pictures another way.
+    - A linked Mac (device token) uses the same live API as the website for everything a session is: start with several laptops, state, crew, invites, knocks, roles, take-over, next tester, sections, notes, chat, record, stop, control, talk, end. The separate `mac` sessions of step 1 go away.
+    - Only pictures, sound, input, drawing and laptop controls go straight to each laptop, over the Mac's own connection. For it the Mac asks the session for a `mac` permit per laptop, with its certificate; the permit carries the person's role, and is renewed and taken back like a browser's.
+    - The laptop lets such a certificate in while its signed order says that session is on, whoever started it and from where. Browsers and Macs are equal members of it at the same time, in any mix: a Mac moderator in a web host's session, two Macs, or none.
+    - Who controls, talks, points or records is decided by the server's signed order for all of them alike. In a lab's session the laptop refuses a Mac's own recording and own control requests outside it.
+    - The laptop captures and encodes each picture once for all who can share it.
+    - Laptops paired by code outside a lab keep the old connection, unchanged. An older agent says it needs an update.
 
 ## Order
 1. Lab's web app, sign-in, upload and recordings (built, on Development).

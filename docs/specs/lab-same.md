@@ -16,19 +16,34 @@ The owner, 2027-01-02: "The Mac app and the web app should act the same. I keep 
 - Not times of day, so unchanged: lengths ("3 h 33 min"), a recording's clock (1:02:33), subtitles, log lines and times inside technical files.
 - New names made from a time use the 12-hour form (with a dot where a file name cannot hold a colon). Names already given stay.
 
+## Settled differences (2027-01-02, after comparing page by page)
+Where the two differed and no spec said which, both now do this:
+- **Several laptops:** Record is for the open one. At the top "Record both" (two) or "Record all" starts the rest together.
+- **Tester's camera:** a small picture on the big one, lower right; it can be moved to another corner and hidden. Not in the side panel.
+- **Notes** can be written from the start of the session; before a recording the field says they are not saved with one. The Mac's tags (Confused, Bug, Quote, Delight, keys 1 to 4) are on the website too.
+- **Tester's name** can be changed at any time, also while recording.
+- **No Pause.** Recordings on the laptop have none; stop and record again.
+- **Ending soon** (the booking's last 10 and 2 minutes) is said in both.
+- **Ending a session** lists its recordings and their upload first; afterwards the ended page shows them.
+- **Today:** "Book a laptop". All labs a person can see are on the one page. Cancel is for one booking; a request still waiting is cancelled whole. A booking running now has Cancel too.
+- **Asking, scheduling, starting:** same title, fields, order, defaults and date picker; "What are you testing?" is optional. Every refusal of the server, `asleep` too, has the same words.
+- **Add laptop:** the Mac app's: the command with Copy, then "A set-up window then opens on the laptop", then the code.
+- **Calendar and People** offer Change, Give, Free up and Cancel in the same cases: whatever the server allows.
+- **Control** always opens full screen; no setting for it. The bar: Hold to talk, Listen, Draw, Point, Laptop, Exit full screen, End control.
+- **The row stays one row.** When it does not fit, the buttons keep their picture only, with their name on hover and for a screen reader.
+- **Words** for lost, asleep, not heard, permissions, battery and disk are in one table, `docs/specs/lab-words.md`, which both follow and both test against.
+
 ## Open differences (2027-01-02)
 | What | Website | Mac app | Closed by |
 |---|---|---|---|
 | Where a session is recorded, its upload and clean-up | tester's laptop, by itself | host's Mac, upload by hand | CR46 |
-| Crew, invites, chat, roles, next tester | yes | no | CR39 step 2 |
-| Controls under the picture, Listen off at first, Point, Control in full screen | being built | the model | CR45 |
-| Recording player, notes, upload percentage | being built | older player | LW12 |
-| Today, Admin, admins start without booking | being built | being built | LA13, LA14 |
+| Crew, invites, chat, roles, next tester, others' sessions in Live now | yes | no | CR39 step 2 |
+| Side panel, live heatmap | none | none (one map at a time) | CR47 |
 | Private messages | none | none | CR49 |
-| Live heatmap | none | one map at a time | CR47 |
+| Everything under "Settled differences" | partly | partly | next round of each |
+| Recording player, notes, upload percentage | yes | older player | LW12 |
+| Maps of a finished recording in any mix | no | no | CR47, LW12 |
 | Live gaze, and gaze in recordings | not computed | computed on the host's Mac | to be decided: where it runs, and the model's licence |
-| The crew's voice in the recording | not saved, only who talked and when | own track, "Control room" | CR48: one track per person, saved on the laptop, both |
-| Low disk warning, by laptop name | being built | names no computer | CR46 |
 
 ## Only on the Mac, on purpose
 - Newbie (Beta; left as it is, built further later; nothing waits for it) and This Mac. Laptops paired by code before labs existed.

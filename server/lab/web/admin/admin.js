@@ -250,9 +250,11 @@
           const admins = members.some((m) => m.email === b.email && (m.role === "owner" || m.role === "admin"));
           const move = upcoming && b.whole && !admins ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
           const give = upcoming && b.whole && !admins ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
+          const running = b.state === "held" && b.starts <= Date.now() && b.ends > Date.now();
+          const freed = running ? U.btn("Free up", "soft danger", () => { close(); freeUp(b, lapName, opener, run, "Free up " + lapName + "?", (b.name || b.email) + " loses the laptop now. A recording that is running is finished first."); }) : null;
           body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.end(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
-            move || give || cancel ? el("div", { class: "lb-foot stack" }, move, give, cancel)
+            move || give || cancel || freed ? el("div", { class: "lb-foot stack" }, move, give, freed, cancel)
               : el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }

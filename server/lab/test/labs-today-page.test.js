@@ -24,8 +24,8 @@ test('Today shows one’s own bookings, or who booked today to an admin; an admi
 
   const ada = await pageOf('ada'), sam = await pageOf('sam'), lin = await pageOf('lin');
   assert.match(await today(ada), /Booked today[\s\S]*Nobody has booked a laptop today\./);
-  assert.match(await today(sam), /Nothing booked today[\s\S]*Ask for a laptop to run a test\./);
-  assert.equal(await sam.has('Ask for a laptop'), true);
+  assert.match(await today(sam), /Nothing booked today[\s\S]*Book a laptop to run a test\./);
+  assert.equal(await sam.has('Book a laptop'), true);
 
   await book('sam', 1, 3 * HOUR, 4 * HOUR);
   await book('lin', 0, -60000, HOUR);

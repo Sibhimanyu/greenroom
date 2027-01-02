@@ -27,3 +27,20 @@ the same network. Starting a session turns the screen on by itself.
 | key | words |
 |---|---|
 | unsigned_update | This update is not signed by Greenroom Lab, so it was not installed. |
+
+## Lost, not heard, permissions, battery, disk, ending soon
+
+`lost` is a laptop in a session that stopped answering (`has not been heard`), and `not_heard` the line under it.
+`permissions` is shown with the two missing ones of the example; the names are macOS's own: Screen Recording, Camera,
+Microphone, Accessibility, Input Monitoring.
+
+| key | words |
+|---|---|
+| lost | {name} has not been heard |
+| not_heard | Check that it is awake and has internet. |
+| permissions | Needs Screen Recording and Microphone on that laptop. |
+| low_disk | {name} has 8 GB left. |
+| battery_low | The battery is low. |
+| disk_full | The disk is almost full. |
+| ends_in_10 | The booking of {name} ends in 10 minutes. |
+| ends_in_2 | The booking of {name} ends in 2 minutes. |

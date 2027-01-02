@@ -98,7 +98,7 @@ function linesOf(messages, key, take, more) {
   return messages.map((n) => {
     const h = crypto.createHash('sha256').update(key + ':' + n.n).digest('hex');
     const id = [h.slice(0, 8), h.slice(8, 12), '4' + h.slice(13, 16), '8' + h.slice(17, 20), h.slice(20, 32)].join('-').toUpperCase();
-    return JSON.stringify({ v: 2, id, atMs: Math.round(n.ms), text: n.text, markedAt: new Date(n.at).toISOString().slice(0, 19) + 'Z', timedFrom: 'Take ' + take, author: n.author, ...more(n) }) + '\n';
+    return JSON.stringify({ v: 2, id, atMs: Math.round(n.ms), text: n.text, markedAt: new Date(n.at).toISOString().slice(0, 19) + 'Z', timedFrom: 'Take ' + take, author: n.author, ...(n.tag ? { tag: n.tag, tagName: n.tagName } : {}), ...more(n) }) + '\n';
   }).join('');
 }
 const notesFile = (notes, key, take) => linesOf(notes, key, take, (n) => ({ laptop: n.laptop, tester: n.tester }));

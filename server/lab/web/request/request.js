@@ -62,20 +62,20 @@
         const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing), p.onBattery ? L.ON_BATTERY : ""].filter(Boolean).join(". ")));
         return { p, ...x };
       });
-      let tomorrow = L.addDays(L.dayStart(now), 1);
-      const to = U.dateField("To", tomorrow);
-      const from = U.dateField("From", tomorrow, { onChange: (t) => { if (to.value() < t) to.set(t); } });
-      const hours = U.hoursField("Hours each day", 10 * 60, 13 * 60);
-      const about = el("textarea", { class: "field", maxlength: "1000", id: "about", rows: "3" });
+      const start = L.firstHours(now);
+      const to = U.dateField("To", start.day);
+      const from = U.dateField("From", start.day, { onChange: (t) => { if (to.value() < t) to.set(t); } });
+      const hours = U.hoursField("Hours each day", start.from, start.to);
+      const about = el("textarea", { class: "field", maxlength: "1000", id: "about", rows: "3", placeholder: "A few words for the admins" });
       const msg = el("p", { class: "msg", role: "alert" });
-      const send = el("button", { class: "btn primary", type: "submit" }, "Send request");
+      const send = el("button", { class: "btn primary", type: "submit" }, "Ask");
       const h = el("h1", null), sub = el("p", { class: "lb-muted" });
       const picked = () => choices.filter((x) => x.input.checked).map((x) => x.p);
-      h.textContent = "Ask to use " + lab.name;
+      h.textContent = "Book a laptop";
       sub.textContent = "An admin reads this and answers by email.";
       const f = el("form", { novalidate: true, class: "lb-mid lb-ask" }, el("div", null, h, sub),
         el("div", { class: "lb-card pad" },
-          el("fieldset", null, el("legend", { class: "label" }, "Laptops"), el("div", { class: "lb-choices" }, ...choices.map((x) => x.node))),
+          el("fieldset", null, el("legend", { class: "label" }, "Laptops in " + lab.name), el("div", { class: "lb-choices" }, ...choices.map((x) => x.node))),
           el("div", { class: "lb-when" }, from.node, to.node, hours.node),
           el("div", null, el("label", { class: "label", for: "about" }, "What are you testing?"), about)),
         msg,
@@ -89,7 +89,6 @@
         if (laps.length > 20) return fail("Ask for 20 laptops at most.");
         const d = L.days(from.value(), to.value(), hours.start(), hours.end(), Date.now());
         if (d.error) return fail(d.error);
-        if (!about.value.trim()) { about.focus(); return fail("Say what you are testing, so an admin can decide."); }
         send.disabled = true;
         const r = await U.call(ctx.me, "/" + U.enc(place) + "/requests", "POST", { laptops: laps.map((p) => p.laptop), days: d.days, about: about.value.trim(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
         if (r.status === 200) { history.replaceState(null, "", here + "&request=" + U.enc(r.body.request)); return status(r.body.request, r.body.mail); }

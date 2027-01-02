@@ -83,6 +83,11 @@
     const all = uniq((rows || []).map((r) => L.time(r.starts) + " to " + L.end(r.ends)));
     return all.length > 1 ? "different each day" : all[0] || "";
   };
+  // What a new booking starts with, as the Mac app has it: two hours from the next half hour; late in the day, tomorrow from 10.
+  L.firstHours = (now) => {
+    const d = new Date(now), from = (Math.floor((d.getHours() * 60 + d.getMinutes()) / 30) + 1) * 30;
+    return from > 21 * 60 ? { day: L.addDays(L.dayStart(now), 1), from: 10 * 60, to: 12 * 60 } : { day: L.dayStart(now), from, to: from + 120 };
+  };
   L.list = (names) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]);
 
   // ---- laptops
@@ -97,6 +102,7 @@
   L.asleep = (name) => name + " is asleep. Open its lid or press a key";
   L.locked = (name) => name + " is locked. Someone there has to unlock it.";
   L.screenOff = (name) => name + "’s screen is off.";
+  L.endsSoon = (name, minutes) => "The booking of " + name + " ends in " + minutes + " minutes.";
   L.ON_BATTERY = "On battery. Plug it in to keep it online.";
   L.waking = (name, state) => (state === "trying" ? "Trying to wake " + name + "…" : state === "failed" ? "Nothing happened. The wake signal often does not get through on Wi-Fi. Open its lid or press a key." : "");
   L.WINDOWS_REACH = "A Windows laptop stays on when plugged in. Its screen cannot be turned on from here, and it sets no wake-up before a booking.";

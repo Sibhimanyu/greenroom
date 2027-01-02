@@ -13,6 +13,8 @@
 
     let mode = "first";                    // first | outside | crew | over
     let snap = null, messages = [], since = 0, hash = "", offset = 0, offline = false;
+    const CORNERS = ["br", "bl", "tl", "tr"];
+    let corner = 0, camHidden = false;
     let open = "", crewShown = true, seg = "crew", to = "", tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
     const got = new Set(), hidden = new Set(), seenChat = { n: 0 };
     const links = new Map();               // laptop -> {link, holder}
@@ -266,6 +268,7 @@
       else if (drawing && canDraw() && (e.metaKey || e.ctrlKey) && key === "z") undo();
       else if (!plain) return;
       else if (drawing && canDraw() && I.TOOLS.some((t) => t.key === key)) pickTool(I.TOOLS.find((t) => t.key === key).tool);
+      else if (/^[1-4]$/.test(key)) { if (!e.repeat) mark(R.TAGS[Number(key) - 1][0]); }
       else if (key === "m") { if (!e.repeat) toggleListen(); }
       else if (key === "l") { if (!e.repeat && canPoint()) setPointing(!pointing); }
       else if (key === " " && !onButton(a) && !mine(openLap())) { if (!e.repeat) startTalk(); }
@@ -527,7 +530,12 @@
       listen(view.pic);
       view.cam = P.video("lv-cam");
       view.over = el("div", { class: "lv-over" });
-      view.frame = el("div", { class: "lv-frame" }, view.pic, view.cam, view.over);
+      view.cambox = el("div", { class: "lv-camwrap br", hidden: true }, view.cam,
+        el("div", { class: "lv-camacts" },
+          P.btn(P.icon("move"), "white small", "cammove", () => { corner = (corner + 1) % CORNERS.length; render(); }, { "aria-label": "Move the tester’s camera to another corner", title: "Move" }),
+          P.btn(P.icon("x"), "white small", "camhide", () => { camHidden = true; render(); }, { "aria-label": "Hide the tester’s camera", title: "Hide" })));
+      view.camshow = P.btn([P.icon("eye"), "Camera"], "white small lv-camshow", "camshow", () => { camHidden = false; render(); }, { "aria-label": "Show the tester’s camera", hidden: true });
+      view.frame = el("div", { class: "lv-frame" }, view.pic, view.cambox, view.camshow, view.over);
       view.float = el("div", { class: "lv-float" });
       view.full = el("div", { class: "lv-fullbar", role: "toolbar", "aria-label": "Full screen" });
       view.stage = el("section", { class: "lv-stage", "aria-label": "Laptop screen" }, view.full, view.stagehead, el("div", { class: "lv-fit" }, view.frame), view.float);
@@ -556,6 +564,8 @@
       view.leave = el("div", { class: "lv-leave" });
       view.tabs = el("div", { class: "lv-tabs" });
       view.feed = el("ol", { class: "lv-feed", "aria-live": "polite", tabindex: "0", "aria-label": "Messages" });
+      view.tags = el("div", { class: "lv-tags", role: "group", "aria-label": "Mark this moment" }, ...R.TAGS.map(([tag, name], i) =>
+        P.btn(name, "white small", "tag" + tag, () => mark(tag), { title: name + " (" + (i + 1) + ")", "aria-keyshortcuts": String(i + 1) })));
       view.say = el("input", { class: "field", type: "text", maxlength: "1000", autocomplete: "off" });
       view.sayForm = el("form", { class: "lv-say2", novalidate: true, autocomplete: "off" }, view.say, el("button", { class: "btn primary round", type: "submit", "aria-label": "Send" }, P.icon("send")));
       view.sayForm.addEventListener("submit", say);
@@ -563,7 +573,7 @@
       view.to = el("div", { class: "lv-to" });
       view.takes = el("div", { class: "lv-lefts" });
       view.segs = el("div", { class: "lv-segs" });
-      view.crewbox = el("div", { class: "lv-segbody lv-crewbox" }, view.sideHead, view.crew, view.leave, view.takes, view.tabs, view.feed, view.to, view.sayForm, view.sideNote);
+      view.crewbox = el("div", { class: "lv-segbody lv-crewbox" }, view.sideHead, view.crew, view.leave, view.takes, view.tabs, view.feed, view.to, view.tags, view.sayForm, view.sideNote);
       view.testbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Test" });
       view.heatbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Heatmap" });
       view.lapbox = el("div", { class: "lv-segbody", role: "region", "aria-label": "Laptop" });
@@ -592,6 +602,16 @@
       view.say.value = "";
       const said = await send("/say", Object.assign({ laptop, kind, text }, kind === "chat" && to ? { to } : {}));
       if (said) { if (!view.say.value) view.say.value = text; Sh.toast(said, true); }
+    }
+
+    // One of the Mac's tags on a note now, with what is in the box when it is the note box (keys 1 to 4).
+    async function mark(tag) {
+      const laptop = open || (snap.laptops[0] || {}).laptop, text = tab === "note" ? view.say.value.trim() : "";
+      if (!laptop) return;
+      if (text) view.say.value = "";
+      const said = await send("/say", { laptop, kind: "note", text, tag });
+      if (said) { if (text && !view.say.value) view.say.value = text; return Sh.toast(said, true); }
+      if (tab !== "note" || seg !== "crew" || !crewShown) Sh.toast("Marked: " + R.tagName(tag) + ".");
     }
 
     // ---- recording, next tester, ending
@@ -794,7 +814,9 @@
       const camTrack = on && link.camera && link.camera.getVideoTracks ? link.camera.getVideoTracks()[0] : null;
       const cam = !!camTrack && !camTrack.muted;
       P.attach(view.cam, camTrack ? link.camera : null);
-      view.cam.hidden = !cam;
+      view.cambox.hidden = !cam || camHidden;
+      view.cambox.className = "lv-camwrap " + CORNERS[corner];
+      view.camshow.hidden = !cam || !camHidden;
       view.pic.classList.toggle("control", controlling && on);
       view.pic.classList.toggle("draw", drawing && !!tool && on);
       view.pic.classList.toggle("point", pointingNow());
@@ -826,7 +848,7 @@
     }
 
     function banner(l) {
-      const b = R.banner(snap, l, hidden);
+      const b = R.banner(snap, l, hidden, serverNow());
       const role = view.knockRole || "moderator";
       P.patch(view.float, b ? b.kind + b.key + b.title + b.words : "", () => {
         if (!b) return null;
@@ -996,6 +1018,7 @@
       const others = snap.crew.filter((c) => c.email !== snap.you.email);
       if (tab !== "chat" || now !== "crew" || !others.some((c) => c.email === to)) to = "";
       view.to.hidden = tab !== "chat" || !others.length;
+      view.tags.hidden = tab !== "note";
       P.patch(view.to, JSON.stringify([tab, to, others.map((c) => [c.email, c.name])]), () => {
         if (tab !== "chat" || !others.length) return null;
         const menu = Sh.choiceMenu({ label: "Send to", current: to, items: [{ value: "", label: "Everyone" }, ...others.map((c) => ({ value: c.email, label: R.first(c) }))], onPick: (it) => { to = it.value; render(); view.say.focus(); } });
@@ -1007,7 +1030,7 @@
       const changed = P.patch(view.feed, tab + ":" + (list.length ? list[list.length - 1].n : 0), () => (list.length ? list.map((m) => {
         const meta = R.meta(m);
         const private_ = R.privateLine(m, snap.you.email);
-        return el("li", private_ ? { class: "private" } : null, el("p", { class: "meta" }, el("b", null, private_ ? private_.who : meta.lead), " · " + (private_ ? private_.rest : meta.rest.filter(Boolean).join(" · "))), el("p", null, m.text));
+        return el("li", private_ ? { class: "private" } : null, el("p", { class: "meta" }, el("b", null, private_ ? private_.who : meta.lead), " · " + (private_ ? private_.rest : meta.rest.filter(Boolean).join(" · "))), el("p", null, m.tag ? el("span", { class: "lb-tag sand" }, R.tagName(m.tag)) : null, m.bare ? null : (m.tag ? " " : "") + m.text));
       }) : el("li", { class: "none lb-sub" }, tab === "note" ? "No notes yet." : "No messages yet.")));
       if (changed && atEnd) view.feed.scrollTop = view.feed.scrollHeight;
       view.say.setAttribute("aria-label", tab === "note" ? "Add a note" : to ? "Private message" : "Message the crew");

@@ -59,7 +59,21 @@
 .lv-pic.draw, .lv-pic.point { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .lv-screen { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
 .lv-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.lv-cam { position: absolute; right: 14px; bottom: 14px; width: 18%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
+.lv-camwrap { position: absolute; width: 18%; min-width: 72px; }
+.lv-camwrap[hidden] { display: none; }
+.lv-camwrap.br { right: 14px; bottom: 14px; }
+.lv-camwrap.bl { left: 14px; bottom: 52px; }
+.lv-camwrap.tl { left: 14px; top: 14px; }
+.lv-camwrap.tr { right: 14px; top: 14px; }
+.lv-cam { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border: 2px solid #fff; border-radius: 12px; background: var(--stage); pointer-events: none; }
+.lv-camacts { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; opacity: 0; }
+.lv-camwrap:hover .lv-camacts, .lv-camwrap:focus-within .lv-camacts { opacity: 1; }
+@media (hover: none) { .lv-camacts { opacity: 1; } }
+.lb-page .lv-camacts .btn { width: 28px; min-height: 28px; padding: 0; justify-content: center; }
+.lb-page .btn.lv-camshow { position: absolute; right: 14px; bottom: 14px; }
+.lb-page .btn.lv-camshow[hidden] { display: none; }
+.lv-tags { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.lv-tags[hidden] { display: none; }
 .lv-over:empty { display: none; }
 .lv-over.big { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; overflow: auto; }
 .lv-over.big > .icon { width: 36px; height: 36px; }

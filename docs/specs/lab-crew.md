@@ -79,7 +79,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   Still to try on two real machines before release: Safari, Wi-Fi, the firewall, Windows, an Intel Mac, a guest network, several viewers, more than ten minutes.
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
-- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac it comes later (see Later, below); until then that records on the host's Mac. It uploads to the WorkDrive of whoever is
+- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac too (CR46); until that is built it records on the host's Mac. It uploads to the WorkDrive of whoever is
   the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
 - **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
@@ -118,7 +118,13 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Missing on the web: the other laptop switches, live eye tracking.
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
-- **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
+- **CR46. From the Mac app too (owner, 2027-01-02: "It should always record on the tester's laptop").** This ends the delay agreed earlier the same day. It is built next, together with CR39 step 2, because both need the Mac's session to be a session on the server.
+  - A lab laptop's session started in the Mac app records on the tester's laptop exactly as one started on the website: same files, same limits (CR33), same upload by itself to the WorkDrive of the host at the start, same deletion on the laptop once the server confirms it. Nothing of it is written to the host's Mac, and the Mac's free space plays no part.
+  - The Mac app shows the laptop's recording state, its free space by name ("Lab-01 has 8 GB left") and the upload's progress, and plays the recording from Recordings like the website.
+  - If the laptop cannot record, Record says why. It never quietly records on the Mac instead.
+  - Exceptions, said before Record is pressed ("This one is saved on your Mac"): a laptop paired by code that is in no lab, This Mac, an agent too old for it, and Windows until it can record itself.
+  - Recordings already on the host's Mac stay there and keep working.
+  - The website shows the laptop's low disk warning at 10 GB, by name.
 - **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
   - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
   - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).
@@ -168,3 +174,52 @@ The owner: the controls under the picture "should be the same in both the web an
 - **Dragging works:** press, move and let go on the laptop does what it does by hand: move a window, select text, drag a file, move a slider. So do double click and triple click, and a drag that leaves the picture's edge ends where it was let go.
 - Roles are as before: a moderator has Hold to talk, Listen and the picture.
 
+
+## CR47. The session's side panel: Crew, Test, Heatmap, Laptop (owner, 2027-01-02; drawn and shown)
+
+Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at once (lab-same.md). It replaces the "…" menu and the tester's name in the row of CR45; the rest of CR45 stands.
+
+- **Under the picture:** Hold to talk, Listen, Draw, Point; at the right Record, with an arrow for camera and microphone in the recording (while recording: Add section and Stop recording). **On the picture:** the laptop's name and Full screen. **At the top:** View | Control, End session.
+- **The side panel has four segments**, always in this order, one open at a time; Crew is open at the start, and the choice stays while the session lasts.
+  - **Crew:** people and roles, Invite, Notes | Chat. Unread chat is counted on the segment.
+  - **Test:** the tester's name, Rename, Next tester; before: Prepare the laptop, Calibrate gaze (Experimental); after: Put the laptop back.
+  - **Heatmap:** switches for Clicks, Pointer and Gaze (Experimental), in any mix, each with its own colour and a key on the picture; Last 30 seconds | Since the start. Only the crew sees it. What the crew does while controlling is left out. Gaze says why it cannot be turned on: not calibrated, or, on the website, not available yet.
+  - **Laptop:** Sound (volume, microphone, play through), Screen (brightness, dark mode, Night Shift), Connections (Bluetooth, which asks before off; Do Not Disturb; Wi-Fi name), Battery with power mode, Open a website or app, Details and permissions (also: show which laptop this is, picture quality), Lock, Sleep, Restart (Sleep and Restart ask first).
+- Only what that laptop can do is shown. Power mode is Low, Automatic, High; High only on Macs that have it. The laptop's own setting comes back after the session.
+- Roles: a moderator has Crew and Heatmap; Test and Laptop are for the host and operators.
+- With several laptops the panel is about the one in the big picture, and says its name.
+- In full screen control, Laptop in the bar opens the same segment over the picture.
+- Shortcuts are listed in the Help menu (Mac) and under "?" (website).
+- **Newbie** (owner, 2027-01-02: "Don't do any major changes because of Newbie. We can build Newbie later"): Beta, Mac only. It keeps working as it is and is one row at the end of Test in the Mac app. Nothing else is designed, changed or held up for it.
+
+## CR48. The crew's voices are in the recording (owner, 2027-01-02: "on the website it won't record our voice. That is a problem")
+
+- While a laptop records, what a crew member says to the tester is saved too, from the website and the Mac app alike. Only while they hold to talk; never otherwise.
+- It is saved **on the tester's laptop**, from the voice that arrives there to be played: one clock, one set of files, one upload. Nothing on the speaker's own computer, nothing to line up or mix by hand.
+- One track per person, beside the tester's microphone and the laptop's sound, silent where they did not talk. The player plays all together and can turn each on or off. The laptop's own sound track does not hold them.
+- The laptop is never told a name (CR16): it files a track under the person's id, and the server puts the name in when the upload finishes.
+- Everybody in the crew is told once, by the Talk button: "Recorded while recording".
+- People the recording is shared with hear them. Recordings made on the host's Mac before keep their "Control room" track.
+
+## CR49. Private messages (owner, 2027-01-02; drawn and approved)
+
+- In Chat, "To" is Everyone at first, or one person of the crew. Any crew member can write to any other. Only those two see it; the host does not see others' private messages.
+- **Private messages are never saved:** not in the recording, in `chat.jsonl`, in WorkDrive, an export or a log. They are on the server only so they can be delivered, and their words are deleted when the session ends, for both.
+- The field says so while one is being written: "Private. Not saved, gone when the session ends." For Everyone: "The crew sees this. Saved with the recording. The tester never sees it."
+  While nothing records, the line for Everyone is "The crew sees this. Not recording, so it is not saved. The tester never sees it."
+  Drawings: `.context/controls-look/7` and `8`.
+- A private message looks different from the others and says to whom; a reply goes back to the same person. Changing session or closing Chat puts "To" back to Everyone.
+- The tester never sees any chat, and the laptop is never sent any (CR16).
+
+## CR50. Sound without a noticeable delay (owner, 2027-01-02: "the audio going back and forth seems delayed")
+
+Goal on one network, both ways, website and Mac app: under about 150 ms from mouth to ear in the middle of talking, never growing during a session, and the first word after pressing Talk is heard. Read in the code, not yet measured:
+- **Crew to tester:** the laptop holds up to 3 seconds of voice (`TalkRules.maxQueuedSeconds`), meant for while its speaker opens. What queued up then is played in full, so the rest of that talk stays that far behind. Nothing ever catches up.
+- **Tester to crew, Mac app:** up to 12 blocks may wait (`LabMonitorMix.maxPending`); after a hiccup it stays behind, because a microphone has no gaps.
+- **Website:** Talk waits for the microphone, then the server, then the laptop's next poll, one after the other, so the start is late or cut.
+
+To do:
+- Every player of live sound keeps a small target (about 60 ms, up to about 120 on a bad network) and catches up by leaving out silence first, then by playing slightly faster or dropping a little with a short fade. Never a backlog of seconds.
+- The speaker, the microphone and permission to talk are made ready at the same time, and ready before the press where that is possible without the microphone light being on all session.
+- Recordings keep every sample: catching up is only for live playing. CR48's tracks are saved from what arrives.
+- Measured, not guessed: the delay of each part is written to the log as numbers, and shown in the laptop's details. Bluetooth headphones add their own delay of 0.1 to 0.3 seconds, which Lab cannot remove; the crew is told when theirs are Bluetooth.

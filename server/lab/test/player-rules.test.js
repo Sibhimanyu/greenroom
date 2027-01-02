@@ -9,7 +9,7 @@ const lines = (rows) => rows.map((r) => (typeof r === 'string' ? r : JSON.string
 test('times and days', () => {
   assert.deepEqual([P.clock(0), P.clock(61_999), P.clock(3_600_000 + 65_000), P.clock(-5), P.clock(undefined)], ['0:00', '1:01', '1:01:05', '0:00', '0:00']);
   const at = new Date(2026, 11, 31, 10, 12).getTime();
-  assert.equal(P.day(at, at), 'Thu 31 Dec, 10:12');
+  assert.equal(P.day(at, at), 'Thu 31 Dec, 10:12\u00a0AM');
   assert.equal(P.day(at, at, true), '31 Dec');
   assert.equal(P.day(at, new Date(2027, 0, 1).getTime(), true), '31 Dec 2026');
   assert.equal(P.day(0, at), '');
@@ -150,4 +150,26 @@ test('a web session’s note names its author, and is matched by the take’s fi
   const s = '{"atMs":5,"text":"x","timedFrom":"Take 3","author":"Grace"}';
   assert.deepEqual(P.notes(s, 'Tester 1', 1, 3).map((n) => [n.by, n.name]), [['Grace', 'Note']]);
   assert.equal(P.notes(s, 'Tester 1', 1, 2).length, 0);
+});
+
+test('notes: who may delete which (LW12)', () => {
+  const [mine, theirs] = P.notes('{"id":"a","atMs":1,"text":"x","addedBy":"me"}\n{"atMs":2,"text":"y"}', 'Take 1', 1, 1);
+  assert.deepStrictEqual([mine.real, mine.addedBy, theirs.real], [true, 'me', false]);
+  assert.ok(P.mayDeleteNote(mine, { mine: false, canEdit: true, you: 'me' }));
+  assert.ok(!P.mayDeleteNote(mine, { mine: false, canEdit: true, you: 'other' }));
+  assert.ok(!P.mayDeleteNote(mine, { mine: false, canEdit: false, you: 'me' }));
+  assert.ok(P.mayDeleteNote(mine, { mine: true, canEdit: true, you: 'other' }));
+  assert.ok(!P.mayDeleteNote(theirs, { mine: true, canEdit: true, you: 'me' }), 'a line with no id cannot be named');
+});
+
+test('heat: all three maps are listed, and one with nothing says why (LW12)', () => {
+  const heat = P.heat({ pointer: [[10, 0.5, 0.5, 1]], clicks: [] });
+  const none = P.gaze('');
+  const say = (o) => P.heatModes({ heat, error: '', gaze: none, calibrated: false, web: true, ...o }).map((m) => [m.key, m.ok, m.hint]);
+  assert.deepStrictEqual(say({}), [['clicks', false, 'No clicks were recorded'], ['pointer', true, 'Where the pointer rested'], ['gaze', false, 'Eyes were not calibrated']]);
+  assert.strictEqual(say({ calibrated: true })[2][2], 'Gaze is not worked out for recordings made on the web yet');
+  assert.strictEqual(say({ calibrated: true, web: false })[2][2], 'Gaze has not been worked out for this recording');
+  assert.strictEqual(say({ heat: P.heat({}) })[1][2], 'The pointer was not recorded');
+  assert.ok(say({ heat: null, error: 'loading' }).every((m) => !m[1] && m[2] === 'Loading\u2026'));
+  assert.ok(P.calibrated([{ kind: 'gaze.calibration' }]) && !P.calibrated([{ kind: 'click' }]));
 });

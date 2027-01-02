@@ -39,7 +39,7 @@ pub(super) fn recorder(cfg: &AgentConfig, clock: MonotonicClock) -> Arc<Recorder
 /// The session that holds the capture while a take runs and no host's does.
 pub(super) fn own_session(want: Want) -> Session {
     let streams = [(want.screen, StreamKind::Screen), (want.camera, StreamKind::Camera), (want.mic, StreamKind::Mic), (want.sound, StreamKind::Sound)];
-    Session { id: "recording".into(), host_fp: String::new(), streams: streams.iter().filter(|s| s.0).map(|s| s.1).collect(), preview: false, conn: 0, local: true, host_records: None }
+    Session { id: "recording".into(), host_fp: String::new(), streams: streams.iter().filter(|s| s.0).map(|s| s.1).collect(), preview: false, conn: 0, local: true, host_records: None, _awake: None }
 }
 
 /// Whether a host asking for these gets everything that is being recorded.

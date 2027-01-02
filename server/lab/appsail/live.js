@@ -874,6 +874,14 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       }
       return mine;
     },
+    // A laptop's row, to say whether it is there. Asked again before it is called offline. One that left the lab: {state: 'removed'}.
+    async laptop(req, id) {
+      const v = store(req);
+      const rows = await v.lib.select('LabLaptop', { laptop: id });
+      const row = rows.find((r) => r.state === 'linked');
+      if (row && !L.online(row, clock())) await v.freshen([row]);
+      return row || (rows.length ? { state: 'removed' } : null);
+    },
     // The sessions of one lab since `since`, newest first, at most `max`.
     async ofPlace(req, place, since, max) {
       const rows = (await store(req).lib.select('LabLive', { place })).filter((r) => Number(r.started_ms) >= since).sort((a, b) => Number(b.started_ms) - Number(a.started_ms));

@@ -109,6 +109,8 @@ enum HelperInputRules {
 enum InjectAction: Equatable {
     case move(CGPoint)
     case button(HostMouseButton, down: Bool, at: CGPoint, clickCount: Int, flags: CGEventFlags = [])
+    /// The pointer moved with that button held: macOS wants a drag, not a move, or nothing is dragged.
+    case drag(HostMouseButton, to: CGPoint, delta: CGSize, clickCount: Int, flags: CGEventFlags = [])
     /// Wheel deltas in lines, already in CGEvent's sense (positive wheel1 scrolls up).
     case scroll(at: CGPoint, wheelY: Int32, wheelX: Int32)
     case key(code: CGKeyCode, down: Bool, flags: CGEventFlags)
@@ -117,29 +119,85 @@ enum InjectAction: Equatable {
 }
 
 enum InjectRules {
-    /// The CGEvents a `control.*` message means on a display. Empty for anything else, for an unknown key name.
+    /// The CGEvents a `control.*` message means on a display, with nothing held before it.
     static func actions(for message: HostMessage, display: CGRect) -> [InjectAction] {
-        switch message {
-        case let .controlMove(x, y):
-            return [.move(HelperInputRules.globalPoint(x: x, y: y, display: display))]
-        case let .controlClick(x, y, button, action, modifiers):
-            let p = HelperInputRules.globalPoint(x: x, y: y, display: display)
-            let held = HelperKeys.flags(from: modifiers)
-            let press = InjectAction.button(button, down: true, at: p, clickCount: 1, flags: held)
-            let release = InjectAction.button(button, down: false, at: p, clickCount: 1, flags: held)
-            switch action {
-            case .down: return [.move(p), press]
-            case .up: return [release]
-            case .click: return [.move(p), press, release]
+        var mouse = MouseState()
+        return mouse.actions(for: message, display: display, now: 0, doubleClickInterval: 0)
+    }
+
+    /// Which buttons the control room holds down, and what its presses so far count to.
+    struct MouseState {
+        /// How far apart two presses may be and still be one double click.
+        static let clickSlop: CGFloat = 5
+
+        private struct Press {
+            var clickCount: Int
+            var flags: CGEventFlags
+        }
+
+        private var held: [HostMouseButton: Press] = [:]
+        private var at = CGPoint.zero
+        private var last: (button: HostMouseButton, at: CGPoint, time: Double, count: Int)?
+
+        /// The CGEvents a `control.*` message means. Empty for anything else and for an unknown key name.
+        mutating func actions(for message: HostMessage, display: CGRect, now: Double, doubleClickInterval: Double) -> [InjectAction] {
+            switch message {
+            case let .controlMove(x, y):
+                return [move(to: HelperInputRules.globalPoint(x: x, y: y, display: display))]
+            case let .controlClick(x, y, button, action, modifiers):
+                let p = HelperInputRules.globalPoint(x: x, y: y, display: display)
+                let flags = HelperKeys.flags(from: modifiers)
+                var out: [InjectAction] = []
+                if action != .up {
+                    out.append(move(to: p))
+                    out.append(press(button, at: p, flags: flags, now: now, interval: doubleClickInterval))
+                }
+                if action != .down {
+                    // So that the last point of a drag counts.
+                    if action == .up, held[button] != nil, p != at { out.append(move(to: p)) }
+                    let count = held.removeValue(forKey: button)?.clickCount ?? 1
+                    at = p
+                    out.append(.button(button, down: false, at: p, clickCount: count, flags: flags))
+                }
+                return out
+            case let .controlScroll(x, y, dx, dy):
+                // The wire: positive dy scrolls down, positive dx right. CGEvent's wheels are the other way round.
+                return [.scroll(at: HelperInputRules.globalPoint(x: x, y: y, display: display), wheelY: InjectRules.lines(-dy), wheelX: InjectRules.lines(-dx))]
+            case let .controlKey(key, down, modifiers):
+                guard let code = HelperKeys.code(forName: key) else { return [] }
+                return [.key(code: code, down: down, flags: HelperKeys.flags(from: modifiers))]
+            default:
+                return []
             }
-        case let .controlScroll(x, y, dx, dy):
-            // The wire: positive dy scrolls down, positive dx right. CGEvent's wheels are the other way round.
-            return [.scroll(at: HelperInputRules.globalPoint(x: x, y: y, display: display), wheelY: lines(-dy), wheelX: lines(-dx))]
-        case let .controlKey(key, down, modifiers):
-            guard let code = HelperKeys.code(forName: key) else { return [] }
-            return [.key(code: code, down: down, flags: HelperKeys.flags(from: modifiers))]
-        default:
-            return []
+        }
+
+        /// Lets go of every button still held, where the pointer is: control ended with one down.
+        mutating func releaseAll() -> [InjectAction] {
+            let out = [HostMouseButton.left, .right, .middle].compactMap { b in
+                held[b].map { InjectAction.button(b, down: false, at: at, clickCount: $0.clickCount, flags: $0.flags) }
+            }
+            held = [:]
+            last = nil
+            return out
+        }
+
+        private mutating func move(to p: CGPoint) -> InjectAction {
+            let delta = CGSize(width: p.x - at.x, height: p.y - at.y)
+            at = p
+            for button in [HostMouseButton.left, .right, .middle] {
+                if let press = held[button] { return .drag(button, to: p, delta: delta, clickCount: press.clickCount, flags: press.flags) }
+            }
+            return .move(p)
+        }
+
+        private mutating func press(_ button: HostMouseButton, at p: CGPoint, flags: CGEventFlags, now: Double, interval: Double) -> InjectAction {
+            var count = 1
+            if let l = last, l.button == button, now - l.time <= interval, hypot(p.x - l.at.x, p.y - l.at.y) <= Self.clickSlop {
+                count = l.count + 1
+            }
+            last = (button, p, now, count)
+            held[button] = Press(clickCount: count, flags: flags)
+            return .button(button, down: true, at: p, clickCount: count, flags: flags)
         }
     }
 

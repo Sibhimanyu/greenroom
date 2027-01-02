@@ -21,6 +21,7 @@
 //
 import CoreGraphics
 import CoreMedia
+import AppKit
 import Foundation
 
 final class HelperController {
@@ -49,6 +50,7 @@ final class HelperController {
     private var pointerTrail = PointerTrail()
     private var gate = ControlGate()
     private var injector: InputInjecting?
+    private var mouse = InjectRules.MouseState()
     private var speaker: TalkPlaying?
     private var talkOn = false
     /// The speaker path is open: during a talk, and for `TalkRules.lingerSeconds` after it.
@@ -581,6 +583,7 @@ final class HelperController {
         talkOn = false; talkOffAt = -Double.infinity
         closeSpeaker()
         gate.endAll()
+        releaseHeld()
         board = MarkBoard()
         pointerTrail = PointerTrail()
         overlay?.hide()
@@ -819,12 +822,14 @@ final class HelperController {
         case .controlStart(let id):
             let inj = injector ?? platform.makeInjector()
             injector = inj
+            releaseHeld()
             sendText(.relay(gate.start(controlID: id, trusted: platform.capabilities.inputInject && inj.isTrusted)))
         case .controlEnd(let id):
             gate.end(controlID: id)
+            if !gate.isActive { releaseHeld() }
         case .controlClick, .controlMove, .controlScroll, .controlKey:
             guard gate.isActive, let injector else { return }     // input outside a start...end pair is ignored
-            injector.post(InjectRules.actions(for: m, display: platform.displayFrame))
+            injector.post(mouse.actions(for: m, display: platform.displayFrame, now: ProcessInfo.processInfo.systemUptime, doubleClickInterval: NSEvent.doubleClickInterval))
         case let .deviceSetVolume(level, muted):
             guard let level = LevelRules.clamp(level) else { return }
             platform.setVolume(level, muted: muted)
@@ -848,6 +853,12 @@ final class HelperController {
         default:
             break
         }
+    }
+
+    /// Control is over: a button still down would leave this Mac dragging.
+    private func releaseHeld() {
+        let up = mouse.releaseAll()
+        if !up.isEmpty { injector?.post(up) }
     }
 
     private func openSpeaker(echoCancelled: Bool) {

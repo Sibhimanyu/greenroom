@@ -132,7 +132,8 @@ final class HelperPrepareRulesTests: XCTestCase {
     func testDownloadsLeavesHiddenInProgressAndEarlierFolders() {
         XCTAssertTrue(DownloadsRules.shouldMove("report.pdf"))
         for name in [".DS_Store", "x.crdownload", "y.download", "z.part", "Before test 2026-12-22 10.00.00"] { XCTAssertFalse(DownloadsRules.shouldMove(name), name) }
-        XCTAssertEqual(DownloadsRules.folderName(Date(timeIntervalSince1970: 0), timeZone: TimeZone(identifier: "UTC")!), "Before test 1970-01-01 00.00.00")
+        XCTAssertEqual(DownloadsRules.folderName(Date(timeIntervalSince1970: 0), timeZone: TimeZone(identifier: "UTC")!), "Before test 1970-01-01 12.00.00 AM")
+        XCTAssertEqual(DownloadsRules.folderName(Date(timeIntervalSince1970: 16 * 3600 + 5), timeZone: TimeZone(identifier: "UTC")!), "Before test 1970-01-01 4.00.05 PM")
     }
 
     func testSmallWobblesAreNotNews() {

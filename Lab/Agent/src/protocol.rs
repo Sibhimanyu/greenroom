@@ -472,7 +472,14 @@ pub enum Message {
 
     /// Agent to host: something happened to the device while the host could not see it (6.21). `kind`: `network_restored` or `network_switched_back`.
     #[serde(rename = "device.notice")]
-    DeviceNotice { kind: String, detail: String, off_seconds: u64 },
+    DeviceNotice {
+        kind: String,
+        detail: String,
+        off_seconds: u64,
+        /// Whole seconds since it happened, time asleep counted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        age_s: Option<u64>,
+    },
 
     // ---- the observer and the Wi-Fi (PROTOCOL.md 6.22); the service handles these, never the helper ----
     /// Agent to host: the Wi-Fi now. Sent on connect and on change.
@@ -784,6 +791,11 @@ pub struct SystemInfo {
     pub charging: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_ac: Option<bool>,
+    /// `low`, `auto` or `high` (6.28): the one for the power source in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_modes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wifi: Option<WifiInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

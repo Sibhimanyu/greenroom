@@ -57,7 +57,7 @@ final class HelperInputLogger: InputLogging {
         guard CGPreflightListenEventAccess() else { return false }          // asking is not a session's to do
         self.display = display
         self.onEvent = onEvent
-        let types: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        let types: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
@@ -108,7 +108,7 @@ final class HelperInputLogger: InputLogging {
         case .scrollWheel:
             guard let at else { return }
             onEvent(LoggedInput(kind: .scroll, x: at.x, y: at.y, hostSeconds: now))
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
             guard let at, throttle.accept(t: now, x: at.x, y: at.y) else { return }
             onEvent(LoggedInput(kind: .move, x: at.x, y: at.y, hostSeconds: now))
         default: break
@@ -149,6 +149,18 @@ final class HelperInputInjector: InputInjecting {
                 }()
                 let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: cgButton)
                 e?.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
+                if !flags.isEmpty { e?.flags = flags }
+                emit(e)
+            case let .drag(button, to, delta, clickCount, flags):
+                let (type, cgButton): (CGEventType, CGMouseButton) = switch button {
+                case .left: (.leftMouseDragged, .left)
+                case .right: (.rightMouseDragged, .right)
+                case .middle: (.otherMouseDragged, .center)
+                }
+                let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: to, mouseButton: cgButton)
+                e?.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
+                e?.setIntegerValueField(.mouseEventDeltaX, value: Int64(delta.width.rounded()))
+                e?.setIntegerValueField(.mouseEventDeltaY, value: Int64(delta.height.rounded()))
                 if !flags.isEmpty { e?.flags = flags }
                 emit(e)
             case let .scroll(at, wheelY, wheelX):

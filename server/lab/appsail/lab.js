@@ -12,6 +12,7 @@ const { Readable, Transform } = require('node:stream');
 const R = require('./packages-rules');
 const { makeRecordingList } = require('./recording-list');
 const LR = require('./lab-rules');
+const { makeRecordingNotes, markOf } = require('./recording-notes');
 const H = require('./lab-heat-rules');
 const LS = require('./library-sync-rules');
 const SM = require('./share-mail');
@@ -60,6 +61,7 @@ const manifestOf = async (files, read) => {
 
 function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThis.fetch, clock = Date.now, deliver = null, mailFrom = () => env.MAIL_FROM || '', origin = addressOf(env), notifyOwner = null, live = null }) {
   const recordings = makeRecordingList({ live, clock });
+  const notes = makeRecordingNotes({ workdrive, fetch, clock });
   const labLib = (req) => makeLabLib(libFor(req));
   const grants = makeGrants({ libFor: labLib, tokenFor: (userId, req) => workdrive.tokenFor(userId, req), fetch, clock });
   const packages = makePackages({
@@ -99,7 +101,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     const pkg = v.cloud ? await copies.of(row.id) : null;
     const base = summary(row, mine, role, now);
     const length = num(v.cloud && v.cloud.lengthSeconds) || Math.max(0, Math.round((base.ended - base.started) / 1000)) || 0;
-    const upload = v.hasPackage ? null : recordings.upload(pkg);
+    const upload = v.hasPackage ? null : await recordings.upload(req, pkg);
     return {
       ...base, ...(length ? { length } : {}), ...await recordings.about(req, pkg), ...(upload ? { upload } : {}), hasPackage: v.hasPackage, canEdit, edit: await access.editFor(row, { role, email: me.email }),
       ...(v.cloud ? { cloud: v.cloud } : {}), ...(mine ? { sharedCount: await access.sharedCount(row.id, me) } : {}),
@@ -112,6 +114,18 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
     await packages.recheckGone({ lib, req, entries: sessions.map((s, i) => ({ out: s, row: () => found[i].row })) });
     sessions.sort((a, b) => b.started - a.started);
     // Apart from `sessions`, so that a page or an app that does not know of them never offers to open one.
+    let waiting = [];
+    try { waiting = await recordings.waiting({ lib, req, me }); } catch (e) { console.error('lab waiting list failed', e && e.code ? e.code : 'unknown'); }
+    return out(200, { sessions, waiting });
+  }
+  // Only what a page that already has the list is waiting for (API-live.md "The list of recordings").
+  async function onWay({ lib, access, me, now, req }, ids) {
+    const sessions = [];
+    for (const id of [...new Set(String(ids).split(',').filter((x) => ID_RE.test(x)))].slice(0, 30)) {
+      const row = await rowOf(lib, id);
+      const grant = row && !LS.isTrashed(row) ? await access.grantFor(row, me) : null;
+      if (grant) sessions.push(await decorate({ lib, access, me, row, role: grant.role, now, req }));
+    }
     let waiting = [];
     try { waiting = await recordings.waiting({ lib, req, me }); } catch (e) { console.error('lab waiting list failed', e && e.code ? e.code : 'unknown'); }
     return out(200, { sessions, waiting });
@@ -229,9 +243,25 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   async function sweepNow(req) { const purged = await purge(req, 25); await sweepGrants(req); return purged; }
 
   // ---- what the Lab page plays and reads (LW5, LW6)
+  // The first note added to a recording makes its file: a listing from a moment before does not have it yet.
+  async function withNotes(ctx, files, json) {
+    if (!json || json.notes !== 'notes.jsonl' || files.some((f) => f.path === 'notes.jsonl')) return files;
+    const pkg = await makeCloudCopies({ lib: ctx.lib }).live(ctx.row.id);
+    return pkg ? files.concat(await notes.missing(ctx.row.owner_id, pkg.folder_id, ctx.req)) : files;
+  }
+  // A note added to, or deleted from, the finished recording (LW12).
+  async function writeNote(ctx, noteId) {
+    const pkg = await makeCloudCopies({ lib: ctx.lib }).live(ctx.row.id);
+    if (!pkg || !pkg.folder_id) return err(404, 'Nothing is uploaded yet.', 'no_package');
+    // Asked of the row itself: an access token may still be at hand after the owner disconnected.
+    if (ctx.grant.canEdit && !(await ctx.lib.select('WorkDriveLink', { user_id: String(ctx.row.owner_id) })).length) return err(409, 'The owner of this recording has to connect WorkDrive again before notes can be saved.', 'host_workdrive');
+    const x = { req: ctx.req, row: ctx.row, pkg, me: ctx.me, grant: ctx.grant };
+    return noteId === null ? notes.add(x, ctx.body) : notes.remove(x, noteId);
+  }
   async function view(ctx) {
-    return packages.openCopy(ctx, async ({ files, read, address }) => {
-      const json = await manifestOf(files, read);
+    return packages.openCopy(ctx, async ({ files: listed, read, address }) => {
+      const json = await manifestOf(listed, read);
+      const files = await withNotes(ctx, listed, json);
       const plan = LR.parse(json, files);
       if (!plan) return err(404, 'This recording has nothing to show here yet.', 'no_view');
       const isPrivate = ctx.grant.canEdit ? () => false : LR.restricted(json);
@@ -253,7 +283,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         }),
       }));
       if (unsigned) return err(503, "Previews aren't set up on the server yet.", 'not_configured');
-      return out(200, JSON.parse(JSON.stringify({ takes, notes: data(plan.notes), canEdit: ctx.grant.canEdit })));
+      return out(200, JSON.parse(JSON.stringify({ takes, notes: data(plan.notes), canEdit: ctx.grant.canEdit, you: markOf(ctx.row.id, ctx.me.userId) })));
     });
   }
 
@@ -262,8 +292,9 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
   const busy = () => ({ status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1', 'Cache-Control': 'no-store' }, body: Readable.from([JSON.stringify({ error: 'Too many files at once. Try again in a moment.' })]), done() {}, stream: true });
   // One data file named by lab-web.json, from the owner's WorkDrive: {stream, status, headers, body, done} or an ordinary {status, body}.
   async function file(ctx, path) {
-    return packages.openCopy(ctx, async ({ files, read, fetchFile }) => {
-      const json = await manifestOf(files, read);
+    return packages.openCopy(ctx, async ({ files: listed, read, fetchFile }) => {
+      const json = await manifestOf(listed, read);
+      const files = path === 'notes.jsonl' ? await withNotes(ctx, listed, json) : listed;
       const plan = LR.parse(json, files);
       const f = plan && typeof path === 'string' && LR.named(plan).get(path.normalize('NFC'));
       if (!f) return err(404, 'not found');
@@ -420,7 +451,8 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       const parts = (m[2] || '').split('/').filter(Boolean);
       if (!parts.length) {
         if (method !== 'GET') return err(405, 'method not allowed');
-        return String(query.trashed) === '1' ? await listTrashed({ lib, me, req, now }) : await list({ lib, access, me, now, req });
+        if (String(query.trashed) === '1') return await listTrashed({ lib, me, req, now });
+        return query.onway !== undefined ? await onWay({ lib, access, me, now, req }, query.onway) : await list({ lib, access, me, now, req });
       }
       const id = parts[0];
       if (!ID_RE.test(id)) return err(404, 'not found');
@@ -462,6 +494,12 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
         return await packages.handle(method, parts.slice(2), ctx);
       }
       if (what === 'preview' && parts.length === 2) return method === 'GET' ? await packages.preview(ctx) : err(405, 'method not allowed');
+      if (what === 'notes' && (parts.length === 2 || parts.length === 3)) {
+        const noteId = parts.length === 3 ? parts[2] : null;
+        if (method !== (noteId === null ? 'POST' : 'DELETE')) return err(405, 'method not allowed');
+        const g = writeGate(me, headers); if (g) return g;
+        return LS.isTrashed(row) ? trashed() : await writeNote(ctx, noteId);
+      }
       if (what === 'view' && parts.length === 2) return method === 'GET' ? await view(ctx) : err(405, 'method not allowed');
       if (what === 'heat' && parts.length === 2) return method === 'GET' ? await heat(ctx) : err(405, 'method not allowed');
       if (what === 'file' && parts.length === 2) return method === 'GET' ? await file(ctx, query.path) : err(405, 'method not allowed');

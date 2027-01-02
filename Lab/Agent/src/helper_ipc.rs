@@ -175,6 +175,9 @@ pub enum ToHelper {
     /// Show the identify card: this device's name and the tester's label, for 3 seconds.
     #[serde(rename = "identify")]
     Identify { device_name: String, tester_label: String },
+    /// Windows only: keep the display on, or stop (a session or a recording; LA12).
+    #[serde(rename = "awake")]
+    Awake { on: bool },
     /// Open the helper's "Allow Greenroom Lab on this Mac" window. The helper ignores it during a session, and when
     /// nothing is missing.
     #[serde(rename = "setup.show")]

@@ -16,7 +16,7 @@ the Swift session helper on the tester device (section 9).
 |---|---|
 | Port | TCP **8770** by default (`grlab run --port`), advertised in Bonjour. Never 8742/8743 (the phone camera). |
 | Network | The ordinary network the Macs are already on (the same Wi-Fi as everything else): the agent listens on all interfaces, nothing is pinned. Traffic is protected by the pinned mutual TLS of section 2, not by where it flows. Video shares that network with whatever the tester is testing. |
-| Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. |
+| Discovery | Bonjour `_greenroomlab._tcp` on every interface; the advert's addresses follow the Mac's. Announced again every minute, on waking and when the addresses change, with no goodbye first. |
 | TXT record | exactly `id` (opaque 16 hex chars), `name` (display name, 60 chars max), `v` (protocol version, `1`), and `setup=1` only while one of the five permissions is not allowed (screen, camera, mic, accessibility, input; a PC has camera and mic switches only). Nothing else. |
 | Instance / host name | `grlab-<first 8 of id>` / `grlab-<first 8 of id>.local.`. Never the machine's own name. |
 
@@ -331,6 +331,11 @@ logs `talk.start`/`talk.end` itself; the agent does not echo them.
   host must wait for `control.started` before sending input, and the helper ignores input outside a `control.start`...`control.end` pair.
 * A session end or link loss ends control. The host logs `control.start/click/end` itself.
 
+**Dragging and double clicks.** A `control.move` while a button is down drags with it; on the Mac the helper posts the
+button's drag event, with the modifiers held at the press and the same click count, and moves once more before a
+release that is somewhere else. Presses of one button within the system's double-click time and 5 points count up
+(2 is a double click, 3 selects a line); Windows counts them itself. Buttons still down when control ends are let go.
+
 ### 6.8 What the device reports
 
 ```json
@@ -509,6 +514,7 @@ One message asks for one thing; one `command.result` answers it. `name` is also 
 | `power.restart` | `confirm` | | service (`shutdown -r now`) |
 | `power.shutdown` | `confirm` | | service (`shutdown -h now`) |
 | `power.log_out` | `confirm` | | helper (asks loginwindow; polite, apps may hold it up; macOS may ask the tester once to allow it) |
+| `power.mode` | `mode`: `low`, `auto` or `high` | | service (`pmset`; Mac only; 6.28) |
 | `power.keep_awake` | `on` | | helper (power assertion; let go when a real session ends, or the host leaves with no session) |
 | `apps.list` | | `apps` | helper |
 | `apps.open` | `bundle_id` | | helper |
@@ -560,7 +566,7 @@ signal and free space are ignored). Each message is the whole picture. Every fie
     "wifi":{"ssid":"Lab","rssi_dbm":-52,"noise_dbm":-91,"tx_rate_mbps":866},
     "displays":[{"id":1,"width":1440,"height":900,"pixel_width":2880,"pixel_height":1800,"scale":2.0,"main":true,"builtin":true}],
     "captured_display":1,"screen_locked":false,"on_console":true,"secure_input":false,"appearance":"light","night_shift":false,"keep_awake":false,"input_volume":0.6,
-    "mac":"aa:bb:cc:dd:ee:ff","interface":"en0","at_login_window":false,"controller":"Control room A","control_active":false}
+    "power_mode":"auto","power_modes":["low","auto","high"],"mac":"aa:bb:cc:dd:ee:ff","interface":"en0","at_login_window":false,"controller":"Control room A","control_active":false}
 ```
 
 * `input_volume` is the default input device's, absent when it has no volume control (set it with `audio.set_input_volume`).
@@ -710,7 +716,7 @@ macOS joins its saved networks as it does when Wi-Fi is switched back on. Then i
 tried in the Mac's order. A Mac the agent never saw on Wi-Fi is not joined to anything.
 
 ```json
-<- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12}
+<- {"type":"device.notice","kind":"network_restored","detail":"Wi-Fi was turned off; turned back on","off_seconds":12,"age_s":3}
 ```
 
 * Sent on the control stream right after the `clock.pong` of the first `clock.ping` that arrives once the network is back, so
@@ -747,7 +753,7 @@ A tester must not leave the lab's network. Policy `lock_network` in the `config`
   joined most recently (`src/known_networks.rs`).
 
 ```json
-<- {"type":"device.notice","kind":"network_switched_back","detail":"Tried to join another network; back on Lab","off_seconds":9}
+<- {"type":"device.notice","kind":"network_switched_back","detail":"Tried to join another network; back on Lab","off_seconds":9,"age_s":2}
 ```
 
 Sent and queued like `network_restored`. The capability is listed while the device is locked, and a `status` follows a change.
@@ -762,6 +768,11 @@ Add-Content "C:\ProgramData\Greenroom Lab\config" "lock_network = false"      (a
 
 To move a device to a new lab network: unlock, connect to it from the host on the new network, then set `true` again.
 
+**How old a notice is.** A `device.notice` waits for a host to be heard from, so it can be sent long after the event.
+`age_s` (whole seconds since it happened, time asleep counted) is filled in when it is sent; the field is optional, and
+a host that does not know it ignores it. A notice older than 10 minutes is dropped, and at most 10 are kept. This holds
+for the notices of 6.21 and 6.22 alike.
+
 ### 6.22 The observer and the Wi-Fi (0.1.10+, capability `network.control`)
 
 Handled by the root service; none of it reaches the session helper. Only network names travel, never a password.
@@ -771,7 +782,7 @@ Handled by the root service; none of it reaches the session helper. Only network
 -> {"type":"network.allow_changes","minutes":10}
 -> {"type":"network.allow_changes","off":true}
 -> {"type":"network.switch","ssid":"Lab 5G"}
-<- {"type":"device.notice","kind":"network_switched","detail":"Switched to Lab 5G","off_seconds":0}
+<- {"type":"device.notice","kind":"network_switched","detail":"Switched to Lab 5G","off_seconds":0,"age_s":1}
 ```
 
 * `device.network` is sent after `hello` and on change. `ssid`: the network it is on, left out when not known. `saved`: the
@@ -869,6 +880,48 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
 * `role` is one of `button link menuitem tab checkbox radio textbox combobox slider listitem treeitem image text document other`. `ctx` may be empty.
   A `name` is left empty when it is the window's title or part of it, has several lines or is over 120 characters; otherwise it is cut to 60.
 
+### 6.28 Power mode (CR47; capability `power.mode`, macOS)
+
+* `device.info` says `power_mode` (`low`, `auto` or `high`: the one for the power source in use now) and `power_modes`, what
+  this Mac has. `high` is listed only where macOS offers High Power (some MacBook Pro, Mac mini and Mac Studio models).
+  Both fields are absent when the Mac has no power modes, on Windows and before the service is installed.
+* `power.mode {mode}` (only while a session runs, else `no_session`) sets it for the charger and for the battery (a source that cannot do that mode keeps its own). A mode
+  not in `power_modes` answers `unsupported`.
+* **The laptop's own setting comes back.** Before the first change the service writes both values down (on disk). It puts
+  them back when no session runs any more (ended, link or server lost), and when it starts, so a crash or a restart cannot
+  leave it changed. Nothing else in the energy settings is touched.
+
+### 6.29 The crew's voices in a recording (CR48)
+
+While a take records, what a crew member says to the tester is recorded from what arrives on the laptop to be played: a web
+page's talk (PROTOCOL-live.md mid 3) from the one whose turn it is, and the session Mac's `talk` stream. Nothing else, and
+nothing while paused. Each person gets one AAC track, as long as the take, silent where they did not talk, on the take's
+clock; at most 16 people a take. The laptop's own sound track does not hold them.
+
+What the other tracks pick up: on a Mac the helper's own playing is left out of the sound track, for a web session as for the
+Mac app, and with no headset the microphone is echo-cancelled by macOS while somebody talks (how well is not measured). On
+Windows the sound track leaves it out from Windows 10 2004 on, and **the microphone has no echo cancellation**: without a
+headset the voice is heard in the tester's track too.
+
+In the take's package (nothing is added when nobody talked):
+
+| what | content |
+|---|---|
+| `Take N voices/Crew voice 1.m4a`, `2`, … | one per person of the crew, in the order they first talked |
+| `Take N voices/Control room.m4a` | the session Mac's talk stream |
+| `Take N voices/voices.json` | one entry per track, after the microphone's: `{"name": "Crew voice 1", "userID": 0, "file": "Crew voice 1.m4a", "firstHeardMs": 5200, "secondsHeard": 3.4, "person": "<id>"}` |
+| the take's entry of `lab-web.json` | `"voices": [{"person": "<id>", "name": "Crew", "path": "Take 1 voices/Crew voice 1.m4a", "offset": 0.0}]` (`"name": "Control room"` and no `person` for the Mac) |
+
+**For the server (`upload` `file`, `finish`; `server/lab/API-live.md`).** The files are in `Take N voices/`, so the file
+list takes them as it is; they count toward the 40 files. At `finish` the server keeps `voices` in the `lab-web.json` it
+writes (only entries whose `path` is among the files), puts the name the person had in the session in place of `name`, and
+drops `person` (a person it does not know stays "Crew"). The laptop is never told a name (CR16). The page is given a signed
+address for each path like `mic`'s, and the player lays them on the same clock with their own switches.
+
+**An older server** accepts and keeps the files but writes a `lab-web.json` without `voices`, so its web player does not
+play them; the folder in WorkDrive has them, named "Crew voice N". A server that passes `voices` on without naming them
+shows "Crew".
+
 ## 7. Safety: a host that goes quiet
 
 **Coming back (0.1.6+).** When the same host opens a new control connection, or its control connection goes silent, the agent
@@ -879,6 +932,27 @@ closes that host's media and talk connections; open them again. A `session.start
 When the host link has been lost for **10 s** while a session runs, the agent stops capture and ends the session (`grlab` logs it):
 nobody is watching, so nothing keeps recording the tester's screen. A host that reconnects within the 10 s keeps its session. The 10 s
 counts from the last message received (silent link) or from the TCP close. Only the host that started the session keeps it: another paired host that connects in those 10 s does not stop the clock.
+
+## 7a. Staying awake (LA12)
+
+While a session runs (a host's, also between two of its links; a web session; a lab's Mac session) or this computer
+records, neither the system nor the display sleeps by itself, and a display that is dark at the start is woken. A linked
+control room without a session keeps the system awake only. It ends with the last of these and with the agent; no energy
+setting is changed. A closed lid, Sleep, `power.sleep` and `power.display_sleep` still work.
+
+**Uploads.** From a take's start until no web session's recording is waiting to upload, between tries and while its
+package is made, the system is held awake, not the display. Let go after **15 minutes in which nothing moved** (offline,
+the host's WorkDrive, a missing permission); a chunk accepted, a new take, or a session or recording going on starts the
+15 minutes again, and time asleep does not count. Waking and a change of this computer's addresses try every upload again
+at once. While a session or a recording keeps the upload waiting, the server is still told it is on its way (`start`, then
+`progress` every 4 minutes). During a send `progress` comes at most every 3 s, from curl's own count, never more than
+was handed to the network, and no failed `progress` stops an upload. The log says when an upload begins, what it waits for and when it is done, with the time and no name or id.
+Code: `src/awake.rs`. The installed macOS service holds `caffeinate -i -d -w <pid>`
+(system only: without `-d`) and starts it again if it stops; on Windows the service holds the system and the helper the
+display (`awake`, section 9). `grlab run` outside the installed service keeps the system only.
+
+Before a real sleep the laptop tells the lab's server (`asleep`, section 14), and the agent's log gets a line with the
+time, and another on waking.
 
 ## 8. Media
 
@@ -977,6 +1051,10 @@ Service to helper:
 * Volume, brightness and Bluetooth (6.13) need no session: `forward` carries `device.set_volume`, `device.set_brightness` and `device.set_bluetooth`, and the helper
   sends `relay` `device.levels` after `service.hello` and on every change (polled once a second, moves under 0.005 ignored).
   Brightness goes through the private DisplayServices framework. `--selftest` simulates both and never touches the Mac's own.
+* `awake {on}` (Windows only, the Mac helper is never sent it): a session or a recording wants the display. While on, the
+  helper keeps the display and the PC from sleeping, and sends an input that moves nothing at the start (a dark display
+  comes on) and every 30 s (no screen saver or idle lock); after `power.display_sleep` none until somebody uses the PC.
+  Off when the link to the service drops. Section 7a.
 * `indicator`: the tester's menu bar item (Windows: notification-area icon). `state` is `none` (no item), `watched` (a web session
   is on and nothing is recorded, also with no browser connected) or `recording` (a take, from a web session or `grlab record`; in a
   web session a paused take is `watched`, otherwise it stays `recording` until Stop), or the session's Mac records it (6.25). A
@@ -1171,6 +1249,7 @@ an administrator's and ask it over the admin socket: `lab.join {server?}` → `{
 | `here` | `laptop`, `version`, `care` (1), `live` (1), `health` | `state`: `linked`, or `removed`; with `linked`, maybe `do: {id, name}` and `permit_key` |
 | `did` | `laptop`, `id`, `state`, `reason?`, `left_open?` | the status only |
 | `leave` | `laptop` | the status only |
+| `asleep` | `laptop` | none: nothing in the answer is read (below) |
 | `live` | `laptop`, `live` (1), `got`, `rec?` | the live session, if one wants this laptop (`server/lab/API-live.md`; up to 64 KB) |
 | `signal` | `laptop`, `session`, `person`, `conn`, `kind`, `data` | the status only |
 
@@ -1233,6 +1312,24 @@ shared, no timeout), because any user may add a right that is not there yet. A s
 The join being confirmed and the lab named in the box are fixed before the password is asked; if another join replaced
 it meanwhile, nothing is joined. A window join never takes the place of a Terminal join; Terminal takes anybody's.
 The code is sent to the helper only, and neither it nor `auth` is logged.
+
+**Going to sleep** (LA12). When the system is about to sleep (a closed lid, Sleep from a menu or from the crew, a low
+battery), a laptop that is in a lab sends one signed request and then lets it sleep:
+
+```json
+-> POST /api/labs/agent/asleep {"laptop":"lp_1"}
+<- {"state":"linked"}                                            or "removed"
+```
+
+The agent holds the system's notice only until that call is over, 3 s at most, and never refuses the sleep. It is best
+effort: with no network, or when the machine gives no notice (power cut, crash), nothing arrives and the laptop is only
+silent. There is no message for waking: the next `here`, sent at once on wake, says it. Between the notice and the wake
+the agent sends no `here`.
+
+For the server: keep the signed time (`x-lab-time`) of the last `asleep` on the laptop. The laptop **is asleep** while
+no `here` signed later than that has arrived (a `here` signed earlier can arrive after it, and changes nothing;
+`live` polls change nothing). The crew then reads "<name> went to sleep" instead of only that it is silent. The call
+changes nothing else: no health, no `seen`, no `do`. An older server answers 404, which changes nothing.
 
 ### What a lab may ask of a laptop (LA7)
 

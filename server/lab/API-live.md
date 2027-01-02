@@ -400,8 +400,8 @@ The package is Greenroom's (`packages.js`), key `w-<session>-<laptop>-<take>`, m
 was recording that take, oldest first; no chat. One line each:
 `{"v": 2, "id", "atMs", "text", "markedAt", "timedFrom": "Take N", "author", "laptop", "tester"}`. `atMs` is from the take's start, never past its
 length; `author` is the name shown in the session, never the email; `id` stays the same when `finish` is sent again, and the file is replaced,
-so nothing doubles. A take without notes has no file and no `notes` key. **A note written after the recording stopped belongs to no recording
-and is not added, before or after `finish`.**
+so nothing doubles. A take without notes has no file and no `notes` key. **A note written in the session after the recording stopped belongs to no
+recording and is not added** (notes added to the finished recording on its page are "Notes in a finished recording", below).
 
 **The chat (CR42).** `chat.jsonl` is written beside it: every chat message written while that recording ran, whichever laptop it was written
 about, so recordings made at once each have the messages of their own span. The same lines without `laptop` and `tester`. `lab-web.json` and
@@ -419,7 +419,18 @@ purge (a capped number each run). A message so emptied is left out of every answ
 
 In `ended.takes` and in the snapshot's `recordings` (there once a take has ended), each take has
 `"upload": {"state": "waiting" | "uploading" | "done" | "problem", "percent"?, "why"?: "workdrive" | "permission" | "stalled" | "failed",
-"recording"?}`. `recording` (the id for `/session/?id=`) is only for the take's owner. Read from the package rows, kept 5 seconds.
+"offline"?: true, "seen"?: ms, "removed"?: true, "recording"?}`. `recording` (the id for `/session/?id=`) is only for the take's owner. Read from
+the package and laptop rows, kept 5 seconds.
+
+| Key | Means |
+|---|---|
+| `percent` | only once the laptop has reported a finished piece. A small recording is one piece: then there is never a number. A page shows no bar and no number without it |
+| `offline`, `seen` | the laptop has not checked in for 3 minutes (LA5's "online"); `seen` is its last check-in, 0 if never. Not with `done` |
+| `removed` | the laptop is no longer in the lab: nothing more will arrive until it is added again |
+| `why` | `workdrive`, `permission`: the take's owner has something to do (this comes before `offline` on the page). `stalled`: nothing for 10 minutes. `failed`: the laptop gave up and tries again |
+
+The laptop's name is the take's `laptopName`. No time left is said: the server has no honest rate. Who sees it: whoever gets `ended.takes` or the
+snapshot (above); the words for somebody who is not the owner name the owner.
 
 ## The list of recordings
 
@@ -430,11 +441,45 @@ In `ended.takes` and in the snapshot's `recordings` (there once a take has ended
 | `length`? | seconds: the package's, else `ended - started` |
 | `device`?, `sections`? | the laptop's name and how many sections, for a laptop's recording (package key `w-…`), read from the session's log |
 | `parts`? | only while there is no copy to play: the sections themselves, `[{n, name, from, to}]`, seconds from the start |
-| `upload`? | only while there is no copy to play: `{"state": "waiting" \| "uploading" \| "stalled" \| "failed", "percent"?}`. `percent` only once the server has been told one |
+| `upload`? | only while there is no copy to play: `{"state": "waiting" \| "uploading" \| "stalled" \| "failed", "percent"?, "need"?: "workdrive" \| "permission", "offline"?: true, "seen"?: ms, "removed"?: true}`. `percent`, `offline`, `seen`, `removed` as in "What the pages are told"; `need` is what the owner has to do. `need`, `offline` and `removed` only for a laptop's recording. For everybody who sees the row (the owner and those it is shared with) |
 
 | Beside `sessions` | |
 |---|---|
-| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload: {"state": "waiting"}}]`: the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
+| `waiting` | `[{id, title, started, ended, length, device, sections, parts, upload}]` (`upload.state` is `waiting`, with `need`, `offline`, `seen`, `removed` as above): the asker's own finished recordings of the last 30 days that have nothing in the cloud yet (they are on the laptop). `id` is the package key they will have. Nothing can be opened, renamed or deleted through it |
 
 A recording deleted for good (`DELETE`, or the purge after 30 days) writes `gone {take, laptop}` to its session's log: it is not listed in
 `waiting` again, and the laptop's `upload` calls for it answer 409 `deleted_for_good`. No table has a new column.
+
+**Only what is on its way.** `GET /api/lab/sessions?onway=<id>,<id>` (at most 30 ids; may be empty) answers `{sessions, waiting}` in the same shape,
+with only those of the named recordings the asker may still see (ready or not) and all of `waiting`. The page polls this every 3 to 5 seconds
+while it is looked at and something is on its way, and reads the whole list again only when a row appears or goes.
+
+## Notes in a finished recording (LW12)
+
+The recording's `notes.jsonl` in the owner's WorkDrive, the format above. Notes are read as before (`view`'s `notes`, then the `file` route).
+`view` also answers `you`: the asker's own marker for this recording. A line added here has it as `addedBy` (a hash: no email, no account id).
+
+| Route (`/api/lab/sessions/<id>`) | Body | Answer |
+|---|---|---|
+| `POST /notes` | `take` (number in `lab-web.json`), `atMs`, `text` (1 to 1000 characters, one line), `id` (a UUID the page makes) | `{"note"}`: the line as written |
+| `DELETE /notes/<id>` | | `{"ok": true}`, also when it is already gone |
+
+Who: the owner and Can edit add. A Can edit person deletes the lines with their own `addedBy`; the owner any (notes taken during the session have no
+`addedBy`, so only the owner). Can view reads only. A page write needs `x-greenroom: 1`.
+
+The server writes with the **owner's** WorkDrive connection. A repeat of `POST` with the same `id` adds nothing and puts the file list right, so
+"Try again" is safe. The other lines are kept byte for byte, also a broken one. Each file is replaced in one upload as a new version
+(`override-name-exist=true`), so a write that is cut off leaves the old file. Order: `notes.jsonl`, then `lab-web.json` (only to name the notes the
+first time), then `greenroom-share.json` (size and hash). Cut off between them, the manifest is behind until the next write or retry.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request`, `too_long` | not a note; more than 1000 characters |
+| 403 | `view_only`, `not_yours` | Can view; somebody else's note |
+| 404 | `no_package`, none | nothing uploaded yet; not a recording you may see |
+| 409 | `trashed`, `no_view`, `full`, `host_workdrive` | in Recently deleted; not a Lab recording with takes; 2000 notes; the owner has to reconnect WorkDrive |
+| 503 | `unavailable` | WorkDrive did not answer, or the note was not there when read back |
+
+One write at a time for a recording **in one server**. Across two servers there is no lock: after writing, the server reads the file back and
+writes again if its change is missing (3 tries). Two servers writing in the same second can still lose one note; WorkDrive keeps the earlier
+version of the file. A recording uploaded again from a Mac replaces `notes.jsonl` with that Mac's own.

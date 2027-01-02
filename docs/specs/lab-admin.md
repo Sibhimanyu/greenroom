@@ -194,3 +194,23 @@ The owner: "Admins should not be able to book their own devices. They should jus
 - What only the app can do is kept out of these pages: **This Mac** and laptops paired with this Mac by code are in the account menu, as "Test on this Mac" and, only if there are any, "Paired laptops".
 - That a laptop is not on this Mac's network is said only on one's own running booking, in the place of Ready: "Not on this network", with "Join the same Wi-Fi as Lab-01 to start."
 - A difference that has to stay is written here, with why: the app's window controls, the session's extra controls (CR44), and recordings kept on this Mac.
+
+## LA15. A lab laptop stays reachable (owner, 2027-01-02: "That's what a true tester laptop should do. It should stay online. We should be able to wake it.")
+
+- **Plugged in, a lab laptop does not go to sleep by itself,** also between sessions. Its screen still turns off and locks as its own settings say; only the computer stays on, online and ready. An admin can turn this off for a laptop (Admin, Laptops, its settings: "Stay online when plugged in"); it starts on.
+- It is done by holding macOS awake (`caffeinate -s` or the same assertion), never by changing the laptop's energy settings, and stops with the agent or when the laptop leaves the lab. No `pmset disablesleep`. Windows: the same, by its own means.
+- **On battery** it may sleep outside sessions, to save the battery. Uploads and sessions keep it awake as in LA12. Admin and the booking page say "On battery. Plug it in to keep it online."
+- **Wake screen:** a laptop that is online with its screen off shows that, and the host (in their session) or an admin can turn the screen on. Starting a session does it by itself.
+- **Before a booking** the laptop sets its own wake-up 10 minutes ahead (`pmset schedule wake`, only its own entries, removed when the booking is), for the case that it slept. It is a help, not a promise.
+- **Really asleep** (closed lid, Sleep chosen, empty battery): the words say what to do: "Lab-01 is asleep. Open its lid or press a key." When somebody's Lab is on the same network, "Try to wake it" sends the wake signal (PROTOCOL.md 6.17) and says honestly when nothing happened after 30 seconds. On Wi-Fi it often does not work. The website cannot send it itself: another laptop of the same lab that is awake on that network does.
+- **Passwords:** Lab never types, asks for, stores or gets around a laptop's password. A locked laptop says "Lab-01 is locked. Someone there has to unlock it." Set-up suggests a separate account for testing with nothing private on it, whose screen lock the admin may choose to turn off in the laptop's own settings.
+
+## LA16. Signed agent releases (owner, 2027-01-02: "Yeah, do that"; before the wider rollout)
+
+- Each release archive (Mac and Windows) has a signature file, Ed25519 over a short statement: product, platform, version and the archive's SHA-256. So a signed file cannot be passed off as another version or platform.
+- The agent holds the public keys it accepts (two places: the one in use, and a spare for changing it) and installs nothing whose signature is missing or wrong, whoever asks: Admin, a paired Mac, or `grlab update`. It says "This update is not signed by Greenroom Lab, so it was not installed", Admin shows it as `signature`, and the agent in use goes on.
+- Never an older version by an update asked for from Admin.
+- The private key is never in the repo, on GitHub, in CI, on the server or in a log. It is in the release Mac's Keychain, with a copy the owner keeps offline. Windows archives are built by CI and signed on the release Mac after their checksum is checked. `Lab/scripts/release-agent.sh` signs, checks its own signature with the public key, and stops without the key.
+- Order: the first release that checks signatures is installed by an agent that does not yet. From then on every release must be signed. Done in the next release, while there is one test laptop.
+- The key is made with the owner present, at that release. Tests use a key of their own.
+- What it does not cover: the first install by `curl | sh`, which trusts the website; the same key checks the archive there, but not the script itself. Apple's signing and notarising stay a separate question.

@@ -128,3 +128,23 @@ Owner and admins of the lab only; never a host. This changes LA5: the agent does
 - Access without any booking stays as it is: People, add as host, with the laptops and an end date or none.
 - All of it is in History: who, for whom, which laptops, when. Owner and admins only.
 - **Approved (owner, 2027-01-01), built as drawn:** the person's booking says "Scheduled by" and who did it. Giving a booking moves all of it, every laptop and day.
+
+## LA9. A host is somebody with a booking (owner, 2027-01-03)
+
+Takes the place of what LA2, LA3 and LA8 say about host rows.
+
+- Nobody is added as a host. A person is a host of a laptop through a booking they hold: they asked and an admin approved, or an admin scheduled or gave it. Nothing else makes one.
+- A host may use exactly the booked laptops, in the booked hours only. Not before, not after, not between two days of one booking, also when the laptop is free. Running over during a recording stays as in CR14.
+- So approving, scheduling, giving, changing, cancelling and freeing write bookings and no access of their own. `LabMember` holds the owner and the admins. Host rows left from before give nothing.
+- The owner and admins use any laptop that nobody else has booked now, without a booking, and book at once. Everybody else asks.
+- **Create a lab**, step 3: **Add admins**, which can be skipped. No choice of role.
+- **Admin, People**: Add admin. Below the owner and the admins: the hosts, everybody with a booking that has not ended, each with their laptops and when their next or running booking is and ends. Their actions are those of the booking (change, give, cancel), not of a member.
+- Removing a person from the lab cancels their bookings, as now.
+- Web and Mac alike (CR41).
+
+## LA10. Every permission is asked while the laptop is set up (owner, 2027-01-03)
+
+- The set-up asks for all five, one after another, before it offers a lab: Camera, Microphone, Screen Recording, Accessibility, Input Monitoring. All are required: no Skip. The window stays, and comes back after a restart of any kind (ours, macOS's "Quit & Reopen", a log-in), at the first one missing.
+- Whatever else macOS would ask for later because of something Lab does is asked there too, or Lab does not do it.
+- A session never brings up a question or a card on the tester's screen by itself. What is missing is said to the crew in words, with an Ask button they press themselves.
+- A laptop that misses one, also one set up before this or after macOS took one away, opens its set-up window again when no session is on. Admin and the start screen say which are missing, and that it is not ready.

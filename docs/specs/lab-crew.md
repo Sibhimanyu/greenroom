@@ -231,3 +231,11 @@ To do:
 - The speaker, the microphone and permission to talk are made ready at the same time, and ready before the press where that is possible without the microphone light being on all session.
 - Recordings keep every sample: catching up is only for live playing. CR48's tracks are saved from what arrives.
 - Measured, not guessed: the delay of each part is written to the log as numbers, and shown in the laptop's details. Bluetooth headphones add their own delay of 0.1 to 0.3 seconds, which Lab cannot remove; the crew is told when theirs are Bluetooth.
+
+## CR51. The laptop goes back by itself after a session (owner, 2027-01-02: "after a session go back")
+
+- When a session ends, whoever ends it and however (End session, the booking's end, the host gone for good), the laptop's volume, mute, sound output, dark mode and Night Shift are as they were when the session began. The power mode already was. Not asked, not announced.
+- Only what Lab changed during that session is put back. A setting the tester changed by hand afterwards stays as the tester left it.
+- Do Not Disturb cannot be read, so it is switched off if Lab switched it on, and left alone otherwise.
+- What it was is written down before the first change, so an agent or laptop that restarts still puts it back. Between two testers of one session nothing goes back by itself; "Put the laptop back" stays for that.
+- Same for the website and the Mac app, because the laptop does it. Windows: the same for what it can read.

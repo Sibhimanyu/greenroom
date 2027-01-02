@@ -148,3 +148,17 @@ Takes the place of what LA2, LA3 and LA8 say about host rows.
 - Whatever else macOS would ask for later because of something Lab does is asked there too, or Lab does not do it.
 - A session never brings up a question or a card on the tester's screen by itself. What is missing is said to the crew in words, with an Ask button they press themselves.
 - A laptop that misses one, also one set up before this or after macOS took one away, opens its set-up window again when no session is on. Admin and the start screen say which are missing, and that it is not ready.
+
+## LA11. A lab can be private (owner, 2027-01-02)
+
+The owner asked for "an option to keep the lab private only for personal use".
+
+- **Who can see this lab**: "Everyone in the company" (as until now, and what every lab made before this is) or "Only you and people you add" (private).
+- A private lab is shown only to its owner, its admins, somebody asked to be an admin, and somebody with a booking or a waiting request there that is not over. With nobody added it is the owner's alone.
+- To everybody else it does not exist: it is in no list, and every route of it answers as for a lab that is not there (404), asking for a time too. Nothing tells them that it is private.
+- Chosen in **Create a lab**, step 1, under the name; "Everyone in the company" is chosen at first. Changed by the owner alone, beside Rename (web: Admin, People, "This lab"; Mac: Lab settings). Both ways are possible at any time, with a question first that says what changes.
+- Making it private cancels nothing: bookings, requests and running sessions stay, and those people go on seeing it until theirs are over.
+- Admins can still schedule somebody, who then sees the lab for as long as they hold the booking. Crew invited to a session join it as before.
+- A private lab says "Private" beside its name, to those who see it. Both changes are in History.
+- Stored as `LabPlace.seen`, Varchar 12: `all` or `members`. Empty is `all`.
+- Web and Mac alike (CR41).

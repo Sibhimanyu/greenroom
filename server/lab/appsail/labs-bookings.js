@@ -360,11 +360,13 @@ function makeBookings({ domains, mail, said, atOf, leaving }) {
     const held = await v.heldOf(place.place);
     // All of a held booking, also what falls outside this week: giving it on moves all of it.
     const whole = (request) => wholeOf(held, request);
-    for (const state of ['held', 'asked']) {
-      for (const b of await v.bookings({ place: place.place, state })) {
-        if (!L.overlaps(b, week) || (state === 'asked' && num(b.ends) <= now)) continue;
-        bookings.push({ ...rowOut(b), request: b.request, state, name: b.name || '', email: b.email, about: b.about || '', ...scheduled(b, people), ...(state === 'held' ? whole(b.request) : {}) });
-      }
+    const rows = [];
+    for (const state of ['held', 'asked']) for (const b of await v.bookings({ place: place.place, state })) rows.push([state, b]);
+    // A booking made for somebody who had not signed in has no name; a member row or another booking of theirs may.
+    for (const [, b] of rows) if (b.name && !people.has(b.email)) people.set(b.email, b.name);
+    for (const [state, b] of rows) {
+      if (!L.overlaps(b, week) || (state === 'asked' && num(b.ends) <= now)) continue;
+      bookings.push({ ...rowOut(b), request: b.request, state, name: b.name || people.get(b.email) || '', email: b.email, about: b.about || '', ...scheduled(b, people), ...(state === 'held' ? whole(b.request) : {}) });
     }
     bookings.sort(bySoonest);
     return ok({ from: week.starts, to: week.ends, bookings });

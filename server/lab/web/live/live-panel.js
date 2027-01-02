@@ -80,12 +80,12 @@
       const count = show.clicks && layers ? layers.clicks.length + (layers.clicks.length === 1 ? " click" : " clicks") : "Where they click";
       P.patch(node, JSON.stringify([!!c, can, show, from, blocked, count]), () => {
         if (!can) return el("p", { class: "lb-sub" }, c ? "This laptop’s agent is too old to send a live heatmap." : "The heatmap shows once " + o.name() + " is connected.");
-        const row = (kind, label, hint, change) => el("div", { class: "lv-layer" }, swatch(kind), el("div", null, el("p", { class: "b" }, label, kind === "gaze" ? el("span", { class: "lb-tag sand" }, "Experimental") : null), el("p", { class: "lb-sub" }, hint)),
+        const row = (kind, label, hint, change) => el("div", { class: "lv-layer" + (kind === "gaze" ? " off" : "") }, swatch(kind), el("div", null, el("p", { class: "b" }, label, kind === "gaze" ? el("span", { class: "lb-tag sand" }, "Experimental") : null), el("p", { class: "lb-sub" }, hint)),
           toggle("heat" + kind, label, !!show[kind], change));
         const set = (kind) => (on) => { show[kind] = on; ask(); o.redraw(); };
         const seg = el("div", { class: "lb-seg small", role: "group", "aria-label": "From" }, ...[["recent", "Last 30 seconds"], ["all", "Since the start"]].map(([v, label]) =>
           P.btn(label, "lv-segbtn" + (from === v ? " on" : ""), "from" + v, () => { from = v; o.redraw(); }, { "aria-pressed": String(from === v) })));
-        return [card("Show on the picture", row("clicks", "Clicks", count, blocked ? null : set("clicks")), row("pointer", "Pointer", "Where it rests", blocked ? null : set("pointer")), row("gaze", "Gaze", "Not available on the website yet", null)),
+        return [card("Show on the picture", row("clicks", "Clicks", count, blocked ? null : set("clicks")), row("pointer", "Pointer", "Where it rests", blocked ? null : set("pointer")), row("gaze", "Gaze", "Live gaze does not work on a lab\u2019s laptop yet.", null)),
           card("From", seg),
           blocked ? el("p", { class: "lb-notice bad", role: "status" }, o.name() + " may not read its pointer and clicks. Input Monitoring is off there.") : null,
           el("p", { class: "lb-sub" }, "Only the crew sees this. The tester does not.")];
@@ -115,7 +115,7 @@
     }
     function slider(k, icon, label, make) {
       const input = el("input", { type: "range", min: "0", max: "100", step: "1", "data-k": k, "aria-label": label }), out = el("output", null);
-      const move = (now) => { out.textContent = input.value + "%"; slide(k, Number(input.value) / 100, make, now); };
+      const move = (now) => { out.textContent = input.value + "%"; input.style.setProperty("--p", input.value + "%"); slide(k, Number(input.value) / 100, make, now); };
       input.addEventListener("input", () => move(false));
       input.addEventListener("change", () => move(true));
       return el("label", { class: "lv-level" }, P.icon(icon), el("span", null, label), input, out);
@@ -132,7 +132,8 @@
       const dark = has("display.appearance") && !!info.appearance, night = has("display.night_shift") && info.night_shift !== undefined, bt = m.bluetooth !== undefined;
       const modes = has("power.mode") && Array.isArray(info.power_modes) ? POWER.filter(([v]) => info.power_modes.includes(v)) : [];
       const power = ["lock", "sleep", "restart"].filter((v) => has("power." + v));
-      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, info.os_version, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, has("apps.open_url"), has("apps.open")]);
+      const wake = has("power.display_wake"), keys = !!o.keys();
+      const key = JSON.stringify([l.laptop, vol, !!m.muted, bright, mic, dark && info.appearance, night && info.night_shift, bt && m.bluetooth, has("focus.dnd"), info.wifi && info.wifi.ssid, info.battery_percent, info.charging, info.os_version, modes.map((x2) => x2[0]), info.power_mode, output && output.id, outputs.length, power, wake, keys, has("apps.open_url"), has("apps.open")]);
       P.patch(node, key, () => {
         const sound = [
           vol ? slider("volume", "sound", "Volume", (v) => setVolume(v, false)) : null,
@@ -168,13 +169,13 @@
           some(links) ? card("Connections", ...links) : null,
           battery || modes.length ? card(battery || "Power", modes.length ? el("div", { class: "lb-seg small", role: "group", "aria-label": "Power mode" }, ...modes.map(([v, label]) =>
             P.btn(label, "lv-segbtn" + (info.power_mode === v ? " on" : ""), "power" + v, () => command("power.mode", { mode: v }), { "aria-pressed": String(info.power_mode === v) }))) : null) : null,
-          card("", has("apps.open_url") || has("apps.open") ? line("open", "Open a website or app", (b) => openDialog(b)) : null, line("details", "Details and permissions", (b) => details(b))),
-          power.length ? el("div", { class: "lv-power" }, ...power.map((v) => P.btn(v === "lock" ? "Lock" : v === "sleep" ? "Sleep" : "Restart", "white", v, (b) => {
+          card("", has("apps.open_url") || has("apps.open") ? line("open", "Open a website or app", (b) => openDialog(b)) : null, keys ? line("keys", "Keys and text", (b) => keysDialog(b)) : null, line("details", "Details and permissions", (b) => details(b))),
+          power.length || wake ? el("div", { class: "lv-power" }, ...power.map((v) => P.btn(v === "lock" ? "Lock" : v === "sleep" ? "Sleep" : "Restart", "white", v, (b) => {
             if (v === "lock") return command("power.lock", {});
             const recording = o.lap().rec.state !== "off";
             U.confirm({ title: (v === "sleep" ? "Put " + l.name + " to sleep?" : "Restart " + l.name + "?"), words: recording ? "It is recording. Stop the recording first; the laptop refuses until then." : v === "sleep" ? "You lose it until somebody there wakes it." : "Everything open on it closes, and work that is not saved may be lost.", yes: v === "sleep" ? "Sleep" : "Restart", opener: b,
               run: () => { command("power." + v, v === "restart" ? { confirm: K.newId() } : {}); return ""; } });
-          }))) : null,
+          })), wake ? more() : null) : null,
         ];
       });
       // Values move without the sliders being made again.
@@ -182,8 +183,47 @@
         const input = node.querySelector('input[data-k="' + k + '"]');
         if (!input || v === undefined) continue;
         if (document.activeElement !== input) input.value = Math.round(v * 100);
+        input.style.setProperty("--p", input.value + "%");
         input.parentNode.querySelector("output").textContent = k === "volume" && m.muted ? "Muted" : input.value + "%";
       }
+    }
+
+    // The Mac's small arrow beside Restart, with what this laptop answers over a web session.
+    function more() {
+      const menu = Sh.choiceMenu({ label: "More power choices", current: null, alignRight: true, items: [{ value: "wake", label: "Wake screen" }], onPick: () => command("power.display_wake", {}) });
+      menu.host.classList.add("lv-powermore");
+      menu.host.querySelector("button").setAttribute("data-k", "powermore");
+      return menu.host;
+    }
+    // Keys a browser cannot send by being pressed, to the laptop one has control of. Nothing of it is logged here.
+    // Keys go only while this page still has control.
+    function press(strokes) {
+      const h = o.keys();
+      if (!h) return Sh.toast("You no longer have control.", true);
+      for (const k of strokes) { h.key(k.key, true, k.modifiers); h.key(k.key, false, k.modifiers); }
+    }
+    function typeDialog(opener) {
+      U.dialog("Type text on " + o.name(), (body, close) => {
+        const box = el("textarea", { class: "field", rows: "4", autocomplete: "off", spellcheck: "false", "aria-label": "Text to type" });
+        const wrong = el("p", { class: "msg err", role: "alert" });
+        body.append(el("p", null, "Sent as key presses of a US keyboard, into whatever has the cursor there. Another layout may change some symbols."), box, wrong,
+          el("div", { class: "lb-foot end" }, U.btn("Cancel", "soft", close), U.btn("Type it", "primary", () => {
+            const t = window.LiveRules.typed(box.value);
+            wrong.textContent = t.why;
+            if (t.why) return box.focus();
+            close();
+            press(t.strokes);
+          })));
+        setTimeout(() => box.focus(), 0);
+      }, opener);
+    }
+    function keysDialog(opener) {
+      const info = said("info") || {};
+      U.dialog("Keys and text", (body, close) => {
+        body.append(el("ul", { class: "lv-apps" }, ...window.LiveRules.keys(/windows|linux/i.test(info.os_version || "")).map((k) => el("li", null,
+          P.btn([el("span", null, k.title), el("span", { class: "lb-sub" }, k.symbols)], "white lv-key", "key", () => { close(); press([k]); }, { "aria-label": k.title })))),
+          el("div", { class: "lb-actions" }, U.btn("Type text\u2026", "soft", () => { close(); typeDialog(opener); })));
+      }, opener);
     }
 
     function openDialog(opener) {

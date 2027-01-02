@@ -466,3 +466,14 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
   .lb-admin .lb-lap .st { grid-column: 2 / -1; grid-row: auto; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { .lb-page *, dialog.lb * { animation: none !important; transition: none !important; } }
+/* The darker sand of an empty thumbnail and a bar's track (lab-same.md, Today). */
+:root { --sand-deep: #E8E1D5; }
+/* Today's recordings as cards, as on the Mac. */
+.lb-recs li { display: flex; }
+.lb-recs li > a { flex: 1; min-width: 0; padding: 8px; border-radius: 24px; background: var(--sand); }
+.lb-recs .th { aspect-ratio: 16 / 9; border-radius: 16px; background: var(--sand-deep); }
+.lb-recs .lb-name, .lb-recs .lb-sub { margin: 0 8px; }
+.lb-recs .lb-name { margin-top: 10px; }
+.lb-recs .lb-sub:last-child { margin-bottom: 4px; }
+.lb-recs .lb-recup { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lb-recs .lb-recup .lb-bar { background: var(--sand-deep); }

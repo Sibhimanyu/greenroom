@@ -13,7 +13,7 @@
     const rows = window.LabRows("Recordings");
     const out = el("div", null, el("div", { class: "lb-loading", role: "status", "aria-label": "Loading" }, el("div", { class: "skeleton" }), el("div", { class: "skeleton" })));
 
-    let sessions = [], waiting = [], order = [], timer = 0, failures = 0, turn = 0, scope = "all", loaded = false;
+    let sessions = [], waiting = [], timer = 0, failures = 0, turn = 0, scope = "all", loaded = false;
     // All / Mine / Shared with me and the search, shown once there is anything to narrow.
     const find = el("input", { type: "search", "aria-label": "Search names and notes", placeholder: "Search names and notes", autocomplete: "off", spellcheck: "false" });
     const whose = window.LabUI.seg("Whose", [{ value: "all", label: "All" }, { value: "mine", label: "Mine" }, { value: "shared", label: "Shared with me" }], scope, (v) => { scope = v; if (loaded) draw(); });
@@ -67,22 +67,13 @@
     const clock = (sec) => { const n = Math.floor(sec), h = Math.floor(n / 3600), m = Math.floor(n / 60) % 60, s = String(n % 60).padStart(2, "0"); return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s; };
 
     const all = () => [...waiting, ...sessions];
-    // On the way first, oldest first, then the rest, newest first. Kept while the page is open: a row does not jump when it becomes ready.
-    function arrange() {
-      const known = new Set(order);
-      const list = all();
-      const fresh = list.filter((x) => !known.has(keyOf(x)));
-      const way = fresh.filter((x) => x.mine === undefined || onWay(x)).sort((a, b) => a.started - b.started);
-      const done = fresh.filter((x) => !(x.mine === undefined || onWay(x))).sort((a, b) => b.started - a.started);
-      order = [...way.map(keyOf), ...order, ...done.map(keyOf)];
-    }
     function draw() {
       const now = Date.now(), any = all().length > 0, byKey = new Map(all().filter((x) => window.LabRules.recMatches(x, scope, find.value)).map((x) => [keyOf(x), x]));
       tools.hidden = !any;
       if (any && !byKey.size) { const [head, words] = window.LabRules.recNone(scope, find.value); return out.replaceChildren(Sh.empty("search", head, words)); }
       if (!byKey.size) return out.replaceChildren(Sh.empty("video", "No Lab recordings", "A recording you make, or one that is shared with you, is listed here."));
       if (out.firstChild !== rows.node) out.replaceChildren(rows.node);
-      rows.draw(order.filter((k) => byKey.has(k)).map((k) => item(byKey.get(k), now)));
+      rows.draw([...byKey.values()].sort((a, b) => b.started - a.started).map((x) => item(x, now)));
     }
     function schedule() {
       clearTimeout(timer);
@@ -98,7 +89,7 @@
       if (mine !== turn) return true;
       if (r.status !== 200) return false;
       sessions = r.body.sessions || []; waiting = r.body.waiting || [];
-      failures = 0; loaded = true; arrange(); draw(); schedule();
+      failures = 0; loaded = true; draw(); schedule();
       return true;
     }
     async function poll() {

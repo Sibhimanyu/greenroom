@@ -12,7 +12,7 @@ const BIG = 64 * 1024 * 1024;               // CR40: Zoho makes no upload sessio
 const MANIFEST = 'greenroom-share.json';
 const WEB = 'lab-web.json';
 const NOTES = 'notes.jsonl';
-const CHAT = 'chat.jsonl';                   // CR42: written beside the notes, named by nothing and served by no route (lab-rules.js)
+const CHAT = 'chat.jsonl';                   // CR42: what a recording's chat is; since CR52 kept in its own folder (below), and served by no route
 const DATA_KEYS = ['pointer', 'events', 'web', 'activity'];
 
 // One recording's own key: LabPackage.pkg_key.
@@ -68,6 +68,13 @@ const title = (session, tester) => clean([session, tester].filter(Boolean).join(
 const folderName = (key, session, tester, take, started) =>
   `${title(session, tester)} ${new Date(started).toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')} take ${take} ${crypto.createHash('sha256').update(key).digest('hex').slice(0, 6)}`;
 
+// CR52: a recording's chat is kept apart from its folder, in "Crew chats" beside the recordings' folders, so that sharing a folder never
+// shares it. Its name says which recording it is; the end of it is from the key, so that it is found whatever the session was called then.
+const CHATS = 'Crew chats';
+const chatTail = (key) => ` ${crypto.createHash('sha256').update(key).digest('hex').slice(0, 12)} chat.jsonl`;
+const chatName = (key, session, tester, take, started) => folderName(key, session, tester, take, started).slice(0, -7) + chatTail(key);
+const isRecordingFolder = (name) => / \d{4}-\d\d-\d\d \d\d\.\d\d take \d+ [0-9a-f]{6}$/.test(name);
+
 // lab-web.json (docs/specs/lab-web.md LW4) of one recording: the laptop's entry, keeping only paths that are among its files, with the
 // server's own sections (LW9) on each device, and the notes file when the server writes one. null: the entry is not this take's.
 function labWeb(entry, take, files, tasks, notes = false, nameOf = () => '') {
@@ -118,4 +125,4 @@ function mainVideo(files) {
   return mp4.find((f) => dirOf(f.path) === 'web') || mp4[0] || null;
 }
 
-module.exports = { laptopFacts, percentOf, MAX_FILES, BIG, MANIFEST, WEB, NOTES, CHAT, notesFile, chatFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };
+module.exports = { CHATS, chatTail, chatName, isRecordingFolder, laptopFacts, percentOf, MAX_FILES, BIG, MANIFEST, WEB, NOTES, CHAT, notesFile, chatFile, keyOf, dirOf, baseOf, allowed, fileList, partName, title, folderName, labWeb, manifest, hashOf, mainVideo };

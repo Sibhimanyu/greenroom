@@ -362,7 +362,7 @@ A recording still on its laptop is deleted from Recordings (CR33): `recording-li
 
 Every call and rule: `server/lab/API-live.md` "Uploading". Server (`server/lab/appsail/`): `upload-permission.js` (the host's consent) → `upload-grant.js`
 (`LabUploadPermission`, passes) → `recording-upload.js` (the laptop's `upload` call via `labs-agent.js`: folder, package through `packages.js`, upload
-sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`, and the crew's `notes.jsonl` and `chat.jsonl`, written by the server at `finish` from `live-fold.js` `takeNotes`/`takeChat`). Once checked there, `live.js` `scrub` empties those words in the log (CR42; `live-fold.js` `removable`, test `live-words.test.js`). `live.js`
+sessions, commit, checks; `statuses` for the pages) with `recording-upload-rules.js` (pure: names, `lab-web.json`, `greenroom-share.json`, and the crew's `notes.jsonl` and chat, written by the server at `finish` from `live-fold.js` `takeNotes`/`takeChat`; the chat goes to `Greenroom Lab/Crew chats`, not the recording's folder, and `recording-upload.js` `dropChat` takes it when `lab.js` deletes the recording for good, CR52). Once checked there, `live.js` `scrub` empties those words in the log (CR42; `live-fold.js` `removable`, test `live-words.test.js`). `live.js`
 refuses Record without the permission (`host_upload`). Pages: `web/live/` (`R.upload` words, "Allow uploads"). Laptop: `Lab/Agent/src/upload.rs`
 (state in `<session>/uploads/Take N.json`; `agent_live.rs` marks a web session's take, `agent.rs` `upload_loop` sends when nothing is on).
 Tests: `server/lab/test/recording-upload.test.js`, `Lab/Agent/tests/upload.rs`, and the whole way in `Lab/Agent/tests/live.rs`.
@@ -421,7 +421,7 @@ Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/
 
 Video elements, the talk button and the text boxes are made once; only the parts around them are redrawn (`LiveParts.patch`).
 Tests `server/lab/test/live-pages-rules.test.js` (pure), `live-page.test.js` (headless Chrome against the real server code, with a pretend laptop
-from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome).
+from `helpers-browser.js`: a second tab with canvas pictures and a tone, fake media devices; skipped without Chrome), `live-keys-page.test.js` ("Keys and text" and "Wake screen" in the Laptop panel).
 
 
 - `docs/specs/lab-words.md`: the words both apps use, and the sentences of starting a session; `server/lab/test/lab-words.test.js` holds the website to its table, `Lab/Tests/LabWordsTests.swift` the Mac.

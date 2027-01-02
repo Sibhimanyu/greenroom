@@ -434,7 +434,7 @@ Signed as the other laptop calls. Body `{"laptop", "session", "take", "do", …}
 | `commit` | `path`, `size`, `upload` | `{}`: the session is committed with the main connection and the file is in its place |
 | `progress` | `done`, `total` (bytes) | `{}` |
 | `fail` | | `{}` |
-| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `notes.jsonl` and `chat.jsonl` (when the take has any, see below), `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
+| `finish` | `entry` (the take's entry of `lab-web.json`), `files` `[{path, size, hash}]` | `{"done": true}`: every file checked by name and size, `notes.jsonl` (when the take has any), the chat file in "Crew chats" (see below), `lab-web.json` (with the take's sections as `tasks`) and `greenroom-share.json` written, the package committed |
 
 A whole file is `POST <api>/workdrive/api/v1/upload` (multipart, `override-name-exist=false`); a chunk is
 `POST <upload_host>/workdrive-api/v1/stream/upload`. Both carry the pass and nothing else of the account. Files are sent under `name` into
@@ -468,17 +468,22 @@ length; `author` is the name shown in the session, never the email; `id` stays t
 so nothing doubles. A take without notes has no file and no `notes` key. **A note written in the session after the recording stopped belongs to no
 recording and is not added** (notes added to the finished recording on its page are "Notes in a finished recording", below).
 
-**The chat (CR42).** `chat.jsonl` is written beside it: every chat message written while that recording ran, whichever laptop it was written
-about, so recordings made at once each have the messages of their own span. The same lines without `laptop` and `tester`. `lab-web.json` and
-`greenroom-share.json` do not name it, the file route answers 404 for it and `package/access` never lists or links it, for anyone. It goes when
-the recording's folder does. People given Can edit on the recording have the folder in WorkDrive, and see it there.
+**The chat (CR42, CR52).** Every chat message written while that recording ran, whichever laptop it was written about, one line each with a
+note's fields (`v`, `id`, `atMs`, `text`, `markedAt`, `timedFrom`, `author`); never a private message. It is written to the host's WorkDrive
+not in the recording's folder but in `Greenroom Lab/Crew chats`, one file a recording: `<session - tester> <date> <time> take N <12 hex> chat.jsonl`
+(the first 6 of the hex end the recording folder's name too). The folder is found by name or made, by one upload at a time; a renamed or
+deleted one is made again. Nothing in the recording's folder names it, no route serves it, no page or app reads it, and the laptop is never told
+of it. The server keeps its file id in the session's `filed` event, for a player for the host, if one is made.
+Deleting for good (by hand, or 30 days in Recently deleted) trashes it before the folder: the file of that id, and any with the recording's end
+of name in a folder beside the recordings. If WorkDrive does not do it the deletion answers 503 and the recording stays. Moving to Recently
+deleted and back leaves it where it is. A chat saved as `chat.jsonl` in a recording's folder before CR52 stays there.
 
 **Words leaving the log (CR42).** When the session has ended, the text of a chat message or note is emptied in its `LabLiveEvent` row (the row
 and its number stay) once every recording it is part of is committed with that file in it (the log's `filed` event). Chat in no recording goes
 24 hours after the end; a note in none is kept. A recording deleted for good before it was uploaded counts as none. While an upload waits, or
 for a recording uploaded before this, the words stay. Run at the end of an upload, at the end of a session, and by the hourly and scheduled
 purge (a capped number each run). A message so emptied is left out of every answer. If the server stopped between committing and writing
-`filed`, the laptop's next `upload` call looks in the folder and writes it then.
+`filed`, the laptop's next `upload` call looks for the notes in the folder and the chat in "Crew chats" (or the folder) and writes it then.
 
 ### What the pages are told
 

@@ -143,7 +143,7 @@
           el("div", { class: "acts" }, U.link("Open", "/live/?id=" + U.enc(s.session), "white small"))))));
     }
     function recordings(now) {
-      const list = (sessions || []).slice(0, 4);
+      const list = [...(sessions || [])].sort((a, b) => b.started - a.started).slice(0, 3);
       return el("section", { class: "lb-block", "aria-label": "My recordings" },
         el("div", { class: "lb-blockhead" }, el("h3", null, "My recordings"), sessions && sessions.length ? el("a", { class: "lb-plain", href: "/recordings/" }, "All recordings") : null),
         sessions === null ? el("p", { class: "lb-muted" }, "Couldn’t read your recordings. Reload to try again.")

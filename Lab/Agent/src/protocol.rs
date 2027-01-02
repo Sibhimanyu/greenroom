@@ -322,6 +322,22 @@ pub enum Message {
     #[serde(rename = "pointer.hide")]
     PointerHide {},
 
+    // ---- the session's Mac records it (PROTOCOL.md 6.25) ----
+    /// Host to agent, from the Mac whose session it is: it records these streams from its end, or (`on: false`) no longer.
+    /// The tester's menu bar says so.
+    #[serde(rename = "recording.state")]
+    RecordingState {
+        on: bool,
+        #[serde(default)]
+        screen: bool,
+        #[serde(default)]
+        camera: bool,
+        #[serde(default)]
+        mic: bool,
+        #[serde(default)]
+        sound: bool,
+    },
+
     // ---- talk-back ----
     #[serde(rename = "talk.on")]
     TalkOn {},
@@ -865,6 +881,9 @@ impl Message {
         match self {
             Message::NetworkAllowChanges { minutes, off } => {
                 if *off || minutes.is_some_and(|m| (1..=240).contains(&m)) { Ok(()) } else { Err("minutes must be within 1..240, or off".into()) }
+            }
+            Message::RecordingState { on, screen, camera, mic, sound } => {
+                if !on || *screen || *camera || *mic || *sound { Ok(()) } else { Err("on needs at least one of screen, camera, mic and sound".into()) }
             }
             Message::NetworkSwitch { ssid } => {
                 if ssid.is_empty() || ssid.len() > 255 { Err("ssid must be 1 to 255 bytes".into()) } else { Ok(()) }

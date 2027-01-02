@@ -411,6 +411,38 @@ Nothing updates by itself: the host asks, after the person presses **Update**.
 
 The agent tells the helper (`setup.show`, section 9) to open its set-up window on the tester's screen. Refused with `error{code:"session_active"}` while a session runs (the window never opens over a test) and `helper_unavailable` without a helper. There is no success reply; progress shows as changes in `permissions`.
 
+### 6.25 The session's Mac records it (capability `recording.state`)
+
+The tester's menu bar says **Recording** when the Mac records the session from its end (CR35). The Mac says so; the
+laptop cannot know otherwise.
+
+```json
+-> {"type":"recording.state","on":true,"screen":true,"camera":true,"mic":true,"sound":false}
+-> {"type":"recording.state","on":false,"screen":false,"camera":false,"mic":false,"sound":false}
+```
+
+What the Mac app does:
+
+1. Send it only when `hello` or the last `status` has `recording.state` in `capabilities`. Without it the agent is older:
+   send nothing.
+2. Send it on the **control stream** of the session, after `session.started`.
+3. **When a recording starts** (and when one resumes after a pause): `on: true`, with `true` for each stream the Mac is
+   writing to disk: `screen`, `camera`, `mic` (the tester's microphone), `sound` (what the tester's Mac plays). At least
+   one must be `true`.
+4. **When what is being recorded changes** (a stream added to or left out of the recording): `on: true` again with the
+   new set. Each message replaces the last.
+5. **When the recording stops or is paused**: `on: false`.
+6. **After the control link is connected again** during a recording: send `on: true` again, once `hello` has arrived.
+   The agent forgets it with the link.
+7. Nothing to send when the session ends: the agent forgets it with the session.
+
+There is no success answer. `error{code:"no_session"}`: this Mac has no session running (none, a preview, or another
+Mac's). `error{code:"invalid"}`: `on` with no stream.
+
+The agent accepts it only from the Mac whose session it is. While it is on, the item is the red dot and "Recording"; a
+stream that is captured and not named is listed as seen but not recorded. A paired Mac that sends nothing gets no item,
+as before; a lab's Mac that sends nothing is "Watched". No card, sound or notification.
+
 ### 6.13 Volume, brightness and Bluetooth
 
 ```json
@@ -898,9 +930,9 @@ Service to helper:
 * While the set-up window is on its Pair step it shows the pairing code itself, and the overlay card is not drawn.
 * `indicator`: the tester's menu bar item (Windows: notification-area icon). `state` is `none` (no item), `watched` (a web session
   is on and nothing is recorded, also with no browser connected) or `recording` (a take, from a web session or `grlab record`; in a
-  web session a paused take is `watched`, otherwise it stays `recording` until Stop). A paired host's session with no recording is
-  `none`. `streams`: of `screen`, `camera`, `mic`, `sound`, those captured now; `unrecorded`: of those, what a web session's take
-  leaves out. Empty lists are left out. Sent on every change, and to a helper that (re)connects while the state is not `none`; an
+  web session a paused take is `watched`, otherwise it stays `recording` until Stop), or the session's Mac records it (6.25). A
+  paired host's session with no recording is `none`. `streams`: of `screen`, `camera`, `mic`, `sound`, those captured now; `unrecorded`: of those, what a web session's take
+  leaves out, or the session's Mac does not record (6.25). Empty lists are left out. Sent on every change, and to a helper that (re)connects while the state is not `none`; an
   older helper ignores it. The item is a red dot and "Recording", or an eye and "Watched", and a menu of one disabled line
   (Windows: the icon alone, the same words as its tooltip): never a name, a task or a label, no card, sound or notification.
   A click on it is in neither `input.event` nor `activity.event`. The helper removes it when the link closes. `--selftest` prints
@@ -1230,7 +1262,7 @@ access taken away, laptop removed), or the laptop leaves its lab: the session st
 certificate closes, the control stream with `error{code:"access_ended"}`. A server that cannot be reached changes
 nothing until the permit runs out.
 
-**While it is on** the menu bar item says Watched (CR35), lab requests are refused as during any session, and another
+**While it is on** the menu bar item says Watched, or Recording once the Mac says it records (6.25, CR35), lab requests are refused as during any session, and another
 paired host's `session.start` is `session_active`. The permitted Mac is refused what a web session is refused
 (restart, shut down, log out, sleep) and also `agent.update`, `network.*` (`error{code:"not_allowed"}` or a failed
 `command.result`); `hello.capabilities` leaves them out.

@@ -52,6 +52,8 @@ pub const NETWORK_KEEPALIVE: &str = "network.keepalive";
 pub const NETWORK_LOCK: &str = "network.lock";
 /// The service reports its Wi-Fi and takes `network.allow_changes` and `network.switch` (6.22).
 pub const NETWORK_CONTROL: &str = "network.control";
+/// The service takes `recording.state` from the Mac whose session it is (6.25).
+pub const RECORDING_STATE: &str = "recording.state";
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

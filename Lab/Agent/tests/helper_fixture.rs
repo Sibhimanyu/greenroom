@@ -34,6 +34,19 @@ fn helper_to_service_messages_roundtrip() {
     }
 }
 
+/// What only a host sends the service, for the Mac app to copy (PROTOCOL.md 6.25).
+#[test]
+fn host_to_service_messages_roundtrip() {
+    let f = fixture();
+    let items = f["from_host"].as_array().unwrap();
+    assert!(!items.is_empty());
+    for v in items {
+        let m = labagent::protocol::Message::from_json(&v.to_string()).unwrap_or_else(|e| panic!("{v}: {e}"));
+        assert!(m.validate().is_ok(), "{v}");
+        assert_eq!(&serde_json::from_str::<Value>(&m.to_json()).unwrap(), v, "from_host changed in a round trip: {v}");
+    }
+}
+
 #[test]
 fn media_frames_decode() {
     let f = fixture();

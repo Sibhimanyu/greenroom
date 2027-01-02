@@ -748,7 +748,7 @@ async fn commands_are_checked_forwarded_and_answered() {
     })
     .await
     .unwrap();
-    assert_eq!(caps, ["apps.list", "clipboard.get", "power.lock", "power.log_out"], "no rm.rf, and restart is the service's own");
+    assert_eq!(caps, ["apps.list", "clipboard.get", "power.lock", "power.log_out", "recording.state"], "no rm.rf, and restart is the service's own");
 
     send_command(&mut c, command("1", "power.lock")).await;
     let forwarded = helper.next_text_matching("power.lock").await;
@@ -1343,4 +1343,73 @@ async fn a_website_test_runs_from_web_open_to_the_end_of_the_session() {
     assert!(seen.iter().any(|m| m.contains("visit.end") && m.contains(r#""how":"ended""#)), "{seen:?}");
     assert!(seen[seen.len() - 2].contains(r#""state":"closed""#), "{seen:?}");
     helper.next_text_matching("web.quit").await;
+}
+
+/// The menu bar says Recording while the session's own Mac records it from its end (CR35, PROTOCOL.md 6.25).
+#[tokio::test]
+async fn the_menu_bar_says_recording_while_the_sessions_mac_records() {
+    let l = lab().await;
+    let (a, b) = (host("A"), host("B"));
+    let peer = pair_host(&l, &a).await;
+    pair_host(&l, &b).await;
+    let mut helper = FakeHelper::connect(&l).await;
+    let mut c = control(&l, &a, &peer.fingerprint).await;
+    let Message::Hello { capabilities, .. } = c.recv().await.unwrap().unwrap() else { panic!("hello") };
+    assert!(capabilities.iter().any(|c| c == "recording.state"), "{capabilities:?}");
+    let on = Message::RecordingState { on: true, screen: true, camera: false, mic: true, sound: false };
+    let off = Message::RecordingState { on: false, screen: false, camera: false, mic: false, sound: false };
+    let recording = r#"{"type":"indicator","state":"recording","streams":["screen","camera","mic"],"unrecorded":["camera"]}"#;
+    let none = r#"{"type":"indicator","state":"none"}"#;
+
+    c.send(&on).await.unwrap();
+    assert_eq!(error_code(&mut c).await, "no_session", "nothing to record yet");
+    helper.send(Frame::Text(FromHelper::Controls { controls: vec!["preview".into()] }.to_json())).await;
+    c.recv_until(|m| matches!(m, Message::Status { capabilities, .. } if capabilities.iter().any(|x| x == "preview")).then_some(())).await.unwrap();
+    c.send(&start("p", true)).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::SessionStarted { .. }).then_some(())).await.unwrap();
+    c.send(&on).await.unwrap();
+    assert_eq!(error_code(&mut c).await, "no_session", "a preview is not a session");
+
+    let session = |id: &str| Message::SessionStart { session_id: id.into(), screen: true, camera: true, mic: true, fps: None, max_dimension: None, preview: false, sound: false };
+    async fn running(helper: &mut FakeHelper) {
+        helper.next_text_matching(r#""session_id":"s1""#).await;
+        for device in ["screen", "camera", "mic"] {
+            let state = FromHelper::CaptureState { device: device.into(), status: helper_ipc::CaptureStatus::Running, detail: None, code: None, resuming: false };
+            helper.send(Frame::Text(state.to_json())).await;
+        }
+    }
+    c.send(&session("s1")).await.unwrap();
+    running(&mut helper).await;
+    // A paired Mac that is not recording gets no item.
+    c.send(&on).await.unwrap();
+    helper.next_text_matching(recording).await;
+    c.send(&off).await.unwrap();
+    assert_eq!(helper.next_text_matching("indicator").await, none);
+    c.send(&Message::RecordingState { on: true, screen: false, camera: false, mic: false, sound: false }).await.unwrap();
+    c.recv_until(|m| matches!(m, Message::Error { code, .. } if code == "invalid").then_some(())).await.unwrap();
+
+    // It ends with the session, and a new session starts without it.
+    c.send(&on).await.unwrap();
+    helper.next_text_matching(recording).await;
+    c.send(&Message::SessionStop { session_id: "s1".into() }).await.unwrap();
+    assert_eq!(helper.next_text_matching("indicator").await, none);
+    c.send(&session("s1")).await.unwrap();
+    running(&mut helper).await;
+
+    // And with the link: the session lives on a while, the item does not, and another Mac cannot bring it back.
+    c.send(&on).await.unwrap();
+    helper.next_text_matching(recording).await;
+    drop(c);
+    assert_eq!(helper.next_text_matching("indicator").await, none);
+    let mut other = control(&l, &b, &peer.fingerprint).await;
+    let _ = other.recv().await.unwrap();
+    other.send(&on).await.ok();
+    assert!(["busy", "no_session"].contains(&error_code(&mut other).await.as_str()));
+    drop(other);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut c = control(&l, &a, &peer.fingerprint).await;
+    let _ = c.recv().await.unwrap();
+    c.send(&on).await.unwrap();
+    helper.next_text_matching(recording).await; // said again by the Mac
+    l.agent.shutdown().await;
 }

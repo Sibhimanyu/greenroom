@@ -212,6 +212,8 @@ struct Session {
     conn: u64,
     /// The recording's own capture: no host's session, and no host is told of it.
     local: bool,
+    /// What the session's Mac says it records from its end (`recording.state`); forgotten with its link.
+    host_records: Option<crate::record::Want>,
 }
 
 struct HelperLink {
@@ -500,16 +502,34 @@ impl Shared {
 
     /// Tells the helper what its menu bar item says, when that has changed (CR35).
     fn sync_indicator(&self) {
-        let session: Vec<StreamKind> = self.session.lock().unwrap().as_ref().map(|s| s.streams.clone()).unwrap_or_default();
+        let (session, host_records) = self.session.lock().unwrap().as_ref().map(|s| (s.streams.clone(), s.host_records)).unwrap_or_default();
         let captured: Vec<StreamKind> = self.captured.lock().unwrap().iter().copied().filter(|k| session.contains(k)).collect();
         // A lab's Mac session is watched from elsewhere, like a web session (CR35).
         let watched = self.live_on.load(Ordering::SeqCst) || self.mac_on();
-        let now = indicator::indicator(watched, self.recorder.take_now(), &captured);
+        let now = indicator::indicator(watched, self.recorder.take_now(), host_records, &captured);
         if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.indicator != now) {
             let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
             if h.tx.send(Frame::Text(message.to_json())).is_ok() {
                 h.indicator = now;
             }
+        }
+    }
+
+    /// The link to the session's Mac is new or gone: what it said of recording goes with the old one.
+    fn forget_host_records(&self) {
+        if let Some(s) = self.session.lock().unwrap().as_mut() {
+            s.host_records = None;
+        }
+    }
+
+    /// `recording.state`, from the Mac on `fp`.
+    fn host_records(&self, fp: &str, on: bool, want: crate::record::Want) -> Vec<Message> {
+        match self.session.lock().unwrap().as_mut().filter(|s| !s.local && !s.preview && s.host_fp == fp) {
+            Some(s) => {
+                s.host_records = on.then_some(want);
+                vec![]
+            }
+            None => vec![Message::error("no_session", "start a session first", false)],
         }
     }
 
@@ -613,6 +633,9 @@ impl Shared {
         }
         if self.network_report.lock().unwrap().is_some() {
             all.push(control::NETWORK_CONTROL.to_string());
+        }
+        if self.helper_connected() {
+            all.push(control::RECORDING_STATE.to_string());
         }
         if self.this_mac() {
             all.retain(|c| this_mac::capability_allowed(c));
@@ -1550,6 +1573,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 // Before the new link's media can open, so only the old ones hear it.
                 let _ = shared.bus.send(Bus::LinkReset(fp.clone()));
                 *c = Some(ActiveControl { conn_id, fp: fp.clone(), tx: out_tx.clone(), kick: kick.clone(), host_name, interface });
+                shared.forget_host_records();
                 None
             }
         }
@@ -1664,7 +1688,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
                 Some(Ok(Some((Frame::Text(t), t2)))) => {
                     last_rx_ms = shared.now_ms();
                     shared.heard_ms.store(last_rx_ms, Ordering::SeqCst);
-                    let replies = shared.mac_text(&fp, &t).unwrap_or_else(|| on_control_text(&shared, &t, t2));
+                    let replies = shared.mac_text(&fp, &t).unwrap_or_else(|| on_control_text(&shared, &fp, &t, t2));
                     for reply in replies {
                         if let Err(e) = send_msg(&mut wr, &reply).await { result = Err(e.into()); break; }
                     }
@@ -1683,6 +1707,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
     if c.as_ref().map(|c| c.conn_id) == Some(conn_id) {
         *c = None;
         drop(c);
+        shared.forget_host_records();
         // A silent link was lost when it went quiet, not when we noticed.
         let lost_at = if silent { last_rx_ms } else { shared.now_ms() };
         shared.watch.lock().unwrap().link_lost(lost_at);
@@ -1702,7 +1727,7 @@ async fn handle_control(shared: Arc<Shared>, stream: Tls, fp: String, host_name:
 }
 
 /// One text message from the host on the control stream; the messages to send back, in order.
-fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
+fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<Message> {
     let msg = match Message::from_json(text) {
         Ok(m) => m,
         Err(_) => {
@@ -1761,6 +1786,7 @@ fn on_control_text(shared: &Arc<Shared>, text: &str, t2: u64) -> Vec<Message> {
                 vec![Message::error("no_session", "that session is not running", false)]
             }
         }
+        Message::RecordingState { on, screen, camera, mic, sound } => shared.host_records(fp, on, crate::record::Want { screen, camera, mic, sound }),
         Message::AgentUpdate { version, url, sha256 } => start_update(shared, update::Request { version, url, sha256 }),
         Message::WebOpen { test_id, url, salt } => open_web(shared, test_id, url, salt),
         Message::WebClose { test_id } => {
@@ -2156,7 +2182,7 @@ fn start_session(
     }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false, host_records: None });
     if taking_over {
         shared.last_text.lock().unwrap().clear();
     }

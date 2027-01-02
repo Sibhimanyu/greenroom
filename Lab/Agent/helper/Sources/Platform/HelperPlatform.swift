@@ -116,9 +116,9 @@ protocol PermissionSetup: AnyObject {
     /// Opens the window, unless a session is running or nothing is left to do.
     func show()
     /// Asks on this Mac for whatever of these is missing: macOS's prompt, or the one-permission card (also during a
-    /// session). Never called for a preview. `explicit`: the observer asked, so the card may come back at once.
+    /// session). Only for the crew's own `permissions.ask`.
     @discardableResult
-    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome]
+    func ask(_ permissions: [SetupPermission]) -> [SetupPermission: PermissionAskOutcome]
     /// Asks the service to clear an old privacy entry (`permission.reset`). The newest controller takes it over.
     var onPermissionReset: ((SetupPermission) -> Void)? { get set }
     /// The service's `permission.reset_done`.

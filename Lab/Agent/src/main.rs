@@ -797,7 +797,7 @@ fn print_status(s: &serde_json::Value) {
                 if cfg!(windows) {
                     println!("  Allow camera and microphone in Settings > Privacy & security on this PC.");
                 } else {
-                    println!("  Run  grlab setup  and click Allow all on this Mac.");
+                    println!("  Run  grlab setup  and allow what it asks for on this Mac.");
                 }
             }
         }

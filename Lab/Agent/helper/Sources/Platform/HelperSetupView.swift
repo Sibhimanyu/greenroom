@@ -46,6 +46,7 @@ struct HelperSetupView: View {
         case .permission(let p): permissionPage(p)
         case .refused(let p): refusedPage(p)
         case .screenDone: screenDonePage
+        case .questions: questionsPage
         case .addToLab: addToLabPage
         case .code: codePage
         case .expired: expiredPage
@@ -162,10 +163,15 @@ struct HelperSetupView: View {
                 Waiting(SetupRules.restarting)
             } else {
                 HStack(spacing: 10) {
-                    Button("Skip") { press(.skip) }.buttonStyle(.labPill())
+                    if flow.canSkip(p) { Button("Skip") { press(.skip) }.buttonStyle(.labPill()) }
                     Button("Open Settings") { press(.openSettings) }.buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
                 }
-                SetupSmall("You can do without this one.")
+                if flow.canSkip(p) {
+                    SetupSmall("You can do without this one.")
+                } else {
+                    Waiting("Waiting for the switch\u{2026}")
+                    link("Switched on, still waiting? Check again") { press(.checkAgain) }
+                }
             }
         }
     }
@@ -178,6 +184,28 @@ struct HelperSetupView: View {
         SetupWords("Greenroom Lab restarted to finish.")
         Gap()
         Waiting("Next: \(flow.nextName)")
+    }
+
+    @ViewBuilder private var questionsPage: some View {
+        BigIcon(symbol: "questionmark.circle")
+        SetupTitle("A few more from macOS")
+        SetupWords("Answer them now, so that none pops up during a test.")
+        VStack(alignment: .leading, spacing: 9) {
+            can("antenna.radiowaves.left.and.right", "Bluetooth, to switch it on or off")
+            can("arrow.down.circle", "Downloads, to tidy it before a test")
+            can("rectangle.portrait.and.arrow.right", "Logging out, when your lab asks")
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .labCard(corner: 22)
+        SetupSmall("macOS may also ask now and then to keep sharing the screen and audio. Click Allow.")
+        Gap()
+        if flow.busy {
+            Waiting("Answer each box macOS shows\u{2026}")
+        } else {
+            Button("Continue") { press(.answer) }.buttonStyle(.labPill(.main)).keyboardShortcut(.defaultAction)
+        }
     }
 
     @ViewBuilder private func refusedPage(_ p: SetupPermission) -> some View {
@@ -344,7 +372,6 @@ struct HelperSetupView: View {
     }
 
     private var ticks: some View {
-        let missing = SetupRules.missing(facts.permissions)
         return HStack(spacing: 14) {
             HStack(spacing: 8) {
                 ForEach(SetupPermission.allCases, id: \.self) { p in
@@ -352,11 +379,8 @@ struct HelperSetupView: View {
                 }
             }
             Spacer(minLength: 0)
-            if missing.isEmpty {
-                Text("All allowed").font(.lab(size: 13, .semibold)).foregroundStyle(LabColor.liveText)
-            } else {
-                link("Allow the other \(missing.count == 1 ? "one" : "\(missing.count)")") { press(.allowRest) }
-            }
+            // With one missing this page is not shown (`SetupFlow.needsAll`).
+            Text("All allowed").font(.lab(size: 13, .semibold)).foregroundStyle(LabColor.liveText)
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .frame(maxWidth: .infinity)

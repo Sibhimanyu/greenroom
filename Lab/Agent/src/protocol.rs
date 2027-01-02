@@ -94,8 +94,8 @@ pub enum InputKind {
 }
 
 /// The macOS permissions of the helper on the tester's Mac (`hello` and `status`, and `helper.permissions`).
-/// Screen Recording, Camera and Microphone are required; Accessibility (take control) and Input Monitoring (the
-/// click and key log, Esc to skip calibration) are not.
+/// A tester's laptop needs all five (lab-admin.md LA10). A PC has a switch for the camera and the microphone only,
+/// and its helper reports the other three as allowed.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Permissions {
     pub screen: bool,
@@ -109,21 +109,22 @@ impl Permissions {
     /// One line per permission, in the order the setup window asks, for `grlab status`.
     pub fn summary(&self) -> Vec<String> {
         [
-            ("Camera", self.camera, "required"),
-            ("Microphone", self.mic, "required"),
-            ("Screen Recording", self.screen, "required"),
-            ("Accessibility", self.accessibility, "for take control"),
-            ("Input Monitoring", self.input, "for the click log"),
+            ("Camera", self.camera),
+            ("Microphone", self.mic),
+            ("Screen Recording", self.screen),
+            ("Accessibility", self.accessibility),
+            ("Input Monitoring", self.input),
         ]
         .iter()
-        .map(|(name, ok, need)| {
-            if *ok { format!("{name:<17} allowed") } else { format!("{name:<17} NOT allowed ({need})") }
+        .map(|(name, ok)| {
+            // `install.sh` looks for these words.
+            if *ok { format!("{name:<17} allowed") } else { format!("{name:<17} NOT allowed (required)") }
         })
         .collect()
     }
 
     pub fn required_allowed(&self) -> bool {
-        self.screen && self.camera && self.mic
+        self.screen && self.camera && self.mic && self.accessibility && self.input
     }
 }
 
@@ -1104,12 +1105,16 @@ mod tests {
                 "Camera            allowed",
                 "Microphone        allowed",
                 "Screen Recording  NOT allowed (required)",
-                "Accessibility     NOT allowed (for take control)",
+                "Accessibility     NOT allowed (required)",
                 "Input Monitoring  allowed",
             ]
         );
         assert!(!p.required_allowed());
-        assert!(Permissions { screen: true, camera: true, mic: true, ..Default::default() }.required_allowed());
+        let all = Permissions { screen: true, camera: true, mic: true, accessibility: true, input: true };
+        assert!(all.required_allowed());
+        for missing in [Permissions { camera: false, ..all }, Permissions { mic: false, ..all }, Permissions { screen: false, ..all }, Permissions { accessibility: false, ..all }, Permissions { input: false, ..all }] {
+            assert!(!missing.required_allowed(), "{missing:?}");
+        }
     }
 
     #[test]

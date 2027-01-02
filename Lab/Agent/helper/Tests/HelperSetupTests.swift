@@ -8,7 +8,9 @@ final class HelperSetupRulesTests: XCTestCase {
 
     func testTheOrderAskedAndWhichAreRequired() {
         XCTAssertEqual(SetupPermission.allCases, [.camera, .microphone, .screen, .accessibility, .inputMonitoring])
-        XCTAssertEqual(SetupPermission.allCases.filter(\.required), [.camera, .microphone, .screen])
+        XCTAssertEqual(SetupRules.requiredMissing(nothing), SetupPermission.allCases, "a tester's laptop needs all five")
+        XCTAssertEqual(SetupRules.requiredMissing(required), [.accessibility, .inputMonitoring])
+        XCTAssertEqual(SetupRules.requiredMissing(required, thisMac: true), [])
         XCTAssertEqual(SetupPermission.allCases.filter(\.needsSwitch), [.screen, .accessibility, .inputMonitoring])
         XCTAssertTrue(SetupPermission.screen.settingsURL.hasSuffix("?Privacy_ScreenCapture"))
         XCTAssertTrue(SetupPermission.inputMonitoring.settingsURL.hasSuffix("?Privacy_ListenEvent"))

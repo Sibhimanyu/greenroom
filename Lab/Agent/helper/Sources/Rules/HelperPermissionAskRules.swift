@@ -1,9 +1,10 @@
 //
 //  HelperPermissionAskRules.swift
 //
-//  Asking on the tester's Mac when something needs a permission it does not have (PROTOCOL.md 6.19): which
-//  permissions a test needs, whether to raise macOS's own prompt or show the one-permission card, how often the card
-//  may come back, and what the card says. Pure Foundation; the machine is behind `PermissionSystem`.
+//  Asking on the tester's Mac for a permission it does not have, when the crew press Ask (PROTOCOL.md 6.19):
+//  whether to raise macOS's own prompt or show the one-permission card, and what the card says. Nothing else asks: a
+//  session never brings up a question by itself (lab-admin.md LA10). Pure Foundation; the machine is behind
+//  `PermissionSystem`.
 //
 import Foundation
 
@@ -17,8 +18,6 @@ enum PermissionAskOutcome: String, Equatable {
     case prompted
     /// The card with the Settings button is up (with macOS's prompt too, where it has one).
     case card
-    /// The card was up less than 10 minutes ago, so it is not brought back by itself.
-    case recent
 }
 
 protocol PermissionSystem: AnyObject {
@@ -28,8 +27,6 @@ protocol PermissionSystem: AnyObject {
     func prompt(_ permission: SetupPermission)
     /// The card on the tester's screen, for these, the first on top. Never takes keyboard focus.
     func showCard(_ permissions: [SetupPermission])
-    /// When each card was last shown (`SetupPermission.rawValue`), kept across a helper restart.
-    var cardShownAt: [String: Date] { get set }
 }
 
 extension SetupPermission {
@@ -51,20 +48,7 @@ extension SetupPermission {
 }
 
 enum PermissionAskRules {
-    static let cardEvery: TimeInterval = 600
-
-    /// What a test session needs for what it was asked to send. Accessibility is not here: only take control needs it.
-    static func session(screen: Bool, camera: Bool, mic: Bool, sound: Bool, inputLog: Bool) -> [SetupPermission] {
-        var out: [SetupPermission] = []
-        if camera { out.append(.camera) }
-        if mic { out.append(.microphone) }
-        if screen || sound { out.append(.screen) }          // "Screen & System Audio Recording"
-        if inputLog { out.append(.inputMonitoring) }
-        return out
-    }
-
-    /// What to do for one permission. `explicit`: the observer pressed the button, so the 10 minutes do not apply.
-    static func plan(_ permission: SetupPermission, state: PermissionState, lastCard: Date?, now: Date, explicit: Bool) -> (prompt: Bool, card: Bool, outcome: PermissionAskOutcome) {
+    static func plan(_ permission: SetupPermission, state: PermissionState) -> (prompt: Bool, card: Bool, outcome: PermissionAskOutcome) {
         switch state {
         case .granted:
             return (false, false, .allowed)
@@ -72,7 +56,6 @@ enum PermissionAskRules {
             // For a switch permission macOS cannot say whether its prompt will still appear, so the card comes too.
             return permission.needsSwitch ? (true, true, .card) : (true, false, .prompted)
         case .denied:
-            if !explicit, let lastCard, now.timeIntervalSince(lastCard) < cardEvery { return (false, false, .recent) }
             // A switch permission is asked again too: the old entry is reset first, so macOS prompts and lists the helper.
             return (permission.needsSwitch, true, .card)
         }
@@ -109,31 +92,25 @@ enum PermissionAskRules {
     static let done = "Done"
 }
 
-/// The one place that decides. A preview never gets here (`HelperController`).
+/// The one place that decides.
 final class PermissionAsker {
     private unowned let system: PermissionSystem
-    private let now: () -> Date
     private let lock = NSLock()
 
-    init(system: PermissionSystem, now: @escaping () -> Date = Date.init) { self.system = system; self.now = now }
+    init(system: PermissionSystem) { self.system = system }
 
     @discardableResult
-    func ask(_ permissions: [SetupPermission], explicit: Bool) -> [SetupPermission: PermissionAskOutcome] {
+    func ask(_ permissions: [SetupPermission]) -> [SetupPermission: PermissionAskOutcome] {
         lock.lock(); defer { lock.unlock() }
         var outcomes: [SetupPermission: PermissionAskOutcome] = [:]
         var cards: [SetupPermission] = []
-        var shown = system.cardShownAt
-        let time = now()
         for permission in permissions where outcomes[permission] == nil {
-            let plan = PermissionAskRules.plan(permission, state: system.state(of: permission), lastCard: shown[permission.rawValue], now: time, explicit: explicit)
+            let plan = PermissionAskRules.plan(permission, state: system.state(of: permission))
             outcomes[permission] = plan.outcome
             if plan.prompt { system.prompt(permission) }
-            if plan.card { cards.append(permission); shown[permission.rawValue] = time }
+            if plan.card { cards.append(permission) }
         }
-        if !cards.isEmpty {
-            system.cardShownAt = shown
-            system.showCard(cards)
-        }
+        if !cards.isEmpty { system.showCard(cards) }
         return outcomes
     }
 }

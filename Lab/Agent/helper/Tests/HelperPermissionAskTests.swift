@@ -1,31 +1,22 @@
 import XCTest
 
-/// Asking on the tester's Mac: what a test needs, prompt or card, the 10 minutes, and a preview that never asks.
+/// The crew's Ask on the tester's Mac: prompt or card.
 final class HelperPermissionAskRulesTests: XCTestCase {
     final class FakeSystem: PermissionSystem {
         var states: [SetupPermission: PermissionState] = [:]
         var prompts: [SetupPermission] = []
         var cards: [[SetupPermission]] = []
-        var cardShownAt: [String: Date] = [:]
         func state(of p: SetupPermission) -> PermissionState { states[p] ?? .granted }
         func prompt(_ p: SetupPermission) { prompts.append(p) }
         func showCard(_ p: [SetupPermission]) { cards.append(p) }
     }
 
-    private var time = Date(timeIntervalSince1970: 1_000_000)
-    private func asker(_ system: FakeSystem) -> PermissionAsker { PermissionAsker(system: system, now: { self.time }) }
-
-    func testWhatEachStreamNeeds() {
-        XCTAssertEqual(PermissionAskRules.session(screen: true, camera: false, mic: true, sound: false, inputLog: true), [.microphone, .screen, .inputMonitoring])
-        XCTAssertEqual(PermissionAskRules.session(screen: false, camera: true, mic: false, sound: true, inputLog: false), [.camera, .screen],
-                       "the Mac's sound is the Screen & System Audio Recording permission")
-        XCTAssertEqual(PermissionAskRules.session(screen: false, camera: false, mic: false, sound: false, inputLog: false), [])
-    }
+    private func asker(_ system: FakeSystem) -> PermissionAsker { PermissionAsker(system: system) }
 
     func testNotDeterminedPrompts() {
         let system = FakeSystem()
         system.states = [.microphone: .notDetermined, .camera: .notDetermined]
-        XCTAssertEqual(asker(system).ask([.camera, .microphone], explicit: false), [.camera: .prompted, .microphone: .prompted])
+        XCTAssertEqual(asker(system).ask([.camera, .microphone]), [.camera: .prompted, .microphone: .prompted])
         XCTAssertEqual(system.prompts, [.camera, .microphone])
         XCTAssertTrue(system.cards.isEmpty, "macOS's own prompt is enough")
     }
@@ -33,37 +24,25 @@ final class HelperPermissionAskRulesTests: XCTestCase {
     func testASwitchPermissionNeverAskedGetsThePromptAndTheCard() {
         let system = FakeSystem()
         system.states = [.screen: .notDetermined]
-        XCTAssertEqual(asker(system).ask([.screen], explicit: false), [.screen: .card])
+        XCTAssertEqual(asker(system).ask([.screen]), [.screen: .card])
         XCTAssertEqual(system.prompts, [.screen])
         XCTAssertEqual(system.cards, [[.screen]])
     }
 
-    func testDeniedShowsTheCardOnceInTenMinutes() {
+    func testEveryAskOfARefusedOneShowsTheCardAgain() {
         let system = FakeSystem()
-        system.states = [.microphone: .denied, .camera: .denied]
+        system.states = [.microphone: .denied, .accessibility: .denied]
         let asker = asker(system)
-        XCTAssertEqual(asker.ask([.microphone], explicit: false), [.microphone: .card])
-        time += 599
-        XCTAssertEqual(asker.ask([.microphone, .camera], explicit: false), [.microphone: .recent, .camera: .card], "the limit is per permission")
-        time += 2
-        XCTAssertEqual(asker.ask([.microphone], explicit: false), [.microphone: .card])
-        XCTAssertEqual(system.cards, [[.microphone], [.camera], [.microphone]])
-        XCTAssertTrue(system.prompts.isEmpty, "macOS will not ask again")
-    }
-
-    func testTheObserverAskingIsNotRateLimited() {
-        let system = FakeSystem()
-        system.states = [.accessibility: .denied]
-        let asker = asker(system)
-        asker.ask([.accessibility], explicit: false)
-        XCTAssertEqual(asker.ask([.accessibility], explicit: true), [.accessibility: .card])
-        XCTAssertEqual(system.cards.count, 2)
+        XCTAssertEqual(asker.ask([.microphone]), [.microphone: .card])
+        XCTAssertEqual(asker.ask([.accessibility]), [.accessibility: .card])
+        XCTAssertEqual(asker.ask([.accessibility]), [.accessibility: .card])
+        XCTAssertEqual(system.cards, [[.microphone], [.accessibility], [.accessibility]])
         XCTAssertEqual(system.prompts, [.accessibility, .accessibility], "asked again each time: the old entry is reset first")
     }
 
     func testAllowedDoesNothing() {
         let system = FakeSystem()
-        XCTAssertEqual(asker(system).ask([.screen, .microphone], explicit: true), [.screen: .allowed, .microphone: .allowed])
+        XCTAssertEqual(asker(system).ask([.screen, .microphone]), [.screen: .allowed, .microphone: .allowed])
         XCTAssertTrue(system.prompts.isEmpty && system.cards.isEmpty)
     }
 

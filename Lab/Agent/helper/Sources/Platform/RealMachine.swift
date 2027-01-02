@@ -122,9 +122,10 @@ final class RealMachine: MachineControls {
 
     func sleepDisplay() -> ControlFailure? { Self.run("/usr/bin/pmset", ["displaysleepnow"]) }
 
-    /// The polite log out: apps may hold it up to ask about unsaved work. macOS may ask once to allow the helper to do it.
+    /// The polite log out: apps may hold it up to ask about unsaved work. Never one that would make macOS ask.
     func logOut() -> ControlFailure? {
-        Self.run("/usr/bin/osascript", ["-e", "tell application \"loginwindow\" to \u{AB}event aevtrlgo\u{BB}"])
+        if let no = QuestionRules.logOut(HelperQuestions.logOutStatus(asking: false)) { return no }
+        return Self.run("/usr/bin/osascript", ["-e", "tell application \"loginwindow\" to \u{AB}event aevtrlgo\u{BB}"])
     }
 
     var keepingAwake: Bool { lock.lock(); defer { lock.unlock() }; return assertion != nil }
@@ -327,6 +328,7 @@ final class RealMachine: MachineControls {
     }
 
     func emptyDownloads() -> Result<Int, ControlFailure> {
+        if let no = QuestionRules.downloads(asked: HelperQuestions.downloadsAsked) { return .failure(no) }
         let fm = FileManager.default
         guard let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return .failure(ControlFailure("failed", "There is no Downloads folder.")) }
         do {
@@ -346,6 +348,7 @@ final class RealMachine: MachineControls {
     }
 
     func readClipboard() -> Result<String, ControlFailure> {
+        if let no = QuestionRules.readClipboard(HelperQuestions.pasteboard) { return .failure(no) }
         let board = NSPasteboard.general
         // Password managers mark what must not be passed on.
         if board.types?.contains(where: { $0.rawValue == "org.nspasteboard.ConcealedType" }) == true {

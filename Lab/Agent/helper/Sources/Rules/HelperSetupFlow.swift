@@ -46,6 +46,8 @@ enum SetupPage: Equatable {
     case refused(SetupPermission)
     /// Back after the restart that screen recording needs (05).
     case screenDone
+    /// macOS's other questions, raised here so that none comes up during a test.
+    case questions
     case addToLab
     case code
     case expired
@@ -62,7 +64,7 @@ enum SetupPage: Equatable {
     var step: Int? {
         switch self {
         case .name: 0
-        case .permission, .refused, .screenDone: 1
+        case .permission, .refused, .screenDone, .questions: 1
         case .addToLab, .code, .expired, .problem, .question, .later: 2
         case .ready: 3
         case .overview, .lost: nil
@@ -91,6 +93,8 @@ struct SetupMemory: Equatable {
     var later = false
     /// Continue has been pressed on the name.
     var named = false
+    /// macOS's other questions have been raised and answered.
+    var asked = false
 }
 
 enum SetupOpening: Equatable {
@@ -102,19 +106,23 @@ enum SetupOpening: Equatable {
     case person
     /// The control room or `grlab setup` asked.
     case agent
+    /// A session has just ended.
+    case sessionOver
 }
 
 enum SetupPress: Equatable {
     case name(String)
-    case openSettings, skip, checkAgain
+    case openSettings, skip, checkAgain, answer
     case getCode, later, tryNow, join(Bool)
-    case done, addToLab, notNow, allowRest
+    case done, addToLab, notNow
     case leave, cancelLeave, confirmLeave
 }
 
 enum SetupEffect: Equatable {
     /// macOS's own box for the camera or microphone.
     case prompt(SetupPermission)
+    /// macOS's other boxes, one after another; `questionsAnswered` follows.
+    case askQuestions
     case openSettings(SetupPermission)
     case restart
     case rename(String)
@@ -153,13 +161,15 @@ struct SetupFlow: Equatable {
     /// "Leave lab?" is over the overview.
     private(set) var leaving = false
     var restarting = false
+    /// A test is running: the window opens for nothing until it is over.
+    var inSession = false
 
     static let needsPassword = "That needs an administrator\u{2019}s password."
     static let didNotWork = "That did not work. Try again."
     static let notTold = "Your lab could not be told. Ask its admin to remove this laptop."
     static let serverQuiet = "The lab\u{2019}s server is not answering. Still trying."
 
-    private var requiredMissing: [SetupPermission] { SetupRules.requiredMissing(facts.permissions) }
+    private var requiredMissing: [SetupPermission] { SetupRules.requiredMissing(facts.permissions, thisMac: thisMac) }
     private var nextPermission: SetupPermission? { SetupRules.missing(facts.permissions).first { !skipped.contains($0) } }
 
     /// Whether the laptop has been through this before, however it got there.
@@ -171,54 +181,83 @@ struct SetupFlow: Equatable {
     var canDecide: Bool { thisMac || memory.done || (facts.labKnown && facts.paired != nil) }
 
     mutating func open(_ why: SetupOpening, now: Date = Date()) -> [SetupEffect] {
+        guard !inSession else { return [] }
+        let missing = requiredMissing.first
         switch why {
         case .start:
-            if !requiredMissing.isEmpty {
-                if wasSetUp { return go(.lost(requiredMissing[0]), now) }
-                return begin(now)
-            }
-            if wasSetUp || memory.later || thisMac { memory.done = true; return [] }
+            if let missing { return wasSetUp ? go(.lost(missing), now) : begin(now) }
+            if wasSetUp || memory.later || thisMac { return settled(now) }
             return go(afterPermissions, now)
         case .resumed(let permission):
             if permission == .screen, facts.permissions.screen { return go(.screenDone, now) }
-            if !requiredMissing.isEmpty, memory.done { return go(.lost(requiredMissing[0]), now) }
+            if let missing, memory.done { return go(.lost(missing), now) }
             return go(next, now)
+        case .sessionOver:
+            if page != nil { return [] }
+            if let missing { return wasSetUp ? go(.lost(missing), now) : begin(now) }
+            return wasSetUp ? settled(now) : []
         case .person:
             if page != nil { return [] }
             if memory.done || wasSetUp || memory.later {
-                if !requiredMissing.isEmpty { return go(.lost(requiredMissing[0]), now) }
+                if let missing { return go(.lost(missing), now) }
                 if thisMac { return go(.ready, now) }
+                if !memory.asked { return go(.questions, now) }
                 return go(facts.lab == nil ? .later : .overview, now)
             }
             return begin(now)
         case .agent:
             if page != nil { return [] }
-            if !requiredMissing.isEmpty { return wasSetUp ? go(.lost(requiredMissing[0]), now) : begin(now) }
+            if let missing { return wasSetUp ? go(.lost(missing), now) : begin(now) }
             if let optional = SetupRules.missing(facts.permissions).first {
                 skipped = []
                 return go(.permission(optional), now)
             }
-            return wasSetUp || thisMac ? [] : go(afterPermissions, now)
+            if thisMac { return [] }
+            if !memory.asked { return go(.questions, now) }
+            return wasSetUp ? [] : go(afterPermissions, now)
         }
     }
 
-    /// A set-up from the start: the name first, unless that is done or nothing is to be allowed.
+    /// A laptop that is set up and allowed: no window, unless macOS's other questions were never raised.
+    private mutating func settled(_ now: Date) -> [SetupEffect] {
+        memory.done = true
+        return thisMac || memory.asked ? [] : go(.questions, now)
+    }
+
+    /// A set-up from the start: the name first, unless that is done or something is already allowed.
     private mutating func begin(_ now: Date) -> [SetupEffect] {
-        if !thisMac, !memory.named, SetupRules.requiredMissing(facts.permissions).count == 3 { return go(.name, now) }
+        let untouched = SetupRules.missing(facts.permissions).filter(\.essential).count == 3
+        if !thisMac, !memory.named, untouched { return go(.name, now) }
         return go(next, now)
     }
 
     private var next: SetupPage {
         guard let permission = nextPermission else { return afterPermissions }
-        return facts.denied.contains(permission) ? .refused(permission) : .permission(permission)
+        return asking(permission)
+    }
+
+    private func asking(_ permission: SetupPermission) -> SetupPage {
+        facts.denied.contains(permission) ? .refused(permission) : .permission(permission)
     }
 
     private var afterPermissions: SetupPage {
-        if thisMac || facts.lab != nil { return .ready }
+        if thisMac { return .ready }
+        if !memory.asked { return .questions }
+        if facts.lab != nil { return .ready }
         return memory.later ? .later : .addToLab
     }
 
-    private mutating func go(_ to: SetupPage, _ now: Date) -> [SetupEffect] {
+    /// The pages past the permissions: none of them is shown while one is missing.
+    private static func needsAll(_ page: SetupPage) -> Bool {
+        switch page {
+        case .questions, .addToLab, .code, .expired, .problem, .question, .ready, .later, .overview: true
+        case .name, .permission, .refused, .screenDone, .lost: false
+        }
+    }
+
+    private mutating func go(_ wanted: SetupPage, _ now: Date) -> [SetupEffect] {
+        var to = wanted
+        if Self.needsAll(wanted), let missing = requiredMissing.first { to = wasSetUp ? .lost(missing) : asking(missing) }
         guard page != to else { return [] }
         page = to
         pageSince = now
@@ -244,9 +283,13 @@ struct SetupFlow: Equatable {
         let old = facts
         facts = new
         // Granted, then taken away, while no window is open.
-        let revoked = SetupPermission.allCases.first { $0.required && $0.allowed(old.permissions) && !$0.allowed(new.permissions) }
+        let revoked = requiredMissing.first { $0.allowed(old.permissions) }
+        // Joined from Terminal with something still missing.
+        let joined = old.labKnown && old.lab == nil && new.lab != nil
         switch page {
         case nil:
+            guard !inSession else { return [] }
+            if joined, let missing = requiredMissing.first { return go(.lost(missing), now) }
             return memory.done ? revoked.map { go(.lost($0), now) } ?? [] : []
         case .permission(let p), .refused(let p):
             if p.allowed(new.permissions) { restarting = false; return go(next, now) }
@@ -256,10 +299,17 @@ struct SetupFlow: Equatable {
             guard p.allowed(new.permissions) else { return [] }
             restarting = false
             if let other = requiredMissing.first { return go(.lost(other), now) }
-            return close()
+            return thisMac || memory.asked ? close() : go(.questions, now)
+        case .questions:
+            return requiredMissing.isEmpty ? [] : go(.questions, now)
         case .addToLab, .later, .expired, .problem, .code, .question:
+            if !requiredMissing.isEmpty {
+                let joining = page == .code || page == .question
+                return (joining ? [.cancelJoin] : []) + go(.addToLab, now)
+            }
             return new.lab != nil && old.lab != new.lab ? go(.ready, now) : []
         case .ready, .overview:
+            if !requiredMissing.isEmpty { return go(.ready, now) }
             // The lab removed this laptop, or somebody left in Terminal.
             if !thisMac, new.labKnown, new.lab == nil, old.lab != nil {
                 memory.later = true
@@ -272,6 +322,15 @@ struct SetupFlow: Equatable {
     }
 
     // MARK: Presses
+
+    /// Only the control-room Mac may leave one out, and only one it does not need.
+    func canSkip(_ permission: SetupPermission) -> Bool { thisMac && !permission.essential }
+
+    /// Every one of macOS's other boxes has been answered, one way or the other.
+    mutating func questionsAnswered(now: Date = Date()) -> [SetupEffect] {
+        memory.asked = true
+        return page == .questions ? go(afterPermissions, now) : []
+    }
 
     mutating func press(_ press: SetupPress, now: Date = Date()) -> [SetupEffect] {
         switch (press, page) {
@@ -287,7 +346,7 @@ struct SetupFlow: Equatable {
         case (.openSettings, .permission(let p)), (.openSettings, .refused(let p)), (.openSettings, .lost(let p)):
             return [.openSettings(p)]
         case (.skip, .permission(let p)):
-            guard !p.required else { return [] }
+            guard canSkip(p) else { return [] }
             skipped.insert(p)
             return go(next, now)
         case (.checkAgain, .permission), (.checkAgain, .lost):
@@ -310,9 +369,10 @@ struct SetupFlow: Equatable {
         case (.addToLab, .later):
             memory.later = false
             return go(.addToLab, now)
-        case (.allowRest, .overview):
-            skipped = []
-            return go(next, now)
+        case (.answer, .questions):
+            guard !busy else { return [] }
+            start(now)
+            return [.askQuestions]
         case (.leave, .overview):
             leaving = true
             note = nil
@@ -467,6 +527,7 @@ extension SetupFlow {
         f.busy = busy
         f.note = note
         f.skipped = skipped
+        f.memory.asked = true
         return f
     }
 }

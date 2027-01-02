@@ -12,7 +12,7 @@ final class HelperSetupFlowTests: XCTestCase {
         SetupFacts(permissions: p, lab: lab, labKnown: known, paired: paired, deviceName: "Lab Mac")
     }
 
-    private func flow(_ p: HelperPermissions, lab: String? = nil, memory: SetupMemory = SetupMemory(), paired: Bool? = false) -> SetupFlow {
+    private func flow(_ p: HelperPermissions, lab: String? = nil, memory: SetupMemory = SetupMemory(asked: true), paired: Bool? = false) -> SetupFlow {
         var f = SetupFlow()
         f.facts = facts(p, lab: lab, paired: paired)
         f.memory = memory
@@ -30,7 +30,7 @@ final class HelperSetupFlowTests: XCTestCase {
     }
 
     func testAFreshLaptopGoesFromNameToReady() {
-        var f = flow(none)
+        var f = flow(none, memory: SetupMemory())
         XCTAssertEqual(f.open(.start, now: t0), [])
         XCTAssertEqual(f.page, .name)
         XCTAssertEqual(f.press(.name("  Window desk "), now: t0), [.rename("Window desk"), .prompt(.camera)])
@@ -43,9 +43,16 @@ final class HelperSetupFlowTests: XCTestCase {
         XCTAssertEqual(f.press(.skip), [], "a required one cannot be skipped")
         _ = change(&f) { $0.permissions.screen = true }
         XCTAssertEqual(f.page, .permission(.accessibility))
-        _ = f.press(.skip, now: t0)
+        XCTAssertEqual(f.press(.skip), [], "none of the five can be skipped")
+        _ = change(&f) { $0.permissions.accessibility = true }
         XCTAssertEqual(f.page, .permission(.inputMonitoring))
-        _ = f.press(.skip, now: t0)
+        XCTAssertEqual(f.press(.skip), [])
+        _ = change(&f) { $0.permissions.input = true }
+        XCTAssertEqual(f.page, .questions)
+        XCTAssertEqual(f.press(.answer, now: t0), [.askQuestions])
+        XCTAssertEqual(f.press(.answer, now: t0), [], "one at a time")
+        XCTAssertEqual(f.questionsAnswered(now: t0), [])
+        XCTAssertTrue(f.memory.asked)
         XCTAssertEqual(f.page, .addToLab)
         XCTAssertFalse(f.memory.done, "not done before it is ready, or Later")
 
@@ -81,7 +88,7 @@ final class HelperSetupFlowTests: XCTestCase {
 
     func testAnUpdatedLaptopIsNotTakenThroughItAll() {
         for (lab, paired) in [("Northside Lab", false), (nil, true)] as [(String?, Bool)] {
-            var f = flow(required, lab: lab, paired: paired)
+            var f = flow(all, lab: lab, paired: paired)
             XCTAssertEqual(f.open(.start, now: t0), [])
             XCTAssertNil(f.page, "joined or paired, and allowed: no window (lab \(lab ?? "none"))")
             XCTAssertTrue(f.memory.done)
@@ -132,7 +139,7 @@ final class HelperSetupFlowTests: XCTestCase {
     }
 
     func testARefusedCameraSaysSoAndMovesOnByItself() {
-        var f = flow(none, memory: SetupMemory(named: true))
+        var f = flow(none, memory: SetupMemory(named: true, asked: true))
         f.facts.denied = [.camera]
         XCTAssertEqual(f.open(.start, now: t0), [])
         XCTAssertEqual(f.page, .refused(.camera))
@@ -202,7 +209,7 @@ final class HelperSetupFlowTests: XCTestCase {
     }
 
     func testOpenedAgainRenamesAndLeaves() {
-        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true))
+        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
         _ = f.open(.start, now: t0)
         XCTAssertNil(f.page)
         _ = f.open(.person, now: t0)
@@ -229,7 +236,7 @@ final class HelperSetupFlowTests: XCTestCase {
     }
 
     func testALabThatRemovesTheLaptopAndOneJoinedInTerminal() {
-        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true))
+        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
         _ = f.open(.person, now: t0)
         _ = f.news(news("state"), now: t0)
         XCTAssertEqual(f.page, .later)
@@ -247,13 +254,13 @@ final class HelperSetupFlowTests: XCTestCase {
         XCTAssertEqual(change(&f) { $0.permissions.screen = true }, [.close])
         _ = change(&f) { $0.permissions.camera = false }
         XCTAssertEqual(f.press(.notNow), [.close])
-        // An optional one going is not a reason to open.
-        XCTAssertEqual(change(&f) { $0.permissions.camera = true; $0.permissions.input = false }, [])
-        XCTAssertNil(f.page)
+        // Any of the five going is a reason to open.
+        _ = change(&f) { $0.permissions.camera = true; $0.permissions.input = false }
+        XCTAssertEqual(f.page, .lost(.inputMonitoring))
     }
 
     func testAfterItsOwnRestart() {
-        var f = flow(required, memory: SetupMemory(named: true))
+        var f = flow(required, memory: SetupMemory(named: true, asked: true))
         f.facts.labKnown = false
         _ = f.open(.resumed(.screen), now: t0)
         XCTAssertEqual(f.page, .screenDone)
@@ -262,26 +269,137 @@ final class HelperSetupFlowTests: XCTestCase {
         _ = f.tick(now: t0.addingTimeInterval(3))
         XCTAssertEqual(f.page, .permission(.accessibility))
 
-        var done = flow(required, lab: "Northside Lab", memory: SetupMemory(done: true))
+        var done = flow(required, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
         _ = done.open(.resumed(.screen), now: t0)
         XCTAssertEqual(done.page, .screenDone)
     }
 
     func testTheControlRoomAskingShowsOnlyWhatIsOff() {
-        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true))
+        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
         XCTAssertEqual(f.open(.agent, now: t0), [])
         XCTAssertNil(f.page, "nothing missing")
-        var optional = flow(required, lab: "Northside Lab", memory: SetupMemory(done: true))
-        _ = optional.open(.agent, now: t0)
-        XCTAssertEqual(optional.page, .permission(.accessibility))
+        var off = flow(required, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
+        _ = off.open(.agent, now: t0)
+        XCTAssertEqual(off.page, .lost(.accessibility))
     }
 
     func testTheControlRoomMacHasNoNameAndNoLab() {
         var f = flow(none, paired: true)
         f.thisMac = true
         XCTAssertEqual(f.open(.start, now: t0), [.prompt(.camera)])
-        _ = change(&f) { $0.permissions = self.all }
+        _ = change(&f) { $0.permissions = self.required }
+        XCTAssertEqual(f.page, .permission(.accessibility))
+        _ = f.press(.skip, now: t0)
+        _ = f.press(.skip, now: t0)
+        XCTAssertEqual(f.page, .ready, "it may leave two, and is asked no other questions")
+    }
+
+    // MARK: LA10: all five, and no way past them
+
+    /// What happened on the test Mac: macOS's "Quit & Reopen" after Screen Recording starts the helper as `.start`.
+    func testQuitAndReopenAfterScreenRecordingComesBackAtAccessibility() {
+        var f = flow(required, memory: SetupMemory(named: true))
+        _ = f.open(.start, now: t0)
+        XCTAssertEqual(f.page, .permission(.accessibility))
+    }
+
+    func testEveryOpeningStopsAtTheFirstOneMissing() {
+        let noInput = HelperPermissions(screen: true, camera: true, mic: true, accessibility: true)
+        let memories = [SetupMemory(), SetupMemory(done: true, asked: true), SetupMemory(later: true, named: true),
+                        SetupMemory(done: true, later: true, named: true, asked: true)]
+        let openings: [SetupOpening] = [.start, .resumed(nil), .resumed(.accessibility), .person, .agent, .sessionOver]
+        for memory in memories {
+            for lab in [nil, "Northside Lab"] as [String?] {
+                for why in openings {
+                    var f = flow(noInput, lab: lab, memory: memory)
+                    _ = f.open(why, now: t0)
+                    XCTAssertTrue(f.page == .permission(.inputMonitoring) || f.page == .lost(.inputMonitoring),
+                                  "\(why) \(memory) \(lab ?? "no lab") got \(String(describing: f.page))")
+                    XCTAssertEqual(f.press(.skip), [])
+                }
+            }
+        }
+    }
+
+    func testNoPressAndNoNewsGetsPastAMissingOne() {
+        // At "Later", then one is taken away.
+        var f = flow(all)
+        _ = f.open(.start, now: t0)
+        _ = f.press(.later, now: t0)
+        _ = change(&f) { $0.permissions.input = false }
+        XCTAssertEqual(f.page, .lost(.inputMonitoring))
+
+        // On the code: it is given up.
+        var code = flow(all)
+        _ = code.open(.start, now: t0)
+        _ = code.press(.getCode, now: t0)
+        _ = code.news(news("code", code: "482913"), now: t0)
+        XCTAssertEqual(change(&code) { $0.permissions.accessibility = false }, [.cancelJoin])
+        XCTAssertEqual(code.page, .permission(.accessibility))
+
+        // Joined or left elsewhere while one is being asked for.
+        var asking = flow(required, memory: SetupMemory(named: true, asked: true))
+        _ = asking.open(.start, now: t0)
+        _ = asking.news(news("joined", lab: "Northside Lab"), now: t0)
+        _ = asking.news(news("left", told: true), now: t0)
+        XCTAssertEqual(asking.page, .permission(.accessibility))
+    }
+
+    func testJoiningFromTerminalWithOneMissingOpensTheWindow() {
+        var f = flow(required, memory: SetupMemory(named: true))
+        XCTAssertNil(f.page)
+        _ = f.news(news("state", lab: "Northside Lab"), now: t0)
+        XCTAssertEqual(f.page, .lost(.accessibility))
+    }
+
+    func testASessionOpensNothingAndWhenItIsOverTheWindowComesBack() {
+        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true, asked: true))
+        _ = f.open(.start, now: t0)
+        f.inSession = true
+        XCTAssertEqual(change(&f) { $0.permissions.accessibility = false }, [])
+        for why in [SetupOpening.start, .person, .agent, .sessionOver] {
+            XCTAssertEqual(f.open(why, now: t0), [])
+            XCTAssertNil(f.page, "\(why)")
+        }
+        f.inSession = false
+        _ = f.open(.sessionOver, now: t0)
+        XCTAssertEqual(f.page, .lost(.accessibility))
+        // Closed by the person, it stays closed until the next session, start or loss.
+        _ = f.press(.notNow)
+        XCTAssertEqual(change(&f) { $0.deviceName = "Door desk" }, [])
+        XCTAssertEqual(f.tick(now: t0.addingTimeInterval(600)), [])
+        XCTAssertNil(f.page)
+    }
+
+    func testALaptopSetUpBeforeIsAskedMacOSsOtherQuestionsOnce() {
+        var f = flow(all, lab: "Northside Lab", memory: SetupMemory(done: true))
+        _ = f.open(.start, now: t0)
+        XCTAssertEqual(f.page, .questions)
+        _ = f.press(.answer, now: t0)
+        _ = f.questionsAnswered(now: t0)
         XCTAssertEqual(f.page, .ready)
+
+        var again = flow(all, lab: "Northside Lab", memory: f.memory)
+        _ = again.open(.start, now: t0)
+        XCTAssertNil(again.page)
+
+        // One that misses a permission too: that first, then the questions.
+        var off = flow(required, lab: "Northside Lab", memory: SetupMemory(done: true))
+        _ = off.open(.start, now: t0)
+        XCTAssertEqual(off.page, .lost(.accessibility))
+        _ = change(&off) { $0.permissions = self.all }
+        XCTAssertEqual(off.page, .questions)
+    }
+
+    func testMacOSIsNeverMadeToAskByACommand() {
+        XCTAssertNil(QuestionRules.readClipboard(.alwaysAllow))
+        XCTAssertNotNil(QuestionRules.readClipboard(.asks))
+        XCTAssertNotNil(QuestionRules.readClipboard(.alwaysDeny))
+        XCTAssertNil(QuestionRules.logOut(0))
+        XCTAssertEqual(QuestionRules.logOut(-1744)?.code, "permission")
+        XCTAssertEqual(QuestionRules.logOut(-1743)?.code, "permission")
+        XCTAssertNil(QuestionRules.downloads(asked: true))
+        XCTAssertEqual(QuestionRules.downloads(asked: false)?.code, "permission")
     }
 
     /// The words the drawings fix.

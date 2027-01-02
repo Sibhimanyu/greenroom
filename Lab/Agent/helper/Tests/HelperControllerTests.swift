@@ -170,36 +170,20 @@ final class HelperControllerTests: XCTestCase {
         c.q.sync {}
     }
 
-    func testASessionAsksForWhatItsStreamsNeed() {
-        let (c, p, _) = make()
-        start(c, camera: false, sound: true)
-        XCTAssertEqual(p.fakeSetup.asks.map(\.permissions), [[.microphone, .screen, .inputMonitoring]])
-        XCTAssertEqual(p.fakeSetup.asks.map(\.explicit), [false])
-        c.linkClosed()
-    }
-
-    func testAPreviewNeverAsks() {
-        let (c, p, _) = make()
-        p.fakeSetup.permissions = HelperPermissions()
-        p.injector.isTrusted = false
-        start(c, preview: true)
-        send(c, .forward(.talkOn))
-        send(c, .forward(.controlStart(controlID: "c1")))
-        c.q.sync {}
-        XCTAssertTrue(p.fakeSetup.asks.isEmpty)
-        c.linkClosed()
-    }
-
-    func testTakeControlAsksForAccessibilityOnlyThen() {
-        let (c, p, out) = make()
-        p.injector.isTrusted = false
-        start(c)
-        XCTAssertFalse(p.fakeSetup.asks.flatMap(\.permissions).contains(.accessibility))
-        send(c, .forward(.controlStart(controlID: "c1")))
-        c.q.sync {}
-        XCTAssertEqual(p.fakeSetup.asks.last?.permissions, [.accessibility])
-        XCTAssertTrue(out.texts().contains { if case .relay(.controlDenied) = $0 { return true } else { return false } })
-        c.linkClosed()
+    /// LA10: whatever is missing, a session says so to the crew and brings up nothing on the tester's screen.
+    func testASessionNeverAsksForAnything() {
+        for preview in [false, true] {
+            let (c, p, out) = make()
+            p.fakeSetup.permissions = HelperPermissions()
+            p.injector.isTrusted = false
+            start(c, preview: preview, sound: true)
+            send(c, .forward(.talkOn))
+            send(c, .forward(.controlStart(controlID: "c1")))
+            c.q.sync {}
+            XCTAssertTrue(p.fakeSetup.asks.isEmpty, "preview \(preview)")
+            XCTAssertTrue(preview || out.texts().contains { if case .relay(.controlDenied) = $0 { return true } else { return false } }, "the crew hear why")
+            c.linkClosed()
+        }
     }
 
     func testTheHostsAskIsCarriedOutAndAnswered() {
@@ -208,8 +192,7 @@ final class HelperControllerTests: XCTestCase {
         send(c, .forward(.command(CommandRequest(requestID: "r1", name: "permissions.ask", permission: "mic"))))
         send(c, .forward(.command(CommandRequest(requestID: "r2", name: "permissions.ask", permission: "nonsense"))))
         c.q.sync {}
-        XCTAssertEqual(p.fakeSetup.asks.map(\.permissions), [[.microphone]])
-        XCTAssertEqual(p.fakeSetup.asks.map(\.explicit), [true])
+        XCTAssertEqual(p.fakeSetup.asks, [[.microphone]])
         let results = out.texts().compactMap { if case .relay(.commandResult(let r)) = $0 { return r } else { return nil } }
         XCTAssertEqual(results.map(\.ok), [true, false])
         XCTAssertEqual(results.first?.text, "card")

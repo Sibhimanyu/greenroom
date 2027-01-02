@@ -20,12 +20,9 @@ final class HelperMicCapture: MicSource, InterruptibleSource {
 
     func start(onSamples: @escaping ([Float], Double) -> Void, onState: @escaping (HelperCaptureStatus, String?) -> Void) {
         self.onState = onState
+        // Not yet asked is refused too: a session never brings up a question (6.19).
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: run(onSamples)
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in
-                if ok { self?.run(onSamples) } else { onState(.denied, Self.deniedMessage) }
-            }
         default: onState(.denied, Self.deniedMessage)
         }
     }

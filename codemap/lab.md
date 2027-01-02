@@ -373,7 +373,9 @@ Spec `docs/specs/lab-admin.md`; every request and answer `server/lab/API-labs.md
 
 | File (`server/lab/appsail/`) | Role |
 |---|---|
-| `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, asking, approving, scheduling for somebody and giving a booking on (LA8), calendar, laptops, people, offers, history |
+| `labs.js` | the pages' routes: who may do what (from the signed-in account only), create/rename/delete, laptops, people, offers, history |
+| `labs-bookings.js` | asking, approving, declining, cancelling, scheduling for somebody, changing a booking and giving it on (LA8), the calendar; `holdAll` holds every laptop and time or none |
+| `labs-answers.js` | the answers and the small reads both of those use |
 | `labs-agent.js` | the laptop's calls (join, joined, confirm, here, asleep, did, leave; live, signal, upload), by signature only, for the host in `LAB_ORIGIN` |
 | `labs-care.js`, `labs-care-rules.js` | looking after a laptop (LA7): asking, cancelling, handing out in `here`, `did`, lazy expiry, newest version; the pure limits and health reading |
 | `laptop-status.js` | CR42: a laptop’s seen and health in the Catalyst Cache, when its row is still written, and the merge of the two (every `LabLaptop` row `labs-store.js` reads goes through it) |

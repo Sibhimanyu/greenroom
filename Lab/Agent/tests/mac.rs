@@ -330,6 +330,26 @@ async fn without_a_capture_the_session_still_holds_the_laptop_and_takes_a_mac() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_comes_back_is_told_again_about_control_and_talk() {
+    let lab = Lab::start().await;
+    let (host_mac, moderator) = (host("mac"), host("moderator"));
+    let mut h = helper(lab.dir.path()).await;
+    lab.say(Some(Said::new("s1"))).await;
+    let good = lab.server.permit("s1", &host_mac.identity.fingerprint, 120_000);
+    let _a = lab.member(&host_mac, &good).await;
+    helper_hears(&mut h, "control.start").await;
+    let mut b = lab.member(&moderator, &lab.server.moderator(&moderator.identity.fingerprint)).await;
+    send(&mut b, json!({"type": "talk.on", "n": 2})).await;
+    helper_hears(&mut h, "talk.on").await;
+
+    let mut again = helper(lab.dir.path()).await;
+    drop(h);
+    helper_hears(&mut again, "capture.start").await;
+    helper_hears(&mut again, "control.start").await;
+    helper_hears(&mut again, "talk.on").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_macs_are_members_together_and_each_may_do_what_their_role_allows() {
     let lab = Lab::start().await;
     let (host_mac, moderator) = (host("mac"), host("moderator"));
@@ -447,7 +467,8 @@ async fn only_so_many_connections_may_wait_to_say_who_they_are() {
     use tokio::io::AsyncReadExt;
     let lab = Lab::start().await;
     let mut waiting = Vec::new();
-    for _ in 0..32 {
+    // One address may hold twelve.
+    for _ in 0..12 {
         waiting.push(tokio::net::TcpStream::connect(lab.addr).await.unwrap());
     }
     tokio::time::sleep(Duration::from_millis(500)).await;

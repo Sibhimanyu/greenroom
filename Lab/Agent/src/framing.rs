@@ -47,6 +47,11 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, frame: &Frame) -> io:
 
 /// `Ok(None)` on a clean end of stream between messages.
 pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Option<Frame>> {
+    read_frame_max(r, MAX_MESSAGE_BYTES).await
+}
+
+/// `read_frame` with a smaller bound: nothing longer is read, or made room for.
+pub async fn read_frame_max<R: AsyncRead + Unpin>(r: &mut R, max: usize) -> io::Result<Option<Frame>> {
     let mut len = [0u8; 4];
     match r.read_exact(&mut len).await {
         Ok(_) => {}
@@ -54,7 +59,7 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<Option<Fr
         Err(e) => return Err(e),
     }
     let n = u32::from_be_bytes(len) as usize;
-    if n == 0 || n > MAX_MESSAGE_BYTES + 1 {
+    if n == 0 || n > max + 1 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "bad message length"));
     }
     let mut buf = vec![0u8; n];

@@ -563,6 +563,11 @@ async fn real_main() -> Result<()> {
                 }
             }
             labagent::awake::use_system(*service);
+            if *service {
+                config::watch_log(PathBuf::from(config::SERVICE_LOG));
+            }
+            // Listened for from before the agent is up: launchd's SIGTERM stops it as Ctrl-C does.
+            let stop = stop_signal()?;
             let running = agent::start(cfg.clone()).await?;
             // Only the installed service says that this computer sleeps.
             #[cfg(target_os = "macos")]
@@ -570,15 +575,32 @@ async fn real_main() -> Result<()> {
                 eprintln!("[grlab] could not watch for sleep");
             }
             println!("grlab {} listening on {}", env!("CARGO_PKG_VERSION"), running.local_addr);
-            println!("device {} \"{}\"  fingerprint {}", running.device_id, running.device_name, running.fingerprint);
+            // The service's output is its log, which holds no names.
+            let name = if *service { String::new() } else { format!(" \"{}\"", running.device_name) };
+            println!("device {}{name}  fingerprint {}", running.device_id, running.fingerprint);
             println!("helper socket {}", cfg.helper_socket.display());
             println!("admin socket  {}  (grlab pair|status|unpair)", cfg.admin_socket.display());
-            tokio::signal::ctrl_c().await?;
+            stop.await;
             println!("stopping");
             running.shutdown().await;
             Ok(())
         }
     }
+}
+
+/// Ctrl-C, or SIGTERM, which `launchctl` sends to stop the service. Listens from the moment it is called.
+fn stop_signal() -> Result<impl std::future::Future<Output = ()>> {
+    #[cfg(unix)]
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    Ok(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    })
 }
 
 /// `run --this-mac` (spec R54). The only line on stdout is the `ready` one. Ends when stdin does, so that it never
@@ -623,7 +645,7 @@ async fn run_this_mac(cli: &Cli, t: Target, trust_host: Option<&std::path::Path>
     });
     tokio::select! {
         _ = closed => {}
-        r = tokio::signal::ctrl_c() => r?,
+        _ = stop_signal()? => {}
     }
     running.shutdown().await;
     Ok(())

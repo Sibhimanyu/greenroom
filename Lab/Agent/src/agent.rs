@@ -22,7 +22,7 @@ use crate::clock::MonotonicClock;
 use crate::config::{DeviceInfo, Policy, StateDir};
 use crate::control::{self, CommandLimiter, PowerRunner};
 use crate::discovery::{self, Advert, Advertisement};
-use crate::framing::{read_frame, write_frame, Frame};
+use crate::framing::{read_frame, read_frame_max, write_frame, Frame};
 use crate::protocol::{CommandOutcome, CommandRequest, Permissions, SystemInfo};
 use crate::indicator::{self, Indicator};
 use crate::helper_ipc::{self, Capabilities, CaptureStatus, FromHelper, LocalListener, LocalStream, MediaStream, PairingState, ToHelper};
@@ -204,7 +204,7 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
         Arc::new(move || *stop.borrow() || shared.usage(shared.session.lock().unwrap().as_ref(), |u| u.uploads_wait()))
     };
     let tool = shared.cfg.record_tool.clone().map(|p| Arc::new(crate::record::HelperTool::new(p)) as Arc<dyn crate::record::MediaTool>);
-    let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy);
+    let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy.clone());
     #[cfg(debug_assertions)]
     let uploader = match shared.cfg.record_faults.zoho.get() {
         Some(base) => uploader.via(base.clone()),
@@ -212,6 +212,11 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
     };
     let mut uploader = Some(uploader);
     let mut awake = None;
+    let finish_every = match shared.cfg.record_faults.finish_again_ms.load(Ordering::SeqCst) {
+        0 => FINISH_AGAIN,
+        ms => Duration::from_millis(ms),
+    };
+    let mut finished = Instant::now();
     loop {
         let mut again = false;
         tokio::select! {
@@ -230,7 +235,15 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
         } else if awake.is_none() {
             awake = Some(crate::awake::hold_system());
         }
+        // A take a full disk stopped is finished once there is room, not only at the next start.
+        let finish = (finished.elapsed() >= finish_every).then(|| (shared.recorder.clone(), busy.clone()));
+        if finish.is_some() {
+            finished = Instant::now();
+        }
         uploader = crate::lab::off_runtime(move || {
+            if let Some((recorder, _)) = finish.filter(|(_, busy)| !busy()) {
+                recorder.finish_pending();
+            }
             u.step();
             u
         })
@@ -239,6 +252,7 @@ async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch:
 }
 
 const UPLOAD_LOOK: Duration = Duration::from_secs(5);
+const FINISH_AGAIN: Duration = Duration::from_secs(60);
 const NETWORK_LOOK: Duration = Duration::from_secs(5);
 /// In looks: a minute.
 const ANNOUNCE_EVERY: u32 = 12;
@@ -284,6 +298,8 @@ struct Session {
     streams: Vec<StreamKind>,
     /// Screen only, nothing logged, nothing shown to the tester.
     preview: bool,
+    /// The frame rate and size the host asked for: a helper that comes back is asked for the same.
+    asked: (Option<u32>, Option<u32>),
     /// The control connection that started or last resumed it.
     conn: u64,
     /// The recording's own capture: no host's session, and no host is told of it.
@@ -330,6 +346,8 @@ enum LiveSays {
     Input { x: f64, y: f64, click: bool },
     Gaze(serde_json::Value),
     Voice(bool),
+    /// A helper has connected: it knows nothing it was told before.
+    HelperBack,
     /// The Mac app in the session (`agent_mac.rs`).
     Member(mac_run::MemberSays),
 }
@@ -401,6 +419,8 @@ struct Shared {
     door: mac_run::Door,
     /// Connections that have not yet said who they are.
     strangers: Arc<tokio::sync::Semaphore>,
+    /// How many of those each address has.
+    strangers_from: Arc<mac_run::PerAddress>,
 }
 
 #[derive(Default)]
@@ -868,7 +888,8 @@ impl Shared {
     }
 
     fn keep_notice(&self, kind: &str, detail: String, off_seconds: u64) {
-        log(format!("network: {detail}"));
+        // The detail names a Wi-Fi network: it goes to the host, never to the log.
+        log(format!("network: {kind}"));
         self.notices.lock().unwrap().keep(network::since_start(), kind, detail, off_seconds);
     }
 
@@ -1003,6 +1024,9 @@ impl RunningAgent {
         }
         self.shared.advert.lock().unwrap().take();
         self.shared.end_card(CardEnd::Hide);
+        // The loop that puts the energy mode back was stopped before it could.
+        let shared = self.shared.clone();
+        let _ = tokio::task::spawn_blocking(move || shared.power_modes.as_ref().is_some_and(|m| m.restore())).await;
         // A named pipe goes away with its listener; there is no file to remove.
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.shared.cfg.helper_socket);
@@ -1117,6 +1141,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         said_hello: Notify::new(),
         door: Default::default(),
         strangers: Arc::new(tokio::sync::Semaphore::new(mac_run::MAX_STRANGERS)),
+        strangers_from: Arc::default(),
     });
 
     // TLS: the handshake admits any host certificate (a host asks for a code with `pair.request` before any window is
@@ -1154,6 +1179,10 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                     _ = stop.changed() => break,
                     r = listener.accept() => {
                         let Ok((tcp, peer)) = r else { continue };
+                        let Some(here) = shared.strangers_from.take(peer.ip()) else {
+                            log(format!("connection from {peer} dropped: too many from there are waiting"));
+                            continue;
+                        };
                         let Ok(unknown) = shared.strangers.clone().try_acquire_owned() else {
                             log(format!("connection from {peer} dropped: too many are waiting to say who they are"));
                             continue;
@@ -1164,7 +1193,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
                             log(format!("no keepalive for {peer}: {e}"));
                         }
                         tokio::spawn(async move {
-                            if let Err(e) = handle_connection(shared, tls, tcp, peer, unknown).await {
+                            if let Err(e) = handle_connection(shared, tls, tcp, peer, (unknown, here)).await {
                                 log(format!("connection from {peer}: {e}"));
                             }
                         });
@@ -1283,7 +1312,7 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         }));
     }
 
-    log(format!("listening on {local_addr}, device {} ({})", device.device_id, device.name));
+    log(format!("listening on {local_addr}, device {}", device.device_id));
     Ok(RunningAgent {
         shared,
         local_addr,
@@ -1304,12 +1333,14 @@ const LOCK_CHECK: Duration = Duration::from_secs(30);
 async fn run_action(keeper: &NetworkKeeper, action: network::Action) -> Result<String, String> {
     let tool = keeper.tool.clone();
     let (program, args) = action.command();
-    log(format!("network: {action:?}"));
+    // The action, and what the system says of it, name the network: neither is logged.
+    let word = action.word();
+    log(format!("network: {word}"));
     let said = tokio::task::spawn_blocking(move || tool.run(program, &args)).await.map_err(|e| e.to_string()).and_then(|r| r);
     match &said {
         // `networksetup` reports some failures (a join, above all) in words with a success status.
-        Ok(said) if !said.trim().is_empty() => log(format!("network: {}", said.trim())),
-        Err(why) => log(format!("network: {why}")),
+        Ok(said) if !said.trim().is_empty() => log(format!("network: {word} said something")),
+        Err(_) => log(format!("network: {word} failed")),
         _ => {}
     }
     if matches!(action, network::Action::PowerOff(_)) {
@@ -1423,7 +1454,7 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut requests: 
                 let why = result.err().unwrap_or_default();
                 if why != told {
                     if !why.is_empty() {
-                        log(format!("network lock: {why}"));
+                        log("network lock: it could not be applied");
                     }
                     told = why;
                 }
@@ -1517,8 +1548,12 @@ async fn network_loop(shared: Arc<Shared>, keeper: NetworkKeeper, mut requests: 
 
 type Tls = tokio_rustls::server::TlsStream<TcpStream>;
 
+/// The most a host that is not yet known may send in one message.
+const FIRST_MAX_BYTES: usize = 16 * 1024;
+
+/// One message from a host that has not yet said who it is, or is pairing.
 async fn recv_timeout<R: AsyncRead + Unpin>(r: &mut R, secs: Duration) -> io::Result<Option<Frame>> {
-    match tokio::time::timeout(secs, read_frame(r)).await {
+    match tokio::time::timeout(secs, read_frame_max(r, FIRST_MAX_BYTES)).await {
         Ok(r) => r,
         Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "timed out waiting for a message")),
     }
@@ -1528,7 +1563,7 @@ async fn send_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> io::Result<(
     write_within(w, &Frame::Text(m.to_json())).await
 }
 
-async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr, unknown: tokio::sync::OwnedSemaphorePermit) -> Result<()> {
+async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, tcp: TcpStream, peer: std::net::SocketAddr, unknown: (tokio::sync::OwnedSemaphorePermit, mac_run::Stranger)) -> Result<()> {
     tcp.set_nodelay(true).ok();
     let mut stream: Tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, tls.accept(tcp)).await.map_err(|_| anyhow!("TLS handshake timed out"))??;
     let fp = transport::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("no client certificate"))?;
@@ -1536,7 +1571,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
     let peer_ip = peer.ip();
     let first = recv_timeout(&mut stream, FIRST_MESSAGE_TIMEOUT).await?;
     let open = match first {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("first message: {e}"))?,
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable first message"))?,
         _ => return Err(anyhow!("first message must be text")),
     };
     let Message::Open { v, stream: kind, host_id, host_name, session_id, permit } = open else {
@@ -1603,7 +1638,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
 /// SPAKE2 exchange with the code it was shown (`pair.spake`).
 async fn handle_pair(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, host_id: String, host_name: String) -> Result<()> {
     let first = match recv_timeout(&mut stream, PAIR_STEP_TIMEOUT).await? {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("bad pairing message: {e}"))?,
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable pairing message"))?,
         _ => return Err(anyhow!("connection closed before the first pairing message")),
     };
     match first {
@@ -1632,10 +1667,16 @@ async fn refuse_pair(stream: &mut Tls, reason: &str) {
 /// sent to the host.
 async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: String, peer: std::net::IpAddr, shown_name: String, claimed_fp: String) -> Result<()> {
     let name = card_text(&shown_name);
-    log(format!("pair request from {peer} ({name:?})"));
+    log(format!("pair request from {peer}"));
     if claimed_fp != host_fp {
         log("pair request refused: the host claimed a different certificate than it presented");
         refuse_pair(&mut stream, "protocol").await;
+        return Ok(());
+    }
+    // Nobody unknown puts a card over a session or a recording.
+    if shared.usage_now(|u| u.in_use()) {
+        log(format!("pair request from {peer} refused: this computer is in use"));
+        refuse_pair(&mut stream, "busy").await;
         return Ok(());
     }
     let now = shared.now_ms();
@@ -1687,7 +1728,7 @@ async fn handle_pair_request(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
             }
         });
     }
-    log(format!("pair request from {peer} accepted: the code is on this device's screen for {name:?}"));
+    log(format!("pair request from {peer} accepted: the code is on this device's screen"));
     send_msg(&mut stream, &Message::PairWaiting { expires_in_s: pairing::WINDOW_MS / 1000 }).await.ok();
     stream.flush().await.ok();
     stream.shutdown().await.ok();
@@ -1737,7 +1778,7 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
                 t.save()?;
             }
             shared.pairing_closed(CardEnd::Paired);
-            log(format!("paired with {host_name}"));
+            log("paired with a host");
             shared.send_device_state();
             send_msg(&mut stream, &Message::PairPaired { device_id: shared.device_id().clone() }).await.ok();
         }
@@ -1759,7 +1800,7 @@ async fn handle_pair_attempt(shared: Arc<Shared>, mut stream: Tls, host_fp: Stri
 
 async fn next_text(stream: &mut Tls) -> Result<Message> {
     match recv_timeout(stream, PAIR_STEP_TIMEOUT).await? {
-        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|e| anyhow!("bad pairing message: {e}")),
+        Some(Frame::Text(t)) => Message::from_json(&t).map_err(|_| anyhow!("unreadable pairing message")),
         _ => Err(anyhow!("connection closed during pairing")),
     }
 }
@@ -2521,7 +2562,7 @@ fn start_session(
     }
 
     shared.watch.lock().unwrap().session_started(&host_fp);
-    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, conn, local: false, host_records: None, _awake: (!preview).then(|| Arc::new(crate::awake::hold())) });
+    *session = Some(Session { id: id.clone(), host_fp, streams: streams.clone(), preview, asked: (fps, max_dimension), conn, local: false, host_records: None, _awake: (!preview).then(|| Arc::new(crate::awake::hold())) });
     if taking_over {
         shared.last_text.lock().unwrap().clear();
     }
@@ -2720,8 +2761,10 @@ async fn handle_helper(shared: Arc<Shared>, sock: LocalStream) -> Result<()> {
     } else if let Some(s) = held {
         let (screen, camera, mic) = (s.streams.contains(&StreamKind::Screen), s.streams.contains(&StreamKind::Camera), s.streams.contains(&StreamKind::Mic));
         let sound = s.streams.contains(&StreamKind::Sound);
-        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, None, None, false, sound));
+        shared.send_to_helper(&shared.start_capture_message(&s.id, screen, camera, mic, s.asked.0, s.asked.1, false, sound));
     }
+    // After the capture: control, talk and the video rate of a web session are said again.
+    let _ = shared.live_says.send(LiveSays::HelperBack);
     shared.send_device_state();
 
     let reading = async {

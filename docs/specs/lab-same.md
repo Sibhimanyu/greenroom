@@ -33,6 +33,17 @@ Where the two differed and no spec said which, both now do this:
 - **The row stays one row.** When it does not fit, the buttons keep their picture only, with their name on hover and for a screen reader.
 - **Words** for lost, asleep, not heard, permissions, battery and disk are in one table, `docs/specs/lab-words.md`, which both follow and both test against.
 
+Second comparison, from the pictures of both (2027-01-02):
+- **Start a session, Book a laptop:** a page on the website, a dialog in the app. Inside them everything is the same. Start a session: Laptops you can use now, Name, Website to test, Crew.
+- **Start session and Ask** are never greyed for a missing field: a press says what is missing (lab-words.md).
+- **Recordings** is rows, as LW12 draws them, with a picture when there is one, and above them All / Mine / Shared with me and "Search names and notes". **Today** shows the last three as cards.
+- **Roles in Crew** have a small arrow where the person looking can change them, and are plain text where they cannot.
+- **Live heatmap** starts with everything off.
+- **Do Not Disturb** is the two buttons On and Off as long as the laptop cannot say which it is.
+- **Number on Admin** is amber, as on Requests. The lab's name has an arrow only when there is another lab to go to.
+- **Full screen** says the same hint in both; only the keys differ.
+- **Calendar's title** has the year when the week is not in this one, or runs over New Year.
+
 ## Open differences (2027-01-02)
 | What | Website | Mac app | Closed by |
 |---|---|---|---|

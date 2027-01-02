@@ -14,11 +14,11 @@ enum SessionFolders {
     /// and 5 minutes, so five is the most that can be asked for.
     static let clipBufferSeconds = 300
 
-    /// Where recordings land on every Mac: ~/Documents/Greenroom, created
+    /// Where recordings land on every Mac: ~/Documents/Greenroom Lab (never Greenroom's folder), created
     /// on demand.
     static var recordingsDirectory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Greenroom", isDirectory: true)
+            .appendingPathComponent("Greenroom Lab", isDirectory: true)
     }
 
     /// One folder per session, holding that class's recording and its clips.

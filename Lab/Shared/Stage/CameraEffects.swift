@@ -27,7 +27,7 @@ enum CameraBackgroundLibrary {
     /// the original moves or is deleted.
     static var customFolder: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Greenroom/CameraBackground", isDirectory: true)
+        return support.appendingPathComponent("Greenroom Lab/CameraBackground", isDirectory: true)
     }
 
     static func isCustom(_ key: String) -> Bool { CameraBackgroundPreset.isCustomPicture(key) }

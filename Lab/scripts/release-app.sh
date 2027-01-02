@@ -1,13 +1,13 @@
 #!/bin/bash
 # Releases the Lab Mac app (docs/specs/lab-web.md LW13), modelled on scripts/release.sh and sharing nothing with it:
 #   Lab/scripts/release-app.sh <version> <notes-file>
-# Steps: build, check the signature, zip, sign, feed, release. Each one asks first and goes on only when "go" is typed,
+# Steps: build, check the signature, zip, sign, release, feed (the files before the feed). Each one asks first and goes on only when "go" is typed,
 # so nothing runs unattended.
 #
 # The key is Lab's own, never Greenroom's. It is made ONCE, with the owner present, with a copy kept offline:
-#   .sparkle-tools/bin/generate_keys --account greenroom-lab                 (prints the public key: SUPublicEDKey in
+#   .build/lab-sparkle-tools/bin/generate_keys --account greenroom-lab       (prints the public key: SUPublicEDKey in
 #                                                                             Lab/App/Info.plist)
-#   .sparkle-tools/bin/generate_keys --account greenroom-lab -x ~/.greenroom-lab-sparkle-ed25519
+#   .build/lab-sparkle-tools/bin/generate_keys --account greenroom-lab -x ~/.greenroom-lab-sparkle-ed25519
 # The private key is read from that file, because the Keychain copy cannot be read by a script.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ NOTES="${2:?usage: release-app.sh <version> <notes-file>}"
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 PLIST="$REPO_DIR/Lab/App/Info.plist"
 KEY_FILE="$HOME/.greenroom-lab-sparkle-ed25519"
-TOOLS="$REPO_DIR/.sparkle-tools"
+TOOLS="$REPO_DIR/.build/lab-sparkle-tools"   # not .sparkle-tools: that is Greenroom's
 DIST="$REPO_DIR/.build/lab-dist"
 DD="$REPO_DIR/.build/LabReleaseDerivedData"
 FEED="docs/lab/appcast.xml"
@@ -43,6 +43,9 @@ PUBLIC="$(public_key "$PLIST")"
 grep -q 'static let labOrigin = placeholderLabOrigin' Lab/App/LabService.swift && stop "a Release build has no server address yet (Lab/App/LabService.swift)"
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || stop "releases are made from main"
 [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+# This script pushes main. Anything already waiting there, such as a Greenroom release that stopped part way, would go out with it.
+git fetch -q origin main || stop "origin could not be reached"
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "main is not the same as origin/main"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && stop "$TAG is already there"
 
 go "BUILD Greenroom Lab $VERSION (changes the version in Lab/project.yml)."
@@ -85,16 +88,19 @@ cp "$NOTES" "$DIST/GreenroomLab-$VERSION.txt"
   --embed-release-notes -o "$DIST/appcast.xml" "$DIST"
 grep -q 'sparkle:edSignature' "$DIST/appcast.xml" || stop "the feed carries no signature"
 
-go "FEED: write $FEED and commit the version (nothing is pushed yet)."
-cp "$DIST/appcast.xml" "$FEED"
-git add Lab/project.yml "$FEED"
+# The files first, the feed last: a feed that points at missing files is worse than no update, and until the last step
+# nothing on main names this release, so no other push can publish it. --latest=false keeps Greenroom's release the
+# repository's latest.
+go "RELEASE: commit the version, then publish $TAG with the zip on GitHub (main is not pushed)."
+git add Lab/project.yml
 git commit -m "Lab app $VERSION"
-
-# The files first, the feed last: a feed that points at missing files is worse than no update. --latest=false keeps
-# Greenroom's release the repository's latest.
-go "RELEASE: publish $TAG on GitHub, then push main (the feed goes live)."
 git tag "$TAG"
 git push origin "$TAG"
 gh release create "$TAG" "$ZIP" --repo "$GITHUB" --verify-tag --latest=false --title "Greenroom Lab $VERSION" --notes-file "$NOTES"
+
+go "FEED: write $FEED, commit it and push main (the update goes live)."
+cp "$DIST/appcast.xml" "$FEED"
+git add "$FEED"
+git commit -m "Lab app $VERSION: the update feed"
 git push origin main
 echo "Released $TAG. Installed copies see it once GitHub Pages serves $FEED."

@@ -3,9 +3,8 @@
 //
 //  The Laptops place on the model (docs/specs/lab-web.md LW10, drawings 03 to 11): it reads the labs (`LabLabsStore`) and
 //  what this Mac knows of each laptop (`LabLaptopSessions`), hands `LabLaptopsPage` its values and does what is pressed.
-//  Also the sheets that need the model: booking, my bookings, starting and creating a lab.
+//  Also the sheets that need the model: booking, my bookings and starting.
 //
-import AppKit
 import SwiftUI
 
 struct LabLaptopsView: View {
@@ -156,7 +155,6 @@ struct LabLaptopsView: View {
         a.book = { model.sheet = .book($0) }
         a.myBookings = { model.sheet = .myBookings }
         a.cancelRequest = { request in model.sheet = .cancelRequest(request) }
-        a.createLab = { model.sheet = .createLab }
         a.openAdmin = { model.tab = .admin }
         a.start = { preferred in
             if let running = laptops.rows.first(where: { $0.lab != nil && $0.phase != .idle }) { openWindow.machine(running.id, model: model) }
@@ -277,16 +275,7 @@ struct LabAppSheetView: View {
                 model.startSession(name: name, website: website, ids: ids)
                 if let first = ids.first { openWindow.machine(first, model: model) }
             }, cancel: done)
-        case .createLab:
-            LabCreateLabSheet(actions: createActions, close: { done(); Task { await labs.refresh() } })
         }
-    }
-
-    private var createActions: LabCreateLabActions {
-        let client = labs.client
-        return LabCreateLabActions(create: { try await labs.create(name: $0) }, claim: { try await client.claim($0, code: $1) },
-                                   joining: { try await client.joining($0) }, add: { try await client.addPerson($0, $1) },
-                                   copy: { text in NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) })
     }
 
     private func write(_ work: @escaping () async throws -> Void) {

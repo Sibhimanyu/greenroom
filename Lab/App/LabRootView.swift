@@ -121,7 +121,7 @@ private struct LabRootContent: View {
                 let choices = labs.orgs.map { org in
                     LabMenuRow.choice(org.name, id: org.place, chosen: org.place == current.place) { labs.select(org.place) }
                 }
-                var rows = [LabMenuRow("Create a lab\u{2026}") { model.sheet = .createLab }]
+                var rows: [LabMenuRow] = []
                 if current.role.isAdmin { rows.append(LabMenuRow("Lab settings\u{2026}") { model.tab = .admin; labSettings = true }) }
                 if current.role == .host || current.role == .admin { rows.append(LabMenuRow("Leave lab\u{2026}") { model.sheet = .leaveLab }) }
                 return LabMenuRules.groups([choices, rows])

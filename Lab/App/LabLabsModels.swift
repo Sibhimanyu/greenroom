@@ -64,7 +64,7 @@ struct LabOrgs: Decodable, Equatable {
     var offers: [LabOffer]
 }
 
-/// A new or renamed lab.
+/// A renamed lab.
 struct LabOrgName: Decodable, Equatable {
     var place: String
     var name: String

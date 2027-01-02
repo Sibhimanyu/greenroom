@@ -25,13 +25,13 @@ enum LabTab: String, CaseIterable, Identifiable {
 
 /// The main window's sheets for labs and bookings.
 enum LabAppSheet: Identifiable, Equatable {
-    case book(String?), myBookings, cancelRequest(String), refuse(String), leaveLab, createLab
+    case book(String?), myBookings, cancelRequest(String), refuse(String), leaveLab
     case start([LabStartLaptop])
     /// It is about the chosen lab, so it closes when that lab goes.
     var isOfTheLab: Bool {
         switch self {
         case .book, .myBookings, .cancelRequest, .leaveLab, .start: return true
-        case .refuse, .createLab: return false
+        case .refuse: return false
         }
     }
     var id: String {
@@ -41,7 +41,6 @@ enum LabAppSheet: Identifiable, Equatable {
         case .cancelRequest: return "cancel"
         case .refuse: return "refuse"
         case .leaveLab: return "leave"
-        case .createLab: return "create"
         case .start: return "start"
         }
     }

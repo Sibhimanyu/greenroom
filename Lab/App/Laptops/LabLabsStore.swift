@@ -123,15 +123,6 @@ final class LabLabsStore: ObservableObject {
         await refresh()
     }
 
-    func create(name: String) async throws -> String {
-        let made = try await client.create(name: name)
-        selectedID = made.place
-        defaults.set(made.place, forKey: Self.selectedKey)
-        mine = []; waiting = 0
-        await refresh()
-        return made.place
-    }
-
     func accept(_ place: String) async throws { try await client.accept(place); await refresh() }
     func refuse(_ place: String) async throws { try await client.refuse(place); await refresh() }
     func leave(_ place: String) async throws {

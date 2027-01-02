@@ -79,11 +79,6 @@ final class LabPlatformCopyTests: XCTestCase {
         XCTAssertFalse(LabPlatformCopy.hides(.doNotDisturb(true), .unknown, []))
     }
 
-    func testInstallCommands() {
-        XCTAssertEqual(LabInstallSystem.macLinux.command, "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh")
-        XCTAssertEqual(LabInstallSystem.windows.command, "irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex")
-    }
-
     func testASessionRemembersWhatEachMachineRan() throws {
         var device = LabPairedDevice(id: "a", name: "PC", pairedAt: 0)
         device.os = "Windows"

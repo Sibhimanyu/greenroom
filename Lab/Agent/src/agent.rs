@@ -33,6 +33,7 @@ use crate::network::{self, NetworkKeeper};
 use crate::pairing::{self, PairingWindow, RequestLimiter, Role, Spake, Transcript};
 use crate::protocol::{EndReason, Message, StreamKind, PROTOCOL_VERSION};
 use crate::this_mac;
+use crate::who;
 use crate::admin_auth::{Authorize, SystemAuthorizer};
 use crate::lab::{self, LabClient, LabService};
 use crate::transport::{self, BindSpec};
@@ -512,6 +513,17 @@ impl Shared {
             if h.tx.send(Frame::Text(message.to_json())).is_ok() {
                 h.indicator = now;
             }
+        }
+    }
+
+    /// What kind of Mac is on the connection whose certificate is `fp`.
+    fn mac_kind(&self, fp: &str) -> who::Mac {
+        if self.this_mac() {
+            who::Mac::ThisMac
+        } else if self.trust.lock().unwrap().contains(fp) {
+            who::Mac::Paired
+        } else {
+            who::Mac::Permitted
         }
     }
 
@@ -1362,7 +1374,7 @@ async fn handle_connection(shared: Arc<Shared>, tls: tokio_rustls::TlsAcceptor, 
         }
     }
     drop(unknown);
-    if shared.this_mac() && !this_mac::stream_allowed(kind) {
+    if shared.this_mac() && !who::stream(kind).may(who::Mac::ThisMac) {
         send_msg(&mut stream, &Message::error(this_mac::CODE, this_mac::REASON, true)).await.ok();
         stream.shutdown().await.ok();
         return Ok(());
@@ -1766,11 +1778,23 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
             }];
         }
     };
-    if shared.this_mac() && !this_mac::message_allowed(&msg) {
-        return vec![Message::error(this_mac::CODE, this_mac::REASON, false)];
+    // Who may send it at all (`who.rs`), and then a command by its name; one nobody knows is answered by `run_command`.
+    let mac = shared.mac_kind(fp);
+    let (mut senders, mut does) = who::message(&msg);
+    if let Message::Command(req) = &msg {
+        (senders, does) = control::command(&req.name).unwrap_or((senders, does));
+    }
+    if !senders.may(mac) {
+        return vec![match (mac, senders, &msg) {
+            (who::Mac::ThisMac, _, Message::Command(req)) => CommandOutcome::failed(req, this_mac::CODE, this_mac::REASON),
+            (who::Mac::ThisMac, ..) => Message::error(this_mac::CODE, this_mac::REASON, false),
+            (_, who::Who::Nobody, _) => Message::error("unknown_type", "this message is not accepted from a host", false),
+            (_, _, Message::Command(req)) => CommandOutcome::failed(req, "not_allowed", "A lab session cannot do that."),
+            _ => Message::error("not_allowed", "a lab session cannot do that", false),
+        }];
     }
     if let Some(why) = shared.held_elsewhere(fp) {
-        if !reads_only(&msg) {
+        if does != who::Does::Reads {
             return vec![match &msg {
                 Message::Command(req) => CommandOutcome::failed(req, "busy", why),
                 Message::AgentUpdate { .. } => Message::AgentUpdateFailed { reason: "A session is running on this device. Try again when it ends.".into() },
@@ -1839,7 +1863,22 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
             shared.set_taken_control(false);
             forward_to_helper(shared, msg)
         }
-        Message::ControlStart { .. } | Message::TalkOn {} | Message::TalkOff {} => forward_to_helper(shared, msg),
+        m @ (Message::ControlStart { .. }
+        | Message::TalkOn {}
+        | Message::TalkOff {}
+        | Message::MarkBegin { .. }
+        | Message::MarkPoints { .. }
+        | Message::MarkEnd { .. }
+        | Message::MarkErase { .. }
+        | Message::MarkClear {}
+        | Message::PointerMove { .. }
+        | Message::PointerClick { .. }
+        | Message::PointerHide {}
+        | Message::ControlClick { .. }
+        | Message::ControlMove { .. }
+        | Message::ControlScroll { .. }
+        | Message::ControlKey { .. }
+        | Message::GazeCalibrate { .. }) => forward_to_helper(shared, m),
         // Identify needs the helper's overlay, not a session: it is how the observer finds which laptop is which before one starts.
         Message::Identify { tester_label } => {
             let sent = shared.send_to_helper(&ToHelper::Identify { device_name: card_text(&shared.device_name()), tester_label: card_text(&tester_label) });
@@ -1849,17 +1888,41 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
             Ok(()) => vec![],
             Err((code, text)) => vec![Message::error(code, text, false)],
         },
-        m if m.is_helper_bound() => forward_to_helper(shared, m),
-        _ => vec![Message::error("unknown_type", "this message is not accepted from a host", false)],
-    }
-}
-
-/// What changes nothing on this computer and takes nothing of the tester's but a list.
-fn reads_only(m: &Message) -> bool {
-    match m {
-        Message::ClockPing { .. } | Message::ClockPong { .. } => true,
-        Message::Command(req) => matches!(req.name.as_str(), "apps.list" | "audio.list_outputs"),
-        _ => false,
+        // Answered above: a command and a renewed permit, and what no Mac may send.
+        Message::Command(_)
+        | Message::Permit { .. }
+        | Message::Open { .. }
+        | Message::Hello { .. }
+        | Message::Error { .. }
+        | Message::Status { .. }
+        | Message::PairSpake { .. }
+        | Message::PairConfirm { .. }
+        | Message::PairDone {}
+        | Message::PairPaired { .. }
+        | Message::PairRequest { .. }
+        | Message::PairWaiting { .. }
+        | Message::PairCancel {}
+        | Message::PairFailed { .. }
+        | Message::AgentUpdateProgress { .. }
+        | Message::AgentUpdateFailed { .. }
+        | Message::SessionStarted { .. }
+        | Message::SessionStopped { .. }
+        | Message::ControlStarted { .. }
+        | Message::ControlDenied { .. }
+        | Message::InputEvent { .. }
+        | Message::GazeCalibrated { .. }
+        | Message::GazeSkipped { .. }
+        | Message::WebState { .. }
+        | Message::WebEvent { .. }
+        | Message::ActivityEvent(_)
+        | Message::DeviceConnected { .. }
+        | Message::DeviceLost { .. }
+        | Message::DeviceNotice { .. }
+        | Message::DeviceNetwork { .. }
+        | Message::DeviceLevels { .. }
+        | Message::CommandResult(_)
+        | Message::TestProgress(_)
+        | Message::DeviceInfo(_) => vec![],
     }
 }
 
@@ -2853,10 +2916,48 @@ mod tests {
         (dir, agent)
     }
 
+    /// What `who.rs` says a Mac may not send is what the control stream refuses it. Only refused ones are asked:
+    /// nothing here is carried out.
+    #[tokio::test]
+    async fn a_mac_is_refused_what_it_may_not_send() {
+        let (_dir, agent) = idle_agent().await;
+        let shared = agent.shared.clone();
+        shared.trust.lock().unwrap().add(crate::trust::TrustedPeer { fingerprint: "paired".into(), id: "h".into(), name: "H".into(), paired_at: 0 });
+        let refused = |replies: &[Message]| match replies {
+            [Message::CommandResult(o)] => o.code.as_deref() == Some("not_allowed"),
+            [Message::Error { code, .. }] => code == "not_allowed" || code == "unknown_type",
+            _ => false,
+        };
+        let commands = control::COMMANDS.map(|name| Message::Command(Box::new(CommandRequest { request_id: "r".into(), name: name.into(), ..Default::default() })));
+        let all: Vec<(Message, who::Who)> = who::tests::every_message()
+            .into_iter()
+            .map(|(_, m)| (who::message(&m).0, m))
+            .map(|(w, m)| (m, w))
+            .chain(commands.into_iter().zip(control::COMMANDS.map(|n| control::command(n).unwrap().0)))
+            .collect();
+        let mut tried = 0;
+        for (m, senders) in &all {
+            // A command nobody knows is not refused for its sender: it is not supported.
+            if matches!(m, Message::Command(c) if control::command(&c.name).is_none()) {
+                continue;
+            }
+            for (fp, mac) in [("paired", who::Mac::Paired), ("let-in", who::Mac::Permitted)] {
+                if senders.may(mac) {
+                    continue;
+                }
+                let replies = on_control_text(&shared, fp, &m.to_json(), 0);
+                assert!(refused(&replies), "{mac:?} {m:?} got {replies:?}");
+                tried += 1;
+            }
+        }
+        assert!(tried > 60, "{tried}");
+    }
+
     #[tokio::test]
     async fn while_the_web_or_another_mac_has_the_computer_a_mac_may_only_read() {
         let (dir, agent) = idle_agent().await;
         let shared = agent.shared.clone();
+        shared.trust.lock().unwrap().add(crate::trust::TrustedPeer { fingerprint: "paired".into(), id: "h".into(), name: "H".into(), paired_at: 0 });
         let ask = |m: &Message| on_control_text(&shared, "paired", &m.to_json(), 0);
         let admin = crate::config::StateDir::new(dir.path()).admin_socket();
         for web in [true, false] {

@@ -9,43 +9,72 @@ use std::sync::{Arc, Mutex};
 
 use crate::commands::{Command, CommandRunner};
 use crate::protocol::CommandRequest;
+use crate::who::{Does, Who};
 
-/// Every command a host may send (`command.name`). The same strings are the capability names.
-pub const COMMANDS: &[&str] = &[
-    "power.lock",
-    "power.display_sleep",
-    "power.sleep",
-    "power.restart",
-    "power.log_out",
-    "power.shutdown",
-    "power.keep_awake",
-    "apps.list",
-    "apps.open",
-    "apps.open_url",
-    "apps.quit",
-    "apps.force_quit",
-    "apps.hide_others",
-    "display.night_shift",
-    "display.appearance",
-    "display.select",
-    "audio.list_outputs",
-    "audio.set_output",
-    "audio.set_input_volume",
-    "focus.dnd",
-    "input.type_text",
-    "clipboard.set",
-    "clipboard.get",
-    "test.prepare",
-    "test.finish",
-    "permissions.ask",
+/// Every command a host may send (`command.name`), who may send it and whether it only reads. The same strings are
+/// the capability names. A command is added here, with its senders, or it does not exist.
+const COMMAND_TABLE: &[(&str, Who, Does)] = &[
+    ("power.lock", Who::OtherMac, Does::Acts),
+    ("power.display_sleep", Who::OtherMac, Does::Acts),
+    ("power.sleep", Who::Paired, Does::Acts),
+    ("power.restart", Who::Paired, Does::Acts),
+    ("power.log_out", Who::Paired, Does::Acts),
+    ("power.shutdown", Who::Paired, Does::Acts),
+    ("power.keep_awake", Who::OtherMac, Does::Acts),
+    ("apps.list", Who::AnyMac, Does::Reads),
+    ("apps.open", Who::AnyMac, Does::Acts),
+    ("apps.open_url", Who::AnyMac, Does::Acts),
+    ("apps.quit", Who::OtherMac, Does::Acts),
+    ("apps.force_quit", Who::OtherMac, Does::Acts),
+    ("apps.hide_others", Who::OtherMac, Does::Acts),
+    ("display.night_shift", Who::OtherMac, Does::Acts),
+    ("display.appearance", Who::OtherMac, Does::Acts),
+    ("display.select", Who::OtherMac, Does::Acts),
+    ("audio.list_outputs", Who::OtherMac, Does::Reads),
+    ("audio.set_output", Who::OtherMac, Does::Acts),
+    ("audio.set_input_volume", Who::OtherMac, Does::Acts),
+    ("focus.dnd", Who::OtherMac, Does::Acts),
+    ("input.type_text", Who::OtherMac, Does::Acts),
+    ("clipboard.set", Who::OtherMac, Does::Acts),
+    // The tester's clipboard is not state.
+    ("clipboard.get", Who::OtherMac, Does::Acts),
+    ("test.prepare", Who::OtherMac, Does::Acts),
+    ("test.finish", Who::OtherMac, Does::Acts),
+    ("permissions.ask", Who::AnyMac, Does::Acts),
 ];
+
+const fn names<const N: usize, A: Copy, B: Copy>(table: &[(&'static str, A, B)]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = table[i].0;
+        i += 1;
+    }
+    out
+}
+
+pub const COMMANDS: [&str; COMMAND_TABLE.len()] = names(COMMAND_TABLE);
+
+/// Who may send a command, and what it does. `None`: no such command.
+pub fn command(name: &str) -> Option<(Who, Does)> {
+    COMMAND_TABLE.iter().find(|c| c.0 == name).map(|c| (c.1, c.2))
+}
 
 /// What `permissions.ask` may name: the fields of `permissions` in `hello` and `status`.
 pub const PERMISSION_NAMES: &[&str] = &["screen", "camera", "mic", "accessibility", "input"];
 
 /// Capability names that are not commands: `preview` (6.3), `system_audio` (6.3) and `pointer` (the laser pointer, 6.18) `bluetooth` (6.13), `web` (a website test, 6.23)
-/// and `activity` (6.24).
-pub const FEATURES: &[&str] = &["preview", "system_audio", "pointer", "capture.autoresume", "bluetooth", "web", "activity"];
+/// and `activity` (6.24). With each, the Macs it is offered to.
+const FEATURE_TABLE: &[(&str, Who, ())] = &[
+    ("preview", Who::AnyMac, ()),
+    ("system_audio", Who::AnyMac, ()),
+    ("pointer", Who::AnyMac, ()),
+    ("capture.autoresume", Who::AnyMac, ()),
+    ("bluetooth", Who::OtherMac, ()),
+    ("web", Who::AnyMac, ()),
+    ("activity", Who::AnyMac, ()),
+];
+pub const FEATURES: [&str; FEATURE_TABLE.len()] = names(FEATURE_TABLE);
 /// Offered by the service itself while it keeps Wi-Fi on (6.21).
 pub const NETWORK_KEEPALIVE: &str = "network.keepalive";
 /// Offered while the device is locked to the lab's network (6.21).
@@ -54,6 +83,13 @@ pub const NETWORK_LOCK: &str = "network.lock";
 pub const NETWORK_CONTROL: &str = "network.control";
 /// The service takes `recording.state` from the Mac whose session it is (6.25).
 pub const RECORDING_STATE: &str = "recording.state";
+/// The Macs a capability is offered to: the commands', the features' and the service's own. `None`: not one of them.
+pub fn capability(name: &str) -> Option<Who> {
+    let service = [(NETWORK_KEEPALIVE, Who::Paired), (NETWORK_LOCK, Who::Paired), (NETWORK_CONTROL, Who::Paired), (RECORDING_STATE, Who::OtherMac)];
+    let feature = FEATURE_TABLE.iter().map(|f| (f.0, f.1));
+    command(name).map(|c| c.0).or_else(|| feature.chain(service).find(|f| f.0 == name).map(|f| f.1))
+}
+
 pub const PREVIEW_DEFAULT_FPS: u32 = 3;
 pub const PREVIEW_MAX_FPS: u32 = 5;
 pub const PREVIEW_DEFAULT_DIMENSION: u32 = 640;

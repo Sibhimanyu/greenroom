@@ -453,6 +453,22 @@ as before; a lab's Mac that sends nothing is "Watched". No card, sound or notifi
 * "In use" (a session that is not a preview, a recording, a web session, or a lab Mac's) stops the lab's requests,
   `agent.update`, `grlab update`, and restart, shut down, log out and sleep asked during a web or lab Mac session.
 
+### 6.27 Who may send what
+
+Every message, stream, command and capability names its senders in one place (`src/who.rs`, the command table in `src/control.rs`, and `src/live/rules.rs` for the web page). One that is not named is refused.
+
+| From | Paired Mac | Mac let in by a permit (18) | This Mac (`--this-mac`) |
+|---|---|---|---|
+| Clock, session, marks, pointer, setup.show, calibrate, web test, taken control | yes | yes | yes |
+| Commands `apps.list`, `apps.open`, `apps.open_url`, `permissions.ask` | yes | yes | yes |
+| Talk, identify, volume, brightness, Bluetooth, `recording.state`, the other commands | yes | yes | no |
+| `power.sleep`, `power.restart`, `power.log_out`, `power.shutdown`, `network.*`, `agent.update` | yes | no | no |
+| What only the service or the helper says | no | no | no |
+
+A refusal is `this_mac` on This Mac, `not_allowed` for a permitted Mac, and `unknown_type` for a message no Mac may send; a refused command answers with `command.result` carrying the same code.
+
+The web page's people: `host` and `operator` may send everything in `PROTOCOL-live.md`; `moderator` may talk, renew a permit and choose the pictures (`talk.on`, `permit`, `streams`, `keyframe`). Any other role is refused those too, with `denied` reason `role`. Letting go (`talk.off`, `control.release_all`, `control.hold`, a button or key up) is obeyed from anybody.
+
 ### 6.13 Volume, brightness and Bluetooth
 
 ```json

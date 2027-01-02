@@ -524,6 +524,7 @@ async fn real_main() -> Result<()> {
                     updater: Some(std::sync::Arc::new(UpdateEnv::system(console_uid.unwrap_or_else(service::console_uid)))),
                     // Only the root service may sleep or restart this Mac.
                     power: (labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
+                    energy: (cfg!(target_os = "macos") && labagent::helper_ipc::current_uid() == 0).then(|| PowerRunner::new(SystemRunner)),
                     network: (labagent::helper_ipc::current_uid() == 0).then(NetworkKeeper::system),
                     this_mac: None,
                     lab: Some(std::sync::Arc::new(LabClient::system())),

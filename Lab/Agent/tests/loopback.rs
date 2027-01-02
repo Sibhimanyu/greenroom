@@ -42,14 +42,15 @@ async fn lab() -> Lab {
 
 /// `power`: what runs sleep, restart and shut down (only ever a recorder here).
 async fn lab_with(power: Option<PowerRunner>) -> Lab {
-    lab_full(power, None).await
+    lab_full(power, None, None).await
 }
 
-async fn lab_full(power: Option<PowerRunner>, network: Option<NetworkKeeper>) -> Lab {
+async fn lab_full(power: Option<PowerRunner>, network: Option<NetworkKeeper>, energy: Option<PowerRunner>) -> Lab {
     let dir = tempfile::tempdir().unwrap();
     let state = StateDir::new(dir.path());
     let mut cfg = AgentConfig::loopback(state.clone());
     cfg.power = power;
+    cfg.energy = energy;
     cfg.network = network;
     let (admin, helper_sock) = (cfg.admin_socket.clone(), cfg.helper_socket.clone());
     let agent = agent::start(cfg).await.unwrap();
@@ -1099,7 +1100,7 @@ impl NetworkTool for FakeWifi {
 #[tokio::test]
 async fn wifi_is_turned_back_on_and_the_host_hears_of_it_at_its_next_ping() {
     let wifi = std::sync::Arc::new(FakeWifi::default());
-    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(30), settle: std::time::Duration::from_secs(2) })).await;
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(30), settle: std::time::Duration::from_secs(2) }), None).await;
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await; // the outage is over before the host is back
@@ -1153,7 +1154,7 @@ impl NetworkTool for RoamingWifi {
 #[tokio::test]
 async fn a_switch_to_another_network_is_undone_and_the_host_hears_of_it() {
     let wifi = std::sync::Arc::new(RoamingWifi { network: "Lab".into(), ran: Default::default() });
-    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100), settle: std::time::Duration::from_secs(2) })).await;
+    let l = lab_full(None, Some(NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100), settle: std::time::Duration::from_secs(2) }), None).await;
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     let mut c = control(&l, &h, &peer.fingerprint).await;
@@ -1212,7 +1213,7 @@ async fn closed(c: &mut Connection) {
 async fn a_switch_from_the_host_is_kept_when_it_follows_and_undone_when_it_does_not() {
     let wifi = std::sync::Arc::new(RoamingWifi { network: "Lab".into(), ran: Default::default() });
     let keeper = NetworkKeeper { tool: wifi.clone(), interval: std::time::Duration::from_millis(100), settle: std::time::Duration::from_secs(2) };
-    let l = lab_full(None, Some(keeper)).await;
+    let l = lab_full(None, Some(keeper), None).await;
     let h = host("Control room A");
     let peer = pair_host(&l, &h).await;
     let mut c = control(&l, &h, &peer.fingerprint).await;
@@ -1448,5 +1449,63 @@ async fn only_the_mac_whose_session_it_is_acts_on_it_and_hears_the_tester() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let mut other = control(&l, &b, &peer.fingerprint).await;
     assert!(matches!(other.recv().await.unwrap(), Some(Message::Hello { .. })));
+    l.agent.shutdown().await;
+}
+
+/// A stand-in for `pmset`: two numbers in memory.
+#[cfg(target_os = "macos")]
+struct Energy(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+#[cfg(target_os = "macos")]
+impl labagent::commands::CommandRunner for Energy {
+    fn run(&mut self, cmd: &labagent::commands::Command) -> anyhow::Result<labagent::commands::CommandOutput> {
+        let args = cmd.args.join(" ");
+        let output = match args.as_str() {
+            "-g custom" => "Battery Power:\n powermode 0\nAC Power:\n powermode 2\n".to_string(),
+            "-g ps" => "Now drawing from 'AC Power'\n".to_string(),
+            _ => {
+                self.0.lock().unwrap().push(args);
+                String::new()
+            }
+        };
+        Ok(labagent::commands::CommandOutput { success: true, output })
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_energy_mode_is_for_a_session_and_comes_back_after_it() {
+    let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let l = lab_full(None, None, Some(PowerRunner::new(Energy(ran.clone())))).await;
+    let _helper = FakeHelper::connect(&l).await;
+    let h = host("Control room A");
+    let peer = pair_host(&l, &h).await;
+    let mut c = control(&l, &h, &peer.fingerprint).await;
+    // The first look has said what this Mac has.
+    let modes = c.recv_until(|m| match m {
+        Message::DeviceInfo(i) => i.power_modes.clone(),
+        _ => None,
+    });
+    assert_eq!(modes.await.unwrap(), ["low", "auto", "high"]);
+    let low = |id: &str| CommandRequest { mode: Some("low".into()), ..command(id, "power.mode") };
+    send_command(&mut c, low("1")).await;
+    assert_eq!(outcome(&mut c, "1").await.code.as_deref(), Some("no_session"));
+    assert!(ran.lock().unwrap().is_empty());
+
+    c.send(&Message::SessionStart { session_id: "s".into(), screen: true, camera: false, mic: false, fps: None, max_dimension: None, preview: false, sound: false }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    send_command(&mut c, low("2")).await;
+    assert!(outcome(&mut c, "2").await.ok);
+    assert_eq!(*ran.lock().unwrap(), ["-b powermode 1", "-c powermode 1"]);
+
+    ran.lock().unwrap().clear();
+    c.send(&Message::SessionStop { session_id: "s".into() }).await.unwrap();
+    for _ in 0..150 {
+        if ran.lock().unwrap().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(*ran.lock().unwrap(), ["-b powermode 0", "-c powermode 2"]);
     l.agent.shutdown().await;
 }

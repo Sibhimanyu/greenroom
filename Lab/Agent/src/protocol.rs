@@ -791,6 +791,11 @@ pub struct SystemInfo {
     pub charging: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_ac: Option<bool>,
+    /// `low`, `auto` or `high` (6.28): the one for the power source in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_modes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wifi: Option<WifiInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

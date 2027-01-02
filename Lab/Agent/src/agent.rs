@@ -76,6 +76,8 @@ pub struct AgentConfig {
     pub updater: Option<Arc<UpdateEnv>>,
     /// Runs sleep, restart and shut down. None (the default) means the device does not offer them.
     pub power: Option<PowerRunner>,
+    /// What runs `pmset` for the energy mode (6.28): the installed Mac service only.
+    pub energy: Option<PowerRunner>,
     /// Keeps Wi-Fi on (`keep_network_on`). None (the default) means the device never touches its network.
     pub network: Option<NetworkKeeper>,
     /// `run --this-mac`: the one host that is trusted. Every pairing is refused and only `this_mac`'s allow list runs.
@@ -109,6 +111,7 @@ impl AgentConfig {
             link_silence_limit: DEFAULT_LINK_SILENCE,
             updater: None,
             power: None,
+            energy: None,
             network: None,
             this_mac: None,
             lab: None,
@@ -145,6 +148,24 @@ enum Bus {
     Switching,
     /// A Mac let in by the lab is not any more: every connection of that certificate closes.
     MacEnded(String),
+}
+
+/// How often the energy mode is read again, and looked at for putting back.
+const POWER_LOOK: Duration = Duration::from_secs(5);
+
+/// The energy mode (6.28): read for `device.info`, and the laptop's own put back when a session is over, when the service
+/// starts (the first look) and when it stops.
+async fn power_loop(shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
+    let mut look = tokio::time::interval(POWER_LOOK);
+    loop {
+        tokio::select! {
+            _ = stop.changed() => break,
+            _ = look.tick() => {}
+        }
+        let shared = shared.clone();
+        let _ = tokio::task::spawn_blocking(move || shared.power_tick()).await;
+    }
+    let _ = tokio::task::spawn_blocking(move || shared.power_modes.as_ref().is_some_and(|m| m.restore())).await;
 }
 
 /// Sends finished recordings of web sessions to the host's WorkDrive (`upload.rs`), one at a time, while nothing else is on.
@@ -274,6 +295,10 @@ struct WebTest {
 /// What the helper says that only a web session hears.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 enum LiveSays {
+    /// `command.result` or `test.progress` for a command the web session sent.
+    Answer(Message),
+    /// Where the tester pointed, and whether they clicked there (CR47). Nothing else of their input.
+    Input { x: f64, y: f64, click: bool },
     Gaze(serde_json::Value),
     Voice(bool),
 }
@@ -287,6 +312,9 @@ struct Shared {
     identity: Identity,
     lab: Option<Arc<LabService>>,
     device: Mutex<DeviceInfo>,
+    /// The Mac's energy mode (6.28); only the installed service has one, and what it last saw.
+    power_modes: Option<crate::power_mode::PowerModes>,
+    power_seen: Mutex<Option<crate::power_mode::Seen>>,
     /// Wakes the upload loop to try everything again.
     upload_again: Notify,
     /// The Bonjour advertisement, replaced when the name or the set-up state changes. None in development.
@@ -708,6 +736,38 @@ impl Shared {
         }
     }
 
+    /// A session the energy mode may be changed for, and lasts for.
+    fn in_a_session(&self) -> bool {
+        self.live_on.load(Ordering::SeqCst) || self.mac_on() || self.host_session()
+    }
+
+    /// Reads the energy mode again, first putting the laptop's own back when no session runs. Runs `pmset`: off the runtime.
+    fn power_tick(&self) {
+        let Some(modes) = &self.power_modes else { return };
+        if modes.changed() && !self.in_a_session() && !self.recorder.is_recording() && modes.restore() {
+            log("power mode: the laptop's own is back");
+        }
+        self.power_said(modes.seen());
+    }
+
+    fn power_said(&self, seen: Option<crate::power_mode::Seen>) {
+        let changed = std::mem::replace(&mut *self.power_seen.lock().unwrap(), seen.clone()) != seen;
+        if changed {
+            self.send_to_host(self.status_message());
+            self.send_to_host(self.device_info());
+        }
+    }
+
+    /// An answer to a command of the service's own: to the web session that asked, else to the host.
+    fn answer(&self, m: Message) {
+        match &m {
+            Message::CommandResult(o) if o.request_id.starts_with("live-") => {
+                let _ = self.live_says.send(LiveSays::Answer(m));
+            }
+            _ => self.send_to_host(m),
+        }
+    }
+
     fn levels(&self) -> Option<Message> {
         self.levels.lock().unwrap().clone()
     }
@@ -720,7 +780,10 @@ impl Shared {
     fn capabilities(&self) -> Vec<String> {
         let mut all = self.helper.lock().unwrap().as_ref().map(|h| h.controls.clone()).unwrap_or_default();
         if self.cfg.power.is_some() {
-            all.extend(control::SERVICE_COMMANDS.iter().map(|s| s.to_string()));
+            all.extend(control::SERVICE_COMMANDS.iter().filter(|c| **c != "power.mode").map(|s| s.to_string()));
+        }
+        if self.power_seen.lock().unwrap().is_some() {
+            all.push("power.mode".into());
         }
         if self.cfg.network.is_some() && Policy::load(&self.cfg.state).keep_network_on {
             all.push(control::NETWORK_KEEPALIVE.to_string());
@@ -754,6 +817,10 @@ impl Shared {
             }
         }
         info.control_active = Some(self.taken_control.load(Ordering::SeqCst));
+        if let Some(seen) = self.power_seen.lock().unwrap().as_ref() {
+            info.power_mode = Some(seen.mode.into());
+            info.power_modes = Some(seen.modes.iter().map(|m| m.to_string()).collect());
+        }
         // The console belongs to root while nobody is logged in (only then is there no helper to ask).
         info.at_login_window = Some(!self.helper_connected() && console_is_root());
         Message::DeviceInfo(Box::new(info))
@@ -985,6 +1052,8 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         identity: identity.clone(),
         lab,
         device: Mutex::new(device.clone()),
+        power_modes: cfg.energy.clone().filter(|_| cfg!(target_os = "macos")).map(|r| crate::power_mode::PowerModes::new(r, cfg.state.root.join("power-mode.json"))),
+        power_seen: Mutex::default(),
         advert: Mutex::new(None),
         advert_port: if cfg.advertise { local_addr.port() } else { 0 },
         upload_again: Notify::new(),
@@ -1090,6 +1159,9 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
             }
         }
         let shared = shared.clone();
+        if shared.power_modes.is_some() {
+            tasks.push(tokio::spawn(power_loop(shared.clone(), shutdown_rx.clone())));
+        }
         tasks.push(tokio::spawn(helper_accept_loop(shared, l)));
     }
 
@@ -2023,6 +2095,11 @@ fn on_control_text(shared: &Arc<Shared>, fp: &str, text: &str, t2: u64) -> Vec<M
 /// `command`: check it, then run it here (power) or pass it to the helper. A refusal is answered at once; otherwise
 /// whoever does the work answers. Command text and clipboard contents are never logged.
 fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
+    run_command_from(shared, req, false)
+}
+
+/// `run_command` for the web session's own, which may do what a Mac may not while it runs.
+fn run_command_from(shared: &Arc<Shared>, req: CommandRequest, web: bool) -> Vec<Message> {
     if !control::request_id_ok(&req.request_id) {
         return vec![Message::error("invalid", "request_id must be 1 to 64 characters", false)];
     }
@@ -2050,7 +2127,7 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
         return no("busy", "This computer is recording. Stop the recording first.");
     }
     if destructive || control::ENDS_RECORDING.contains(&name) {
-        if shared.live_on.load(Ordering::SeqCst) {
+        if !web && shared.live_on.load(Ordering::SeqCst) {
             return no("busy", "This computer is in a session run from the web.");
         }
         if shared.mac_on() {
@@ -2074,6 +2151,23 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
         }
     }
     log(format!("command {name}"));
+    if name == "power.mode" {
+        if !shared.in_a_session() {
+            return no("no_session", "Start a session first.");
+        }
+        let shared = shared.clone();
+        tokio::task::spawn_blocking(move || {
+            let Some(modes) = &shared.power_modes else { return };
+            let done = modes.set(req.mode.as_deref().unwrap_or_default());
+            shared.power_said(modes.seen());
+            shared.answer(match done {
+                Ok(()) => Message::CommandResult(Box::new(CommandOutcome { request_id: req.request_id, name: req.name, ok: true, ..Default::default() })),
+                Err("unsupported") => CommandOutcome::failed(&req, "unsupported", "This device cannot do that."),
+                Err(code) => CommandOutcome::failed(&req, code, "The system refused the request."),
+            });
+        });
+        return vec![];
+    }
     if service {
         let (Some(runner), Some(command)) = (shared.cfg.power.clone(), control::power_command(name)) else {
             return no("unsupported", "This device cannot do that.");
@@ -2085,7 +2179,7 @@ fn run_command(shared: &Arc<Shared>, req: CommandRequest) -> Vec<Message> {
                 Ok(o) if o.success => Message::CommandResult(Box::new(CommandOutcome { request_id: req.request_id, name: req.name, ok: true, ..Default::default() })),
                 _ => CommandOutcome::failed(&req, "failed", "The system refused the request."),
             };
-            shared.send_to_host(reply);
+            shared.answer(reply);
         });
         return vec![];
     }
@@ -2659,7 +2753,14 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
                 return;
             }
             // Answers to what the web session asked, and take control under it, are no host's business.
-            Message::CommandResult(o) if o.request_id.starts_with("live-") => return,
+            Message::CommandResult(o) if o.request_id.starts_with("live-") => {
+                let _ = shared.live_says.send(LiveSays::Answer(message.clone()));
+                return;
+            }
+            Message::TestProgress(p) if p.request_id.starts_with("live-") => {
+                let _ = shared.live_says.send(LiveSays::Answer(message.clone()));
+                return;
+            }
             Message::ControlStarted { .. } | Message::ControlDenied { .. } | Message::GazeSkipped { .. } if live => return,
             _ => {}
         }
@@ -2764,6 +2865,11 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             // Input reaches a host only inside a real session: never during a preview, whatever the helper does.
             if matches!(message, Message::InputEvent { .. } | Message::ControlStarted { .. }) && shared.preview_session() {
                 return;
+            }
+            if live {
+                if let Message::InputEvent { kind: kind @ (crate::protocol::InputKind::Move | crate::protocol::InputKind::Click), x: Some(x), y: Some(y), .. } = &message {
+                    let _ = shared.live_says.send(LiveSays::Input { x: *x, y: *y, click: *kind == crate::protocol::InputKind::Click });
+                }
             }
             if matches!(message, Message::InputEvent { .. }) && shared.real_session() {
                 if let Ok(v) = serde_json::to_value(&message) {

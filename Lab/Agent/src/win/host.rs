@@ -136,6 +136,7 @@ fn serve() -> Result<()> {
         link_silence_limit: agent::DEFAULT_LINK_SILENCE,
         updater: Some(Arc::new(UpdateEnv::system(0))),
         power: Some(PowerRunner::new(SystemRunner)),
+        energy: None,
         network: Some(NetworkKeeper::system()),
         this_mac: None,
         lab: Some(Arc::new(crate::lab::LabClient::system())),

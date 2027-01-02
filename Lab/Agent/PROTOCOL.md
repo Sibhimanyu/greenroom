@@ -885,7 +885,7 @@ and deletes the profile. The helper starts Chrome on `about:blank`, reads the po
 * `device.info` says `power_mode` (`low`, `auto` or `high`: the one for the power source in use now) and `power_modes`, what
   this Mac has. `high` is listed only where macOS offers High Power (some MacBook Pro, Mac mini and Mac Studio models).
   Both fields are absent when the Mac has no power modes, on Windows and before the service is installed.
-* `power.mode {mode}` sets it for the charger and for the battery (a source that cannot do that mode keeps its own). A mode
+* `power.mode {mode}` (only while a session runs, else `no_session`) sets it for the charger and for the battery (a source that cannot do that mode keeps its own). A mode
   not in `power_modes` answers `unsupported`.
 * **The laptop's own setting comes back.** Before the first change the service writes both values down (on disk). It puts
   them back when no session runs any more (ended, link or server lost), and when it starts, so a crash or a restart cannot

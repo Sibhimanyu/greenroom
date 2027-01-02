@@ -1,7 +1,7 @@
 //! One connection's messages (`PROTOCOL-live.md` sections 3 and 4): who may do what, how late input
 //! may be, and what is held down and must be let go. Pure; `now_ms` is any monotonic clock.
 
-use crate::protocol::{ButtonAction, Message, MouseButton, Point, Tool};
+use crate::protocol::{CommandRequest, ButtonAction, Message, MouseButton, Point, Tool};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
 
@@ -72,6 +72,10 @@ enum Said {
     PermissionAsk,
     SetVolume,
     SetBrightness,
+    SetBluetooth,
+    Identify,
+    Command,
+    Heat,
 }
 
 impl Said {
@@ -100,6 +104,10 @@ impl Said {
             "permission.ask" => Said::PermissionAsk,
             "device.set_volume" => Said::SetVolume,
             "device.set_brightness" => Said::SetBrightness,
+            "device.set_bluetooth" => Said::SetBluetooth,
+            "identify" => Said::Identify,
+            "command" => Said::Command,
+            "heat" => Said::Heat,
             _ => return None,
         })
     }
@@ -125,8 +133,11 @@ impl Said {
             | Said::Calibrate
             | Said::PermissionAsk
             | Said::SetVolume
-            | Said::SetBrightness => matches!(role, Some(Host | Operator)),
-            Said::TalkOn | Said::Permit | Said::Streams | Said::Keyframe => matches!(role, Some(Host | Operator | Moderator)),
+            | Said::SetBrightness
+            | Said::SetBluetooth
+            | Said::Identify
+            | Said::Command => matches!(role, Some(Host | Operator)),
+            Said::TalkOn | Said::Permit | Said::Streams | Said::Keyframe | Said::Heat => matches!(role, Some(Host | Operator | Moderator)),
         }
     }
 }
@@ -149,8 +160,14 @@ pub enum Act {
     Mark(Message),
     /// Move, ripple or take away the pointing dot (`pointer.*`).
     Point(Message),
-    /// Volume or brightness, from the host or an operator.
+    /// Volume, brightness or Bluetooth, from the host or an operator.
     Device(Message),
+    /// Show which laptop this is.
+    Identify,
+    /// `command`, as the session Mac sends it (PROTOCOL.md 6.14).
+    Command(Box<CommandRequest>),
+    /// Send the tester's clicks and pointer, or stop.
+    Heat(bool),
     Denied { of: String, reason: &'static str },
     /// A renewed permit, to be checked.
     Permit(String),
@@ -318,7 +335,13 @@ impl Link {
                 Ok(mark) if mark.validate().is_ok() && !matches!(mark, Message::MarkBegin { tool: Tool::Pointer, .. }) => vec![Act::Mark(mark)],
                 _ => Vec::new(),
             },
-            Said::SetVolume | Said::SetBrightness => match serde_json::from_value::<Message>(m.clone()) {
+            Said::Identify => vec![Act::Identify],
+            Said::Command => match serde_json::from_value::<Message>(m.clone()) {
+                Ok(Message::Command(c)) => vec![Act::Command(c)],
+                _ => Vec::new(),
+            },
+            Said::Heat => m["on"].as_bool().map_or_else(Vec::new, |on| vec![Act::Heat(on)]),
+            Said::SetVolume | Said::SetBrightness | Said::SetBluetooth => match serde_json::from_value::<Message>(m.clone()) {
                 Ok(set) if set.validate().is_ok() => vec![Act::Device(set)],
                 _ => Vec::new(),
             },
@@ -455,7 +478,11 @@ impl Link {
             | Said::Calibrate
             | Said::PermissionAsk
             | Said::SetVolume
-            | Said::SetBrightness => Vec::new(),
+            | Said::SetBrightness
+            | Said::SetBluetooth
+            | Said::Identify
+            | Said::Command
+            | Said::Heat => Vec::new(),
         }
     }
 }
@@ -517,7 +544,7 @@ mod tests {
             }
         }
         // Out of range, half a message, and what the page may not set at all.
-        for m in [json!({"type": "device.set_volume", "level": 1.5, "muted": false}), json!({"type": "device.set_volume", "level": 0.5}), json!({"type": "device.set_brightness", "level": -1}), json!({"type": "device.set_bluetooth", "on": false})] {
+        for m in [json!({"type": "device.set_volume", "level": 1.5, "muted": false}), json!({"type": "device.set_volume", "level": 0.5}), json!({"type": "device.set_brightness", "level": -1})] {
             assert!(send(&mut Link::default(), 0, HOST, m.clone()).is_empty(), "{m}");
         }
     }
@@ -707,5 +734,35 @@ mod tests {
                 assert!(!refused(m), "{role} {m}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod side_panel_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn acts(role: &str, m: Value) -> Vec<Act> {
+        let standing = Standing { role, controller: false, talker: false };
+        Link::default().message(Channel::Keys, 5_000, standing, m.to_string().as_bytes())
+    }
+
+    #[test]
+    fn the_panel_is_the_hosts_and_operators_and_the_heatmap_anybodys_who_watches() {
+        let command = json!({"type": "command", "request_id": "w1", "name": "power.mode", "mode": "low"});
+        for role in ["host", "operator"] {
+            assert!(matches!(&acts(role, command.clone())[..], [Act::Command(c)] if c.name == "power.mode" && c.mode.as_deref() == Some("low")), "{role}");
+            assert_eq!(acts(role, json!({"type": "identify"})), [Act::Identify]);
+            assert_eq!(acts(role, json!({"type": "device.set_bluetooth", "on": false})), [Act::Device(Message::DeviceSetBluetooth { on: false })]);
+        }
+        for m in [command, json!({"type": "identify"}), json!({"type": "device.set_bluetooth", "on": false})] {
+            assert!(matches!(&acts("moderator", m)[..], [Act::Denied { reason: "role", .. }]));
+        }
+        for role in ["host", "operator", "moderator"] {
+            assert_eq!(acts(role, json!({"type": "heat", "on": true})), [Act::Heat(true)]);
+        }
+        assert!(matches!(&acts("viewer", json!({"type": "heat", "on": true}))[..], [Act::Denied { .. }]));
+        assert_eq!(acts("host", json!({"type": "heat"})), []);
+        assert_eq!(acts("host", json!({"type": "command"})), []);
     }
 }

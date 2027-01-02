@@ -170,15 +170,18 @@ The owner: creating a lab "should be hard to find. i dont want too many people c
 - A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 went to sleep" and not only that it is silent.
 - Mac and Windows alike.
 
-## LA13. No booking, no session (owner, 2027-01-02; drawn and approved)
+## LA13. Hosts book, admins use directly (owner, 2027-01-02)
 
-Takes the place of what LA9 says about the owner and admins using a free laptop without a booking. Drawings: `.context/one-rule-look/1` to `5`.
+The owner: "Admins should not be able to book their own devices. They should just be able to use it directly. That would fix most of our confusions." Takes the place of an earlier LA13 of the same day ("No booking, no session", with an admin's Use now as a booking), and of what LA3 and LA9 say about admins booking for themselves. Drawings 2 and 3 in `.context/one-rule-look/` hold for hosts; 4 holds with Start session in the place of Use now; 5 is dropped.
 
-- One rule for everybody: a session starts only on a laptop one has booked, in the booked time. An admin's booking is held at once; that is the only difference. The server holds to it, on the web and for the Mac app.
-- **Today** is about one's own tests only. Nothing booked: "Nothing booked today", with "Book a laptop" (owner, admins) or "Ask for a laptop" (everybody else), and when the next booking is, if there is one. Booked for later today: the laptop, the hours and "You can start at 15:00", with Cancel booking and no Start. Running: the laptop, "Yours until 16:00" and **Start session**, the only place that has it. A laptop that is not ready says what it needs in place of Ready. No "Ask for more time" beside it.
-- **Admin, Laptops** is about the lab only: Free, Booked (by whom, until when), Not ready (why). No Start. **Use now** on a laptop that is free and ready asks for how long (30 minutes, 1 hour, 2 hours, until 18:00 or the next booking, and never into somebody else's), books it from now for oneself and opens Today. It is an ordinary booking: in the calendar, in History, and can be freed.
-- Laptops already paired with a Mac by code, and This Mac, are as before.
-- Web and Mac alike (CR41).
+- **The owner and admins have no bookings.** Nothing offers them one: no Book a laptop, no My bookings. The server refuses a booking for an owner or admin, asked for, scheduled or given: "Ada is an admin and can use any free laptop." One they still hold from before, or from before they became an admin, stays until it is over.
+- **They start directly, in one place: Admin, Laptops, "Start session"** on a laptop that is free and ready. It opens the start step with that laptop chosen. No time to choose, and nothing that looks like a booking: while it runs the laptop is "In use by Ada", to others "In use", and it is free again when the session ends. A session left alone ends as it does now.
+- If somebody has booked the laptop for later today, the admin reads so before starting ("Lin has it from 16:00"), and in the session before that time. Then CR14 holds.
+- **Today, for an owner or admin**: sessions running now that are theirs (Open), then "Booked today" in the lab (who, which laptop, when; "Nobody has booked a laptop today."), then their recordings. No Start there and no laptop that looks as if it waits for them; one quiet button, "Open laptops", goes to Admin, Laptops.
+- **Today, for everybody else**: their own bookings. None today: "Nothing booked today", "Ask for a laptop", and when the next one is. Later today: the laptop, the hours, "You can start at 15:00", Cancel booking, no Start. Running: "Yours until 16:00" and Start session. Not ready: what it needs in place of Ready.
+- Admins still schedule for other people, and answer requests.
+- Laptops paired with a Mac by code, and This Mac, are as before.
+- Web and Mac alike (CR41, LA14).
 
 ## LA14. The Mac app and the website are the same pages (owner, 2027-01-02)
 

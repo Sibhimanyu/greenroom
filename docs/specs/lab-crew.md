@@ -234,7 +234,7 @@ To do:
 
 ## CR51. The laptop goes back by itself after a session (owner, 2027-01-02: "after a session go back")
 
-- When a session ends, whoever ends it and however (End session, the booking's end, the host gone for good), the laptop's volume, mute, sound output, dark mode and Night Shift are as they were when the session began. The power mode already was. Not asked, not announced.
+- When a session ends, whoever ends it and however (End session, the booking's end, the host gone for good), the laptop's volume, mute, sound output, microphone level, dark mode and Night Shift are as they were when the session began. The power mode already was. Not asked, not announced.
 - Only what Lab changed during that session is put back. A setting the tester changed by hand afterwards stays as the tester left it.
 - Do Not Disturb cannot be read, so it is switched off if Lab switched it on, and left alone otherwise.
 - What it was is written down before the first change, so an agent or laptop that restarts still puts it back. Between two testers of one session nothing goes back by itself; "Put the laptop back" stays for that.

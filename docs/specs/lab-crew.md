@@ -154,3 +154,17 @@ The owner did not like having to press a card to get to the big picture. Drawing
 - The controls are one row: Take control, draw, volume and brightness; Hold to talk in the middle; the tester's name, Record and "…" at the right. While recording: Add section and Stop. Next tester and Calibrate eyes (Experimental) are in "…". Buttons with only a picture have a name on hover and for a screen reader.
 - A phone keeps every control; the row may become two there, and the laptops a strip above the picture.
 - Nothing that could be done before is lost.
+
+## CR45. The same controls on the website and in the Mac app (owner, 2027-01-02)
+The owner: the controls under the picture "should be the same in both the web and the Mac". This replaces the row of controls in CR44; the rest of CR44 stands. The Mac app's row is the model.
+
+- **One row, same order, words, pictures and states:** Hold to talk, Listen, Draw, Point, "…"; at the right the tester's name and Record (while recording: Add section and Stop recording). Volume, brightness, Next tester, Calibrate eyes (Experimental) and the rest are in "…", in the same order in both.
+- **View | Control** is a switch at the top right in both. There is no Take control button in the row. Who has control is said on the picture.
+- **Listen** is a real button and starts off. Pressed: "Listening". Off means no sound from the laptop is played; the recording has it all the same. It is off again for the next session, and stays as it was when another laptop is opened.
+- **Point** shows the laptop's person where you point, as the Mac app does, while viewing. For host and operator. It is not recorded as the tester's pointer and not in a heatmap.
+- **Control opens full screen**, in both, at the press itself. In full screen: the picture alone on black, a small bar at the top with Point, Draw, Listen, Exit full screen and End control. Ending control goes back to View and leaves full screen. Leaving full screen by hand keeps control, in the window.
+  Ways out are the Mac's: holding Esc (1.5 s), Ctrl+Option, or the bar. In browsers that let a page hold the keys (Chrome, Edge) Esc and the system shortcuts go to the laptop; in Safari and Firefox a short Esc leaves full screen, and the bar says so. If control is refused, full screen closes again with the reason. A phone has no Control.
+- **The same keys:** M Listen, L Point, Space held to talk while viewing, the Draw keys, Ctrl+Cmd+F or F for full screen.
+- **Dragging works:** press, move and let go on the laptop does what it does by hand: move a window, select text, drag a file, move a slider. So do double click and triple click, and a drag that leaves the picture's edge ends where it was let go.
+- Roles are as before: a moderator has Hold to talk, Listen and the picture.
+

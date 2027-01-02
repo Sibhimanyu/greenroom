@@ -201,7 +201,7 @@ Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at 
 - Everybody in the crew is told once, by the Talk button: "Recorded while recording".
 - People the recording is shared with hear them. Recordings made on the host's Mac before keep their "Control room" track.
 
-## CR49. Private messages (owner, 2027-01-02)
+## CR49. Private messages (owner, 2027-01-02; drawn and approved)
 
 - In Chat, "To" is Everyone at first, or one person of the crew. Any crew member can write to any other. Only those two see it; the host does not see others' private messages.
 - **Private messages are never saved:** not in the recording, in `chat.jsonl`, in WorkDrive, an export or a log. They are on the server only so they can be delivered, and their words are deleted when the session ends, for both.

@@ -31,7 +31,7 @@ targets:
           - Lab.entitlements
           - Info.plist
       # ---- Lab's own copies of Greenroom files, in Shared/ ----
-      # Grouped by area (codemap/lab.md). Never edit these for Lab: if one needs a Greenroom type Lab must
+      # Grouped by area (codemap/lab.md). They belong to Lab and may be edited (Lab/Shared/README.md). If one needs a Greenroom type Lab must
       # not link, add a shim under App/Shims/ instead (Brand, SecretStore, MeetingAudioClock).
       # NOT here, on purpose: App/Zoom, App/Presentation, App/Questions, App/Cues (but for the speech files), CoordinatorController,
       # GreenroomApp, SessionRecorder (a StageFrameSink fed by Zoom audio; M2's LabRecorder replaces it).

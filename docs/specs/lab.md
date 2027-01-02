@@ -142,7 +142,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 
 - Rust core, a small native capture module per OS, one binary. A system service plus a session helper per device. CLI: `grlab install, pair, status, unpair <host>, uninstall, logs`. Video and audio go out in the existing `WifiCamWire` frame format (H.264 and Opus) so the host's `WifiCamDecoder` and `WifiMicIngest` decode them.
 - Bonjour service `_greenroomlab._tcp` on the normal network. The lab has no separate Ethernet: host and agents share the Wi-Fi, so video shares it with the app under test and bandwidth results reflect a shared network.
-- Status: macOS agent and session helper built (M3a, M3b); host side built (M4, M5, M7 host side: R34 to R40). Not started: Windows and Linux (M6), and agent-side take control for them. Never run as the installed LaunchDaemon on a real lab Mac (see docs/lab-setup.md, "Verified and not").
+- Status: built on the branch: the macOS and Windows agents, the session helper, the host app, and the web app (lab-web.md, lab-crew.md). Not built: Linux. Never tried on a real lab laptop (see docs/lab-setup.md, "Verified and not").
 
 ### R29. The agent connection and the fake's streams (M2)
 
@@ -265,7 +265,7 @@ The host app's structure is described in [lab-machines.md](lab-machines.md). Whe
 - R34 to R40. New files in `Lab/App/Net/` (rules, wire messages, TLS channel, pairing client, host identity, trust store, discovery, Opus talk encoder, `LabRealAgent`) and `Lab/App/LabControlViews.swift`; `Lab/App/Info.plist` (Bonjour service) and `LabBridging-Header.h`.
 - Shared with the session helper, compiled in place: `HostMessage`/`HelperJSON` (`HelperMessages.swift`), `HelperFraming`, `HelperKeys` and `MoveThrottle`, `OpusBlocker`, `OpusEncoder`.
 - Tests: clock, net rules, wire messages, trust store, and the loopback end-to-end test (`LabRealAgentLoopbackTests`), which skips with a message when the agent or helper binaries are not built.
-- Not delivered: Windows and Linux agents (M6), service installation on a real Mac, a run on a real lab.
+- Not delivered: Linux, and a run on a real lab.
 
 ## M2 concerns: shared code that hardcodes Greenroom's identity
 

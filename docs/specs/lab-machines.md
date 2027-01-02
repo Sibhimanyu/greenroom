@@ -101,7 +101,7 @@ Greenroom Lab mark; menu lists machines with state dots; per machine: Open, Cont
 - **Machine sleeps or locks mid-control**: control pauses, the window shows "Lab-01 locked its screen" with Wake / Stop control; resumes on unlock.
 - **Link drops**: last frame frozen and dimmed, "Reconnecting…", control and talk resume by themselves; recording keeps the gap marked.
 - **Tester moves their mouse during control**: both inputs work (macOS merges them); the card shows "Tester is also using the mouse". Only the observer ends control (decided earlier).
-- **Two observers** (two host Macs): one controller at a time; the second sees "Controlled by Sibhi's Mac" and can watch.
+- **Two observers** (two host Macs): one controller at a time; the second sees "Controlled by Ada's Mac" and can watch.
 - **Secure input** (password fields, some games): typing is blocked by macOS; the window says so instead of silently failing.
 - **Retina, scaling, multiple displays**: pointer mapping uses the display's point size; the display picker switches the stream; full screen letterboxes.
 - **Keyboard layouts**: keys are sent as key codes; Type text sends characters, so layout differences do not garble text.

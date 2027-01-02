@@ -153,7 +153,7 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
      [icon] Greenroom Lab
 
        Your observer wants to pair
-  Tell them this code to pair with Sibhi's Mac.
+  Tell them this code to pair with Ada's Mac.
 
                 482  913
 
@@ -163,7 +163,7 @@ Everything here is drawn by the helper on its overlay panel. It is non-activatin
 - The code is the hero: mono, 72 pt semibold (read aloud from a chair), 3 + 3 digits with a wide gap, primary colour. It is never coloured or shown as dots.
 - A thin countdown ring with the minutes left sits bottom-right.
 - **Wrong code:** the card shakes once (Reduce Motion: no shake), and "That didn't match. Read it again. 2 tries left." appears in amber.
-- **Success:** the digits become a check and "Paired with Sibhi's Mac", "You're all set." for 2 s, then the card leaves.
+- **Success:** the digits become a check and "Paired with Ada's Mac", "You're all set." for 2 s, then the card leaves.
 - **Closed** (tries used up, timed out or cancelled): "Pairing closed", "Your observer can start again." for 3 s, then the card leaves.
 
 **Gaze calibration (Experimental).**

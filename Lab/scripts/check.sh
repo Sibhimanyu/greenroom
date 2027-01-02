@@ -1,6 +1,7 @@
 #!/bin/bash
 # Greenroom Lab's one check: build what Lab links (the pairing library, and the agent and helper the loopback test
-# runs), generate the Lab project, build GreenroomLab (Debug), run the full GreenroomLabTests suite. Modelled on scripts/check.sh; own derived-data path (.build/LabDerivedData) so it
+# runs), generate the Lab project, build GreenroomLab (Debug), run the full GreenroomLabTests suite, then the agent's, the helper's and the web
+# app's own tests. --app: only the app. Modelled on scripts/check.sh; own derived-data path (.build/LabDerivedData) so it
 # never locks Greenroom's build. Prints only errors, failing tests and the "Executed N tests" line.
 # Exits non-zero on any failure. Does not touch Greenroom's project or sources.
 set -uo pipefail
@@ -50,4 +51,21 @@ rc=$?
 grep -E "^/.*: error:|^error:|Test Case .* failed" "$LOG" | sort -u | head -40
 grep -E "Executed [0-9]+ tests?" "$LOG" | tail -1 | sed 's/^[[:space:]]*//'
 [ $rc -eq 0 ] || fail "GreenroomLabTests"
+if [ "${1:-}" = "--app" ]; then echo "LAB CHECK OK (app only)"; exit 0; fi
+
+echo "agent tests ..."
+( source "$HOME/.cargo/env" 2>/dev/null; cd "$AGENT" && LABHELPER_BIN="$HELPER_BIN" cargo test --workspace --no-fail-fast ) >"$LOG" 2>&1
+rc=$?
+grep -E "^test .* FAILED|^error" "$LOG" | sort -u | head -40
+grep '^test result' "$LOG" | awk '{p+=$4; f+=$6} END {print "agent: " p " passed, " f " failed"}'
+[ $rc -eq 0 ] || fail "agent tests"
+
+echo "helper tests ..."
+"$AGENT/helper/build.sh" --no-rust || fail "helper tests"
+
+echo "web app tests ..."
+( cd "$ROOT/server/lab" && npm test ) >"$LOG" 2>&1
+rc=$?
+grep -E "^not ok|^# (pass|fail|skipped)|^ℹ (pass|fail|skipped)|^✖" "$LOG" | head -40
+[ $rc -eq 0 ] || fail "server/lab tests"
 echo "LAB CHECK OK"

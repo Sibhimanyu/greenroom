@@ -1,6 +1,6 @@
 # Greenroom Lab: labs, admins, hosts and crew
 
-Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Follows [lab-web.md](lab-web.md) (its own web app, tables and address; account and WorkDrive shared with Greenroom).
+Agreed with the owner 2026-12-31 unless marked (proposed). Built on the branch and tested there; not yet tried on a real laptop, except what an entry marks as later. Follows [lab-web.md](lab-web.md) (its own web app, tables and address; account and WorkDrive shared with Greenroom).
 
 ## Words
 - **Lab**: a named place with laptops and people. **Laptop**: a machine with the agent, belonging to one lab. **Session**: one host's round of testing on one or more laptops.
@@ -18,7 +18,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 
 - **CR1.** Nothing is hard-coded. Any signed-in person can create a lab and becomes its owner; it is a row in Lab's tables. There is one lab for now, so
   "Create a lab" is only a small link under the laptop list, never a main button. If no lab exists yet, the page says so and offers it.
-- **CR2.** A lab always has exactly one owner. Ownership is handed to an admin, who must accept. An owner cannot leave first. (proposed)
+- **CR2.** A lab always has exactly one owner. Ownership is handed to an admin, who must accept. An owner cannot leave first.
 - **CR3.** Owners and admins never see other people's recordings unless they are shared with them.
 - **CR4.** Every admin action is in History: who, what, when.
 
@@ -43,7 +43,7 @@ Plan. Agreed with the owner 2026-12-31 unless marked (proposed). Not built. Foll
 - **CR12.** One controller per laptop at a time, released after 2 minutes unused. One talker per laptop at a time: hold to talk, others see who is talking. Your voice goes only to the laptop you have
   open. Who spoke and when is saved.
 - **CR13.** Next tester: closes the recording, clears Lab's test browser, new calibration, new tester label.
-- **CR14.** Ends when the host ends it; after 30 minutes with nobody connected; or overnight. Never during a recording. When a booking runs out during a recording, it finishes first. (proposed)
+- **CR14.** Ends when the host ends it; after 30 minutes with nobody connected; or overnight. Never during a recording. When a booking runs out during a recording, it finishes first.
 - **CR15.** Crew access ends with the session. Recordings go to the host's WorkDrive.
 - **CR16.** Testers never see the chat, notes or names of the crew.
 - **CR17.** Every chat message and note carries laptop, tester, recording and time.
@@ -79,7 +79,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   Still to try on two real machines before release: Safari, Wi-Fi, the firewall, Windows, an Intel Mac, a guest network, several viewers, more than ten minutes.
 - **CR32. Recording.** The agent writes the same frames to the laptop's disk while they are made, whether or not anyone is watching. It survives a crash or a power cut up to the last second or so.
   A recording never depends on the network. The files become the same package as LW4 of lab-web.md, so the recording page plays both kinds.
-- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere, also when the host uses the Lab app on a Mac. It uploads to the WorkDrive of whoever is
+- **CR36. Always on the laptop (owner, 2026-12-31).** Recording on the laptop is the default everywhere. From the Lab app on a Mac it comes later (see Later, below); until then that records on the host's Mac. It uploads to the WorkDrive of whoever is
   the host when that recording starts; a later take-over does not move it (owner, 2026-12-31). A laptop that cannot record itself yet (an older agent, Windows until it is built) records on the host's Mac as today.
   WorkDrive must be connected before a session can record, and the start page says so. An upload carries on after a lost network, sleep or restart, and is checked against the laptop's file before that is deleted.
 - **CR33. Disk.** A recording is refused with less than 5 GB free, warned about at 10 GB, and stopped and saved at 2 GB. A recording is deleted from the laptop only after the server has confirmed the upload,
@@ -114,8 +114,8 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Never removed unless its file was written and checked: a recording uploaded before this keeps its chat in Catalyst. Notes outside every recording are kept until the owner says otherwise.
   - Data Streams (chat and changes pushed instead of asked for) is tried after the real try: it keeps messages for 48 hours, channels are made by hand in the console, so sessions share one and only "something changed" may go through it. Asking the server stays as the way back.
 - **CR41. Web and Mac go hand in hand (owner, 2027-01-01).** Whatever one can do the other can: labs, booking, scheduling, laptops, people, crew, chat, control, drawing, recording, sections, recordings. Both use the same routes, and a new feature is planned for both.
-  - Missing in the Mac app: everything of a lab (create, book, ask, schedule, Admin), crew, chat, roles and next tester in a session. Comes with its redrawing (LW10) and CR39, step 2 (Mac and web people in one session).
-  - Missing on the web: the other drawing tools, volume and brightness and the other laptop switches, live eye tracking. Drawing tools and volume and brightness first.
+  - Built in the Mac app, 2027-01-01: everything of a lab (create, book, ask, schedule, Admin). Missing: crew, chat, roles and next tester in a session; they come with CR39, step 2 (Mac and web people in one session).
+  - Missing on the web: the other laptop switches, live eye tracking.
   - Built on the web, 2027-01-01 (host and operator; the laptop refuses a moderator): the Mac's draw bar under the picture (pen, highlighter, arrow, eraser, six inks, Undo, Clear, Done; not at phone width, like control), and volume, mute and brightness. Undo and the levels need the newer agent; an older one shows neither.
   - Only on the Mac: Newbie (its AI runs from there) and This Mac.
 - **Later (owner, 2027-01-02):** recording on the laptop when the session is hosted from the Mac app. Until then it records on the host's Mac as today. First the whole system must work end to end on real laptops.
@@ -126,7 +126,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Mac first (`pf` and `dnctl`); Windows needs another way. The rules, presets and safety code of the first version are in commit 788c6188 (agent) and 4f10a3b7 (host), never tried on a real laptop. Leaving out Lab's own traffic is new: try that first, on a test laptop, never on the owner's Mac.
 - **Out of scope (owner, 2027-01-01):** connecting from outside the laptop's network; Windows recording to its own disk, for now.
 - **CR39.** The Lab app on a Mac without pairing codes (owner, 2026-12-31; built after web sessions work on real laptops, its laptop list and start screen drawn and shown first).
-  - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Codes stay for laptops in no lab.
+  - The host signs in, sees the laptops they may use now beside those they paired themselves, and presses Start session. No code. Laptops already paired by code keep working; no new ones are paired that way.
   - The server checks the booking and signs a short-lived permit for that Mac's certificate, that laptop, session and role, and gives the Mac the laptop's public key. Each side checks the other; the connection is today's direct one, on the same network.
   - The permit is renewed while the booking or role allows it; when it ends or is taken away the laptop closes the connection.
   - Build it now (owner, 2027-01-01), step 1 only. In detail:

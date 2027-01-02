@@ -1,0 +1,37 @@
+# Runs Lab's server tests. Lab copies modules and pages out of Greenroom's server when it is built (server/lab/build.sh), so a change to
+# Greenroom's can break Lab: this says so. It only tests; nothing is deployed.
+name: Lab server
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'server/lab/**'
+      - 'server/questions/**'
+      - 'server/short-link/**'
+      - '.github/workflows/lab-server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Packages
+        run: |
+          npm ci --prefix server/lab/appsail --ignore-scripts
+          npm ci --prefix server/questions/appsail --ignore-scripts
+      - name: Test
+        working-directory: server/lab
+        run: npm test

@@ -71,7 +71,7 @@ Both are made by the page. Each message is one JSON object of at most 16 KB with
 
 | label | options | carries |
 |---|---|---|
-| `pointer` | `ordered: false, maxRetransmits: 0` | `control.move` only |
+| `pointer` | `ordered: false, maxRetransmits: 0` | `control.move` and `pointer.move` only |
 | `keys` | ordered, reliable | everything else, both ways |
 
 Every message **from the page** also has `n`, which counts up by one per channel and connection, and `at`, the page's own milliseconds
@@ -82,7 +82,8 @@ Every message **from the page** also has `n`, which counts up by one per channel
 Reliable messages can arrive over a second late. For each connection the laptop keeps `offset = min(arrival − at)` over the last 30 s and computes
 `lateness = arrival − at − offset`.
 
-- `control.move` with an `n` lower than the newest seen on `pointer`: drop.
+- `control.move` or `pointer.move` with an `n` lower than the newest seen on `pointer`: drop.
+- A `pointer.move` or `pointer.click` more than **500 ms** late: drop (no answer).
 - A `control.click` down, a `control.key` down, a `control.move` or a `control.scroll` more than **500 ms** late: drop, and answer `denied` with `late`.
 - **A release is never dropped** (click up, key up, `control.release_all`), however late.
 
@@ -99,6 +100,9 @@ Reliable messages can arrive over a second late. For each connection the laptop 
 | `{"type":"control.key","key":"Return","down":true,"modifiers":["shift"]}` | the controller | key names of PROTOCOL.md 6.7; a repeated `down` is a key repeat. Modifier keys are never sent by themselves: apply `modifiers` |
 | `{"type":"control.hold","keys":["a"],"buttons":["left"]}` | the controller | every 250 ms while anything is held: all that is still down |
 | `{"type":"control.release_all"}` | the controller | lets go of every key and button this connection holds |
+| `{"type":"pointer.move","x":0.51,"y":0.26}` | host, operator | **Point** (CR45, only with `point`): a dot on the laptop's screen, PROTOCOL.md 6.18. On the `pointer` channel, at most 30 a second, newest only, nothing while the cursor rests or is off the picture |
+| `{"type":"pointer.click","x":0.51,"y":0.26}` | host, operator | a ripple there; on `keys` |
+| `{"type":"pointer.hide"}` | host, operator | takes the dot away at once; on `keys` |
 | `{"type":"mark.begin","id":"…32 hex","tool":"pen","color":"#B42318","points":[{"x":0.1,"y":0.2}]}` | host, operator | PROTOCOL.md 6.4; drawn on the laptop's overlay |
 | `{"type":"mark.points","id":"…","points":[{"x":0.12,"y":0.21}]}` | host, operator | at most 4096 points |
 | `{"type":"mark.end","id":"…"}` | host, operator | |
@@ -110,14 +114,17 @@ Reliable messages can arrive over a second late. For each connection the laptop 
 | `{"type":"calibrate"}` | host, operator | runs eye calibration on the laptop (only offered with the `calibrate` capability) |
 | `{"type":"permission.ask","permission":"camera"}` | host, operator | `screen`, `camera`, `mic`, `accessibility` or `input` (the last two from 0.1.15): the laptop asks its own person (only with `ask`). Nothing else asks: a session brings up no question by itself (PROTOCOL.md 6.19) |
 
-`x`, `y` are 0 to 1 of the screen picture, from the top left. There is no `control.start` or `control.end` on this connection: who may send input is the
+`x`, `y` are 0 to 1 of the screen picture, from the top left. Pointing needs no control, moves no cursor and clicks
+nothing, and is not part of the recording or of what is kept of the tester. The dot goes 1 s after the last message;
+the laptop also takes it away when that connection closes, its person's role changes, or nothing has pointed for 3 s.
+At most 60 pointer messages a second are obeyed. There is no `control.start` or `control.end` on this connection: who may send input is the
 server's `control`, which the laptop reads each second.
 
 ### Laptop to page (all on `keys`)
 
 | message | when |
 |---|---|
-| `{"type":"ready","caps":["draw","undo","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
+| `{"type":"ready","caps":["draw","undo","point","calibrate","ask"]}` | once the channel opens. The page offers only what is listed |
 | `{"type":"state","screen":"ok","browser":"ok","camera":"denied","mic":"ok","speaking":false}` | after `ready` and on every change. Each of `screen`, `browser` (the test website is open), `camera`, `mic`: `"ok"`, `"denied"`, `"missing"`; leave out what is unknown. `speaking`: the tester is talking now |
 | `{"type":"device.levels","volume":0.5,"muted":false,"brightness":0.8}` | to the host and operators: after `ready` and on every change. A value with no control is left out; with none at all, only after some were sent. The page shows a slider only for a value it was sent |
 | `{"type":"alive"}` | every second |
@@ -128,7 +135,7 @@ The lobby's checks show only what `state` says.
 
 ## 4. Roles, and letting go
 
-- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `device.set_*`, `calibrate` and `permission.ask` only from
+- Input is obeyed only from the connection whose `person` is `control`; sound is played only from `talk`; `mark.*`, `pointer.*`, `device.set_*`, `calibrate` and `permission.ask` only from
   `host` and `operator`. A moderator can watch and talk.
 - **The laptop releases every held key and button** of a connection when: no `control.hold` for 1 s while something is held; either channel closes; the
   connection fails or disconnects; `control` changes; the person leaves `crew` or changes role; the permit runs out; the session ends.

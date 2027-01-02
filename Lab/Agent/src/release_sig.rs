@@ -119,6 +119,8 @@ mod tests {
         assert_eq!(of_archive("grlab-macos-0.2.0.tar.gz"), Some(("macos", "0.2.0")));
         assert_eq!(of_archive("grlab-windows-x86_64-0.2.0.zip"), Some(("windows-x86_64", "0.2.0")));
         assert_eq!(of_archive("grlab-windows-arm64-0.2.0.zip"), Some(("windows-arm64", "0.2.0")));
+        // What an ordinary CI run builds is no release: nothing signs it.
+        assert_eq!(of_archive("grlab-dev-windows-x86_64-0.2.0.zip"), None);
         assert_eq!((of_archive("grlab-macos-x.tar.gz"), of_archive("other.zip")), (None, None));
     }
 }

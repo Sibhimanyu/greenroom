@@ -334,7 +334,7 @@
     function showEnded(ended) {
       stopEverything();
       if (!ended.session) return message("The session has ended", "The crew no longer has access.", U.link("Done", "/", "primary"));
-      const when = R.timeOfDay(ended.started) + " to " + R.timeOfDay(ended.ended);
+      const when = window.LabUpload.time(ended.started) + " to " + window.LabUpload.time(ended.ended);
       const day = new Date(ended.started).toDateString() === new Date().toDateString() ? "today" : new Date(ended.started).toLocaleDateString(undefined, { day: "numeric", month: "short" });
       // A row for each recording, as in Recordings (LW12).
       const W = window.LabUpload, rows = window.LabRows("Recordings of this session"), thumbs = new Map();

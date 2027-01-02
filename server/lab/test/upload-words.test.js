@@ -9,9 +9,13 @@ const o = { laptop: 'Lab-03', mine: true, owner: '', now };
 const say = (u, more = {}) => W.words(u, { ...o, ...more });
 
 test('when: today by name, other days by date', () => {
-  assert.strictEqual(W.when(at(15, 20), now), 'today, 15:20');
-  assert.strictEqual(W.when(at(11, 10, 30), now), 'Wed 30 Dec 2026, 11:10');
+  assert.strictEqual(W.when(at(15, 20), now), 'today, 3:20\u00a0PM');
+  assert.strictEqual(W.when(at(11, 10, 30), now), 'Wed 30 Dec 2026, 11:10\u00a0AM');
   assert.strictEqual(W.when(0, now), '');
+});
+
+test('times of day are 12-hour: noon is 12 PM, midnight 12 AM', () => {
+  assert.deepStrictEqual([at(0, 0), at(12, 0), at(9, 5), at(23, 59)].map(W.time), ['12:00\u00a0AM', '12:00\u00a0PM', '9:05\u00a0AM', '11:59\u00a0PM']);
 });
 
 test('a number only when the server has one, and never a time left', () => {
@@ -24,7 +28,7 @@ test('a number only when the server has one, and never a time left', () => {
 
 test('a laptop that is away says when it was last heard and what happens next', () => {
   const u = { state: 'uploading', percent: 31, offline: true, seen: at(15, 58) };
-  assert.deepStrictEqual([say(u).title, say(u).line, say(u).warn], ['Lab-03 is offline', 'Last heard at 15:58. Wake it and it carries on from 31%.', true]);
+  assert.deepStrictEqual([say(u).title, say(u).line, say(u).warn], ['Lab-03 is offline', 'Last heard at 3:58\u00a0PM. Wake it and it carries on from 31%.', true]);
   assert.strictEqual(say({ state: 'waiting', offline: true }).line, 'Wake it and the upload starts.');
   assert.strictEqual(say({ state: 'stalled', offline: true }).line, 'Wake it and the upload carries on.');
   assert.strictEqual(say({ state: 'waiting', removed: true }).title, 'Lab-03 was removed from the lab');

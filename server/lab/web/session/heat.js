@@ -75,6 +75,23 @@
     return !grid.empty;
   };
 
+  // The map alone, small and see-through, to lie over the video that is playing (LW12): the browser stretches it. -> whether anything is drawn
+  H.map = (canvas, points, mode, aspect) => {
+    const grid = P.grid(points, aspect, P.SIGMA[mode]);
+    const big = P.upsample(grid, 4);
+    canvas.width = big.columns; canvas.height = big.rows;
+    if (!grid.empty) canvas.getContext("2d").drawImage(mapImage(big), 0, 0);
+    return !grid.empty;
+  };
+  // The frame a video is showing now, or null before it has one.
+  H.frameOf = (video) => {
+    if (!video || video.readyState < 2 || !video.videoWidth) return null;
+    const c = document.createElement("canvas");
+    c.width = video.videoWidth; c.height = video.videoHeight;
+    c.getContext("2d").drawImage(video, 0, 0);
+    return c;
+  };
+
   H.save = (frame, points, mode, caption, name) => new Promise((done) => {
     const canvas = document.createElement("canvas");
     H.draw(canvas, frame, points, mode, { caption });

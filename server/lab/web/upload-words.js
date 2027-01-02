@@ -5,18 +5,20 @@
 (function (root) {
   const W = {};
   const pad = (n) => String(n).padStart(2, "0");
-  const time = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
+  // A time of day, 12-hour whatever the computer is set to: "4:05 PM", never broken over two lines (docs/specs/lab-same.md "Times of day").
+  // The one place for it here and on the recording and ended pages: to become lab-rules.js's function when the two are merged.
+  W.time = (ms) => { const d = new Date(Number(ms)); return (d.getHours() % 12 || 12) + ":" + pad(d.getMinutes()) + "\u00a0" + (d.getHours() < 12 ? "AM" : "PM"); };
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const date = (d, now) => d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() === new Date(now).getFullYear() ? "" : " " + d.getFullYear());
   const sameDay = (d, now) => d.toDateString() === new Date(now).toDateString();
-  // "today, 15:20", "Wed 30 Dec, 11:10"; "" for nothing.
+  // "today, 3:20 PM", "Wed 30 Dec, 11:10 AM"; "" for nothing.
   W.when = (ms, now) => {
     if (!(Number(ms) > 0)) return "";
     const d = new Date(Number(ms));
-    return (sameDay(d, now) ? "today" : DAYS[d.getDay()] + " " + date(d, now)) + ", " + time(d);
+    return (sameDay(d, now) ? "today" : DAYS[d.getDay()] + " " + date(d, now)) + ", " + W.time(d);
   };
-  const heard = (ms, now) => { const d = new Date(Number(ms)); return sameDay(d, now) ? "at " + time(d) : "on " + date(d, now) + " at " + time(d); };
+  const heard = (ms, now) => { const d = new Date(Number(ms)); return sameDay(d, now) ? "at " + W.time(d) : "on " + date(d, now) + " at " + W.time(d); };
 
   // The owner's step, when there is one: "workdrive", "permission" or "".
   W.need = (u) => (!u ? "" : u.need || (u.state === "problem" && (u.why === "workdrive" || u.why === "permission") ? u.why : ""));

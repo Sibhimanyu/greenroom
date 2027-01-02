@@ -31,3 +31,6 @@
   .lb-rc > span:last-child { display: none; }
   .lb-rc .btn { width: 100%; }
 }
+
+/* Recordings: the rows and the link under them keep the page heading's width. */
+.lb-recordings .lb-rcs, .lb-recordings .binlink { max-width: 1120px; margin-left: auto; margin-right: auto; }

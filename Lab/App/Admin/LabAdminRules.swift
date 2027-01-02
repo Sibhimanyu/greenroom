@@ -173,7 +173,7 @@ enum LabAdminRules {
     private static let problems = [
         "screen": "Screen recording is off.", "camera": "Camera is off.", "mic": "Microphone is off.",
         "accessibility": "Accessibility is off.", "input": "Input monitoring is off.",
-        "update": "The last update did not work.", "battery": "The battery is low. Plug it in.",
+        "update": "The last update did not work.", "battery": "The battery is low.",
     ]
     static func problem(_ code: String?, laptop: String) -> String {
         code == "disk" ? "\(laptop) is almost out of space." : problems[code ?? ""] ?? ""

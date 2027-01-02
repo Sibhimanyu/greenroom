@@ -281,7 +281,7 @@ struct LabLaptopsPage: View {
     @ViewBuilder private func admin(compact: Bool) -> some View {
         heading("Today", values.date, compact: compact)
         liveNow
-        section("Booked today")
+        section("Booked today", link: "Open laptops", press: actions.openLaptops)
         if let booked = values.bookedToday {
             if booked.isEmpty {
                 Text("Nobody has booked a laptop today.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
@@ -294,7 +294,6 @@ struct LabLaptopsPage: View {
             Text("Couldn\u{2019}t read today\u{2019}s bookings.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
         }
         recordings(compact: compact)
-        Button("Open laptops", action: actions.openLaptops).buttonStyle(.labPill(.quiet, .medium)).padding(.top, 24)
     }
 
     // MARK: Recordings

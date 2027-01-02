@@ -89,25 +89,29 @@ struct LabSessionControls: View {
     var more: () -> [LabMenuRow] = { [] }
     var record: () -> Void = {}
     var stop: () -> Void = {}
-    @State private var width: CGFloat = 1200
-
-    /// Below this the buttons are pictures only.
-    private var compact: Bool { width < (values.recorded ? 1010 : 820) }
-
     var body: some View {
+        // Measured from the room given, never from the row itself, which would push the window wider than it is.
+        GeometryReader { geo in
+            row(compact: geo.size.width < (values.recorded ? 1040 : 880))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .frame(height: 52)
+    }
+
+    private func row(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 10) {
             if values.talk { talk(compact) }
             if values.listen {
                 button(values.listening ? "Listening" : "Listen", "headphones", values.listening ? .on : .quiet, values.listenWhy,
-                       help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", action: listen)
+                       help: values.listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)", compact: compact, action: listen)
                     .accessibilityAddTraits(values.listening ? .isSelected : [])
             }
             if values.draw {
-                button("Draw", "pencil", values.drawing ? .on : .quiet, values.drawWhy, help: "Draw on its screen", action: draw)
+                button("Draw", "pencil", values.drawing ? .on : .quiet, values.drawWhy, help: "Draw on its screen", compact: compact, action: draw)
                     .accessibilityAddTraits(values.drawing ? .isSelected : [])
             }
             if values.point {
-                button("Point", "cursorarrow", values.pointing ? .on : .quiet, values.pointWhy, help: "Show it where you point (L)", action: point)
+                button("Point", "cursorarrow", values.pointing ? .on : .quiet, values.pointWhy, help: "Show it where you point (L)", compact: compact, action: point)
                     .accessibilityAddTraits(values.pointing ? .isSelected : [])
             }
             LabMenuButton(name: "More", above: true, rows: more) { LabSessionControl(title: nil, symbol: "ellipsis", round: true) }
@@ -115,7 +119,7 @@ struct LabSessionControls: View {
                 .unavailable(because: values.faded ? "Not connected yet." : nil)
                 .help("More").accessibilityLabel("More")
             Spacer(minLength: 4)
-            tester
+            tester(compact: compact)
             if values.recorded {
                 addSection
                 Button(action: stop) {
@@ -130,14 +134,9 @@ struct LabSessionControls: View {
                 .unavailable(because: values.recordWhy).help(values.recordWhy ?? "Record this laptop (\u{2318}R)").accessibilityLabel("Record")
             }
         }
-        .frame(height: 52)
-        .frame(maxWidth: .infinity)
-        .background(GeometryReader { geo in
-            Color.clear.onAppear { width = geo.size.width }.onChange(of: geo.size.width) { _, new in width = new }
-        })
     }
 
-    @ViewBuilder private var tester: some View {
+    @ViewBuilder private func tester(compact: Bool) -> some View {
         if !values.tester.isEmpty || !values.testerFixed {
             Group {
                 if values.testerFixed { Text(values.tester).lineLimit(1) }
@@ -147,7 +146,7 @@ struct LabSessionControls: View {
                 }
             }
             .font(.lab(.body))
-            .padding(.horizontal, 16).frame(width: compact ? 110 : 150, height: 52, alignment: .leading)
+            .padding(.horizontal, 16).frame(width: compact ? 132 : 150, height: 52, alignment: .leading)
             .background(LabColor.quiet, in: Capsule())
             .help(values.testerFixed ? values.tester : "Saved with the recording. Chosen before the first one.")
             .opacity(values.faded ? 0.45 : 1).disabled(values.faded)
@@ -155,7 +154,7 @@ struct LabSessionControls: View {
     }
 
     private func button(_ title: String, _ symbol: String, _ look: LabSessionControl.Look, _ why: String?, help: String,
-                        action: @escaping () -> Void) -> some View {
+                        compact: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) { LabSessionControl(title: compact ? nil : title, symbol: symbol, look: look, round: compact) }
             .buttonStyle(.plain)
             .unavailable(because: why).help(why ?? help)

@@ -49,7 +49,7 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertEqual(rows[0].line, "Meera, until 1:00\u{00A0}PM. In a session now. Battery 82%, charging")
         XCTAssertTrue(rows[3].line.contains("Last seen 2 hours ago."), rows[3].line)
         XCTAssertFalse(rows[3].line.contains("Battery"), "offline: no battery")
-        XCTAssertEqual(rows[4].warn, "The battery is low. Plug it in.")
+        XCTAssertEqual(rows[4].warn, "The battery is low.")
         XCTAssertEqual(rows.map(\.canStart), [false, true, false, false, true])
     }
 

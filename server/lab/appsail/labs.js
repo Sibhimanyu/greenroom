@@ -886,7 +886,14 @@ function makeLabs({ auth, store, care, codes, live, env = process.env, clock = D
   }
 
   // ---- the routes
+  // The routes that can take access away (M2). Approving and scheduling only give it: a booking that begins is CR14's 'time'.
+  const narrows = (method, [, what, , then], count) => method !== 'GET' && (what === 'people' || what === 'leave' || what === 'refuse'
+    || (what === 'requests' && (method === 'DELETE' || then === 'give' || then === 'change')) || (what === 'laptops' && (then === 'free' || (method === 'DELETE' && count === 3))));
   async function route(ctx, parts) {
+    const after = narrows(ctx.method, parts, parts.length) ? await live.watch(ctx.v, parts[0]) : null;
+    try { return await routeTo(ctx, parts); } finally { if (after) await after(); }
+  }
+  async function routeTo(ctx, parts) {
     const { method } = ctx;
     if (!parts.length) return method === 'GET' ? list(ctx) : method === 'POST' ? create(ctx) : wrongMethod();
 

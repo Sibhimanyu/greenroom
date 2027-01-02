@@ -153,7 +153,7 @@
     let tool = "arrow", ink = I.COLORS[0].hex, levelsShown = false;
     const holderNow = () => (links.get(open) || {}).holder || null;
     const canSend = () => !narrow() && mine(openLap()) && document.activeElement === view.pic && linkOf(open) && linkOf(open).state === "on";
-    const canDraw = () => !narrow() && !!openLap() && may("operate") && linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("draw");
+    const canDraw = () => !narrow() && !!openLap() && openLap().finishing !== "freed" && may("operate") && linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("draw");
     const inking = () => drawing && !!tool && canDraw();
     const penNow = () => (links.get(open) || {}).pen || null;
     const at = (e, clamp) => I.point(e.clientX, e.clientY, view.screen.getBoundingClientRect(), view.screen.videoWidth, view.screen.videoHeight, clamp);
@@ -794,13 +794,13 @@
     }
 
     function bars(l, link, on, controlling) {
-      const bar = R.controlBar(l, snap.you), drawable = on && may("operate") && !narrow() && link.caps.includes("draw");
+      const bar = R.controlBar(l, snap.you), drawable = on && may("operate") && l.finishing !== "freed" && !narrow() && link.caps.includes("draw");
       if (!drawable) drawing = false;
       const show1 = !narrow() && bar.operate && l.connected;
       const others = l.connected ? [] : snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
       view.talk.hidden = !l.connected;
       view.bar1.classList.toggle("lost", !l.connected);
-      const x = links.get(l.laptop), got = on && may("operate") && x.levelsConn === link.conn ? x.levels : null, levels = got && (got.volume !== undefined || got.brightness !== undefined) ? got : null;
+      const x = links.get(l.laptop), got = on && may("operate") && l.finishing !== "freed" && x.levelsConn === link.conn ? x.levels : null, levels = got && (got.volume !== undefined || got.brightness !== undefined) ? got : null;
       drawTools(drawable && drawing, link);
       drawLevels(levelsShown ? levels : null);
       P.patch(view.controls, JSON.stringify([show1, bar, drawable, drawing, levels && levelsName(levels), levelsShown, l.connected, others.map((x) => x.laptop)]), () => [

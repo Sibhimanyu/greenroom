@@ -274,6 +274,7 @@ const APPLY = {
     if (!l) return;
     l.finishing = a.why;
     l.by = a.by || '';
+    l.access = !!a.access;                          // 'freed' because their access ended, not by Free up
     if (a.why === 'freed') {                        // the person loses it now, and the recording is stopped
       l.control = null; l.ask = null;
       if (l.talk) hush(s, l, e.at);
@@ -282,7 +283,7 @@ const APPLY = {
   },
   stay(s, e, a) {                                   // the time came back (a new booking) before it left
     const l = s.laptops.get(a.laptop);
-    if (l) { l.finishing = ''; l.by = ''; }
+    if (l) { l.finishing = ''; l.by = ''; l.access = false; }
   },
   out(s, e, a) {
     const l = s.laptops.get(a.laptop);
@@ -290,7 +291,7 @@ const APPLY = {
     if (recording(l)) stopTake(s, l, e.at);
     if (l.talk) hush(s, l, e.at);
     s.laptops.delete(a.laptop);
-    s.left.push({ laptop: l.laptop, name: l.name, reason: a.why, by: a.by || l.by || '', at: e.at });
+    s.left.push({ laptop: l.laptop, name: l.name, reason: a.why, by: a.by || l.by || '', ...(l.access ? { access: true } : {}), at: e.at });
   },
   end(s, e, a) { end(s, e, a.why); },
   filed(s, e, a) {                                  // CR42: this recording's notes and chat files are checked in WorkDrive. They were made from

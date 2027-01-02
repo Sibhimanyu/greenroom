@@ -33,10 +33,11 @@
     screen: "screen recording is not allowed", permission: "a permission is missing on the laptop", other: "something went wrong on the laptop",
   };
   R.problem = (laptop) => (laptop.rec.problem ? "The recording on " + laptop.name + " stopped or did not start: " + (PROBLEM[laptop.rec.problem] || PROBLEM.other) + "." : "");
-  R.finishing = (l) => (l.finishing === "freed" ? "An admin is freeing " + l.name + " up. Its recording is saved first, then it leaves."
+  R.finishing = (l) => (l.finishing === "freed" && l.access ? "Access to " + l.name + " has ended. Its recording is saved first, then it leaves."
+    : l.finishing === "freed" ? "An admin is freeing " + l.name + " up. Its recording is saved first, then it leaves."
     : l.finishing === "time" ? "The time on " + l.name + " has run out. Nothing new starts; it leaves when its recording is saved."
     : l.finishing === "removed" ? l.name + " was removed from the lab." : "");
-  R.leftWords = (x) => x.name + (x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
+  R.leftWords = (x) => x.name + (x.access ? " left: access to it ended" : x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
 
   // Where a finished recording is on its way to WorkDrive (CR40). take: {owner: {email, name}, upload: {state, percent?, why?, recording?}}.
   // -> {words, bad?, link? (the recording page), allow? (offer the button)}

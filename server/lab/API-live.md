@@ -129,6 +129,10 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 removed), `name` is "Section `n`" when nobody gave one, `from` is seconds from the take's start as far as the server knows it (`rec.since`);
 each runs until the next.
 `finishing` and `left[].reason`: `freed` (an admin), `time` (booking or access ran out), `removed` (the laptop left the lab).
+A laptop or `left` entry also has `access: true` when `freed` is because the starter's access was ended or narrowed (an admin, or their
+own cancel), not by Free up. That is heard at once, not at the next sweep: every action on that laptop answers 409 `finishing`, permits
+are not given, control and talking are let go, and the laptop's agent gets `crew: []`, so it closes what is open. The recording is saved
+first, then the laptop leaves. A booking that simply runs out is `time` and keeps working until the recording is stopped.
 
 **Message**: `{"n": 9, "kind": "note", "text": "Missed the basket icon.", "email": "ravi@example.com", "name": "Ravi", "laptop": "1a…", "laptopName": "Lab-01", "tester": "Tester 3", "take": 2, "t": 374, "at": 1798700474000}`
 (`take` 0 and `t` -1 when nothing was recording; `t` is seconds into the recording).

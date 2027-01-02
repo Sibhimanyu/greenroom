@@ -18,7 +18,7 @@ struct LabAdminAvatar: View {
     var size: CGFloat = 38
 
     var body: some View {
-        Text(LabAdminRules.person(name, email).prefix(1).uppercased())
+        Text(LabAdminRules.initials(name, email))
             .font(.lab(size: size * 0.37, .semibold))
             .frame(width: size, height: size)
             .background(LabAdminRules.color(for: email), in: Circle())

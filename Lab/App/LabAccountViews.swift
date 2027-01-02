@@ -246,23 +246,27 @@ struct LabAvatar: View {
     }
 }
 
-/// What the top bar's button says.
+/// What the top bar's button says: signed in, the round avatar, as on the website.
 struct LabAccountButtonLabel: View {
     let signedIn: Bool
     var waiting = false
     var name = ""
-    var initials = ""
+    var email = ""
 
     var body: some View {
         if signedIn {
-            HStack(spacing: 8) {
-                LabAvatar(initials: initials, size: 30)
-                if !name.isEmpty { Text(name).lineLimit(1).frame(maxWidth: 96).fixedSize() }
-            }
-            .padding(.leading, -12)
+            LabAdminAvatar(name: name, email: email, size: 38).contentShape(Circle())
         } else {
             Text(waiting ? "Signing in\u{2026}" : "Sign in").fixedSize()
         }
+    }
+}
+
+/// The avatar is its own button; "Sign in" is a pill.
+private struct LabAccountButtonStyle: ViewModifier {
+    let signedIn: Bool
+    func body(content: Content) -> some View {
+        if signedIn { content.buttonStyle(.plain) } else { content.buttonStyle(.labPill()) }
     }
 }
 
@@ -280,10 +284,9 @@ struct LabAccountButton: View {
             open = true
         } label: {
             LabAccountButtonLabel(signedIn: account.signedIn, waiting: waiting,
-                                  name: account.profile?.name.split(separator: " ").first.map(String.init) ?? "",
-                                  initials: account.profile?.initials ?? "")
+                                  name: account.profile?.name ?? "", email: account.profile?.email ?? "")
         }
-        .buttonStyle(.labPill())
+        .modifier(LabAccountButtonStyle(signedIn: account.signedIn))
         .help(account.signedIn ? "Your Greenroom Lab account" : "Sign in to Greenroom Lab")
         .accessibilityLabel(account.signedIn ? "Account: \(account.profile?.name ?? AccountRules.unknownName)" : "Sign in")
         .labCardPopover(isPresented: $open, name: "Account") { LabAccountCard(cloud: cloud, extras: extras, close: { open = false }) }

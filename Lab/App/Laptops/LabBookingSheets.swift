@@ -81,7 +81,8 @@ struct LabBookingSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     label("What are you testing?")
-                    TextField("A few words for the admins", text: $about, axis: .vertical)
+                    TextField(text: $about, prompt: Text("A few words for the admins").foregroundStyle(LabColor.muted), axis: .vertical) { Text("What are you testing?") }
+                        .labelsHidden()
                         .lineLimit(3, reservesSpace: true)
                         .textFieldStyle(.lab)
                         .onChange(of: about) { _, new in if new.count > Self.aboutLimit { about = String(new.prefix(Self.aboutLimit)) } }

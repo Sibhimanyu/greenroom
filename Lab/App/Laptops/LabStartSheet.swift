@@ -67,11 +67,12 @@ struct LabStartSheet: View {
                     }
                 }
                 labelled("Name") {
-                    TextField("Checkout test", text: $name).textFieldStyle(.lab)
+                    TextField("", text: $name).textFieldStyle(.lab).accessibilityLabel("Name")
                         .onChange(of: name) { _, new in if new.count > Self.nameLimit { name = String(new.prefix(Self.nameLimit)) } }
                 }
                 labelled("Website to test") {
-                    TextField("shop.example.com", text: $website).textFieldStyle(.lab)
+                    TextField(text: $website, prompt: Text("shop.example.com").foregroundStyle(LabColor.muted)) { Text("Website to test") }
+                        .labelsHidden().textFieldStyle(.lab)
                     if let siteProblem { Text(siteProblem).font(.lab(.caption)).foregroundStyle(LabColor.red) }
                 }
                 labelled(heading) {

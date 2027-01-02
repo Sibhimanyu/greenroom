@@ -199,6 +199,8 @@ enum LabLaptopsRules {
                 } else if row == nil || (row?.paired == false && row?.canStart == false) {
                     block("Not reached yet", .away, "\(name) can\u{2019}t be reached yet.")
                 }
+                // Said on a card that can start, as the website says it.
+                if card.why == nil && org?.onBattery == true { card.line += ". \(LabWords.onBattery)" }
                 return card
             }
         }

@@ -124,6 +124,10 @@ struct LabSessionControls: View {
             }
             Spacer(minLength: 4)
             if values.recorded {
+                Button { showOptions.wrappedValue.toggle() } label: { Image(systemName: "chevron.down").labIcon(11, .bold) }
+                    .buttonStyle(.labPill(.white, .medium, round: true))
+                    .help("Camera and microphone in the recording").accessibilityLabel("Recording options")
+                    .labCardPopover(isPresented: showOptions, name: "Record", above: true) { recordOptions }
                 addSection
                 Button(action: stop) {
                     LabSessionControl(title: compact ? nil : "Stop recording", symbol: compact ? "stop.fill" : nil, look: .stop, round: compact)

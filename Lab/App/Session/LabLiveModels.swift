@@ -216,9 +216,13 @@ struct LabMacPermit: Decodable, Equatable {
 }
 
 enum LabLiveRules {
-    /// The line under the chat field (CR49).
-    static func chatLine(private isPrivate: Bool) -> String {
-        isPrivate ? "Private. Not saved, gone when the session ends." : "The crew sees this. Saved with the recording. The tester never sees it."
+    /// The line under the note or message field, in the website's words (CR49).
+    static func sayNote(chat: Bool, private isPrivate: Bool, recording: Bool) -> String {
+        if chat && isPrivate { return "Private. Not saved, gone when the session ends." }
+        if chat && recording { return "The crew sees this. Saved with the recording. The tester never sees it." }
+        if recording { return "The tester never sees it." }
+        if !chat { return "Notes written now are not saved with a recording. The tester never sees them." }
+        return "The crew sees this. Not recording, so it is not saved. The tester never sees it."
     }
 
     /// A note with one of the Mac's tags, as words the whole crew reads.
@@ -227,10 +231,16 @@ enum LabLiveRules {
         return text.isEmpty ? tag : tag + ": " + text
     }
 
-    /// "Private to Priya", "Ravi, private to you".
-    static func privately(_ m: LabLiveMessage, me: String) -> String? {
-        guard m.private == true else { return nil }
-        return m.email == me ? "Private to \(m.to?.name ?? "one person")" : "Private to you"
+    /// The line over a note or a message, as the website writes it. `time` is when it was written, in words.
+    static func meta(_ m: LabLiveMessage, me: String, time: String) -> (lead: String, rest: String) {
+        if m.private == true {
+            let from = m.email == me ? "You" : m.name, to = m.to?.email == me ? "you" : m.to?.name ?? "one person"
+            return ("\(from) to \(to)", "\(time), private")
+        }
+        let join = { (words: [String?]) in words.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ") }
+        guard m.kind == "note" else { return (m.name, join([time, m.laptopName])) }
+        let lead = m.t.map { $0 >= 0 ? LabConsoleRules.clock(ms: Int($0 * 1000)) : time } ?? time
+        return (lead, join([m.laptopName, m.tester, m.name]))
     }
 
     /// Whether the host may change or remove this person: never the starter, never themselves.

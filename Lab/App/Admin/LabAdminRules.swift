@@ -593,6 +593,14 @@ enum LabAdminRules {
         text.range(of: "^[^\\s@,]+@[^\\s@,]+\\.[^\\s@,]+$", options: .regularExpression) != nil
     }
     /// The colour of somebody's circle, the same one everywhere (the web's `tone`).
+    /// Two letters, as the website's avatars.
+    static func initials(_ name: String?, _ email: String) -> String {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace)
+        if words.count >= 2 { return "\(words[0].prefix(1))\(words[words.count - 1].prefix(1))".uppercased() }
+        if let one = words.first { return one.prefix(2).uppercased() }
+        return email.isEmpty ? "?" : email.prefix(1).uppercased()
+    }
+
     static func tone(_ s: String) -> Int {
         var h: UInt32 = 0
         for c in s.utf16 { h = h &* 31 &+ UInt32(c) }

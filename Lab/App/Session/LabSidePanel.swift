@@ -17,11 +17,18 @@ struct LabSidePanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(tabs) { segment($0) }
+            HStack(alignment: .top, spacing: 6) {
+                HStack(spacing: 2) {
+                    ForEach(tabs) { segment($0) }
+                }
+                .padding(4)
+                .background(LabColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                if let close {
+                    Button(action: close) { Image(systemName: "xmark").labIcon(12, .semibold) }
+                        .buttonStyle(.labPill(.plain, .mini, round: true))
+                        .help("Close the panel").accessibilityLabel("Close the panel")
+                }
             }
-            .padding(4)
-            .background(LabColor.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             content.frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(10)
@@ -140,10 +147,23 @@ struct LabTestPanel: View {
     @State private var renaming = false
     @State private var draft = ""
 
+    /// A button as wide as its card.
+    private func wide(_ title: String, badge: String? = nil, why: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title)
+                if let badge { Text(badge).font(.lab(.caption)) }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.labPill(.quiet, .medium))
+        .unavailable(because: why).help(why ?? title)
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                LabPanelSection(title: "Now testing") {
+                LabPanelSection(title: "Tester") {
                     HStack(spacing: 8) {
                         if renaming {
                             TextField("Tester\u{2019}s name", text: $draft).textFieldStyle(.lab(height: 36)).onSubmit(save)
@@ -165,17 +185,17 @@ struct LabTestPanel: View {
                                 Button("Cancel") { changing = false }.buttonStyle(.labPill(.quiet, .small))
                             }
                         } else {
-                            LabPanelRow(title: "Next tester\u{2026}", detail: "Close this recording and start clean") { changing = true }
+                            wide("Next tester") { changing = true }
                         }
                     }
                 }
                 LabPanelSection(title: "Before the test") {
                     if tile.id != LabThisMac.id {
-                        LabPanelRow(title: "Prepare the laptop", detail: "Clean desktop, quiet, full brightness",
-                                    why: tile.isConnected ? nil : "\(tile.label) is not connected.") { actions.openPrepare([tile.id]) }
+                        wide("Prepare the laptop", why: tile.isConnected ? nil : "\(tile.label) is not connected.") { actions.openPrepare([tile.id]) }
                     }
-                    LabPanelRow(title: tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", detail: "Nine dots, about 20 seconds",
-                                badge: "Experimental", why: fleet.gazeBlockReason(for: tile)) { fleet.calibrateGaze(on: tile) }
+                    wide(tile.gaze.isReady ? "Recalibrate gaze" : "Calibrate gaze", badge: "Experimental", why: fleet.gazeBlockReason(for: tile)) {
+                        fleet.calibrateGaze(on: tile)
+                    }
                     if tile.gaze.isReady {
                         LabPanelSwitch(title: "Gaze dot (Experimental)", on: tile.showGazeDot) { tile.showGazeDot = $0 }
                         Button("Turn gaze off") { fleet.stopGaze(on: tile) }.buttonStyle(.labPill(.quiet, .small))
@@ -186,8 +206,7 @@ struct LabTestPanel: View {
                 }
                 if tile.id != LabThisMac.id {
                     LabPanelSection(title: "After the test") {
-                        LabPanelRow(title: "Put the laptop back", detail: "As it was before the session",
-                                    why: actions.blockReason(.finish(LabAfterTest()), on: [tile.id])) { actions.finishTest(tile.id) }
+                        wide("Put the laptop back", why: actions.blockReason(.finish(LabAfterTest()), on: [tile.id])) { actions.finishTest(tile.id) }
                     }
                 }
                 // One row, and nothing more is built around it (CR47).
@@ -305,7 +324,6 @@ struct LabLaptopPanel: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
-                Text(tile.label).font(.lab(.small, .semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 if tile.id != LabThisMac.id {
                     sound
                     screen
@@ -386,7 +404,9 @@ struct LabLaptopPanel: View {
         let bluetooth = fleet.bluetooth(of: tile)
         let focus = !target.hidden(.doNotDisturb(true))
         let report = hub.network(for: tile.id)
-        if bluetooth != nil || focus || report != nil {
+        // By permit the network cannot be changed, only named.
+        let named = report == nil ? info?.wifi?.ssid : nil
+        if bluetooth != nil || focus || report != nil || named != nil {
             LabPanelSection(title: "Connections") {
                 if let on = bluetooth {
                     LabPanelSwitch(title: "Bluetooth", on: on, why: away) { next in
@@ -396,6 +416,13 @@ struct LabLaptopPanel: View {
                 if focus {
                     LabPanelSwitch(title: "Do Not Disturb", on: controls.doNotDisturb, why: target.blocked(.doNotDisturb(true))) {
                         target.send(.doNotDisturb($0))
+                    }
+                }
+                if let named {
+                    HStack {
+                        Text("Wi-Fi").font(.lab(.small, .semibold))
+                        Spacer(minLength: 8)
+                        Text(named).font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                     }
                 }
                 if let report {

@@ -436,10 +436,10 @@ private struct LabMachineContent: View {
             recordBoth
             Button(action: endSession) { Text(laptops.snapshot?.you.role.isHost == false ? "Leave" : "End session").foregroundStyle(LabColor.red) }
                 .buttonStyle(.labPill(.quiet, .medium))
-            Button { showPanel.toggle() } label: { Image(systemName: "sidebar.right").labIcon(14) }
-                .buttonStyle(.labPill(.quiet, .medium, round: true))
-                .help(showPanel ? "Hide the side panel" : "Show the side panel")
-                .accessibilityLabel(showPanel ? "Hide the side panel" : "Show the side panel")
+            if !showPanel {
+                Button { showPanel = true } label: { LabIconLabel(title: "Panel", symbol: "person.2") }
+                    .buttonStyle(.labPill(.quiet, .medium)).help("Show the side panel")
+            }
             LabAccountButton(cloud: model.cloud)
         }))
     }

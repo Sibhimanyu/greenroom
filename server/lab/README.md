@@ -138,7 +138,12 @@ by them): `LabLive.live_id`, `LabLiveEvent.slot`, `LabLiveSlot.slot`.
 
 `LabLiveSlot` also keeps what server instances must agree on (`lab-shared.js`, no new column): a laptop's used signatures
 (`live_id` `nonce`, one row for every signed call but the polls, about one a minute for each laptop, cleared after 10 minutes) and the
-lock on a recording's notes (`live_id` `lock`, gone when the note is written). So it is needed for joining a laptop too.
+locks on a recording's notes and on the start and finish of its upload (`live_id` `lock`, gone when that is done). So it is needed for
+joining a laptop too.
+
+The limits on how often somebody may call (`labs.js`, `live.js`, `labs-agent.js`) are counted in each instance's memory: with N instances a
+caller may be allowed up to N times as much. Left so on purpose: they stop runaway loops and guessing of short codes, and rows for every
+call would cost more than they guard.
 
 | Table | Columns |
 |---|---|

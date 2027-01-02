@@ -18,6 +18,7 @@ final class LabRecordingStateTests: XCTestCase {
         var told: [LabHostCommand] { commands.filter { if case .recordingState = $0 { return true }; return false } }
     }
 
+    private let takesIt: LabCapabilities = ["recording.state", "system_audio"]
     private var dir: URL!
     private var hub: LabDeviceHub!
     private var fleet: LabControlRoomModel!
@@ -31,7 +32,7 @@ final class LabRecordingStateTests: XCTestCase {
         devices.save([LabPairedDevice(id: "d1", name: "Ada", pairedAt: 0), LabPairedDevice(id: "d2", name: "Grace", pairedAt: 0)])
         hub = LabDeviceHub(store: devices, trust: LabTrustStore(keychain: LabMemoryKeychain()), network: false)
         links = ["d1": Connection("d1"), "d2": Connection("d2")]
-        link("d1", up: true, capabilities: ["recording.state", "system_audio"])
+        link("d1", up: true, capabilities: takesIt)
         link("d2", up: true, capabilities: ["system_audio"])
         fleet = LabControlRoomModel(hub: hub, store: LabSessionStore(root: dir.appendingPathComponent("sessions")),
                                     connections: { [weak self] id in self?.links[id] }, freeBytes: { 100_000_000_000 })
@@ -56,61 +57,135 @@ final class LabRecordingStateTests: XCTestCase {
         XCTAssertEqual(fleet.state, state)
     }
 
+    /// `session.started` on this link.
+    private func session(_ id: String, streams: [String] = ["screen", "camera", "mic", "sound"]) {
+        fleet.handle(.sessionStreams(streams), device: id)
+        fleet.handle(.streaming(preview: false), device: id)
+    }
+
     private func record() async throws {
         fleet.record(["d1", "d2"])
         try await wait(for: .recording)
     }
 
-    func testToldAtTheStartAndAtTheStopOnlyWhenTheLaptopTakesIt() async throws {
-        XCTAssertEqual(links["d1"]!.told, [], "nothing to say before a take")
+    private func told(_ id: String = "d1") -> [LabHostCommand] { links[id]!.told }
+
+    private func state(camera: Bool = true, mic: Bool = true, sound: Bool = true) -> LabHostCommand {
+        .recordingState(on: true, screen: true, camera: camera, mic: mic, sound: sound)
+    }
+
+    func testToldAtTheStartAndAtTheStop() async throws {
+        session("d1")
+        XCTAssertEqual(told(), [], "nothing to say before a take")
         try await record()
         fleet.syncLinks()
-        XCTAssertEqual(links["d1"]!.told, [on], "once")
+        XCTAssertEqual(told(), [on], "once")
         fleet.stopWithoutAsking()
-        XCTAssertEqual(links["d1"]!.told, [on, off])
-        XCTAssertEqual(links["d2"]!.told, [])
+        XCTAssertEqual(told(), [on, off])
+    }
+
+    func testPausedIsOff() async throws {
+        session("d1")
+        try await record()
+        fleet.pauseOrResume()
+        XCTAssertEqual(told(), [on, off])
+        fleet.pauseOrResume()
+        XCTAssertEqual(told(), [on, off, on])
+        fleet.pauseOrResume()
+        fleet.stopWithoutAsking()
+        XCTAssertEqual(told(), [on, off, on, off], "stopping while paused says nothing more")
+    }
+
+    func testNothingBeforeTheSessionHasStarted() async throws {
+        try await record()
+        fleet.syncLinks()
+        XCTAssertEqual(told(), [])
+        fleet.handle(.streaming(preview: true), device: "d1")
+        XCTAssertEqual(told(), [], "a preview is not a session to say it in")
+        session("d1")
+        XCTAssertEqual(told(), [on])
+    }
+
+    func testASessionStartedAgainOnTheSameLinkIsToldAgain() async throws {
+        session("d1")
+        try await record()
+        session("d1")
+        XCTAssertEqual(told(), [on, on])
     }
 
     func testToldAgainAfterALostLink() async throws {
+        session("d1")
         try await record()
         link("d1", up: false, capabilities: [])
         fleet.syncLinks()
-        link("d1", up: true, capabilities: ["recording.state", "system_audio"])
+        link("d1", up: true, capabilities: takesIt)
         fleet.syncLinks()
-        XCTAssertEqual(links["d1"]!.told, [on, on])
+        XCTAssertEqual(told(), [on], "not before session.started on the new link")
+        session("d1")
+        XCTAssertEqual(told(), [on, on])
     }
 
-    func testALaptopThatComesBackAfterTheStopHearsItIsOff() async throws {
+    /// The agent forgets with the link, so there is nothing to take back.
+    func testNothingForALaptopThatComesBackAfterTheStop() async throws {
+        session("d1")
         try await record()
         link("d1", up: false, capabilities: [])
         fleet.syncLinks()
         fleet.stopWithoutAsking()
         try await wait(for: .idle)
-        link("d1", up: true, capabilities: ["recording.state", "system_audio"])
+        link("d1", up: true, capabilities: takesIt)
         fleet.syncLinks()
-        XCTAssertEqual(links["d1"]!.told, [on, off])
+        session("d1")
+        XCTAssertEqual(told(), [on])
     }
 
-    func testALaptopThatLeavesIsToldOffAndOneThatJoinsARunningTakeIsToldOn() async throws {
-        fleet.record(["d1", "d2"])
-        try await wait(for: .recording)
+    func testAChangedSetIsSaidAndTheSameOneIsNot() async throws {
+        session("d1")
+        try await record()
+        fleet.handle(.source(name: "camera", connected: false, detail: nil), device: "d1")
+        XCTAssertEqual(told(), [on, state(camera: false)])
+        fleet.handle(.source(name: "camera", connected: false, detail: nil), device: "d1")
+        XCTAssertEqual(told().count, 2, "the same set says nothing")
+        fleet.handle(.source(name: "mic", connected: false, detail: nil), device: "d1")
+        XCTAssertEqual(told().last, state(camera: false, mic: false))
+        fleet.handle(.source(name: "camera", connected: true, detail: nil), device: "d1")
+        XCTAssertEqual(told().last, state(mic: false))
+        var permissions = HelperPermissions(screen: true, camera: false, mic: true, accessibility: true, input: true)
+        fleet.handle(.source(name: "mic", connected: true, detail: nil), device: "d1")
+        hub.statusOverride["d1"]?.permissions = permissions
+        hub.refreshStatuses()
+        fleet.syncLinks()
+        XCTAssertEqual(told().last, state(camera: false))
+        permissions.camera = true
+        hub.statusOverride["d1"]?.permissions = permissions
+        hub.refreshStatuses()
+        fleet.syncLinks()
+        XCTAssertEqual(told().last, on)
+    }
+
+    /// `sound` is what the session sends and the Mac writes, not only what the laptop could.
+    func testOnlyTheStreamsOfTheSessionAreNamed() async throws {
+        session("d1", streams: ["screen", "mic"])
+        try await record()
+        XCTAssertEqual(told(), [state(camera: false, sound: false)])
+    }
+
+    func testAnAgentWithoutTheCapabilityIsNeverSentAnything() async throws {
+        session("d2")
+        try await record()
+        fleet.pauseOrResume()
+        fleet.pauseOrResume()
+        session("d2")
+        fleet.handle(.source(name: "camera", connected: false, detail: nil), device: "d2")
+        fleet.stopWithoutAsking()
+        XCTAssertEqual(told("d2"), [])
+    }
+
+    func testALaptopThatLeavesIsToldOff() async throws {
+        session("d1")
+        try await record()
         fleet.laptopLeaving("d1", .byPerson)
-        XCTAssertEqual(links["d1"]!.told, [on, off])
-
-        // One that was not answering at the start joins when back.
-        fleet.stopWithoutAsking()
-        try await wait(for: .idle)
-        link("d1", up: false, capabilities: [])
-        fleet.syncLinks()
-        links["d1"]!.commands = []
-        fleet.tiles[0].link = .connected
-        fleet.tiles[0].silentSeconds = 12
-        fleet.record(["d1", "d2"])
-        try await wait(for: .recording)
-        XCTAssertEqual(links["d1"]!.told, [])
-        link("d1", up: true, capabilities: ["recording.state", "system_audio"])
-        fleet.syncLinks()
-        XCTAssertEqual(links["d1"]!.told, [on])
+        XCTAssertEqual(told(), [on, off])
     }
 
     func testTheWireForm() {

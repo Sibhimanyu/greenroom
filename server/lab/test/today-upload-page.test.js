@@ -8,8 +8,10 @@ const { browser, CHROME } = require('./helpers-browser');
 
 test('Today: a recording on its way says so', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
   const s = await setup();
-  const b = await browser();
-  t.after(async () => { await b.close(); await s.w.close(); });
+  // Registered before the browser: one that does not start must not leave the server running.
+  let b = null;
+  t.after(async () => { if (b) await b.close(); await s.close(); });
+  b = await browser();
   await s.begin();
   must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: true }));
   const n = (await s.agent(0)).session.take;

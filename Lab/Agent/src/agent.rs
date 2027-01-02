@@ -617,7 +617,7 @@ impl Shared {
             recording: self.recorder.is_recording(),
             web: self.held.web(),
             updating: self.held.updating(),
-            installing: false,
+            installing: self.cfg.updater.as_ref().is_some_and(|u| u.busy()),
             caring: self.held.caring(),
         })
     }

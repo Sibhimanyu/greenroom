@@ -214,8 +214,7 @@ impl Shared {
             self.end_session(EndReason::Replaced);
         }
         let session = self.session.lock().unwrap();
-        let installing = self.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if !self.usage(session.as_ref(), |u| usage::Use { installing, ..u }.may_web()) {
+        if !self.usage(session.as_ref(), |u| u.may_web()) {
             return false;
         }
         self.held.web_begins();

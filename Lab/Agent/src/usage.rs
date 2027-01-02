@@ -71,7 +71,7 @@ pub struct Use<'a> {
     pub recording: bool,
     pub web: bool,
     pub updating: bool,
-    /// An update applied by a `grlab update` run by hand, or waiting to be confirmed. Looked up only where it counts.
+    /// An update applied by a `grlab update` run by hand, or waiting to be confirmed.
     pub installing: bool,
     pub caring: bool,
 }
@@ -159,7 +159,7 @@ impl Use<'_> {
     pub fn start_refused(&self) -> Option<Taken> {
         if self.web {
             Some(Taken::Web)
-        } else if self.updating {
+        } else if self.updating || self.installing {
             Some(Taken::Updating)
         } else if self.caring {
             Some(Taken::Caring)
@@ -170,12 +170,12 @@ impl Use<'_> {
 
     /// The agent's own capture for a recording may not begin.
     pub fn no_new_capture(&self) -> bool {
-        self.updating || self.caring
+        self.updating || self.installing || self.caring
     }
 
     /// Finished recordings wait: uploading is only for when nothing else is on.
     pub fn uploads_wait(&self) -> bool {
-        self.session.is_some() || self.recording || self.web || self.updating
+        self.session.is_some() || self.recording || self.web || self.updating || self.installing
     }
 }
 
@@ -213,6 +213,9 @@ mod tests {
         assert_eq!(Use { web: true, updating: true, ..Default::default() }.start_refused(), Some(Taken::Web));
         assert_eq!(Use { caring: true, ..Default::default() }.start_refused(), Some(Taken::Caring));
         assert!(Use { caring: true, ..Default::default() }.no_new_capture());
+        let installing = Use { installing: true, ..Default::default() };
+        assert!(installing.no_new_capture() && installing.uploads_wait());
+        assert_eq!(installing.start_refused(), Some(Taken::Updating));
         assert_eq!(Use { caring: true, session: s(false, true, "a"), ..Default::default() }.update_refused(), Some(Taken::Session));
         assert_eq!(Use { caring: true, ..Default::default() }.update_refused(), Some(Taken::Caring));
         assert_eq!(Use::default().update_refused(), None);

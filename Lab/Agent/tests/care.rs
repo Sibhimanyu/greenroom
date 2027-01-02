@@ -552,6 +552,24 @@ async fn nothing_is_taken_during_a_session_and_only_an_update_comes_again() {
 }
 
 #[tokio::test]
+async fn an_update_by_hand_keeps_out_a_host_session_and_a_local_recording() {
+    let laptop = Laptop::new();
+    let install = Install::new();
+    let agent = laptop.start(install.env("0.1.0", "0.1.0")).await;
+    let helper = laptop.helper().await;
+    let mut control = host(&agent).await;
+    std::fs::create_dir_all(&install.layout().work).unwrap();
+    // What a `grlab update` run by hand leaves while it puts the previous files back.
+    std::fs::write(install.layout().work.join("restoring.json"), "{}").unwrap();
+    assert_eq!(try_session(&mut control, "s1").await, "updating");
+    let want = json!({ "cmd": "record.start", "session": "r1", "take": 1 });
+    let reply = agent::admin_ask(&StateDir::new(laptop.state.path()).admin_socket(), want).await.unwrap();
+    assert!(!reply.ok && reply.error.as_deref().unwrap_or_default().contains("being updated"), "{:?}", reply.error);
+    agent.shutdown().await;
+    helper.quit();
+}
+
+#[tokio::test]
 async fn an_update_by_hand_is_busy_too() {
     let laptop = Laptop::new();
     let install = Install::new();

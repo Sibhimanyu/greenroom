@@ -19,3 +19,30 @@ Greenroom's Production, Lab's Production, releasing either Mac app and a new age
 
 ## Way back
 One commit, so one revert. Nothing deployed depends on it: the site's `docs/lab/` is already on main and stays.
+
+## What the checks found (2027-01-02)
+Greenroom does not change for its users, and there are no secrets in the diff. Server tests pass on a trial merge.
+
+**Before the merge**
+- M1. Freeing a laptop or cancelling a booking takes back the access that booking gave, as giving it away does (CR25, LA8).
+- M2. Access an admin ends during a recording stops control, talk and every other action at once; only the recording is saved first (CR7).
+- M3. Removing a laptop, or deleting a lab, says first how many recordings are still waiting on it to be uploaded: they stay on that laptop.
+- M4. A failed start of a session leaves no open session behind, web and Mac.
+- M5. A laptop obeys, and sends the tester's input to, only the Mac whose session it is. During a web session a paired Mac can do nothing to it. "In use" counts a permitted Mac everywhere.
+- M6. What a permitted Mac, a moderator or an operator may send is a list of what is allowed; anything not named is refused.
+- M7. The tester's menu bar says Recording when the Mac records, too (CR35).
+- M8. In the Mac app, a session that ends by itself during a recording stops and saves it, with everything a normal Stop does.
+- M9. Every Stop recording in the Mac app asks first (menu bar, its rows, Command-period).
+- M10. No real people's names in code, tests or Lab's specs.
+- M11. A change to what Lab borrows from Greenroom's server runs Lab's tests by itself. Lab's check runs the agent's and the server's tests. A script lists what changed in Greenroom's originals of Lab's copies.
+- M12. Spec text that is out of date.
+
+**After it, in this order**
+- Greenroom's recording fixes since the copy (writer exceptions, closing a layer, the mixer): before Lab's next release.
+- One owner for "who is using this laptop" in the agent; one owner for a session in the Mac app; the take apart from the control room model. All three before a Mac host with web crew (CR39, step 2).
+- Messages between page and laptop checked by one shared set of examples; the web session's decisions in the agent tested without Chrome. Before CR43.
+- Upload consent and replay protection that work with more than one server: before Lab's server may run more than one instance.
+- One way for a laptop to leave, one start for web and Mac sessions, WorkDrive in one module, one answer to "where is this recording".
+- Unused code: pairing by code in the app, old menus, about a fifth of Lab/Shared. Deleting a waiting recording and the 10 GB warning (CR33). Mail for every cancellation (LA4).
+
+**For the owner:** where the chat file goes (CR42); whether a laptop that is in a lab and also paired by code must always go through the lab.

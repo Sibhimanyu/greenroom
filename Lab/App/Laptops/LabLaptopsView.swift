@@ -91,8 +91,13 @@ struct LabLaptopsView: View {
             let ids = Set(span.laptops)
             let kinds = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.map(\.kind)
             let subtitle = [Set(kinds).sorted().joined(separator: ", "), span.about].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            // A laptop of this booking that is not ready is said with what it needs.
+            let notReady = (labs.current?.laptops ?? []).filter { ids.contains($0.laptop) }.compactMap { laptop -> String? in
+                let needs = LabPlatformCopy.needs(missing: laptop.missing)
+                return needs.isEmpty ? nil : "\(laptop.name) is not ready. \(needs)."
+            }
             var hero = LabHeroValues(title: "\(LabLaptopsRules.names(span.names)) \(span.names.count > 1 ? "are" : "is") yours until \(LabLaptopsRules.clock(span.ends))",
-                                     subtitle: subtitle)
+                                     subtitle: ([subtitle] + notReady).filter { !$0.isEmpty }.joined(separator: "\n"))
             hero.left = LabLaptopsRules.left(until: span.ends, now: now)
             hero.progress = LabLaptopsRules.progress(span, now: now)
             hero.next = next.map { "Next: \($0)" }
@@ -116,12 +121,18 @@ struct LabLaptopsView: View {
         return hero
     }
 
-    /// The laptops I hold now, as the start sheet lists them.
-    private func startable(now: Double) -> [LabStartLaptop] {
-        let mine = Set(LabLaptopsRules.current(labs.spans, now: now).flatMap(\.laptops))
-        return laptops.rows.filter { row in row.lab.map { mine.contains($0.laptop) } ?? false }.map { row in
+    /// The laptops I may use now, as the start sheet lists them.
+    private func startable(now: Double, first: String? = nil) -> [LabStartLaptop] {
+        let ids = LabLaptopsRules.startable(labs.current, spans: labs.spans, now: now)
+        var rows = ids.compactMap { id in laptops.rows.first { $0.lab?.laptop == id } }
+        // The one pressed is the one chosen.
+        if let first, let i = rows.firstIndex(where: { $0.id == first }) { rows.insert(rows.remove(at: i), at: 0) }
+        return rows.map { row in
             var why: String?
-            if !row.paired, !row.canStart {
+            let needs = LabPlatformCopy.needs(missing: labs.current?.laptops.first { $0.laptop == row.lab?.laptop }?.missing)
+            if !needs.isEmpty {
+                why = needs
+            } else if !row.paired, !row.canStart {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
             return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why)
@@ -147,9 +158,9 @@ struct LabLaptopsView: View {
         a.cancelRequest = { request in model.sheet = .cancelRequest(request) }
         a.createLab = { model.sheet = .createLab }
         a.openAdmin = { model.tab = .admin }
-        a.start = {
+        a.start = { preferred in
             if let running = laptops.rows.first(where: { $0.lab != nil && $0.phase != .idle }) { openWindow.machine(running.id, model: model) }
-            else { model.sheet = .start(startable(now: now)) }
+            else { model.sheet = .start(startable(now: now, first: preferred)) }
         }
         a.openMachine = { openWindow.machine($0, model: model) }
         a.openMini = { openWindow.machine($0, model: model) }
@@ -207,9 +218,10 @@ struct LabBookingContainer: View {
         let org = labs.current
         let list = org?.laptops ?? []
         LabBookingSheet(lab: org?.name ?? "", laptops: list.map { LabBookingLaptop(id: $0.laptop, name: $0.name, kind: $0.kind) },
-                        asking: org?.role == .none, preselect: preselect, send: { ask in
+                        asking: org?.role.isAdmin != true, preselect: preselect, send: { ask in
             do {
                 let answer = try await labs.ask(ask)
+                if answer.state == .asked { note("Asked. An admin answers by email.") }
                 if let words = LabLaptopsRules.mailNote(answer.mail) { note(words) }
                 return nil
             } catch let error as LabLabsError {
@@ -237,7 +249,7 @@ struct LabAppSheetView: View {
         case .book(let preselect):
             LabBookingContainer(labs: labs, preselect: preselect, done: done, note: { model.notice = $0 })
         case .myBookings:
-            LabMyBookingsSheet(spans: labs.spans, book: { model.sheet = .book(nil) }, cancel: { span in
+            LabMyBookingsSheet(spans: labs.spans, book: { model.sheet = .book(nil) }, atOnce: labs.current?.role.isAdmin == true, cancel: { span in
                 do { try await labs.cancel(request: span.request, bookings: span.bookings); return nil }
                 catch { return (error as? LabLabsError)?.errorDescription ?? "That did not work. Try again." }
             }, done: done)

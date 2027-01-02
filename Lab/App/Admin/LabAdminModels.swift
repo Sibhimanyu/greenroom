@@ -88,6 +88,7 @@ struct LabAdminLaptopInfo: Codable, Equatable, Identifiable {
     var care: Bool?
     var behind: Bool?
     var problem: String?
+    var missing: [String]? = nil
     var session: Bool?
     var battery: Double?
     var charging: Bool?

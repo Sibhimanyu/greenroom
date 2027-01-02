@@ -120,7 +120,7 @@ struct LabLabsClient: Sendable {
         try await get(path(place, "laptops", laptop, "unsent"), as: Unsent.self).unsent
     }
 
-    // MARK: Bookings and access requests (the same route: a host holds the time, anyone else asks)
+    // MARK: Bookings and access requests (the same route: the owner and admins hold the time, anyone else asks)
 
     struct Ask: Encodable, Equatable {
         var laptops: [String]
@@ -162,12 +162,10 @@ struct LabLabsClient: Sendable {
 
     func joining(_ place: String) async throws -> Joining { try await get(path(place, "laptops")) }
 
+    /// Only admins are added (LA9); a host is whoever has a booking.
     struct NewPerson: Encodable, Equatable {
         var email: String
-        /// `host` or `admin` (an admin: owner only).
-        var role: String
-        var laptops: [String] = []
-        var until: Double = 0
+        var role = "admin"
     }
 
     func addPerson(_ place: String, _ person: NewPerson) async throws -> LabPersonAnswer {

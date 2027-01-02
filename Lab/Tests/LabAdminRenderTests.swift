@@ -104,11 +104,26 @@ final class LabAdminRenderTests: XCTestCase {
         model.sheet = nil
         await model.open(laptop: nil)
 
+        // LA10: a laptop without a permission.
+        var without = LabAdminSample.laptops
+        var list = without["laptops"] as! [[String: Any]]
+        list[0]["state"] = "not_ready"
+        list[0]["problem"] = "accessibility"
+        list[0]["missing"] = ["accessibility", "input"]
+        without["laptops"] = list
+        stub.answer("GET /p1/laptops", 200, String(decoding: try JSONSerialization.data(withJSONObject: without), as: UTF8.self))
+        model.tab = .laptops
+        await model.load(.laptops)
+        try draw("27c-laptops-not-ready", page, LabAdminFrame(model: model))
+
         model.tab = .people
         await model.load(.people)
         try draw("31-admin-people", page, LabAdminFrame(model: model))
         try draw("31b-people-small", CGSize(width: 960, height: 640), LabAdminFrame(model: model))
-        try draw("31c-change-access", page, over(model, LabAdminSheetView(model: model, sheet: .changeAccess(model.people[3]))))
+        try draw("31c-add-admin", page, over(model, LabAdminSheetView(model: model, sheet: .addAdmin)))
+        stub.answer("GET /p1/people", 200, String(decoding: try JSONSerialization.data(withJSONObject: LabAdminSample.peopleWithoutHosts), as: UTF8.self))
+        await model.load(.people)
+        try draw("31d-people-no-hosts", page, LabAdminFrame(model: model))
         try draw("33-lab-settings", page, over(model, LabAdminSheetView(model: model, sheet: .settings)))
 
         model.tab = .history

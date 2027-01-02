@@ -8,7 +8,7 @@
 //
 import Foundation
 
-/// The two install commands of the Add machine screen.
+/// The two install commands of Add laptop.
 enum LabInstallSystem: String, CaseIterable, Identifiable {
     case macLinux, windows
     var id: String { rawValue }
@@ -18,27 +18,6 @@ enum LabInstallSystem: String, CaseIterable, Identifiable {
     var command: String {
         self == .windows ? "irm https://sibhimanyu.github.io/greenroom/lab/install.ps1 | iex"
                          : "curl -fsSL https://sibhimanyu.github.io/greenroom/lab/install.sh | sudo sh"
-    }
-
-    /// The Add machine sheet.
-    var intro: String {
-        self == .windows ? "Install the agent on the tester PC, then pair it here."
-                         : "Install the agent on the tester Mac, allow what it asks for, then pair it here."
-    }
-    var runTitle: String { self == .windows ? "Run this in PowerShell as administrator" : "Run this on the other Mac" }
-    var note: String? {
-        self == .windows ? "If its camera or microphone is off in Windows privacy settings, turn them on there." : nil
-    }
-
-    /// The setup guide's first two steps.
-    var installStep: String {
-        self == .windows ? "Open PowerShell as administrator on the PC and run this:"
-                         : "Open Terminal on the laptop, run this and type the admin password:"
-    }
-    var allowTitle: String { self == .windows ? "On that PC, check camera and microphone" : "On that laptop, click Allow all" }
-    var allowWords: String {
-        self == .windows ? "In Windows privacy settings, camera and microphone access must be on for desktop apps. Nothing else needs allowing."
-                         : "A set-up window opens by itself and asks for each permission macOS needs."
     }
 }
 
@@ -87,6 +66,18 @@ enum LabPlatformCopy {
     /// One permission's line in the inspector.
     static func off(_ permission: SetupPermission, _ family: LabOSFamily) -> String {
         family == .windows ? "\(permission.name) is blocked in Windows privacy settings" : "\(permission.name) is off"
+    }
+
+    /// A laptop's `missing` from the server, as the web pages say it; "" for none.
+    static func needs(missing keys: [String]?) -> String {
+        let names = (keys ?? []).compactMap { SetupPermission(wireName: $0)?.name }
+        return names.isEmpty ? "" : "Needs \(names.formatted(.list(type: .and))) on that laptop"
+    }
+
+    /// The session window's line while a laptop lacks something.
+    static func lacking(_ missing: [SetupPermission], _ family: LabOSFamily, machine: String) -> String {
+        if family == .windows { return "\(needs(missing, family)) on \(machine)." }
+        return "\(missing.map(\.name).formatted(.list(type: .and))) \(missing.count == 1 ? "is" : "are") off on \(machine)."
     }
 
     /// The toast when something was refused for a permission.
@@ -139,6 +130,8 @@ enum LabPlatformCopy {
     /// Left out of the menus altogether. A Mac keeps every item (faded with the reason); another system shows only what its
     /// helper advertises.
     static func hides(_ command: LabCommand, _ family: LabOSFamily, _ capabilities: LabCapabilities) -> Bool {
+        // A Mac that would have to ask its tester at every reading does not offer it (PROTOCOL.md 6.19): no button.
+        if command == .getClipboard { return !capabilities.isEmpty && !capabilities.supports(command) }
         guard !isMacLike(family) else { return false }
         return capabilities.isEmpty ? macOnly.contains(command.capability) : !capabilities.supports(command)
     }

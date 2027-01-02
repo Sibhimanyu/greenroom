@@ -138,13 +138,9 @@ extension LabLabsClient {
 
     func adminPeople(_ place: String) async -> LabAdminResult<LabAdminPeople> { await result(path(place, "people")) }
 
-    /// Any of role, laptops (ids; empty is all) and until (0 is no end date).
-    func changePerson(_ place: String, email: String, role: String? = nil, laptops: [String]? = nil, until: Double? = nil) async -> LabAdminResult<LabDone> {
-        var body: [String: LabAdminValue] = [:]
-        if let role { body["role"] = .text(role) }
-        if let laptops { body["laptops"] = .list(laptops) }
-        if let until { body["until"] = .number(until) }
-        return await result(path(place, "people", email), "PATCH", body)
+    /// `admin` offers admin, `owner` offers ownership, `host` takes admin or the offer of it away.
+    func changePerson(_ place: String, email: String, role: String) async -> LabAdminResult<LabDone> {
+        await result(path(place, "people", email), "PATCH", ["role": .text(role)])
     }
 
     func removePerson(_ place: String, email: String) async -> LabAdminResult<LabDone> {

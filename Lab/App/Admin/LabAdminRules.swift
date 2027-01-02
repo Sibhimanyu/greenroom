@@ -200,20 +200,24 @@ enum LabAdminRules {
     /// `week`: this week's bookings, or nil when they could not be read.
     static func laptopRow(_ lap: LabAdminLaptopInfo, week: [LabAdminBooking]?, now: LabMs) -> LaptopRow {
         let session = lap.session == true
+        let needs = LabPlatformCopy.needs(missing: lap.missing)
         let tag = lap.state == "in_use" || session ? Tag(word: "In use", dot: .busy)
+            : !needs.isEmpty ? Tag(word: "Not ready", dot: .off)
             : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off)
         // An offline laptop's battery is old news: neither the figure nor "low" is said.
-        let warn = !lap.online && lap.problem == "battery" ? "" : problem(lap.problem)
+        // A missing permission is said with the others, not alone as the first.
+        let other = (!lap.online && lap.problem == "battery") || (lap.missing ?? []).contains(lap.problem ?? "") ? "" : problem(lap.problem)
+        let warn = [needs.isEmpty ? "" : needs + ".", other].filter { !$0.isEmpty }.joined(separator: " ")
         let battery = lap.online ? lap.battery.map { Int($0) } : nil
         let open = lap.requests?.first { $0.state == "started" } ?? lap.requests?.first
         var said: [String] = []
-        if lap.state == "in_use", let n = lap.now {
+        if lap.state == "in_use" || !needs.isEmpty, let n = lap.now {
             var when = until(n.ends, now)
             if when.hasSuffix(" today") { when.removeLast(" today".count) }
             said.append("\(n.who), until \(when).")
         }
         if session { said.append("In a session now.") }
-        if lap.state != "in_use", lap.online, !session {
+        if lap.state != "in_use", lap.online, !session, needs.isEmpty {
             let next = week?.filter { $0.laptop == lap.laptop && $0.state == "held" && $0.starts > now }.min { $0.starts < $1.starts }
             // What is being done, or what is wrong, takes the place of the next booking.
             if open != nil || !warn.isEmpty { said.append("Free.") }
@@ -366,8 +370,9 @@ enum LabAdminRules {
         let booked = lap.now != nil && lap.now?.mine != true
         let agent = lap.care == true, behind = lap.behind == true, session = lap.session == true
 
+        let needs = LabPlatformCopy.needs(missing: lap.missing)
         let tag = started.map { Tag(word: verb($0.verb).doing, dot: .amber, amber: true) }
-            ?? (lap.state == "in_use" ? Tag(word: "In use", dot: .busy) : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off))
+            ?? (lap.state == "in_use" ? Tag(word: "In use", dot: .busy) : !needs.isEmpty ? Tag(word: "Not ready", dot: .off) : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off))
         let when: String
         if let n = lap.now { when = "Booked until " + until(n.ends, now) }
         else if !lap.online { when = (lap.seen ?? 0) > 0 ? "Last seen " + at(lap.seen!, now) + ", " + ago(lap.seen!, now: now) : "Not seen yet" }
@@ -426,7 +431,8 @@ enum LabAdminRules {
             blockedTitle: started != nil ? "Actions wait" : "Actions", restartAgent: agent && blocked.isEmpty,
             actions: blocked.isEmpty ? ["reset", "lock", "sleep", "restart"] : [],
             install: lap.care == false, unknown: lap.care == nil, behind: behind ? "Update available" + (newest.isEmpty ? "" : ": " + newest) : "",
-            notes: careNotes(page, now: now), health: h.items, healthSummary: h.summary,
+            notes: (needs.isEmpty ? [] : [Note(bad: true, title: needs, text: "Nothing can be started on it until then.")]) + careNotes(page, now: now),
+            health: h.items, healthSummary: h.summary,
             healthOld: page.health != nil && !lap.online ? "Old: from " + by(page.healthAt ?? now, now) : "")
     }
 
@@ -513,29 +519,43 @@ enum LabAdminRules {
     // MARK: People
 
     static func person(_ name: String?, _ email: String) -> String { (name?.isEmpty == false) ? name! : email }
-    static func roleName(_ role: LabRole) -> String { [.owner: "Owner", .admin: "Admin", .host: "Host"][role] ?? "No access" }
-    /// `names`: laptop id to name.
-    static func access(_ p: LabPerson, names: [String: String], now: LabMs) -> String {
-        if p.role.isAdmin { return "No end date" }
-        if !p.active { return "Access ended" }
-        let ids = p.laptops
-        let laps = ids.compactMap { names[$0] }
-        let what = ids.isEmpty ? "All laptops" : laps.isEmpty ? "No laptops" : list(laps)
-        return what + (p.until > 0 ? ", until " + day(p.until, now: now) : ", no end date")
+    static func roleName(_ role: LabRole) -> String { [.owner: "Owner", .admin: "Admin", .host: "Host"][role] ?? "Invited" }
+    /// A host's laptops, by name. `names`: laptop id to name.
+    static func hostLaptops(_ p: LabPerson, names: [String: String]) -> String {
+        let laps = p.laptops.compactMap { names[$0] }
+        return laps.isEmpty ? "A laptop" : list(laps)
     }
-    /// What may be pressed on a person's row. The server decides; this only leaves out what it would refuse.
-    enum PersonAction: Equatable { case handOver, takeBackOffer, makeAdmin, makeHost, changeAccess, remove }
+    /// "Booked now, until 13:00", else "Next: Mon 4 Jan, 10:00 to 13:00".
+    static func hostWhen(_ next: LabHostNext, now: LabMs) -> String {
+        if next.running { return "Booked now, until " + (dayStart(next.ends) == dayStart(now) ? "" : day(next.ends, now: now) + ", ") + time(next.ends) }
+        return "Next: \(day(next.starts, now: now)), \(time(next.starts)) to \(time(next.ends))"
+    }
+    /// A host's booking as the calendar's dialogs take it.
+    static func booking(of p: LabPerson) -> LabAdminBooking? {
+        guard let n = p.next else { return nil }
+        return LabAdminBooking(booking: n.booking, request: n.request, laptop: n.laptop, starts: n.starts, ends: n.ends, state: n.state,
+                               name: p.name, email: p.email, about: n.about, scheduledBy: n.scheduledBy,
+                               scheduledByName: n.scheduledByName, whole: n.whole)
+    }
+    /// A host's actions are the booking's. A running one can only be freed.
+    enum BookingAction: Equatable { case freeUp, change, give, cancel }
+    static func bookingActions(_ next: LabHostNext?, now: LabMs) -> [BookingAction] {
+        guard let next, next.state == "held", next.ends > now else { return [] }
+        if next.running || next.starts <= now { return [.freeUp] }
+        return (next.whole != nil ? [.change, .give] : []) + [.cancel]
+    }
+    /// What may be pressed about somebody's membership: the owner's alone (LA9). The server decides; this only leaves out
+    /// what it would refuse.
+    enum PersonAction: Equatable { case handOver, takeBackOffer, removeAdmin, remove }
     static func personActions(_ p: LabPerson, iAmOwner: Bool, me: String) -> [PersonAction] {
-        if p.role == .owner { return iAmOwner ? [.handOver] : [] }
+        guard iAmOwner else { return [] }
+        if p.role == .owner { return [.handOver] }
         let isMe = p.email.lowercased() == me.lowercased()
-        let offered = p.offered != .none
-        let special = p.role == .admin || offered
-        var out: [PersonAction] = []
-        if offered { if iAmOwner { out.append(.takeBackOffer) } }
-        else if iAmOwner && p.role == .host { out.append(.makeAdmin) }
-        if iAmOwner && p.role == .admin && !isMe { out.append(.makeHost) }
-        if p.role == .host { out.append(.changeAccess) }
-        if !isMe && (iAmOwner || !special) { out.append(.remove) }
+        var out: [PersonAction] = p.offered != .none ? [.takeBackOffer] : []
+        // A host's row has its booking's actions.
+        if p.role == .host || isMe { return out }
+        if p.role == .admin { out.append(.removeAdmin) }
+        out.append(.remove)
         return out
     }
     static func isEmail(_ text: String) -> Bool {

@@ -1,8 +1,8 @@
 //
 //  LabMachineParts.swift
 //
-//  Pieces the machine screens share: the permissions notice with Show setup, the agent-update line, the three-step setup
-//  guide (the empty grid and Help) and the Rename sheet.
+//  Pieces the machine screens share: the status word, the permissions notice with Show setup, the agent-update line and
+//  the Rename sheet.
 //
 import SwiftUI
 
@@ -130,7 +130,7 @@ struct LabUpdateRow: View {
     }
 }
 
-// MARK: The setup guide
+// MARK: Rename
 
 /// Rename: one field, the Rename button says why it is dimmed.
 struct LabRenameSheet: View {

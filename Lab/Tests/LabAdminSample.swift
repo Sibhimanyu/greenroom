@@ -119,11 +119,24 @@ enum LabAdminSample {
     }
 
     static var people: [String: Any] {
-        func p(_ name: String, _ role: String, _ laptops: [String] = [], _ until: Double = 0) -> [String: Any] {
-            ["email": email(name), "name": name, "role": role, "offered": "", "laptops": laptops, "until": until, "active": true, "signedIn": true]
+        func p(_ name: String, _ role: String, _ laptops: [String] = [], offered: String = "") -> [String: Any] {
+            ["email": email(name), "name": name, "role": role, "offered": offered, "laptops": laptops, "until": 0, "active": true, "signedIn": true]
         }
-        return ["people": [p("Priya", "owner"), p("Arun", "admin"), p("Meera", "host"), p("Ravi", "host", ["l1", "l2"], at(1, 15, 23, 59)),
-                           p("Divya", "host", ["l2", "l3"], at(1, 5, 23, 59))]]
+        func h(_ name: String, _ laptops: [String], _ i: Int, _ starts: Double, _ ends: Double, running: Bool = false) -> [String: Any] {
+            var out = p(name, "host", laptops)
+            out["until"] = ends
+            out["next"] = ["request": "r\(i)", "booking": "h\(i)", "laptop": laptops[0], "starts": starts, "ends": ends, "running": running,
+                           "state": "held", "about": "The new sign-up form", "whole": ["laptops": laptops, "days": [["starts": starts, "ends": ends]]]]
+            return out
+        }
+        return ["people": [p("Priya", "owner"), p("Arun", "admin"), p("Kiran", "", offered: "admin"),
+                           h("Meera", ["l1"], 1, at(12, 31, 9), at(12, 31, 23), running: true), h("Ravi", ["l1", "l2"], 2, at(1, 4, 10), at(1, 4, 13)),
+                           h("Divya", ["l2", "l3"], 3, at(1, 5, 14), at(1, 5, 17))]]
+    }
+
+    /// Nobody holds a booking.
+    static var peopleWithoutHosts: [String: Any] {
+        ["people": (people["people"] as! [[String: Any]]).filter { $0["role"] as? String != "host" }]
     }
 
     static var history: [String: Any] {

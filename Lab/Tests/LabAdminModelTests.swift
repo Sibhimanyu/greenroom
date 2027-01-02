@@ -19,7 +19,7 @@ final class LabAdminModelTests: XCTestCase {
         _ = await client.cancelCare("p1", "l1", id: "c")
         _ = await client.freeUp("p1", "l1")
         _ = await client.removeLaptop("p1", "l1")
-        _ = await client.changePerson("p1", email: "lin+a@example.com", until: 0)
+        _ = await client.changePerson("p1", email: "lin+a@example.com", role: "host")
         _ = await client.removePerson("p1", email: "lin@example.com")
         _ = await client.history("p1", before: 5)
         _ = await client.calendar("p1", from: 7)
@@ -36,7 +36,7 @@ final class LabAdminModelTests: XCTestCase {
         XCTAssertTrue(calls[0].body.contains("\"starts\":1000") && calls[0].body.contains("\"tz\""))
         XCTAssertEqual(calls[2].body, #"{"booking":"b"}"#)
         XCTAssertEqual(calls[3].body, #"{"verb":"lock"}"#)
-        XCTAssertEqual(calls[7].body, #"{"until":0}"#)
+        XCTAssertEqual(calls[7].body, #"{"role":"host"}"#)
         XCTAssertFalse(calls[11].body.contains("about"))
     }
 
@@ -52,7 +52,7 @@ final class LabAdminModelTests: XCTestCase {
         XCTAssertEqual(model.requestWeek.count, 3)
         XCTAssertEqual(model.bookings.count, 14)
         XCTAssertEqual(model.updateCount, 2)
-        XCTAssertEqual(model.people.count, 5)
+        XCTAssertEqual(model.people.count, 6)
         XCTAssertNotNil(model.historyNext)
         await model.open(laptop: "l5")
         XCTAssertEqual(model.laptopPage?.laptop.name, "Lab-05")
@@ -75,7 +75,7 @@ final class LabAdminModelTests: XCTestCase {
         stub.answer("GET /p1/people", 503, "{}")
         await model.load(.people)
         XCTAssertEqual(model.read(.people), .ready)
-        XCTAssertEqual(model.people.count, 5)
+        XCTAssertEqual(model.people.count, 6)
         XCTAssertEqual(model.toast?.words, "Greenroom Lab is not ready. Try again in a moment.")
     }
 
@@ -94,7 +94,7 @@ final class LabAdminModelTests: XCTestCase {
         let stub = LabAdminSample.stub()
         let model = LabAdminSample.model(stub)
         await model.load(.people)
-        model.askRemove(model.people[2])
+        model.askRemove(model.people[3])
         guard case .question(let q) = model.sheet else { return XCTFail() }
         XCTAssertEqual(q.ask.words, "Meera loses access at once, also in a running session. Their bookings are cancelled.")
         XCTAssertFalse(stub.calls.contains { $0.method == "DELETE" })

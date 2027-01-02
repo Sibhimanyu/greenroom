@@ -31,6 +31,8 @@ struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     var freeAt: Double
     /// I may use it now.
     var allowed: Bool
+    /// The permissions it does not have, while it is online (API-labs.md, `missing`). Nothing starts on it.
+    var missing: [String]? = nil
     var id: String { laptop }
 }
 
@@ -41,7 +43,7 @@ struct LabOrg: Decodable, Equatable, Identifiable {
     var role: LabRole
     /// `admin`, `owner` or none.
     var offered: LabRole
-    /// When my role ends; 0 for no end date.
+    /// For a host, the end of the last booking they hold; else 0.
     var until: Double
     var laptops: [LabOrgLaptop]
     var id: String { place }
@@ -127,7 +129,24 @@ struct LabPerson: Decodable, Equatable, Identifiable {
     var until: Double
     var active: Bool
     var signedIn: Bool
+    /// A host's running booking, else their soonest (LA9).
+    var next: LabHostNext? = nil
     var id: String { email }
+}
+
+/// The booking a host is listed with, in the shape `give`, `change` and cancel need.
+struct LabHostNext: Decodable, Equatable {
+    var request: String
+    var booking: String
+    var laptop: String
+    var starts: Double
+    var ends: Double
+    var running: Bool
+    var state: String
+    var about: String?
+    var scheduledBy: String?
+    var scheduledByName: String?
+    var whole: LabAdminWhole?
 }
 
 struct LabPersonAnswer: Decodable, Equatable {

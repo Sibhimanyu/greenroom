@@ -55,7 +55,8 @@ struct LabLaptopsActions {
     var cancelRequest: (String) -> Void = { _ in }
     var createLab: () -> Void = {}
     var openAdmin: () -> Void = {}
-    var start: () -> Void = {}
+    /// The laptop to have chosen, or none.
+    var start: (String?) -> Void = { _ in }
     var openMachine: (String) -> Void = { _ in }
     var openMini: (String) -> Void = { _ in }
     var miniMenu: (String) -> [LabMenuRow] = { _ in [] }
@@ -161,7 +162,8 @@ struct LabLaptopsPage: View {
             also(compact: compact)
         case .noBooking:
             heading(compact: compact, book: false)
-            lead(title: "No booking today", sub: values.hero?.next ?? "Book a laptop and it shows here when your time starts.", button: "Book a laptop")
+            lead(title: "No booking today", sub: values.hero?.next ?? (values.isAdmin ? "Start on a free laptop now, or book one for later."
+                                                          : "Ask for a time. It shows here once an admin says yes."), button: bookTitle)
             if values.hasBookings { Button("My bookings", action: actions.myBookings).buttonStyle(.plain).labLink().padding(.top, 14) }
             list(book: true)
             also(compact: compact)
@@ -184,13 +186,17 @@ struct LabLaptopsPage: View {
                 if values.hasBookings {
                     Button("My bookings", action: actions.myBookings).buttonStyle(.labPill(.quiet, compact ? .medium : .large))
                 }
-                Button { actions.book(nil) } label: { LabIconLabel(title: "Book a laptop", symbol: "calendar") }
+                Button { actions.book(nil) } label: { LabIconLabel(title: bookTitle, symbol: "calendar") }
                     .buttonStyle(.labPill(.quiet, compact ? .medium : .large))
             }
         }
         .frame(minHeight: 44)
         .padding(.top, compact ? 0 : 4).padding(.bottom, compact ? 10 : 14)
     }
+
+    /// The owner and admins book at once; everybody else asks (LA9).
+    private var bookTitle: String { values.isAdmin ? "Book a laptop" : "Ask for a laptop" }
+    private var bookWord: String { values.isAdmin ? "Book" : "Ask" }
 
     private var createLink: some View {
         HStack(spacing: 4) {
@@ -282,7 +288,8 @@ struct LabLaptopsPage: View {
                     Text(card.line == card.kind ? "" : String(card.line.drop { $0 != "\u{00B7}" }.dropFirst(2)))
                         .font(.lab(.small)).foregroundStyle(LabColor.muted).lineLimit(1)
                     Spacer(minLength: 8)
-                    if book, card.action == .book { Button("Book") { actions.book(card.id) }.buttonStyle(.labPill(.white, .small)) }
+                    if book, card.action == .book { Button(bookWord) { actions.book(card.id) }.buttonStyle(.labPill(.white, .small)) }
+                    if card.action == .start { Button("Start") { press(card) }.buttonStyle(.labPill(.white, .small)) }
                 }
                 .padding(.horizontal, 16).frame(minHeight: 72)
                 .labCard()
@@ -365,7 +372,7 @@ struct LabLaptopsPage: View {
                     .frame(maxWidth: 420, alignment: .leading)
                     .padding(.vertical, compact ? 2 : 8)
                 }
-                Button(action: actions.start) { LabIconLabel(title: hero.button, symbol: "play") }
+                Button { actions.start(nil) } label: { LabIconLabel(title: hero.button, symbol: "play") }
                     .buttonStyle(.labPill(.main))
                     .unavailable(because: hero.why)
                 if let why = hero.why { Text(why).font(.lab(.small)).foregroundStyle(LabColor.amber).lineLimit(2) }
@@ -432,7 +439,7 @@ struct LabLaptopsPage: View {
     @ViewBuilder private func cardButton(_ card: LabLaptopCard) -> some View {
         switch card.action {
         case .none: EmptyView()
-        case .book: Button("Book") { press(card) }.buttonStyle(.labPill(.white, .small))
+        case .book: Button(bookWord) { press(card) }.buttonStyle(.labPill(.white, .small))
         case .start: Button("Start") { press(card) }.buttonStyle(.labPill(.white, .small))
         case .open: Button("Open") { press(card) }.buttonStyle(.labPill(.white, .small))
         }
@@ -442,7 +449,7 @@ struct LabLaptopsPage: View {
         switch card.action {
         case .none: break
         case .book: actions.book(card.id)
-        case .start: actions.start()
+        case .start: actions.start(card.machine)
         case .open: if let machine = card.machine { actions.openMachine(machine) }
         }
     }

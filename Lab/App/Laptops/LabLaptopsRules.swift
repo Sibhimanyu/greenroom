@@ -98,6 +98,13 @@ enum LabLaptopsRules {
         return org.laptops.isEmpty ? .emptyLab : .noBooking
     }
 
+    /// The laptops I may start on now: those of my booking of now first, then what the server says I may use at once.
+    static func startable(_ org: LabOrg?, spans: [LabSpan], now: Double) -> [String] {
+        let booked = current(spans, now: now).flatMap(\.laptops)
+        let free = (org?.laptops ?? []).filter { $0.allowed && !booked.contains($0.laptop) }.map(\.laptop)
+        return booked + free
+    }
+
     // MARK: Cards
 
     /// `row`: what this Mac knows of the laptop (only for those it may use). `mine`: my booking of it now.
@@ -109,6 +116,10 @@ enum LabLaptopsRules {
         if let row, row.phase != .idle {
             card.dot = .free; card.state = row.phase == .connected ? "In your session" : "Connecting"
             card.still = "Your session"; card.action = .open; card.machine = row.id
+        } else if case let needs = LabPlatformCopy.needs(missing: laptop.missing), !needs.isEmpty, laptop.state != .inUse {
+            // Nothing starts on it; another day can still be booked.
+            card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
+            card.still = needs; card.line = "\(laptop.kind) \u{00B7} \(needs)"
         } else if let mine {
             card.dot = .free; card.state = "Yours now"; card.line = "\(laptop.kind) \u{00B7} yours until \(clock(mine.ends, calendar))"
             card.still = "Yours until \(clock(mine.ends, calendar))"; card.action = .start; card.machine = row?.id
@@ -118,6 +129,10 @@ enum LabLaptopsRules {
             if let until { card.line = "\(laptop.kind) \u{00B7} \(until)" }
         } else if laptop.state == .notReady {
             card.dot = .away; card.state = "Offline"; card.still = "Switched off or asleep"; card.symbol = "moon"
+        } else if laptop.allowed, let row, row.lab != nil {
+            // No booking of now, and the server says it is mine to use at once: the owner or an admin (LA9).
+            card.action = .start; card.machine = row.id
+            if let problem = row.problem { apply(problem, to: &card) }
         } else if row?.problem == .notOnThisNetwork {
             card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
             card.still = "Join its network to use it from this Mac"; card.line = "\(laptop.kind) \u{00B7} free now"
@@ -132,7 +147,7 @@ enum LabLaptopsRules {
         case .notOnThisNetwork: card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
         case .busy: card.dot = .busy; card.state = "In use"; card.symbol = "person"
         case .oldAgent: card.dot = .warning; card.state = "Needs an update"; card.symbol = "arrow.down.circle"
-        case .bookingOver, .accessTaken, .serverUnreachable, .failed: card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
+        case .bookingOver, .accessTaken, .serverUnreachable, .failed, .permissions: card.dot = .warning; card.state = "Not ready"; card.symbol = "exclamationmark.triangle"
         }
     }
 
@@ -146,6 +161,9 @@ enum LabLaptopsRules {
         case .accessTaken: return "Your access to it was taken away"
         case .serverUnreachable: return "The server could not be reached"
         case .failed: return "That did not work. Try again."
+        case .permissions(let missing):
+            let words = LabPlatformCopy.needs(missing: missing)
+            return words.isEmpty ? "Missing a permission" : words
         }
     }
 

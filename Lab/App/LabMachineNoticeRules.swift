@@ -20,9 +20,11 @@ enum LabMachineNotice: Equatable, Identifiable {
     case localInput(machine: String)
     /// Clicks and pointer are not reaching this Mac while it matters: in a recording, or with a heatmap on.
     case noInput(machine: String, mac: Bool, recording: Bool, canAsk: Bool)
+    /// Permissions this laptop lacks. Nothing asks for one by itself: the crew presses Ask.
+    case needsPermission(machine: String, missing: [SetupPermission], family: LabOSFamily, canAsk: Bool)
 
     enum Tone: Equatable { case amber, quiet }
-    enum Action: Equatable { case wake, stopControl, askInput }
+    enum Action: Equatable { case wake, stopControl, askInput, askPermission }
 
     var id: String {
         switch self {
@@ -31,6 +33,7 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .secureInput: return "secureInput"
         case .localInput: return "localInput"
         case .noInput: return "noInput"
+        case .needsPermission: return "permission"
         }
     }
 
@@ -41,6 +44,7 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .secureInput(let m): return "Typing is blocked: a password field is active on \(m)."
         case .localInput(let m): return "\(m)\u{2019}s tester is also using the mouse."
         case let .noInput(m, mac, recording, _): return LabInputRules.liveWords(machine: m, mac: mac, recording: recording)
+        case let .needsPermission(m, missing, family, _): return LabPlatformCopy.lacking(missing, family, machine: m)
         }
     }
 
@@ -51,13 +55,14 @@ enum LabMachineNotice: Equatable, Identifiable {
         case .secureInput: return "keyboard"
         case .localInput: return "computermouse"
         case .noInput: return "cursorarrow.slash"
+        case .needsPermission: return "exclamationmark.triangle"
         }
     }
 
     /// Amber when the observer's input does not get through; quiet when it is only worth knowing.
     var tone: Tone {
         switch self {
-        case .screenLocked, .secureInput, .noInput: return .amber
+        case .screenLocked, .secureInput, .noInput, .needsPermission: return .amber
         case .controlledByOtherHost, .localInput: return .quiet
         }
     }
@@ -65,6 +70,7 @@ enum LabMachineNotice: Equatable, Identifiable {
     var actions: [Action] {
         if case .screenLocked = self { return [.wake, .stopControl] }
         if case .noInput(_, _, _, true) = self { return [.askInput] }
+        if case .needsPermission(_, _, _, true) = self { return [.askPermission] }
         return []
     }
 }
@@ -81,6 +87,10 @@ enum LabMachineNoticeRules {
         var recording = false
         var inputHeatmap = false
         var mac = true
+        var missing: [SetupPermission] = []
+        var family: LabOSFamily = .mac
+        /// This laptop's agent can show the prompt.
+        var canAsk = false
     }
 
     struct Result: Equatable {
@@ -104,6 +114,10 @@ enum LabMachineNoticeRules {
         if i.inputUnavailable, i.recording || i.inputHeatmap {
             notices.append(.noInput(machine: i.machine, mac: i.mac, recording: i.recording, canAsk: i.mac))
         }
+        // Input Monitoring has its own line while it matters, so it is not said twice.
+        let saidAsInput = notices.contains { if case .noInput = $0 { return true }; return false }
+        let missing = i.missing.filter { !(saidAsInput && $0 == .inputMonitoring) }
+        if !missing.isEmpty { notices.append(.needsPermission(machine: i.machine, missing: missing, family: i.family, canAsk: i.canAsk)) }
         return Result(notices: notices)
     }
 

@@ -55,11 +55,10 @@ enum LabAdminSheet: Identifiable {
     case changeDates(LabAdminRequest)
     case addLaptop
     case renameLaptop(id: String, name: String)
-    case addPerson
+    case addAdmin
     case schedule
     case change(LabAdminBooking)
     case give(LabAdminBooking)
-    case changeAccess(LabPerson)
     case handOver
     case settings
     case deleteLab
@@ -73,8 +72,7 @@ enum LabAdminSheet: Identifiable {
         case .schedule: return "schedule"
         case .change(let b): return "change " + b.booking
         case .give(let b): return "give " + b.booking
-        case .addPerson: return "addPerson"
-        case .changeAccess(let p): return "access " + p.email
+        case .addAdmin: return "addAdmin"
         case .handOver: return "handOver"
         case .settings: return "settings"
         case .deleteLab: return "deleteLab"
@@ -239,15 +237,6 @@ final class LabAdminModel: ObservableObject {
         }
     }
 
-    /// "Approve these dates", and "No end date" as its second change. nil: the dialog can close.
-    func approve(_ q: LabAdminRequest, laptops: [String], days: [LabSlot], noEndDate: Bool) async -> String? {
-        if let said = await approve(q, laptops: laptops, days: days) { return said }
-        guard noEndDate else { return nil }
-        if case .success = await client.changePerson(place, email: q.email, until: 0) { say("Access has no end date.") }
-        else { say("The dates are approved, but the end date of their access did not change. Set it under People.", bad: true) }
-        return nil
-    }
-
     func askDecline(_ q: LabAdminRequest) {
         sheet = .question(LabAdminQuestion(ask: .init(title: "Decline this request?", words: "\(q.who) gets an email that says no.", yes: "Decline", destructive: true)) { [weak self] in
             guard let self else { return nil }
@@ -285,6 +274,12 @@ final class LabAdminModel: ObservableObject {
         await loadCalendar()
     }
 
+    /// The calendar, and People when a host's booking was changed from there.
+    private func reloadBookings() async {
+        await loadCalendar()
+        if tab == .people { await loadPeople() }
+    }
+
     func isMine(_ email: String) -> Bool { !lab.myEmail.isEmpty && email.lowercased() == lab.myEmail.lowercased() }
 
     func laptopName(_ id: String) -> String { laptops.first { $0.laptop == id }?.name ?? "a laptop" }
@@ -298,7 +293,7 @@ final class LabAdminModel: ObservableObject {
             case .success(let r): say("Booking cancelled." + LabAdminRules.mailWords(r.mail), bad: r.mail == "not_sent")
             case .failure(let f) where f.code == "running":
                 // It started before the press reached the server.
-                await loadCalendar()
+                await reloadBookings()
                 Task { @MainActor in
                     self.askFree(b.laptop, name: lap, who: b.who, title: "Free up \(lap) instead?",
                                  words: "That booking is running now, so it cannot be cancelled. Freeing up the laptop ends it now.")
@@ -308,7 +303,7 @@ final class LabAdminModel: ObservableObject {
                 if f.status != 404 { return f.words("Couldn’t cancel it.") }
                 say("That booking had already ended, or was declined or cancelled.")
             }
-            await loadCalendar()
+            await reloadBookings()
             return nil
         })
     }
@@ -466,18 +461,19 @@ final class LabAdminModel: ObservableObject {
 
     var laptopNames: [String: String] { Dictionary(laptops.map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a }) }
 
-    func add(email: String, role: String) async -> String? {
+    /// Only admins are added (LA9).
+    func addAdmin(email: String) async -> String? {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard LabAdminRules.isEmail(email) else { return "Type one email address." }
         return await press {
             do {
-                let r = try await client.addPerson(place, .init(email: email, role: role))
+                let r = try await client.addPerson(place, .init(email: email))
                 let who = LabAdminRules.person(r.person.name, r.person.email)
-                say(who + (r.person.offered == .admin ? " is asked to be an admin." : " is added.") + LabAdminRules.mailWords(r.mail), bad: r.mail == "not_sent")
+                say("\(who) is asked to be an admin." + LabAdminRules.mailWords(r.mail), bad: r.mail == "not_sent")
                 await loadPeople()
                 return nil
             } catch let f as LabLabsError {
-                return f.code == "already" ? "\(email) already has access." : f.words("Couldn’t add them.")
+                return f.code == "already" ? "\(email) is already an admin, or has been asked." : f.words("Couldn’t add them.")
             } catch {
                 return "Couldn’t add them."
             }
@@ -485,8 +481,8 @@ final class LabAdminModel: ObservableObject {
     }
 
     /// One change to one person. nil: done, or the person is gone.
-    private func change(_ p: LabPerson, role: String? = nil, laptops: [String]? = nil, until: LabMs? = nil, done: String) async -> String? {
-        switch await client.changePerson(place, email: p.email, role: role, laptops: laptops, until: until) {
+    private func change(_ p: LabPerson, role: String, done: String) async -> String? {
+        switch await client.changePerson(place, email: p.email, role: role) {
         case .success(let r): say(done + LabAdminRules.mailWords(r.mail), bad: r.mail == "not_sent")
         case .failure(let f):
             if f.status == 404 { say("\(p.who) is no longer in the lab.") }
@@ -497,17 +493,6 @@ final class LabAdminModel: ObservableObject {
         return nil
     }
 
-    func changeAccess(_ p: LabPerson, laptops: [String]?, lastDay: LabMs?) async -> String? {
-        if let laptops, laptops.isEmpty { return "Choose at least one laptop." }
-        // The last day counts to its end.
-        let until = lastDay.map { LabAdminRules.addDays(LabAdminRules.dayStart($0), 1) - 60000 } ?? 0
-        return await press { await change(p, laptops: laptops ?? [], until: until, done: "Access changed.") }
-    }
-
-    func makeAdmin(_ p: LabPerson) async {
-        if let said = await press({ await change(p, role: "admin", done: "\(p.who) was asked to be an admin.") }) { say(said, bad: true) }
-    }
-
     func takeBackOffer(_ p: LabPerson) async {
         if let said = await press({ await change(p, role: p.role == .admin ? "admin" : "host", done: "The offer was taken back.") }) { say(said, bad: true) }
     }
@@ -516,9 +501,9 @@ final class LabAdminModel: ObservableObject {
         await press { await change(p, role: "owner", done: "\(p.who) was asked.") }
     }
 
-    func askMakeHost(_ p: LabPerson) {
-        sheet = .question(LabAdminQuestion(ask: .init(title: "Make \(p.who) a host?", words: "They can no longer manage the lab.", yes: "Make host")) { [weak self] in
-            await self?.change(p, role: "host", done: "\(p.who) is now a host.")
+    func askRemoveAdmin(_ p: LabPerson) {
+        sheet = .question(LabAdminQuestion(ask: .init(title: "Remove \(p.who) as admin?", words: "They can no longer manage the lab. Bookings they hold stay.", yes: "Remove as admin", destructive: true)) { [weak self] in
+            await self?.change(p, role: "host", done: "\(p.who) is no longer an admin.")
         })
     }
 
@@ -700,6 +685,7 @@ final class LabAdminModel: ObservableObject {
             // The week the booking starts in, when it is not the one on screen.
             if let first = days.map(\.starts).min(), LabAdminRules.weekStart(first) != week { await show(week: LabAdminRules.weekStart(first)) }
             else { await loadCalendar() }
+            if tab == .people { await loadPeople() }
             return nil
         case .failure(let f):
             guard f.error.code == "taken" else { return f.error.words(fallback) }
@@ -710,7 +696,7 @@ final class LabAdminModel: ObservableObject {
 
     private func bookingGone() async {
         say("That booking had already ended, or was cancelled or given on.", bad: true)
-        await loadCalendar()
+        await reloadBookings()
     }
 
     func give(_ b: LabAdminBooking, to email: String) async -> String? {
@@ -724,14 +710,14 @@ final class LabAdminModel: ObservableObject {
                 let mailed = r.mail != "sent" ? LabAdminRules.mailWords(r.mail)
                     : told.isEmpty ? "" : " \(LabAdminRules.list(told)) \(told.count == 1 ? "gets" : "get") an email."
                 say("Given to \(to)." + mailed, bad: r.mail == "not_sent")
-                await loadCalendar()
+                await reloadBookings()
                 return nil
             case .failure(let f):
                 if f.status == 404 {
                     await bookingGone()
                     return nil
                 }
-                if f.code == "changed" || f.code == "running" { await loadCalendar() }
+                if f.code == "changed" || f.code == "running" { await reloadBookings() }
                 return f.words("Couldn’t give it.")
             }
         }

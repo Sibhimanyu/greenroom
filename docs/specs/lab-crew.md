@@ -109,7 +109,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
 - **CR42. What is kept where (owner, 2027-01-01).** Catalyst runs the lab; WorkDrive keeps everything of a recording.
   - **A laptop's status** (seen, battery, charging, disk, permissions, session) lives in the Catalyst Cache, one key per laptop, the newest replacing the last. Online is still "seen in the last 3 minutes", by the time inside the value, never by the key being there.
     The Data Store row is written only when the laptop comes back online, when something other than battery, charging or free disk changes, and otherwise at most every 6 hours, so "last seen" survives. If the cache is out or has no segment, every check-in is written to the row, as before.
-  - **Chat and notes** are in the session's log while it runs. At upload the chat of that recording is written to its WorkDrive folder as `chat.jsonl`, as `notes.jsonl` is. `lab-web.json` never names it and no route serves it: people a recording is shared with in Lab see the notes, never the chat.
+  - **Chat and notes** are in the session's log while it runs. At upload the chat of that recording is written to the host's WorkDrive as `chat.jsonl`, in a folder of its own (CR52). `lab-web.json` never names it and no route serves it: people a recording is shared with in Lab see the notes, never the chat.
   - Their words are removed from Catalyst once the session has ended and the server has checked that recording in WorkDrive with the file in it. Chat outside every recording: 24 hours after the session ended. While an upload waits, they stay. The log's rows, numbers and everything else in it stay.
   - Never removed unless its file was written and checked: a recording uploaded before this keeps its chat in Catalyst. Notes outside every recording are kept until the owner says otherwise.
   - Data Streams (chat and changes pushed instead of asked for) is tried after the real try: it keeps messages for 48 hours, channels are made by hand in the console, so sessions share one and only "something changed" may go through it. Asking the server stays as the way back.
@@ -231,3 +231,22 @@ To do:
 - The speaker, the microphone and permission to talk are made ready at the same time, and ready before the press where that is possible without the microphone light being on all session.
 - Recordings keep every sample: catching up is only for live playing. CR48's tracks are saved from what arrives.
 - Measured, not guessed: the delay of each part is written to the log as numbers, and shown in the laptop's details. Bluetooth headphones add their own delay of 0.1 to 0.3 seconds, which Lab cannot remove; the crew is told when theirs are Bluetooth.
+
+## CR51. The laptop goes back by itself after a session (owner, 2027-01-02: "after a session go back")
+
+- When a session ends, whoever ends it and however (End session, the booking's end, the host gone for good), the laptop's volume, mute, sound output, dark mode and Night Shift are as they were when the session began. The power mode already was. Not asked, not announced.
+- Only what Lab changed during that session is put back. A setting the tester changed by hand afterwards stays as the tester left it.
+- Do Not Disturb cannot be read, so it is switched off if Lab switched it on, and left alone otherwise.
+- What it was is written down before the first change, so an agent or laptop that restarts still puts it back. Between two testers of one session nothing goes back by itself; "Put the laptop back" stays for that.
+- Same for the website and the Mac app, because the laptop does it. Windows: the same for what it can read.
+
+## CR52. The crew's chat has its own folder (owner, 2027-01-02: "go as you suggest")
+
+- The public chat of a recording is saved in the host's WorkDrive, not in the recording's folder but in "Crew chats" beside the recordings, one file per recording, named so that a person can tell which recording it belongs to. Sharing a recording's folder in WorkDrive then never shares the chat.
+- Nothing in the recording's folder names it or says where it is. The server knows, for the host's own player. Deleting the recording deletes its chat too.
+- Chats already saved in a recording's folder stay where they are. Private messages are never saved (CR49).
+
+## CR53. A laptop in a lab is the lab's (2027-01-02)
+
+- A laptop that is in a lab is used through the lab only: its bookings count and it records on itself (CR46), also for a Mac that was paired with it by code before. That Mac's pairing is not deleted; it counts again if the laptop leaves the lab.
+- It follows from the owner's rules "hosts only through bookings" and "it should always record on the tester's laptop"; the owner was told.

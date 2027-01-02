@@ -28,7 +28,7 @@ column, row or value from Lab, and Greenroom's lists never show a Lab recording.
 ## LW2. Sign-in and connectors (Lab Mac app)
 - A device link at Lab's own server (`/api/account/link`, `/app/link`, the same routes and answers as Greenroom's): the browser opens, the person approves, Lab is signed in. While Lab's server has no address (Release today) the link is Greenroom's. The token is from the same table, so it is good at both, and someone signed in stays signed in. The app says "Sign in" and "Greenroom Lab". Lab is its own device in the account's list and keeps its
   own token in the Keychain under Lab's own service name. It never reads Greenroom's token.
-- Connectors are the account's. Lab lists WorkDrive, YouTube and Zoom. Only WorkDrive is used by Lab, and has Connect. The others show their state and "Not used by Lab".
+- Connectors are the account's. Only WorkDrive is used by Lab, and has Connect. YouTube and Zoom are hidden in Lab, website and Mac app (owner, 2027-01-02: "hide them, but we may need them in the future"): one list of shown connectors decides it, and reading their state stays in the code. They stay connected in Greenroom.
 - Signed out, Lab works exactly as before. What is on this Mac works without a sign-in; the lab, its laptops and Admin need one (LW10).
 
 ## LW3. Upload

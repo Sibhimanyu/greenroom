@@ -57,7 +57,7 @@
       const now = Date.now();
       const choices = lab.laptops.map((p, i) => {
         const wanted = q.get("laptop") ? q.get("laptop") === p.laptop : lab.laptops.length === 1 && i === 0;
-        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, p.kind));
+        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing)].filter(Boolean).join(". ")));
         x.input.addEventListener("change", words);
         return { p, ...x };
       });

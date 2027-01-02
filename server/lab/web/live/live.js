@@ -635,6 +635,9 @@
       if (!l.connected) return [[false, "Not heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "")]];
       if (!link || link.state !== "on") return [[false, "Connecting"]];
       const rows = [[true, "Connected"]], ask = link.caps.includes("ask") && may("operate");
+      // LA10: the laptop’s `state` says nothing of these two, so the server’s word (from what the laptop reports each minute) is shown. `askable`
+      // is empty for an agent before 0.1.15, which does not take them from the web.
+      for (const key of ["accessibility", "input"]) if ((l.missing || []).includes(key)) rows.push([false, window.LabRules.permission(key) + " is not allowed", ask && (l.askable || []).includes(key) ? key : ""]);
       const one = (key, good, bad, permission) => { if (st[key] === undefined) return; const ok = st[key] === "ok" || st[key] === true; rows.push([ok, ok ? good : bad, !ok && st[key] === "denied" && ask ? permission : ""]); };
       one("screen", "Screen ready", "Screen recording is not allowed", "screen");
       one("browser", "Test website open", "Test website is not open");

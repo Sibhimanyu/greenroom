@@ -49,7 +49,7 @@ As API-labs.md, plus:
 | 409 | `ended` | the session is over |
 | 409 | `busy` | start: a laptop is in another session (`laptops`: ids) |
 | 409 | `no_access` | start: you may not use a laptop now (`laptops`) |
-| 409 | `offline`, `old_agent` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
+| 409 | `offline`, `old_agent`, `permissions` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
 | 409 | `gone` | that laptop is not (or no longer) in this session |
 | 409 | `host_workdrive` | record: the host has not connected WorkDrive (whoever pressed). Stopping is never refused |
 | 409 | `host_upload` | record: the host has not allowed uploads ("Uploading"). Stopping is never refused |
@@ -131,6 +131,10 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 `rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`, or
 `no_answer` (the server's: see below).
 
+A connected laptop in a snapshot has `missing` (API-labs.md) as the last sweep read it (every 15 seconds; the laptop reports each minute),
+and `askable`: those of `accessibility` and `input` the page may send `permission.ask` for, which only an agent from 0.1.15 takes from the
+web (told apart by its version).
+
 ### A laptop that is not heard from (pages and the Mac app say the same)
 
 - A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
@@ -206,8 +210,8 @@ sign-in is 403 `forbidden`.
 
 | Route | Body → answer |
 |---|---|
-| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour"}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `busy`. `until`: your booking's end, else 0 |
-| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `busy`. Your own earlier Mac session on that laptop ends first |
+| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour", "missing"?}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `permissions` (`missing` names them, API-labs.md), `busy`. `until`: your booking's end, else 0 |
+| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `permissions` (with `missing`), `busy`. Your own earlier Mac session on that laptop ends first |
 | `GET mac/:session` | → `{"state": "on", "ready", "connected"}` (`ready`: the laptop has the order, connect now) or `{"state": "ended", "reason"}` |
 | `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
 | `POST mac/:session/end` | `{}` (twice is fine) |

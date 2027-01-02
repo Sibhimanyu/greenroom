@@ -161,7 +161,7 @@
   R.notePlaceholder = (kind, l, now) => (kind === "chat" ? "Message the crew" : l && R.recordedFor(l.rec, now) ? "Add a note at " + R.recordedFor(l.rec, now) : "Add a note");
 
   // ---- the start page
-  R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent" })[why] || "";
+  R.why = (why) => ({ busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
   R.laptopLine = (l) => [l.kind, l.until ? "yours until " + R.timeOfDay(l.until) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
     if (!o.laptops.length) return "Choose at least one laptop.";
@@ -178,6 +178,7 @@
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
     if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
+    if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";
     if (body.code === "no_access") return "You may not use " + who + " now.";
     return "";
   };

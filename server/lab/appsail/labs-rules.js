@@ -68,7 +68,16 @@ function freeAt(held, now) {
   return at === now ? 0 : at;
 }
 const online = (laptop, now) => num(laptop.seen) > 0 && now - num(laptop.seen) < ONLINE_MS;
-const laptopState = (laptop, held, now) => (!online(laptop, now) ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
+// LA10: the permissions a laptop says it does not have, while it is online (an older figure says nothing about now). An agent that reports
+// none misses none.
+const PERMISSIONS = ['screen', 'camera', 'mic', 'accessibility', 'input'];
+const missingOf = (laptop, now) => {
+  if (!online(laptop, now)) return [];
+  try { const p = JSON.parse(laptop.health).permissions; return PERMISSIONS.filter((k) => p[k] === false); } catch (_) { return []; }
+};
+const laptopState = (laptop, held, now) => (!online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
+// The field every laptop in an answer has when one is missing, and not otherwise.
+const missingField = (laptop, now) => { const missing = missingOf(laptop, now); return missing.length ? { missing } : {}; };
 
 // ---- what was sent. Each answers {value} or {error: 'words'}.
 function parseDays(days, now) {
@@ -119,7 +128,7 @@ module.exports = {
   DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
   offeredOf, isOwnerRow, roleOf, isAdmin, mayUseNow,
-  isTheirs, overlaps, first, freeAt, online, laptopState,
+  isTheirs, overlaps, first, freeAt, online, laptopState, PERMISSIONS, missingOf, missingField,
   parseDays, parseLaptops,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

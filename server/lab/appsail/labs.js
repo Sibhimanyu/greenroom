@@ -85,7 +85,7 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
         const state = L.laptopState(l, own, now);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: state === 'free' && busy.has(l.laptop) ? 'in_use' : state, freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role === 'host' ? Math.max(...booked.map((b) => num(b.ends))) : 0, laptops });
@@ -503,7 +503,7 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     const health = C.readHealth(l.health), isBehind = C.behind(l.version, newest);
     return {
       laptop: l.laptop, join: joinId(l.fingerprint), name: l.name, kind: l.kind || '', os: l.os || '', version: l.version || '', seen: num(l.seen), online: L.online(l, now),
-      state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created),
+      state: L.laptopState(l, own, now), freeAt: L.freeAt(own, now), created: num(l.created), ...L.missingField(l, now),
       // null: nothing said yet. false: its agent is too old to take requests.
       care: health ? health.care === 1 : null, behind: isBehind, problem: C.problemOf(health, isBehind), session: !!(health && health.session) && L.online(l, now),
       ...(running ? { now: { booking: running.booking, name: running.name || '', email: running.email, mine: running.email === me, ...slot(running), ...scheduled(running, people) } } : {}),

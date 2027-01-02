@@ -80,10 +80,15 @@
   // ---- laptops
   const STATES = { free: { word: "Free now", dot: "g" }, in_use: { word: "In use", dot: "r" }, not_ready: { word: "Not ready", dot: "off" } };
   L.state = (state) => STATES[state] || STATES.not_ready;
+  // LA10: the permissions a laptop does not have, named as macOS names them.
+  const PERMISSION = { screen: "Screen Recording", camera: "Camera", mic: "Microphone", accessibility: "Accessibility", input: "Input Monitoring" };
+  L.permission = (k) => PERMISSION[k] || "";
+  L.needs = (missing) => { const names = (missing || []).map(L.permission).filter(Boolean); return names.length ? "Needs " + L.list(names) + " on that laptop" : ""; };
   const until = (ms, now) => (L.dayStart(ms) === L.dayStart(now) ? L.time(ms) + " today" : L.time(ms) + " on " + L.day(ms));
   // The line under "Free now / In use / Not ready" for somebody asking: never a name.
   L.freeLine = (lap, now) => {
     if (lap.state === "in_use") return lap.freeAt > now ? "Free from " + until(lap.freeAt, now) + "." : "Being used now.";
+    if (lap.state === "not_ready" && L.needs(lap.missing)) return L.needs(lap.missing) + ". You can still ask for a later day.";
     if (lap.state === "not_ready") return "Switched off or offline. You can still ask for a later day.";
     return "Nobody has it right now.";
   };
@@ -97,16 +102,19 @@
   };
   // An admin's row: who has it and until when. `week`: this week's held bookings, or null when they could not be read.
   L.adminLaptop = (lap, week, now) => {
-    const tag = lap.state === "in_use" || lap.session ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+    const needs = L.needs(lap.missing);
+    const tag = lap.state === "in_use" || lap.session ? { word: "In use", dot: "r" } : needs ? { word: "Not ready", dot: "off" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
     const parts = [];
     // An offline laptop's battery is old news: neither the figure nor "low" is said.
-    const warn = !lap.online && lap.problem === "battery" ? "" : L.problem(lap.problem);
+    // A missing permission is said in the line, with the others.
+    const warn = (!lap.online && lap.problem === "battery") || (lap.missing || []).includes(lap.problem) ? "" : L.problem(lap.problem);
     const battery = lap.online && typeof lap.battery === "number" ? "Battery " + lap.battery + "%" + (lap.charging === true ? ", charging" : "") : "";
     const open = (lap.requests || []).find((r) => r.state === "started") || (lap.requests || [])[0];
-    if (lap.state === "in_use" && lap.now) parts.push((lap.now.name || lap.now.email) + ", until " + until(lap.now.ends, now).replace(/ today$/, "") + ".");
+    if ((lap.state === "in_use" || needs) && lap.now) parts.push((lap.now.name || lap.now.email) + ", until " + until(lap.now.ends, now).replace(/ today$/, "") + ".");
+    if (needs) parts.push(needs + ".");
     if (lap.session) parts.push("In a session now.");
     if (!lap.online) parts.push(lap.seen > 0 ? "Last seen " + L.ago(lap.seen, now) + "." : "Not seen yet.");
-    if (lap.state !== "in_use" && lap.online) {
+    if (lap.state !== "in_use" && lap.online && !needs) {
       const next = week && week.filter((b) => b.laptop === lap.laptop && b.state === "held" && b.starts > now).sort((a, b) => a.starts - b.starts)[0];
       // What is being done, or what is wrong, takes the place of the next booking.
       if (!lap.session) parts.push(open || warn ? "Free." : !week ? "Free now." : next ? "Free. Next booking " + L.day(next.starts) + ", " + L.time(next.starts) + "." : "Free. No more bookings this week.");
@@ -194,7 +202,7 @@
     const booked = lap.now && !lap.now.mine;   // somebody else's booking: the admin's own does not stop anything
     const agent = lap.care === true;
 
-    const tag = started ? { word: VERB(started.verb).doing, dot: "a", cls: "amber" } : lap.state === "in_use" ? { word: "In use", dot: "r" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
+    const tag = started ? { word: VERB(started.verb).doing, dot: "a", cls: "amber" } : lap.state === "in_use" ? { word: "In use", dot: "r" } : L.needs(lap.missing) ? { word: "Not ready", dot: "off" } : lap.online ? { word: "Online", dot: "g" } : { word: "Offline", dot: "off" };
     const when = lap.now ? "Booked until " + until(lap.now.ends, now)
       : !lap.online ? (lap.seen > 0 ? "Last seen " + at(lap.seen, now) + ", " + L.ago(lap.seen, now) : "Not seen yet")
       : page.next ? "Next booking: " + (page.next.name || page.next.email) + ", " + L.day(page.next.starts, now) + ", " + L.time(page.next.starts) : "No bookings coming up";
@@ -243,7 +251,7 @@
     }
 
     return {
-      tag, sub, using, progress, queued, update, words, blocked,
+      tag, sub, using, progress, queued, update, words, blocked, needs: L.needs(lap.missing),
       blockedTitle: started ? "Actions wait" : "Actions",
       restartAgent: agent && !blocked,
       actions: blocked ? [] : ["reset", "lock", "sleep", "restart"],

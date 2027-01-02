@@ -257,7 +257,7 @@
       const open = (p) => href("laptops") + "&laptop=" + U.enc(p.laptop);
       function row(p) {
         const s = L.adminLaptop(p, week, Date.now());
-        const free = p.state === "in_use" ? U.btn("Free up", "white small", (b) => U.confirm({
+        const free = p.state === "in_use" || (p.missing && (p.now || p.session)) ? U.btn("Free up", "white small", (b) => U.confirm({
           title: "Free up " + p.name + "?", words: (p.now ? p.now.name || p.now.email : "The person using it") + " loses the laptop now. A recording that is running is finished first.", yes: "Free up", opener: b,
           run: async () => {
             const r = await call(path(p) + "/free", "POST", {});

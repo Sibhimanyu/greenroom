@@ -140,6 +140,7 @@
       if (gone) return;
       const p = data.laptop, now = Date.now(), m = L.laptopPage(data, now);
       const left = [];
+      if (m.needs) left.push(U.notice(m.needs + ". Nothing can be started on it until then.", true));
       if (m.using) left.push(card("Booking", el("div", { class: "lb-split" }, el("div", null, el("h3", null, m.using.title), el("p", { class: "lb-sub" }, m.using.line)), free(p, m.using.name))));
 
       if (m.progress) {

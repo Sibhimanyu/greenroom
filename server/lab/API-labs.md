@@ -72,9 +72,17 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
 ```
 - Every open lab is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
   last one, else 0.
-- `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes). `freeAt`: when the bookings running now end, else 0.
+- `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes, or, since LA10, a permission is not allowed). `freeAt`: when the bookings running now end, else 0.
 - `allowed`: I may use this laptop now: a booking of mine on it is running, or I am owner or admin and nobody else's is. No names of people and
   nothing about what is tested.
+
+### `missing`: a laptop without a permission (LA10)
+
+Every laptop object (here, `GET .../laptops`, one laptop's, `GET /api/labs/live/laptops`, `mac/laptops`, a session snapshot) has
+`"missing": ["accessibility", "input"]` while the laptop is online and says a permission is not allowed; otherwise no such field. Keys, in
+this order: `screen`, `camera`, `mic`, `accessibility`, `input`. Words: "Needs Accessibility and Input Monitoring on that laptop" (names:
+Screen Recording, Camera, Microphone, Accessibility, Input Monitoring). "Switched off or offline" only when there is no `missing`. Booking
+another day stays possible. Nothing starts on it: 409 `permissions` (web: `laptops`; Mac: `missing`).
 
 ## `POST /api/labs` (anyone allowed): create
 

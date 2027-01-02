@@ -58,7 +58,7 @@
         el("h2", { class: "lv-h" }, laptops.some((l) => l.until) ? "Laptops booked now" : "Laptops you can use now"),
         laptops.length ? el("ul", { class: "lv-people" }, ...laptops.map((l) => {
           const box = U.check("lv-pick" + (l.ready ? "" : " off"), chosen.has(l.laptop), "Use " + l.name,
-            U.named(l.name, [R.laptopLine(l), R.why(l.why)].filter(Boolean).join(" · ")), U.tag(l.online ? "Online" : "Not connected", l.online ? "g" : "off", "sand"));
+            U.named(l.name, [R.laptopLine(l), window.LabRules.needs(l.missing) || R.why(l.why)].filter(Boolean).join(" · ")), U.tag(l.online ? "Online" : "Not connected", l.online ? "g" : "off", "sand"));
           box.input.disabled = !l.ready;
           box.input.setAttribute("data-k", "lap" + l.laptop);
           box.input.addEventListener("change", () => { if (box.input.checked) chosen.add(l.laptop); else chosen.delete(l.laptop); msg.textContent = ""; });

@@ -8,16 +8,16 @@
 (function () {
   var buttons = document.querySelectorAll('a[href*="/releases/download/"]');
   if (!buttons.length || !window.fetch) return;
-  fetch("https://api.github.com/repos/Sibhimanyu/greenroom/releases?per_page=15", {
+  fetch("https://api.github.com/repos/Sibhimanyu/greenroom/releases?per_page=100", {
     headers: { Accept: "application/vnd.github+json" }
   })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (releases) {
       if (!Array.isArray(releases)) return;
-      // Newest first, skipping drafts and prereleases.
+      // Newest first, skipping drafts, prereleases and Greenroom Lab's releases (tags lab-...), which share the repository.
       for (var i = 0; i < releases.length; i++) {
         var release = releases[i];
-        if (release.draft || release.prerelease || !release.assets) continue;
+        if (release.draft || release.prerelease || !release.assets || !/^v\d/.test(release.tag_name)) continue;
         var dmg = release.assets.filter(function (a) { return /\.dmg$/.test(a.name); })[0];
         if (dmg) {
           buttons.forEach(function (b) { b.href = dmg.browser_download_url; });

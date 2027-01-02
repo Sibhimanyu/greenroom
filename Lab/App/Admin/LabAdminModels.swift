@@ -93,6 +93,8 @@ struct LabAdminLaptopInfo: Codable, Equatable, Identifiable {
     var charging: Bool?
     var requests: [LabAdminCareOpen]?
     var now: LabAdminNow?
+    /// Recordings still waiting on it to be uploaded (`LabServerKeys`); nil is none.
+    var recordingsWaiting: Int? = nil
     var id: String { laptop }
 }
 

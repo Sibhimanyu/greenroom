@@ -29,7 +29,7 @@ struct LabAdminSheetView: View {
             case .settings: LabAdminSettingsSheet(model: model)
             case .deleteLab:
                 LabAdminNameSheet(model: model, title: "Delete \(model.lab.name)?", label: "Type the lab’s name to delete it", value: "", yes: "Delete lab",
-                                  message: "Its laptops are unlinked and its bookings cancelled. Recordings stay with their hosts. Type \(model.lab.name) to delete it.",
+                                  message: model.deleteLabWords,
                                   destructive: true) { await model.deleteLab(typed: $0) }
             }
         }
@@ -464,7 +464,7 @@ struct LabAdminSettingsSheet: View {
             }
             if model.lab.isOwner {
                 row("Delete this lab", "Removes its laptops and cancels every booking.") {
-                    Button { model.sheet = .deleteLab } label: { Text("Delete lab").foregroundStyle(LabColor.red) }
+                    Button { Task { await model.askDeleteLab() } } label: { Text("Delete lab").foregroundStyle(LabColor.red) }
                         .buttonStyle(.labPill(.white, .small))
                 }
             }

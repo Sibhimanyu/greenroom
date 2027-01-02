@@ -73,12 +73,28 @@ struct LabLabsClient: Sendable {
         }
         switch await service.call(path, method: method, json: json) {
         case .ok(let data):
-            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
+            guard let value = try? Self.decoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
             return value
         case .signedOut: throw LabLabsError.signedOut
         case .unreachable: throw LabLabsError.unreachable
         case .refused(let status, let data): throw Self.refusal(status: status, data: data)
         }
+    }
+
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    private static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .custom { path in
+            let key = path[path.count - 1]
+            return key.stringValue == LabServerKeys.waitingRecordings ? Key(stringValue: "recordingsWaiting") : key
+        }
+        return decoder
     }
 
     static func refusal(status: Int, data: Data) -> LabLabsError {

@@ -450,6 +450,14 @@ enum LabAdminRules {
         var yes: String
         var destructive = false
     }
+    /// What removing a laptop, or deleting a lab, says first about recordings not yet uploaded (M3); nil when none.
+    static func waiting(_ count: Int?, lab: Bool) -> String? {
+        guard let count, count > 0 else { return nil }
+        let place = lab ? "its laptops" : "it"
+        let stay = count == 1 ? "It stays" : "They stay"
+        let there = lab ? (count == 1 ? "on that laptop" : "on those laptops") : "on that laptop"
+        return "\(count) recording\(count == 1 ? "" : "s") on \(place) \(count == 1 ? "is" : "are") still waiting to be uploaded. \(stay) \(there)."
+    }
     /// The requests that ask first, in the web's words; nil: it is sent at once.
     static func ask(_ verb: String, laptop n: String) -> Ask? {
         switch verb {

@@ -24,7 +24,7 @@ const no = (status, code) => { throw new Refused(status, code); };
 const ok = (body = {}) => ({ status: 200, body: { ok: true, ...body } });
 const num = (v) => Number(v) || 0;
 
-function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, env = process.env, clock = Date.now, send, big = U.BIG }) {
+function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, filed = async () => {}, laptopOf = async () => null, env = process.env, clock = Date.now, send, big = U.BIG }) {
   const lock = makeLocks();
   const seen = new Map();   // session -> {at, map}
   const labLib = (req) => makeLabLib(libFor(req));
@@ -273,17 +273,25 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
   }
 
   // ---- what the pages say. Read from the package rows, so any instance can answer.
+  // What the owner has to do before their laptops can upload: 'workdrive', 'permission' or ''.
+  async function needs(req, owner) {
+    if (!(await labLib(req).select('WorkDriveLink', { user_id: String(owner) })).length) return 'workdrive';
+    return (await grant.has(owner, req)) ? '' : 'permission';
+  }
   async function one(lib, req, session, take) {
     const owner = take.owner.user;
     const { pkg } = await packageOf(lib, owner, U.keyOf(session, take.laptop, take.take));
     if (pkg && S.isLive(pkg)) return { state: 'done', recording: String(pkg.session) };
-    if (!(await lib.select('WorkDriveLink', { user_id: String(owner) })).length) return { state: 'problem', why: 'workdrive' };
-    if (!(await grant.has(owner, req))) return { state: 'problem', why: 'permission' };
-    if (!pkg) return { state: 'waiting' };
-    const d = S.derive(pkg, clock());
-    if (d.state === 'uploading') return { state: 'uploading', percent: num(d.percent) };
-    if (d.state === 'stale') return { state: 'problem', why: 'stalled' };
-    return d.state === 'failed' ? { state: 'problem', why: 'failed' } : { state: 'waiting' };
+    const laptop = U.laptopFacts(await laptopOf(req, take.laptop), clock());
+    const need = await needs(req, owner);
+    if (need) return { state: 'problem', why: need, ...laptop };
+    const d = pkg ? S.derive(pkg, clock()) : { state: 'pending' };
+    if (d.state === 'uploading') return { state: 'uploading', ...U.percentOf(d.percent), ...laptop };
+    // How far it got, for "wake it and it carries on from 31%".
+    const got = pkg ? U.percentOf(S.percentOf(pkg)) : {};
+    if (d.state === 'stale' && S.stored(pkg) === 'uploading') return { state: 'problem', why: 'stalled', ...got, ...laptop };
+    if (d.state === 'failed') return { state: 'problem', why: 'failed', ...got, ...laptop };
+    return { state: 'waiting', ...laptop };
   }
   async function statuses(req, session, takes) {
     let hit = seen.get(session);
@@ -300,7 +308,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     return hit.map;
   }
 
-  return { agent, statuses };
+  return { agent, statuses, needs };
 }
 
 // A key anywhere in Zoho's answer: the documents do not say where upload_id and chunk_size sit.

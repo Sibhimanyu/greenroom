@@ -20,7 +20,8 @@ for (const k of ['log', 'warn', 'error']) {
 async function setup({ laptops = 1, zoho = {}, env: more = {} } = {}) {
   let s = null;
   const z = await fakeZoho({ clock: () => (s ? s.w.clock.now : Date.now()), idPrefix: 'FILEID', ...zoho });
-  const fetch = (url, o) => { const to = z.rewrite(url); return globalThis.fetch(to.url, { ...o, headers: { ...(o && o.headers), ...to.headers } }); };
+  // `s.breakAt(url, options)` true: that fetch gets no answer.
+  const fetch = (url, o = {}) => { if (s && s.breakAt && s.breakAt(url, o)) return Promise.reject(new Error('network')); const to = z.rewrite(url); return globalThis.fetch(to.url, { ...o, headers: { ...(o && o.headers), ...to.headers } }); };
   const http = makeHttp({ rewrite: z.rewrite, headStart: 20 });
   // `s.fail(request)` true: that one call to WorkDrive is answered with an error.
   const uploadSend = async (o) => (s && s.fail && s.fail(o) ? { status: 500 } : http(o));

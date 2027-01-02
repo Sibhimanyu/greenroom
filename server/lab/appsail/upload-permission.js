@@ -21,8 +21,8 @@ const { isProduction } = require('./environment');
 const out = (status, body, extra = {}) => ({ status, body, ...extra });
 const err = (status, error, code) => out(status, { error, code });
 
-// A page of the live session pages, and nothing else.
-const pageOf = (v) => (typeof v === 'string' && /^\/live\/(\?[A-Za-z0-9=&_-]{0,100})?$/.test(v) ? v : '/live/');
+// A page of the live session pages or the Recordings list, and nothing else.
+const pageOf = (v) => (typeof v === 'string' && /^(\/live\/(\?[A-Za-z0-9=&_-]{0,100})?|\/recordings\/)$/.test(v) ? v : '/live/');
 
 function makeUploadPermission({ auth, libFor, env = process.env, clock = Date.now, send, keep = null, trial = false, back = '/upload-trial/' }) {
   const states = new Map();    // state -> {userId, nonce, until}

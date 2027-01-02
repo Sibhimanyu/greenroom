@@ -206,5 +206,7 @@ Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at 
 - In Chat, "To" is Everyone at first, or one person of the crew. Any crew member can write to any other. Only those two see it; the host does not see others' private messages.
 - **Private messages are never saved:** not in the recording, in `chat.jsonl`, in WorkDrive, an export or a log. They are on the server only so they can be delivered, and their words are deleted when the session ends, for both.
 - The field says so while one is being written: "Private. Not saved, gone when the session ends." For Everyone: "The crew sees this. Saved with the recording. The tester never sees it."
+  While nothing records, the line for Everyone is "The crew sees this. Not recording, so it is not saved. The tester never sees it."
+  Drawings: `.context/controls-look/7` and `8`.
 - A private message looks different from the others and says to whom; a reply goes back to the same person. Changing session or closing Chat puts "To" back to Everyone.
 - The tester never sees any chat, and the laptop is never sent any (CR16).

@@ -148,10 +148,9 @@ div.lb-field > .icon { flex: none; margin-right: 4px; }
 .lb-first .lb-lab .lb-head { margin-top: 36px; }
 .lb-lab { margin-top: 30px; }
 .lb-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; margin-bottom: 10px; text-decoration: none; }
-.lb-create { text-align: center; font-size: 14px; color: var(--faint); margin-top: 36px; }
-.lb-create a, a.lb-plain { text-decoration: underline; text-underline-offset: 3px; }
+a.lb-plain { text-decoration: underline; text-underline-offset: 3px; }
 a.lb-plain { font-size: 14px; color: var(--faint); }
-.lb-leave { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.lb-leave { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 36px; }
 .lb-leave .btn { color: var(--faint); }
 .lb-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; margin-top: 10px; }
 .lb-today { padding: 18px; margin-bottom: 14px; }

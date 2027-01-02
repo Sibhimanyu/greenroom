@@ -22,6 +22,7 @@ const err = (status, error, code, extra = {}) => out(status, { error, code, ...e
 const ok = (body = { ok: true }) => out(200, body);
 const notFound = () => err(404, 'not found', 'not_found');
 const bad = (error) => err(400, error, 'bad_request');
+const badLink = () => err(403, 'This link does not work. Ask for a new one.', 'link');
 const ownerOnly = () => err(403, 'Only the owner of the lab can do that.', 'owner_only');
 const wrongMethod = () => err(405, 'method not allowed', 'method');
 const theOwner = () => err(409, 'The owner cannot be changed or removed.', 'owner');
@@ -32,7 +33,7 @@ const { num } = L;
 const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
-function makeLabs({ auth, store, care, codes, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
+function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
@@ -95,17 +96,37 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
     return ok({ me: { email: me.email, name: me.name }, labs, offers });
   }
 
-  async function create({ v, me, body, now }) {
+  // LA11: a lab is made from a create link only, by the address it was made for, once. Its id is the link's, so that a used link finds its
+  // lab, also a deleted one. -> the id, or '' for a link that is not good for this person now.
+  async function newPlace({ v, who, body, now }) {
+    const link = links.read(body.link, now);
+    if (!link || link.email !== who) return '';
+    return (await v.lib.select('LabPlace', { place: link.place })).length ? '' : link.place;
+  }
+  const checkLink = async (ctx) => ok({ good: !!(await newPlace(ctx)) });
+  async function create(ctx) {
+    const { v, me, body, now } = ctx;
+    if (!(await newPlace(ctx))) return badLink();
     const name = L.clean(body.name, L.NAME_MAX);
     if (!name) return bad('Give the lab a name.');
-    return v.lock('create:' + me.userId, () => open(v, me, name, now));
+    return v.lock('create:' + me.userId, async () => {
+      const id = await newPlace(ctx);   // read again: the same link may just have been used
+      return id ? open(v, me, id, name, now) : badLink();
+    });
   }
-  async function open(v, me, name, now) {
+  async function open(v, me, id, name, now) {
     if ((await v.places()).filter((p) => String(p.owner_id) === me.userId).length >= MAX_OWNED) {
       return err(429, `You already have ${MAX_OWNED} labs, which is the most one person can have. Delete one to make another.`, 'too_many');
     }
-    const id = L.newId(), email = L.lower(me.email);
+    const email = L.lower(me.email);
     const made = await v.lib.insert('LabPlace', { place: id, name, owner_id: me.userId, owner_email: email, created: now, state: 'open' });
+    // Another server may have used the link in the same moment: the row written first stays, any other takes itself back.
+    const rows = await v.lib.select('LabPlace', { place: id });
+    const order = (id) => BigInt(String(id).replace(/\D/g, ''));   // a ROWID, or 'm<n>' for a row kept in memory
+    if (rows.some((p) => order(p.id) < order(made.id))) {
+      await v.lib.remove('LabPlace', made.id);
+      return badLink();
+    }
     try {
       await v.lib.insert('LabMember', { place: id, email, user_id: me.userId, name: L.clean(me.name, L.NAME_MAX), role: 'owner', offered: 'none', laptops: '[]', until: 0, added_by: email, updated: now });
     } catch (e) {
@@ -832,6 +853,7 @@ function makeLabs({ auth, store, care, codes, live, unsent = null, env = process
   async function routeTo(ctx, parts) {
     const { method } = ctx;
     if (!parts.length) return method === 'GET' ? list(ctx) : method === 'POST' ? create(ctx) : wrongMethod();
+    if (parts.length === 1 && parts[0] === 'link') return method === 'POST' ? checkLink(ctx) : wrongMethod();
 
     ctx.place = await ctx.v.place(parts[0]);
     if (!ctx.place) return notFound();

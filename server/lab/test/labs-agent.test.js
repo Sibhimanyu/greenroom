@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { world, laptop, lab, joined, slot, must, ENV } = require('./helpers-labs');
+const { world, laptop, lab, joined, slot, must, ENV, linkFor } = require('./helpers-labs');
 const { hostOf, parseKey, signedText, signatureOk } = require('../appsail/labs-rules');
 
 test('join, the code, the yes on the laptop, here and leave', async () => {
@@ -122,7 +122,7 @@ test('wrong codes are limited for the person and for the address; only admins ty
 test('a laptop belongs to one lab; a removed one and a deleted lab tell the agent to forget', async () => {
   const w = await world();
   try {
-    const one = await lab(w, 'One'), two = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two' })).place;
+    const one = await lab(w, 'One'), two = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two', link: linkFor(w, 'grace') })).place;
     const l = await joined(w, one, 'Desk');
     must(await w.call('ada', 'POST', `/api/labs/${one}/requests`, { laptops: [l.id], days: [slot(w, 1)] }));
     const code = must(await l.join()).code;

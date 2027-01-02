@@ -52,6 +52,7 @@ async function browser() {
     await call('Runtime.enable'); await call('Log.enable'); await call('Page.enable'); await call('Network.enable');
     if (who) await call('Network.setExtraHTTPHeaders', { headers: { 'x-test-user': who } });
     await call('Network.setBlockedURLs', { urls: ['*heresay*'] });
+    p.signIn = (name) => call('Network.setExtraHTTPHeaders', { headers: name ? { 'x-test-user': name } : {} });
     p.size = (w, h, mobile = w < 700) => call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
     await p.size(width, height);
     p.eval = async (code) => {

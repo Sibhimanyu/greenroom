@@ -153,7 +153,6 @@
         },
       }));
     }
-    const createLink = () => el("p", { class: "lb-create" }, "Have your own test laptops? ", el("a", { href: "/new/" }, "Create a lab"));
 
     function draw() {
       const now = Date.now();
@@ -164,10 +163,10 @@
       if (running && !current.length) parts.push(running);
       if (!labs.length) {
         ctx.setTitle("Greenroom Lab");
-        parts.push(U.empty("laptop", "There is no lab yet", "A lab is a set of test laptops and the people who use them. Create one and you are its owner.", U.link("Create a lab", "/new/", "primary")));
+        parts.push(U.empty("laptop", "There is no lab yet.", ""));
       } else if (!current.length) {
         ctx.setTitle("Labs");
-        parts.push(...others.map((l) => labSection(l, others.length === 1, now)), createLink());
+        parts.push(...others.map((l) => labSection(l, others.length === 1, now)));
       } else {
         parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft"),
           // Only with a laptop that may be used now: a host's is theirs in the booked hours only.
@@ -177,7 +176,7 @@
         parts.push(recordings(now));
         parts.push(...others.map((l) => labSection(l, false, now)));
         const leavers = current.filter((l) => l.role && l.role !== "owner");
-        parts.push(createLink(), leavers.length ? el("p", { class: "lb-leave" }, ...leavers.map(leaveLink)) : null);
+        parts.push(leavers.length ? el("p", { class: "lb-leave" }, ...leavers.map(leaveLink)) : null);
       }
       c.replaceChildren(...parts.filter(Boolean));
       c.classList.toggle("lb-first", !current.length);

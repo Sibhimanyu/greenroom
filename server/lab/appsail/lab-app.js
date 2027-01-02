@@ -16,6 +16,7 @@
 //   /api/workdrive/connect, /app/account/...   sent on to Greenroom (GREENROOM_ORIGIN): Zoho's redirect address is registered there;
 //                                        a POST connect answers that address
 //   POST /api/internal/lab-purge         the scheduled purge and grants sweep (header x-purge-secret = PURGE_SECRET)
+//   POST /api/internal/lab-create-link   a link to create a lab with, LA11 (header x-create-secret = CREATE_LINK_SECRET; ../create-link.sh)
 //   /health
 // makeLabApp({ storeFor, tablesFor?, libFor?, auth?, clock?, env?, fetch?, root? }) -> { handler, modules }. app.js passes the real store; tests pass fakes.
 const crypto = require('node:crypto');
@@ -41,6 +42,8 @@ const { makeLabsStore } = require('./labs-store');
 const { makeLaptopStatus, makeStatusCache } = require('./laptop-status');
 const { makeCare } = require('./labs-care');
 const { makeCodes } = require('./labs-codes');
+const { makeLinks } = require('./labs-links');
+const L = require('./labs-rules');
 const { labDomains, mayUseLabs } = require('./lab-who');
 const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
@@ -110,7 +113,8 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   uploads = makeRecordingUpload({ libFor, workdrive, grant, packages: lab.packages, takeFor: live.takeFor, filed: live.filed, env, clock, send: uploadSend, ...(uploadBig ? { big: uploadBig } : {}) });
   const list = makeRecordingList({ live: recordings, clock });
   const unsent = (req, place) => list.unsent({ lib: makeLabLib(libFor(req)), req, place });
-  const labs = makeLabs({ auth, store: labsStore, care, codes, live, unsent, env, clock, deliver: (o) => sessions.deliver(o) });
+  const links = makeLinks({ permits });
+  const labs = makeLabs({ auth, store: labsStore, care, codes, links, live, unsent, env, clock, deliver: (o) => sessions.deliver(o) });
   const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock });
 
   const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, permission, send: uploadSend, ...trialOptions }) : null;
@@ -122,11 +126,26 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     res.end();
   };
 
-  async function scheduledPurge(req, res) {
+  // A route for whoever runs the server. The same answer for "no secret set", a wrong secret and a wrong method: nothing to learn from outside.
+  const hasSecret = (req, header, want = '') => {
     const hash = (v) => crypto.createHash('sha256').update(String(v)).digest();
-    const want = env.PURGE_SECRET || '';
-    // The same answer for "no secret set", a wrong secret and a wrong method: nothing to learn from outside.
-    if (!want || req.method !== 'POST' || !crypto.timingSafeEqual(hash(req.headers['x-purge-secret'] || ''), hash(want))) return json(res, 404, { error: 'not found' });
+    return !!want && req.method === 'POST' && crypto.timingSafeEqual(hash(req.headers[header] || ''), hash(want));
+  };
+
+  // LA11: nothing here is logged, neither the link nor the address it is for.
+  async function createLink(req, res) {
+    if (!hasSecret(req, 'x-create-secret', env.CREATE_LINK_SECRET)) return json(res, 404, { error: 'not found' });
+    const body = await readBody(req, 2000);
+    const email = body && L.memberEmail(body.email, labDomains(env.LAB_EMAIL_DOMAINS));
+    if (!email) return json(res, 400, { error: 'An email address of your company (LAB_EMAIL_DOMAINS) is needed.' });
+    const origin = String(env.LAB_ORIGIN || '').replace(/\/+$/, '');
+    if (!origin || !links.ready) return json(res, 503, { error: 'LAB_ORIGIN and LAB_PERMIT_KEY must be set.' });
+    const { link, ends } = links.make(email, clock());
+    return json(res, 200, { link: origin + '/new/#' + link, ends });
+  }
+
+  async function scheduledPurge(req, res) {
+    if (!hasSecret(req, 'x-purge-secret', env.PURGE_SECRET)) return json(res, 404, { error: 'not found' });
     await grant.sweep(req).catch((e) => console.error('upload permission sweep failed', e && (e.code || e.name)));
     return json(res, 200, { purged: await lab.sweepNow(req) });
   }
@@ -205,6 +224,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   async function api(req, res, url) {
     const p = url.pathname;
     if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
+    if (p === '/api/internal/lab-create-link') return createLink(req, res);
     lastReq = req;
     lab.sweep({ headers: req.headers }).catch(() => {});   // Recently deleted (hourly) and edit grants (ten minutes); throttled, and never this request's trouble
     if (p.startsWith('/api/lab/')) return labRoute(req, res, url);

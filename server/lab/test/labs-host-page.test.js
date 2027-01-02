@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { studio, must, emailOf, HOUR } = require('./helpers-live');
+const { linkFor } = require('./helpers-labs');
 const { browser, CHROME } = require('./helpers-browser');
 
 const button = (label) => `[...document.querySelectorAll('button, a.btn')].some((x) => x.innerText.trim() === ${JSON.stringify(label)} && x.getClientRects().length)`;
@@ -15,7 +16,12 @@ test('Add admins can be skipped and has no role; People shows hosts with their b
   w.clock.now = Date.now();
   const ada = await b.page({ who: 'ada' });
 
-  await ada.goto(w.base + '/new/?place=' + place + '&step=people');
+  // The third step is reached by a create link only (LA11): through the three steps.
+  await ada.goto(w.base + '/new/#' + linkFor(w, 'ada'));
+  await ada.until('!!document.getElementById("labname")');
+  await ada.eval('document.getElementById("labname").value = "Second lab"');
+  await ada.click('Create lab');
+  await ada.click('Add a laptop later');
   await ada.until(button('Skip'));
   assert.match(await ada.text(), /Add admins/);
   assert.equal(await ada.eval(`${button('Host')} || ${button('Admin')}`), false, 'no choice of role');

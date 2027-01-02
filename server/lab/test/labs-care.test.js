@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const C = require('../appsail/labs-care-rules');
-const { world, lab, joined, slot, must, emailOf, HOUR, DAY } = require('./helpers-labs');
+const { world, lab, joined, slot, must, emailOf, HOUR, DAY, linkFor } = require('./helpers-labs');
 
 const MIN = 60000;
 const HEALTH = { permissions: { screen: true, camera: true, mic: true, accessibility: true, input: true }, battery: 82, charging: true, disk_free: 164e9, session: false };
@@ -237,7 +237,7 @@ test('only an owner or admin of this lab: not a host, not another lab’s admin,
   const { w, at, mine, here, ask } = await set();
   try {
     must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('lin'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 100)] }));
-    const other = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two' })).place;
+    const other = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two', link: linkFor(w, 'grace') })).place;
     const id = must(await ask('update')).id;
     const calls = [['GET', mine], ['POST', mine + '/care', { verb: 'lock' }], ['DELETE', `${mine}/care/${id}`, {}], ['POST', at + '/care/update-all', {}]];
     for (const who of ['lin', 'grace', 'sam']) {

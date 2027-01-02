@@ -1,9 +1,7 @@
 'use strict';
 // A lab of Ada's with laptops that can run sessions, a crew, and the calls a page and a laptop make. Made-up people of example.com.
-const crypto = require('node:crypto');
-const { world, lab, joined, must, emailOf, ENV, HOUR, PEOPLE } = require('./helpers-labs');
+const { world, lab, joined, must, emailOf, ENV, KEY, HOUR, PEOPLE } = require('./helpers-labs');
 
-const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
 const HEALTH = { permissions: { screen: true, camera: true }, session: false };
 
 const here = (l, more = {}) => l.call('here', { laptop: l.id, version: '0.2.0', care: 1, live: 1, health: HEALTH, ...more });

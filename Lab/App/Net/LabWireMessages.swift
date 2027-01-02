@@ -197,6 +197,10 @@ enum LabWire {
 
     static func webClose(testID: String) -> String { json(["type": "web.close", "test_id": testID]) }
 
+    static func recordingState(on: Bool, screen: Bool, camera: Bool, mic: Bool, sound: Bool) -> String {
+        json(["type": "recording.state", "on": on, "screen": screen, "camera": camera, "mic": mic, "sound": sound])
+    }
+
     /// A `HostMessage` (marks, talk, take control) as text.
     static func host(_ message: HostMessage) -> String { HelperJSON.encode(message) }
 

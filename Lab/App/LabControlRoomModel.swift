@@ -322,6 +322,7 @@ final class LabControlRoomModel: ObservableObject {
             // Heavy reading waits while a take records or saves.
             gazeQueue.setRecording(state != .idle)
             if !state.canStop { stopQuestion = nil }
+            tellRecording()
             if let words = LabAnnounce.recording(from: oldValue, to: state) { announce(words) }
         }
     }
@@ -785,6 +786,7 @@ final class LabControlRoomModel: ObservableObject {
         }
         checkTalkLinks()
         applyStreams()
+        tellRecording()
         objectWillChange.send()
     }
 
@@ -1586,6 +1588,7 @@ final class LabControlRoomModel: ObservableObject {
         recorder.leave(id)
         recordedIDs.remove(id)
         tile.recorded = false
+        tellRecording()
     }
 
     /// What only the tile knows, copied into the take's list before it goes.
@@ -1594,6 +1597,35 @@ final class LabControlRoomModel: ObservableObject {
         takeList[i].aspect = Double(tile.screenAspect)
         takeList[i].fit = gazeFits[tile.id]
         takeList[i].capture = gazeCaptures[tile.id]
+    }
+
+    // MARK: What the laptop says (M7)
+
+    /// Laptops believed to be showing Recording, and the link each was told on, so a new link is told again.
+    private var toldOn = Set<String>()
+    private var toldLink: [String: ObjectIdentifier] = [:]
+
+    /// Brings every laptop that takes `recording.state` up to date. Safe to call again: nothing is said twice on a link.
+    private func tellRecording() {
+        for tile in tiles {
+            guard tile.link == .connected, connected[tile.id] != nil, let connection = connection(of: tile),
+                  hub.capabilities(for: tile.id).names.contains(LabRecordingStateWords.capability) else {
+                toldLink[tile.id] = nil
+                continue
+            }
+            let link = ObjectIdentifier(connection)
+            if state.isRunning && tile.recorded {
+                guard toldLink[tile.id] != link else { continue }
+                connection.send(.recordingState(on: true, screen: true, camera: router.recordCamera && hasCameraToSend(tile),
+                                                mic: tile.permissions?.mic != false,
+                                                sound: hub.capabilities(for: tile.id).has(.systemAudio)))
+                toldOn.insert(tile.id)
+                toldLink[tile.id] = link
+            } else if toldOn.remove(tile.id) != nil {
+                connection.send(.recordingState(on: false, screen: false, camera: false, mic: false, sound: false))
+                toldLink[tile.id] = nil
+            }
+        }
     }
 
     // MARK: Stop (M9)

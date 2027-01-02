@@ -371,6 +371,9 @@ final class LabRealAgent: LabAgentConnection, LabCommanding, @unchecked Sendable
             log("session stop wanted")
             wantsSession = false
             reconcileSession()
+        case let .recordingState(on, screen, camera, mic, sound):
+            guard linkedNow, hello?.capabilities.names.contains(LabRecordingStateWords.capability) == true else { return }
+            control?.send(text: LabWire.recordingState(on: on, screen: screen, camera: camera, mic: mic, sound: sound))
         case .marks(let state):
             let messages = markWire.messages(to: state)
             guard sessionRunning, !sentPreview else { return }

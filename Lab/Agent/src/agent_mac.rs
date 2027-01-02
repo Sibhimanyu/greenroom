@@ -53,9 +53,9 @@ fn not_paired() -> Message {
 }
 
 impl Shared {
-    /// A Mac session is on.
-    pub(super) fn mac_on(&self) -> bool {
-        self.mac.0.lock().unwrap().is_some()
+    /// The certificate a lab's Mac session is for, while one is on.
+    pub(super) fn mac_certificate(&self) -> Option<String> {
+        self.mac.0.lock().unwrap().as_ref().map(|g| g.fp.clone())
     }
 
     pub(super) fn mac_session(&self) -> Option<String> {
@@ -75,18 +75,13 @@ impl Shared {
         *self.mac.0.lock().unwrap() = None;
     }
 
-    /// A Mac session is on and `fp` is not its Mac.
-    pub(super) fn mac_held_from(&self, fp: &str) -> bool {
-        self.mac.0.lock().unwrap().as_ref().is_some_and(|g| g.fp != fp)
-    }
-
     /// `open` from a certificate that never paired.
     pub(super) fn mac_admit(&self, fp: &str, signed: Option<&str>) -> Result<(), Message> {
         // One use at a time: another host's session is not interrupted.
-        let taken = self.session.lock().unwrap().as_ref().is_some_and(|s| !s.local && !s.preview && s.host_fp != fp);
+        let (taken, web) = self.usage_now(|u| (u.session_of_another(fp), u.web));
         let mut gate = self.mac.0.lock().unwrap();
         let (Some(g), Some(signed)) = (gate.as_mut(), signed) else { return Err(not_paired()) };
-        if g.fp != fp || g.lapsed(g.order_until) || self.live_on.load(Ordering::SeqCst) {
+        if g.fp != fp || g.lapsed(g.order_until) || web {
             return Err(not_paired());
         }
         g.take(fp, signed).map_err(|why| {

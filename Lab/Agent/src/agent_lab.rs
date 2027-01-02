@@ -15,13 +15,13 @@ struct Busy(Arc<Shared>);
 
 impl Busy {
     fn take(shared: &Arc<Shared>) -> Option<Busy> {
-        (!shared.lab_busy.swap(true, Ordering::SeqCst)).then(|| Busy(shared.clone()))
+        shared.held.take_set_up().then(|| Busy(shared.clone()))
     }
 }
 
 impl Drop for Busy {
     fn drop(&mut self) {
-        self.0.lab_busy.store(false, Ordering::SeqCst);
+        self.0.held.set_up_over();
     }
 }
 

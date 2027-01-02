@@ -57,10 +57,10 @@ impl Shared {
     pub(super) fn release_capture(&self) {
         let own = self.session.lock().unwrap().as_ref().filter(|s| s.local).map(|s| s.id.clone());
         // A web session keeps watching its own capture; one a recording started is ended, and it starts its own.
-        let watched = self.live_on.load(Ordering::SeqCst) && own.as_deref() == Some("live");
+        let watched = self.held.web() && own.as_deref() == Some("live");
         if own.is_some() && !watched && !self.recorder.is_recording() {
             self.stop_session();
-            if self.control.lock().unwrap().is_none() && !self.live_on.load(Ordering::SeqCst) {
+            if self.control.lock().unwrap().is_none() && !self.held.web() {
                 self.send_to_helper(&ToHelper::HostGone {});
             }
         }
@@ -68,7 +68,7 @@ impl Shared {
 
     fn start_recording(&self, mut request: StartRequest) -> Result<(), String> {
         const BUSY: &str = "This computer is being updated, restarted or reset.";
-        let claimed = || self.updating.load(Ordering::SeqCst) || self.caring.load(Ordering::SeqCst);
+        let claimed = || self.usage(None, |u| u.no_new_capture());
         if !self.helper_connected() {
             return Err("The session helper is not running on this computer.".into());
         }

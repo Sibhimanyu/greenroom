@@ -37,6 +37,7 @@ use crate::who;
 use crate::admin_auth::{Authorize, SystemAuthorizer};
 use crate::lab::{self, LabClient, LabService};
 use crate::transport::{self, BindSpec};
+use crate::usage;
 use crate::trust::{TrustStore, TrustedPeer};
 use crate::update::{self, UpdateEnv};
 use crate::web;
@@ -200,7 +201,7 @@ async fn reach_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch::
 async fn upload_loop(shared: Arc<Shared>, lab: Arc<LabService>, mut stop: watch::Receiver<bool>) {
     let busy: crate::upload::Busy = {
         let (shared, stop) = (shared.clone(), stop.clone());
-        Arc::new(move || *stop.borrow() || shared.recorder.is_recording() || shared.live_on.load(Ordering::SeqCst) || shared.updating.load(Ordering::SeqCst) || shared.session.lock().unwrap().is_some())
+        Arc::new(move || *stop.borrow() || shared.usage(shared.session.lock().unwrap().as_ref(), |u| u.uploads_wait()))
     };
     let tool = shared.cfg.record_tool.clone().map(|p| Arc::new(crate::record::HelperTool::new(p)) as Arc<dyn crate::record::MediaTool>);
     let uploader = crate::upload::Uploader::new(shared.cfg.state.recordings_dir(), lab, shared.recorder.clone(), tool, busy);
@@ -378,22 +379,16 @@ struct Shared {
     /// Take control is on (the helper said `control.started`).
     taken_control: AtomicBool,
     media: broadcast::Sender<MediaItem>,
-    /// A web session has this computer (`agent_live.rs`).
-    live_on: AtomicBool,
+    /// What is taken and by what (`usage.rs`).
+    held: usage::Flags,
     /// The capture streams the helper says are running.
     captured: Mutex<Vec<StreamKind>>,
     /// What the helper says that only a web session hears.
     live_says: mpsc::UnboundedSender<LiveSays>,
     bus: broadcast::Sender<Bus>,
     next_conn: AtomicU64,
-    /// An update is being applied; no session may start. Set only while the `session` lock is held.
-    updating: AtomicBool,
-    /// A lab's request is being carried out; no session may start. Set only while the `session` lock is held.
-    caring: AtomicBool,
     /// The set-up window shows the lab, and is told when it changes.
     lab_watched: AtomicBool,
-    /// The window's password box or join is under way.
-    lab_busy: AtomicBool,
     /// Where the helper's answer to a lab's request goes, by its `request_id`.
     care_wait: Mutex<Option<(String, mpsc::UnboundedSender<Message>)>>,
     /// The step of the running update, repeated to a host that reconnects during it.
@@ -592,18 +587,37 @@ impl Shared {
         self.session.lock().unwrap().as_ref().filter(|s| !s.local).map(|s| s.id.clone())
     }
 
-    /// A host's test session is running: not a preview, not the recording's own capture.
-    fn host_session(&self) -> bool {
-        self.session.lock().unwrap().as_ref().is_some_and(|s| !s.preview && !s.local)
+    /// The one place the picture of who is using this computer is gathered. `session` is what the session lock holds
+    /// (nothing here takes it).
+    fn usage<T>(&self, session: Option<&Session>, ask: impl FnOnce(usage::Use) -> T) -> T {
+        let mac = self.mac_certificate();
+        ask(usage::Use {
+            session: session.map(|s| usage::Session { local: s.local, preview: s.preview, host: &s.host_fp }),
+            recording: self.recorder.is_recording(),
+            web: self.held.web(),
+            mac: mac.as_deref(),
+            updating: self.held.updating(),
+            installing: false,
+            caring: self.held.caring(),
+        })
     }
 
-    /// The tester is being watched or recorded (a preview is neither).
+    /// `usage`, of the session as it is now.
+    fn usage_now<T>(&self, ask: impl FnOnce(usage::Use) -> T) -> T {
+        self.usage(self.session.lock().unwrap().as_ref(), ask)
+    }
+
+    /// A host's test session is running: not a preview, not the recording's own capture.
+    fn host_session(&self) -> bool {
+        self.usage_now(|u| u.host_session())
+    }
+
     fn real_session(&self) -> bool {
-        self.session.lock().unwrap().as_ref().is_some_and(|s| !s.preview)
+        self.usage_now(|u| u.real_session())
     }
 
     fn preview_session(&self) -> bool {
-        self.session.lock().unwrap().as_ref().is_some_and(|s| s.preview)
+        self.usage_now(|u| u.preview())
     }
 
     /// Tells the helper what its menu bar item says, when that has changed (CR35).
@@ -611,7 +625,7 @@ impl Shared {
         let (session, host_records) = self.session.lock().unwrap().as_ref().map(|s| (s.streams.clone(), s.host_records)).unwrap_or_default();
         let captured: Vec<StreamKind> = self.captured.lock().unwrap().iter().copied().filter(|k| session.contains(k)).collect();
         // A lab's Mac session is watched from elsewhere, like a web session (CR35).
-        let watched = self.live_on.load(Ordering::SeqCst) || self.mac_on();
+        let watched = self.usage(None, |u| u.watched());
         let now = indicator::indicator(watched, self.recorder.take_now(), host_records, &captured);
         if let Some(h) = self.helper.lock().unwrap().as_mut().filter(|h| h.indicator != now) {
             let message = ToHelper::Indicator { state: now.state, streams: now.streams.clone(), unrecorded: now.unrecorded.clone() };
@@ -642,30 +656,19 @@ impl Shared {
         }
     }
 
-    /// The one meaning of "in use": a session (not a preview), a recording, a web session or a lab Mac's. For whoever
-    /// would restart, update or reset this computer. `session` is what the session lock holds.
-    fn in_use(&self, session: Option<&Session>) -> bool {
-        session.is_some_and(|s| !s.preview) || self.recorder.is_recording() || self.live_on.load(Ordering::SeqCst) || self.mac_on()
-    }
-
-    /// Why the Mac on `fp` may only read now: the web, or another Mac by permit, has this computer. Never said to the
-    /// Mac whose session is running.
+    /// Why the Mac on `fp` may only read now: the web, or another Mac by permit, has this computer.
     fn held_elsewhere(&self, fp: &str) -> Option<&'static str> {
-        let why = if self.live_on.load(Ordering::SeqCst) {
-            "this device is in a session run from the web"
-        } else if self.mac_held_from(fp) {
-            "this device is in a session of another Mac"
-        } else {
-            return None;
-        };
-        let own = self.session.lock().unwrap().as_ref().is_some_and(|s| !s.local && !s.preview && s.host_fp == fp);
-        (!own).then_some(why)
+        self.usage_now(|u| u.held_elsewhere(fp)).map(|why| match why {
+            usage::Taken::Web => "this device is in a session run from the web",
+            _ => "this device is in a session of another Mac",
+        })
     }
 
     /// The certificate of the Mac whose session is running, when it is not `fp`. It stays theirs while their link is
     /// down, until the session is over.
     fn session_of_another(&self, fp: &str) -> Option<String> {
-        self.session.lock().unwrap().as_ref().filter(|s| !s.local && !s.preview && s.host_fp != fp).map(|s| s.host_fp.clone())
+        let session = self.session.lock().unwrap();
+        session.as_ref().filter(|_| self.usage(session.as_ref(), |u| u.session_of_another(fp))).map(|s| s.host_fp.clone())
     }
 
     /// The link to the session's Mac is new or gone: what it said of recording goes with the old one.
@@ -759,14 +762,14 @@ impl Shared {
 
     /// A web session's browser is not a paired host's business.
     fn tell_host_of_test(&self, m: Message) {
-        if !self.live_on.load(Ordering::SeqCst) {
+        if !self.held.web() {
             self.send_to_host(m);
         }
     }
 
     /// A session the energy mode may be changed for, and lasts for.
     fn in_a_session(&self) -> bool {
-        self.live_on.load(Ordering::SeqCst) || self.mac_on() || self.host_session()
+        self.usage(self.session.lock().unwrap().as_ref(), |u| u.in_a_session())
     }
 
     /// Reads the energy mode again, first putting the laptop's own back when no session runs. Runs `pmset`: off the runtime.
@@ -1107,16 +1110,13 @@ pub async fn start(mut cfg: AgentConfig) -> Result<RunningAgent> {
         limiter: Mutex::new(CommandLimiter::default()),
         taken_control: AtomicBool::new(false),
         media,
-        live_on: AtomicBool::new(false),
+        held: Default::default(),
         captured: Mutex::default(),
         live_says,
         bus,
         next_conn: AtomicU64::new(1),
-        updating: AtomicBool::new(false),
-        caring: AtomicBool::new(false),
         care_wait: Mutex::new(None),
         lab_watched: AtomicBool::new(false),
-        lab_busy: AtomicBool::new(false),
         update_step: Mutex::new(None),
         said_hello: Notify::new(),
         mac: Default::default(),
@@ -2156,11 +2156,10 @@ fn run_command_from(shared: &Arc<Shared>, req: CommandRequest, web: bool) -> Vec
         return no("busy", "This computer is recording. Stop the recording first.");
     }
     if destructive || control::ENDS_RECORDING.contains(&name) {
-        if !web && shared.live_on.load(Ordering::SeqCst) {
-            return no("busy", "This computer is in a session run from the web.");
-        }
-        if shared.mac_on() {
-            return no("busy", "A lab session has this computer.");
+        match shared.usage_now(|u| u.command_refused(web)) {
+            Some(usage::Taken::Web) => return no("busy", "This computer is in a session run from the web."),
+            Some(_) => return no("busy", "A lab session has this computer."),
+            None => {}
         }
     }
     let service = control::SERVICE_COMMANDS.contains(&name);
@@ -2246,16 +2245,17 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
     {
         let session = shared.session.lock().unwrap();
         // A preview was ended above; whatever holds the capture now is in the way.
-        if session.is_some() || shared.in_use(session.as_ref()) {
+        let refused = shared.usage(session.as_ref(), |u| u.update_refused());
+        if refused == Some(usage::Taken::Session) {
             return refuse("A session is running on this device. Try again when it ends.".into());
         }
         if env.is_none() {
             return refuse("This agent is not installed as a service, so it cannot update itself.".into());
         }
-        if shared.caring.load(Ordering::SeqCst) {
+        if refused == Some(usage::Taken::Caring) {
             return refuse("The lab is restarting or resetting this device. Try again shortly.".into());
         }
-        if shared.updating.swap(true, Ordering::SeqCst) {
+        if !shared.held.take_update() {
             return refuse("An update is already being applied on this device.".into());
         }
     }
@@ -2273,7 +2273,7 @@ fn start_update(shared: &Arc<Shared>, req: update::Request) -> Vec<Message> {
             &|| Ok(()),
         );
         *shared.update_step.lock().unwrap() = None;
-        shared.updating.store(false, Ordering::SeqCst);
+        shared.held.update_over();
         if let Err(reason) = result {
             if let Some(lab) = &shared.lab {
                 let code = care_run::update_reason(at, &reason);
@@ -2437,10 +2437,11 @@ fn start_session(
         }
         (c.id.clone(), c.preview, c.streams.clone(), left_over, c.local)
     });
-    if shared.live_on.load(Ordering::SeqCst) {
+    let (web, other_mac) = shared.usage(None, |u| (u.web, u.mac_holds_from(&host_fp)));
+    if web {
         return vec![Message::error("session_active", "this device is in a session run from the web", false)];
     }
-    if shared.mac_held_from(&host_fp) {
+    if other_mac {
         return vec![Message::error("session_active", "this device is in a session of another Mac", false)];
     }
     // A recording holds the capture: a host takes it over if it asks for all that is being recorded.
@@ -2487,14 +2488,11 @@ fn start_session(
     }
     // Held until the session is stored, so an update or a lab's request cannot slip in between.
     let mut session = shared.session.lock().unwrap();
-    if shared.live_on.load(Ordering::SeqCst) {
-        return vec![Message::error("session_active", "this device is in a session run from the web", false)];
-    }
-    if shared.updating.load(Ordering::SeqCst) {
-        return vec![Message::error("updating", "this device is installing an update", false)];
-    }
-    if shared.caring.load(Ordering::SeqCst) {
-        return vec![Message::error("busy", "the lab is restarting or resetting this device", false)];
+    match shared.usage(session.as_ref(), |u| u.start_refused()) {
+        Some(usage::Taken::Web) => return vec![Message::error("session_active", "this device is in a session run from the web", false)],
+        Some(usage::Taken::Updating) => return vec![Message::error("updating", "this device is installing an update", false)],
+        Some(_) => return vec![Message::error("busy", "the lab is restarting or resetting this device", false)],
+        None => {}
     }
     let mut streams = Vec::new();
     if screen {
@@ -2772,7 +2770,7 @@ fn on_helper_message(shared: &Arc<Shared>, m: FromHelper) {
             }
         }
     }
-    let live = shared.live_on.load(Ordering::SeqCst);
+    let live = shared.held.web();
     if let FromHelper::Relay { message } = &m {
         match message {
             Message::GazeCalibrated { .. } if live => {
@@ -3050,15 +3048,15 @@ fn admin_command(shared: &Arc<Shared>, line: &str) -> AdminReply {
                 "helper_connected": shared.helper_connected(),
                 "host_connected": shared.control.lock().unwrap().is_some(),
                 "session": shared.session_id(),
-                "updating": shared.updating.load(Ordering::SeqCst),
-                "care": shared.caring.load(Ordering::SeqCst),
+                "updating": shared.held.updating(),
+                "care": shared.held.caring(),
                 "recording": shared.recorder.is_recording(),
-                "in_use": shared.in_use(shared.session.lock().unwrap().as_ref()),
+                "in_use": shared.usage_now(|u| u.in_use()),
                 "permissions": shared.permissions(),
                 "pairing": { "open": open, "remaining_s": remaining },
                 "paired_hosts": peers,
                 "lab": shared.lab.as_ref().and_then(|l| l.membership()).map(|m| m.lab),
-                "live": { "on": shared.live_on.load(Ordering::SeqCst), "key": shared.lab.as_ref().and_then(|l| l.server_key()).map(|k| k.kid().to_string()) },
+                "live": { "on": shared.held.web(), "key": shared.lab.as_ref().and_then(|l| l.server_key()).map(|k| k.kid().to_string()) },
             }))
         }
         "setup.show" => match shared.show_setup() {
@@ -3192,7 +3190,7 @@ mod tests {
         let admin = crate::config::StateDir::new(dir.path()).admin_socket();
         for web in [true, false] {
             if web {
-                shared.live_on.store(true, Ordering::SeqCst);
+                shared.held.web_begins();
             } else {
                 shared.mac_hold("another");
             }
@@ -3205,14 +3203,14 @@ mod tests {
                 assert!(!held(&ask(&read)), "{name} only reads");
             }
             // In use, by the one meaning: for an update from here or by hand, and for the lab.
-            assert!(shared.in_use(None));
+            assert!(shared.usage(None, |u| u.in_use()));
             assert!(matches!(start_update(&shared, update::Request { version: "9.0.0".into(), url: "u".into(), sha256: "s".into() })[..], [Message::AgentUpdateFailed { .. }]));
             assert!(care_run::claim(&shared, false).is_none());
             let status = admin_ask(&admin, serde_json::json!({"cmd": "status"})).await.unwrap().data.unwrap();
             assert_eq!(status["in_use"], true);
-            shared.live_on.store(false, Ordering::SeqCst);
+            shared.held.web_ends();
             shared.mac_release();
-            assert!(!shared.in_use(None));
+            assert!(!shared.usage(None, |u| u.in_use()));
         }
         agent.shutdown().await;
     }

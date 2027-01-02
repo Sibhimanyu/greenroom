@@ -23,9 +23,9 @@ impl Drop for Claim {
     fn drop(&mut self) {
         let _session = self.shared.session.lock().unwrap();
         if self.update {
-            self.shared.updating.store(false, Ordering::SeqCst);
+            self.shared.held.update_over();
         }
-        self.shared.caring.store(false, Ordering::SeqCst);
+        self.shared.held.care_over();
     }
 }
 
@@ -33,13 +33,14 @@ impl Drop for Claim {
 pub(super) fn claim(shared: &Arc<Shared>, update: bool) -> Option<Claim> {
     {
         let session = shared.session.lock().unwrap();
-        let installing = shared.updating.load(Ordering::SeqCst) || shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if installing || shared.caring.load(Ordering::SeqCst) || shared.in_use(session.as_ref()) {
+        let installing = shared.cfg.updater.as_ref().is_some_and(|u| u.busy());
+        if !shared.usage(session.as_ref(), |u| usage::Use { installing, ..u }.may_care()) {
             return None;
         }
-        shared.caring.store(true, Ordering::SeqCst);
+        shared.held.care_begins();
         if update {
-            shared.updating.store(true, Ordering::SeqCst);
+            // Nothing else is updating: `may_care` said so under this lock.
+            shared.held.take_update();
         }
     }
     if shared.preview_session() {
@@ -57,7 +58,7 @@ fn own_address() -> Option<std::net::IpAddr> {
 
 /// What `here` says of this computer. What it cannot know is left out.
 pub(super) fn health(shared: &Shared) -> serde_json::Value {
-    let mut health = serde_json::json!({ "session": shared.real_session() || shared.live_on.load(Ordering::SeqCst) || shared.mac_on() });
+    let mut health = serde_json::json!({ "session": shared.usage_now(|u| u.session_for_health()) });
     if let Some(p) = shared.permissions() {
         // A PC has a switch for the camera and the microphone only.
         health["permissions"] = if cfg!(windows) {

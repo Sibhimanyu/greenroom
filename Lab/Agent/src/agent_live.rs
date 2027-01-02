@@ -197,7 +197,7 @@ fn stop_take(shared: &Shared, session: &str, take: u64) {
 
 impl Shared {
     pub(super) fn live_on(&self) -> bool {
-        self.live_on.load(Ordering::SeqCst)
+        self.held.web()
     }
 
     /// The web session takes the laptop, unless a paired host, a lab's request or an update has it.
@@ -206,11 +206,11 @@ impl Shared {
             self.end_session(EndReason::Replaced);
         }
         let session = self.session.lock().unwrap();
-        let installing = self.updating.load(Ordering::SeqCst) || self.cfg.updater.as_ref().is_some_and(|u| u.busy());
-        if session.as_ref().is_some_and(|s| !s.local) || installing || self.caring.load(Ordering::SeqCst) {
+        let installing = self.cfg.updater.as_ref().is_some_and(|u| u.busy());
+        if !self.usage(session.as_ref(), |u| usage::Use { installing, ..u }.may_web()) {
             return false;
         }
-        self.live_on.store(true, Ordering::SeqCst);
+        self.held.web_begins();
         true
     }
 
@@ -1092,7 +1092,7 @@ impl Live {
         let Some(mut s) = self.session.take() else { return };
         log("live: the session is over");
         let stop = s.takes.over().map(|_| s.takes.ending().unwrap_or(0));
-        let was_on = self.shared.live_on.swap(false, Ordering::SeqCst);
+        let was_on = self.shared.held.web_ends();
         if was_on {
             self.shared.forward(Message::MarkClear {});
             self.shared.send_to_helper(&ToHelper::Bitrate { stream: StreamKind::Screen, bps: 0 });

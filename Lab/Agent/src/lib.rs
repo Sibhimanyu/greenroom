@@ -41,6 +41,7 @@ pub mod transport;
 pub mod trust;
 pub mod update;
 pub mod upload;
+pub mod usage;
 pub mod web;
 pub mod who;
 #[cfg(windows)]

@@ -97,6 +97,15 @@ struct LabAdminLaptopInfo: Codable, Equatable, Identifiable {
     /// A session holds it and no booking runs now (LA13).
     var using: LabAdminUsing? = nil
     var asleep: Bool? = nil
+    /// What an online laptop says of itself (LA15), there only when true.
+    var screenOff: Bool? = nil
+    var locked: Bool? = nil
+    var onBattery: Bool? = nil
+    /// Owner and admins: held awake while plugged in. Nil hides the switch.
+    var stayOnline: Bool? = nil
+    /// Another laptop of the lab can send the wake signal; `waking` is "trying" or "failed".
+    var canWake: Bool? = nil
+    var waking: String? = nil
     var id: String { laptop }
 }
 

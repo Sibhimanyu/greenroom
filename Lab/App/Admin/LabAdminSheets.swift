@@ -256,7 +256,7 @@ struct LabAdminScheduleSheet: View {
                 Text("Now: \(LabAdminRules.dateRange(was.map(\.starts))), \(LabAdminRules.hoursLabel(was)). If you change a date or the hours, every day from From to To gets the same hours.")
                     .font(.lab(.small)).foregroundStyle(LabColor.muted).fixedSize(horizontal: false, vertical: true)
             }
-            LabAdminField(label: "What for", hint: "(if you like)", text: $about)
+            LabAdminField(label: "What are you testing?", hint: "(if you like)", text: $about)
             if booking == nil { Text("It is booked at once, and they get an email.").font(.lab(.small)).foregroundStyle(LabColor.muted) }
             LabAdminSaid(words: said)
         } buttons: {

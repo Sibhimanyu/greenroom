@@ -75,7 +75,7 @@ struct LabMenuBarView: View {
                 entry("Record all", "record.circle", reason: model.recordAllBlockReason) { model.record(model.recordAllIDs) }
             }
             if let org = model.labs.current, !org.role.isAdmin {
-                entry("Ask for a laptop\u{2026}", "calendar") { showMain(); model.tab = .today; model.sheet = .book(nil) }
+                entry("Book a laptop\u{2026}", "calendar") { showMain(); model.tab = .today; model.sheet = .book(nil) }
             }
             entry("Open Greenroom Lab", "macwindow") { showMain() }
         }

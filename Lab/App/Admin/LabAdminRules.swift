@@ -176,7 +176,7 @@ enum LabAdminRules {
         "update": "The last update did not work.", "battery": "The battery is low.",
     ]
     static func problem(_ code: String?, laptop: String) -> String {
-        code == "disk" ? "\(laptop) is almost out of space." : problems[code ?? ""] ?? ""
+        code == "disk" ? "The disk is almost full." : problems[code ?? ""] ?? ""
     }
 
     struct Tag: Equatable {
@@ -217,7 +217,8 @@ enum LabAdminRules {
         if !needs.isEmpty { said.append(needs + ".") }
         if let u = lap.using { said.append("In use by \(u.name.flatMap { $0.isEmpty ? nil : $0 } ?? u.email).") }
         else if session { said.append("In a session now.") }
-        if asleep { said.append("\(lap.name) went to sleep.") }
+        said += LabWords.reach(lap.name, locked: lap.locked, screenOff: lap.screenOff, onBattery: lap.onBattery)
+        if asleep { said.append(LabWords.asleep(lap.name) + ".") }
         else if !lap.online { said.append(lap.seen.map { $0 > 0 ? "Last seen " + ago($0, now: now) + "." : "Not seen yet." } ?? "Not seen yet.") }
         let next = week?.filter { $0.laptop == lap.laptop && $0.state == "held" && $0.starts > now }.min { $0.starts < $1.starts }
         if let next, ready || taken {
@@ -276,6 +277,7 @@ enum LabAdminRules {
         "not_installed": "The agent on the laptop is not installed as a service. Run the install command there.",
         "no_helper": "The helper app is not running on the laptop. Restart the laptop, or open Greenroom Lab Helper there.",
         "unknown": "The agent does not know this request yet. Update it first.",
+        "unsigned": LabWords.unsignedUpdate,
     ]
 
     struct Note: Equatable {
@@ -358,6 +360,13 @@ enum LabAdminRules {
         var health: [HealthItem]
         var healthSummary: String
         var healthOld: String
+        /// Reaching it (LA15): what it says of itself, and what can be tried.
+        var states: [String] = []
+        var wakeScreen = false
+        var tryWake = false
+        var waking = ""
+        var windows = ""
+        var stayOnline: Bool?
     }
 
     static func laptopPage(_ page: LabAdminLaptopPageData, now: LabMs) -> LaptopPage {
@@ -373,7 +382,7 @@ enum LabAdminRules {
         let tag = started.map { Tag(word: verb($0.verb).doing, dot: .amber, amber: true) }
             ?? (lap.state == "in_use" ? Tag(word: "In use", dot: .busy) : lap.asleep == true ? Tag(word: "Asleep", dot: .off) : !needs.isEmpty ? Tag(word: "Not ready", dot: .off) : lap.online ? Tag(word: "Online", dot: .live) : Tag(word: "Offline", dot: .off))
         let when: String
-        if lap.asleep == true { when = "\(lap.name) went to sleep" }
+        if lap.asleep == true { when = LabWords.asleep(lap.name) }
         else if let n = lap.now { when = "Booked until " + until(n.ends, now) }
         else if !lap.online { when = (lap.seen ?? 0) > 0 ? "Last seen " + at(lap.seen!, now) + ", " + ago(lap.seen!, now: now) : "Not seen yet" }
         else if let next = page.next { when = "Next booking: \(person(next.name, next.email)), \(day(next.starts, now: now)), \(time(next.starts))" }
@@ -426,7 +435,8 @@ enum LabAdminRules {
                                     + (waitingUpdate.expires.map { " It is given up on \(day($0, now: now)) at \(time($0))." } ?? "")))
         }
         let h = health(page.health)
-        return LaptopPage(
+        let windows = (lap.os ?? "").lowercased().hasPrefix("windows")
+        var made = LaptopPage(
             tag: tag, sub: sub, using: using, progress: progress, queued: queued, update: update, words: words, blocked: blocked,
             blockedTitle: started != nil ? "Actions wait" : "Actions", restartAgent: agent && blocked.isEmpty,
             actions: blocked.isEmpty ? ["reset", "lock", "sleep", "restart"] : [],
@@ -434,9 +444,19 @@ enum LabAdminRules {
             notes: (needs.isEmpty ? [] : [Note(bad: true, title: needs, text: "Nothing can be started on it until then.")]) + careNotes(page, now: now),
             health: h.items, healthSummary: h.summary,
             healthOld: page.health != nil && !lap.online ? "Old: from " + by(page.healthAt ?? now, now) : "")
+        made.states = LabWords.reach(lap.name, locked: lap.locked, screenOff: lap.screenOff, onBattery: lap.onBattery)
+        made.wakeScreen = lap.screenOff == true && !windows
+        made.tryWake = lap.canWake == true && lap.waking != "trying"
+        made.waking = LabWords.waking(lap.name, lap.waking)
+        made.windows = windows ? LabWords.windowsReach : ""
+        made.stayOnline = lap.stayOnline
+        return made
     }
 
     /// One line of a laptop's recent history, after the name of who asked.
+    /// Of `screen_on` and `wake` only that they were asked is in History.
+    static let reached = ["screen_on": "turned on the screen of ", "wake": "tried to wake "]
+
     static func careSaid(_ r: LabAdminCare) -> String {
         let v = verb(r.verb)
         if r.state == "done" { return v.did + ". Done." }
@@ -664,6 +684,7 @@ enum LabAdminRules {
         case "laptop_renamed": return "renamed " + (a.from.map { "laptop " + $0 } ?? "a laptop") + " to " + lap
         case "laptop_freed": return "freed up " + lap
         case "care":
+            if let said = reached[a.verb ?? ""] { return said + lap }
             let v = verb(a.verb ?? "")
             if a.result == "asked" { return "asked for \(v.a) of \(lap)" }
             if a.result == "done" {

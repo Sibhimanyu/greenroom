@@ -544,6 +544,14 @@ struct LabFullScreenLaptop: View {
                     Button { state.open = false } label: { Image(systemName: "xmark").labIcon(11, .semibold) }
                         .buttonStyle(.labPill(.quiet, .mini, round: true)).accessibilityLabel("Close Laptop")
                 }
+                // The bar has only what the website's has (lab-same.md); the keys that cannot be pressed live here.
+                if tile.inControl {
+                    LabMenuButton(name: "Keys and text", rows: keyRows) {
+                        Label("Keys and text", systemImage: "keyboard").font(.lab(.small, .semibold))
+                    }
+                    .buttonStyle(.labPill(.quiet, .small))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 LabLaptopPanel(fleet: model, tile: tile, hub: model.hub, controls: controls, open: LabLaptopPanelActions())
             }
             .padding(10)
@@ -551,6 +559,14 @@ struct LabFullScreenLaptop: View {
             .sheet(item: $controls.confirm) { ask in
                 LabConfirmSheet(ask: ask, cancel: { controls.confirm = nil }, confirm: { controls.confirmed(ask) })
             }
+        }
+    }
+
+    private func keyRows() -> [LabMenuRow] {
+        LabSendKey.keys(for: model.family(of: tile)).map { key in
+            var row = LabMenuRow(key.title, id: "key-\(key.title)") { model.sendKey(key, to: tile) }
+            row.keys = key.symbols
+            return row
         }
     }
 }

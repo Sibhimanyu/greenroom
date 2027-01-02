@@ -1,7 +1,7 @@
 //
 //  LabCommands.swift
 //
-//  The menu bar: File's ⌘N is Ask for a Laptop (the owner and admins book nothing), a Recording menu carries Record All, Stop, and Help has
+//  The menu bar: File's ⌘N is Book a Laptop (the owner and admins book nothing), a Recording menu carries Record All, Stop, and Help has
 //  Keyboard Shortcuts (the keys are `LabShortcuts`). In a machine window
 //  while its keyboard is captured, these keys go to the tester instead.
 //
@@ -15,7 +15,7 @@ struct LabCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Ask for a Laptop\u{2026}") { openWindow(id: LabModel.mainWindowID); model.tab = .today; model.sheet = .book(nil) }.keyboardShortcut(LabShortcuts.book.keyboard)
+            Button("Book a Laptop\u{2026}") { openWindow(id: LabModel.mainWindowID); model.tab = .today; model.sheet = .book(nil) }.keyboardShortcut(LabShortcuts.book.keyboard)
                 .disabled(model.labs.current == nil || model.labs.current?.role.isAdmin == true)
         }
         CommandMenu("Recording") {

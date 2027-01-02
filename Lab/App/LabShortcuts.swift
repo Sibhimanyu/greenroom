@@ -116,7 +116,7 @@ private func key(_ k: String, _ modifiers: LabChord.Modifier...) -> LabChord { L
 enum LabShortcuts {
     // MARK: Everywhere
     static let help = LabShortcut(id: "help", group: .everywhere, title: "Keyboard shortcuts", chords: [key("/", .command)], places: LabPlace.menus)
-    static let book = LabShortcut(id: "book", group: .everywhere, title: "Ask for a laptop", chords: [key("n", .command)], places: LabPlace.menus)
+    static let book = LabShortcut(id: "book", group: .everywhere, title: "Book a laptop", chords: [key("n", .command)], places: LabPlace.menus)
     static let search = LabShortcut(id: "search", group: .everywhere, title: "Search, in the main window", chords: [key("f", .command)], places: LabPlace.mainWindow)
     static let talk = LabShortcut(id: "talk", group: .everywhere, title: "Talk to the connected laptops", chords: [key("rightOption")], hold: true,
                                   places: [.grid, .sessionList, .player, .machine, .drawing, .fullScreen])

@@ -89,8 +89,7 @@ enum LabLaptopDisk {
 
     static func words(_ name: String, freeBytes: UInt64?) -> String? {
         guard let freeBytes, freeBytes <= low else { return nil }
-        let left = freeBytes >= 1_000_000_000 ? "\(freeBytes / 1_000_000_000)" : "under 1"
-        return "\(name) has \(left) GB left"
+        return LabWords.lowDisk(name, freeBytes: Double(freeBytes))
     }
 }
 

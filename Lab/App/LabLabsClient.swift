@@ -81,6 +81,43 @@ struct LabLabsClient: Sendable {
         }
     }
 
+    /// `send` for starting a session: a refusal names the laptops it is about, in the website's words.
+    func startSession<T: Decodable>(_ path: String, body: some Encodable, names: [String: String]) async throws -> T {
+        guard available else { throw LabLabsError.unavailable }
+        switch await service.call(path, method: "POST", json: try JSONEncoder().encode(body)) {
+        case .ok(let data):
+            guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw LabLabsError.badAnswer }
+            return value
+        case .signedOut: throw LabLabsError.signedOut
+        case .unreachable: throw LabLabsError.unreachable
+        case .refused(let status, let data): throw Self.startRefusal(status: status, data: data, names: names)
+        }
+    }
+
+    static func startRefusal(status: Int, data: Data, names: [String: String]) -> LabLabsError {
+        struct Body: Decodable { var code: String?; var laptops: [String]? }
+        let body = try? JSONDecoder().decode(Body.self, from: data)
+        let about = (body?.laptops ?? []).map { names[$0] ?? "A laptop" }
+        guard let code = body?.code, let words = startWords(code: code, names: about) else { return refusal(status: status, data: data) }
+        return .refused(status: status, code: code, message: words, taken: [])
+    }
+
+    /// `live-rules.js`, startError.
+    static func startWords(code: String, names: [String]) -> String? {
+        guard !names.isEmpty else { return nil }
+        let who = names.count < 2 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        let one = names.count == 1
+        switch code {
+        case "busy": return "\(who) \(one ? "is" : "are") in another session."
+        case "asleep": return LabWords.asleep(who) + "."
+        case "offline": return "\(who) \(one ? "is" : "are") not connected."
+        case "old_agent": return "\(who) \(one ? "needs" : "need") a newer agent for live sessions. An admin can update it under Laptops."
+        case "permissions": return "\(who) \(one ? "is" : "are") missing a permission. See what under Laptops."
+        case "no_access": return "You may not use \(who) now."
+        default: return nil
+        }
+    }
+
     static func refusal(status: Int, data: Data) -> LabLabsError {
         struct Body: Decodable { var error: String?; var code: String?; var taken: [LabTakenSlot]? }
         let body = try? JSONDecoder().decode(Body.self, from: data)

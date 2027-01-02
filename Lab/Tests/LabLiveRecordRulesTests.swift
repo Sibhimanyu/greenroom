@@ -38,8 +38,8 @@ final class LabLiveRecordRulesTests: XCTestCase {
         XCTAssertEqual(LabLiveRecordRules.notice(laptop("starting", asked: 0, free: 8.4e9), now: 20000), "Not recording: Lab-01 has not answered")
         XCTAssertEqual(LabLiveRecordRules.notice(laptop(problem: "disk", free: 8e9), now: 0),
                        "The recording on Lab-01 stopped or did not start: its disk is nearly full.")
-        XCTAssertEqual(LabLiveRecordRules.notice(laptop(free: 8.4e9), now: 0), "Lab-01 has 8 GB left")
-        XCTAssertEqual(LabLiveRecordRules.lowDisk("Lab-01", freeBytes: 5e8), "Lab-01 has under 1 GB left")
+        XCTAssertEqual(LabLiveRecordRules.notice(laptop(free: 8.4e9), now: 0), "Lab-01 has 8 GB left.")
+        XCTAssertEqual(LabLiveRecordRules.lowDisk("Lab-01", freeBytes: 5e8), "Lab-01 has under 1 GB left.")
     }
 
     func testTheClockAndRecordingBoth() {

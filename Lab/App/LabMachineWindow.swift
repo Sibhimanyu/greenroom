@@ -194,6 +194,7 @@ private struct LabMachineContent: View {
     @ObservedObject private var tagNames = LabTagNames.shared
     @State private var newbieSmall = false
     /// Close was pressed during a run.
+    @State private var endingClosed: Set<String> = []
     @State private var askingClose = false
     @State private var quality = LabStreamQuality.auto
     @State private var window: NSWindow?
@@ -487,6 +488,7 @@ private struct LabMachineContent: View {
                         LabStageChip(text: LabSessionRailRules.control(inControl: tile.inControl, pending: tile.controlPending, other: facts.controlledBy))
                     }
                     recordNotice
+                    reachNotices
                     problems
                 }
             }
@@ -509,6 +511,19 @@ private struct LabMachineContent: View {
 
     /// This laptop, when it records itself (CR46).
     private var server: LabLiveLaptop? { laptops.records(tile.id) ? inSession : nil }
+
+    /// Locked, its screen off, on battery: what a lab laptop says of itself (LA15).
+    @ViewBuilder private var reachNotices: some View {
+        if let l = inSession {
+            ForEach(LabWords.reach(l.name, locked: l.locked, screenOff: l.screenOff, onBattery: l.onBattery), id: \.self) { words in
+                if words == LabWords.screenOff(l.name), drives, controls.blocked(.displayWake) == nil {
+                    LabStageChip(text: words, look: .warn, button: "Wake screen") { controls.send(.displayWake) }
+                } else {
+                    LabStageChip(text: words, look: .warn)
+                }
+            }
+        }
+    }
 
     /// What is wrong with recording, or where this recording goes, said before Record is pressed.
     @ViewBuilder private var recordNotice: some View {
@@ -598,8 +613,14 @@ private struct LabMachineContent: View {
 
     private var ending: some View {
         TimelineView(.periodic(from: .now, by: 10)) { time in
-            if let minutes = LabLaptopsRules.endingSoon(ends: model.bookingEnds(tile.id), now: time.date.timeIntervalSince1970 * 1000) {
-                LabEndingNotice(minutes: minutes, bookMore: { sheet = .book }).padding(.top, 14).padding(.horizontal, 14)
+            let ends = model.bookingEnds(tile.id)
+            if let minutes = LabLaptopsRules.endingSoon(ends: ends, now: time.date.timeIntervalSince1970 * 1000) {
+                // Closed once for this laptop, this end and this notice: a longer booking says it again.
+                let key = "\(tile.id):\(minutes):\(ends ?? 0)"
+                if !endingClosed.contains(key) {
+                    LabEndingNotice(laptop: tile.label, minutes: minutes, bookMore: { sheet = .book }, close: { endingClosed.insert(key) })
+                        .padding(.top, 14).padding(.horizontal, 14)
+                }
             }
         }
     }
@@ -936,7 +957,7 @@ struct LabMachineScreen: View {
             cover("wifi.exclamationmark", LabLivenessRules.label(seconds: s, linked: tile.isConnected),
                   "The picture is the last one received." + (tile.recorded ? " The recording marks the gap." : "")) { EmptyView() }
         } else if case .asleep = model.state(of: tile) {
-            cover("moon", "\(tile.label) is asleep", "Wake may not work on this network.") {
+            cover("moon", LabWords.asleep(tile.label) + ".", "Wake may not work on this network.") {
                 Button("Wake", action: wake).buttonStyle(.labPill(.white, .small)).padding(.top, 8)
             }
         } else if noticed.reconnecting {

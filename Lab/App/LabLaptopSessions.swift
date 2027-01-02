@@ -277,7 +277,8 @@ final class LabLaptopSessions: ObservableObject {
                         laptops: chosen.compactMap { $0.lab?.laptop }, crew: crew.map { Body.Person(email: $0.email, role: $0.role.rawValue) },
                         tz: TimeZone.current.identifier)
         do {
-            let started: Started = try await client.send(Self.liveRoute, method: "POST", body: body)
+            let names = Dictionary(chosen.compactMap { row in row.lab.map { ($0.laptop, row.name) } }, uniquingKeysWith: { a, _ in a })
+            let started: Started = try await client.startSession(Self.liveRoute, body: body, names: names)
             guard LabLiveRules.isID(started.session) else { throw LabLabsError.badAnswer }
             begin(started.session)
             await look()

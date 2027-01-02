@@ -55,7 +55,7 @@ enum LabLiveRecordRules {
     }
 
     static func lost(_ name: String, asleep: Bool, lostAt: Double?) -> String {
-        if asleep { return "\(name) went to sleep" }
+        if asleep { return LabWords.asleep(name) }
         let since = lostAt.flatMap { $0 > 0 ? " since \(time($0))" : nil } ?? ""
         return "\(name) has not been heard\(since)"
     }
@@ -92,10 +92,8 @@ enum LabLiveRecordRules {
         }
     }
 
-    /// "Lab-01 has 8 GB left".
-    static func lowDisk(_ name: String, freeBytes: Double) -> String {
-        "\(name) has \(freeBytes >= 1e9 ? String(Int(freeBytes / 1e9)) : "under 1") GB left"
-    }
+    /// "Lab-01 has 8 GB left."
+    static func lowDisk(_ name: String, freeBytes: Double) -> String { LabWords.lowDisk(name, freeBytes: freeBytes) }
 
     /// What is wrong with recording this laptop, most pressing first.
     static func notice(_ l: LabLiveLaptop, now: Double) -> String? {

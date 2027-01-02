@@ -280,6 +280,7 @@ targets:
       - path: App/LabEventRules.swift
       - path: App/LabResumeRules.swift
       - path: App/LabNoticeRules.swift
+      - path: App/LabWords.swift
       - path: App/LabTime.swift
       - path: App/LabSoundDelayRules.swift
       - path: App/LabSoundOutput.swift

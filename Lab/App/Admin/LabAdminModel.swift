@@ -406,7 +406,8 @@ final class LabAdminModel: ObservableObject {
         await loadLaptop(laptop)
         switch result {
         case .success:
-            say("Asked \(name) for \(LabAdminRules.verb(verb).a).")
+            // A wake says on the page how it goes.
+            if verb != "wake" { say(verb == "screen_on" ? "Asked \(name) to turn its screen on." : "Asked \(name) for \(LabAdminRules.verb(verb).a).") }
             return nil
         case .failure(let f): return f.status == 404 ? "This laptop was removed." : f.words("Couldn’t ask the laptop.")
         }
@@ -427,6 +428,14 @@ final class LabAdminModel: ObservableObject {
             case .success: say("Cancelled.")
             case .failure(let f): say(f.words("It is not waiting any more."), bad: true)
             }
+            await loadLaptop(laptop)
+            return nil
+        }
+    }
+
+    func setStayOnline(_ on: Bool, laptop: String) async {
+        _ = await press {
+            if case .failure(let f) = await client.stayOnline(place, laptop, on) { say(f.words("That cannot be saved."), bad: true) }
             await loadLaptop(laptop)
             return nil
         }

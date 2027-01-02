@@ -597,9 +597,6 @@ struct LabFullScreenBar: View {
                                      : "Point at its screen; a click says look here. Nothing is clicked there. (L)")
                 .accessibilityAddTraits(tile.pointing ? .isSelected : [])
             }
-            if tile.inControl {
-                LabMenuButton(name: "Keys and text", rows: keyRows) { LabBarLabel("Keys and text", symbol: "keyboard", menu: true) }
-            }
             if tile.id != LabThisMac.id {
                 Button { laptop.open.toggle() } label: { LabBarLabel("Laptop", symbol: "laptopcomputer", on: laptop.open) }
                     .help("Its sound, screen, connections and power")
@@ -628,15 +625,6 @@ struct LabFullScreenBar: View {
         .padding(.top, 4)
         .fixedSize()
         .labBase()
-    }
-
-    private func keyRows() -> [LabMenuRow] {
-        let chords = LabSendKey.keys(for: model.family(of: tile)).map { key in
-            var row = LabMenuRow(key.title, id: "key-\(key.title)") { model.sendKey(key, to: tile) }
-            row.keys = key.symbols
-            return row
-        }
-        return chords
     }
 
     /// In control the keyboard is the tester's: the buttons are the only way, and their words say so.

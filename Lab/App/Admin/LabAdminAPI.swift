@@ -24,12 +24,13 @@ extension LabLabsError {
 
 /// One value of a JSON body.
 enum LabAdminValue: Encodable {
-    case text(String), number(Double), list([String]), days([LabSlot])
+    case text(String), number(Double), flag(Bool), list([String]), days([LabSlot])
     func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         switch self {
         case .text(let v): try c.encode(v)
         case .number(let v): try c.encode(Int64(v))
+        case .flag(let v): try c.encode(v)
         case .list(let v): try c.encode(v)
         case .days(let v): try c.encode(v.map { ["starts": Int64($0.starts), "ends": Int64($0.ends)] })
         }
@@ -124,6 +125,10 @@ extension LabLabsClient {
     func freeUp(_ place: String, _ laptop: String) async -> LabAdminResult<LabDone> {
         await result(path(place, "laptops", laptop, "free"), "POST", [:])
     }
+    func stayOnline(_ place: String, _ laptop: String, _ on: Bool) async -> LabAdminResult<LabDone> {
+        await result(path(place, "laptops", laptop), "PATCH", ["stayOnline": .flag(on)])
+    }
+
     func care(_ place: String, _ laptop: String, verb: String) async -> LabAdminResult<LabDone> {
         await result(path(place, "laptops", laptop, "care"), "POST", ["verb": .text(verb)])
     }

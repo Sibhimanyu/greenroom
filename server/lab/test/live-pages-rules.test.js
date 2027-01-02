@@ -129,6 +129,9 @@ test('the start page says what is missing', () => {
   assert.match(R.startProblem({ laptops: ['a'], name: 'x', website: 'https://u:p@shop.example.com' }), /http/);
   assert.strictEqual(R.startProblem({ laptops: ['a'], name: 'x', website: 'https://shop.example.com' }), '');
   assert.strictEqual(R.startError({ code: 'old_agent', laptops: ['a'] }, [{ laptop: 'a', name: 'Lab-01' }]), 'Lab-01 needs a newer agent for live sessions. An admin can update it under Laptops.');
+  const both = [{ laptop: 'a', name: 'Lab-01' }, { laptop: 'b', name: 'Lab-02' }];
+  assert.strictEqual(R.startError({ code: 'asleep', laptops: ['a', 'b'] }, both), 'Lab-01 and Lab-02 are asleep. Open their lids or press a key on each.');
+  assert.strictEqual(R.startError({ code: 'offline', laptops: ['a', 'b'] }, both), 'Lab-01 and Lab-02 have not been heard. Check that they are awake and have internet.');
 });
 
 test('polling: as often as the server says, 15 s when hidden, slower after errors', () => {

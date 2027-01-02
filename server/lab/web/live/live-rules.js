@@ -226,8 +226,8 @@
     const names = (body.laptops || []).map((id) => (laptops.find((l) => l.laptop === id) || {}).name || "A laptop");
     const who = R.list(names), one = names.length === 1;
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
-    if (body.code === "asleep") return (root.LabRules || require("../lab-rules.js")).asleep(who) + ".";
-    if (body.code === "offline") return who + (one ? " has" : " have") + " not been heard. " + R.CHECK;
+    if (body.code === "asleep") return one ? (root.LabRules || require("../lab-rules.js")).asleep(who) + "." : who + " are asleep. Open their lids or press a key on each.";
+    if (body.code === "offline") return who + (one ? " has not been heard. " + R.CHECK : " have not been heard. Check that they are awake and have internet.");
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
     if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";
     if (body.code === "no_access") return "You may not use " + who + " now.";

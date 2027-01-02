@@ -47,3 +47,21 @@ Microphone, Accessibility, Input Monitoring.
 | disk_full | The disk is almost full. |
 | ends_in_10 | The booking of {name} ends in 10 minutes. |
 | ends_in_2 | The booking of {name} ends in 2 minutes. |
+
+## Starting a session (website and Mac)
+
+The page's words, which the Mac app follows. Two or more laptops are named "Lab-01 and Lab-02".
+
+- Title "Start a session"; fields "Name" and "Website to test"; button "Start session".
+- Before sending: "Choose at least one laptop." · "At most 10 laptops." · "Give the session a name." · "The website must start with
+  http:// or https:// and have no user name or password in it."
+- Under a laptop that cannot be chosen: "Asleep" · "Not heard" · "In another session" · "Needs a newer agent" · "Needs … on that
+  laptop" (or "Missing a permission").
+- Refused `asleep`: "Lab-01 is asleep. Open its lid or press a key." · "… are asleep. Open their lids or press a key on each."
+- Refused `offline`: "Lab-01 has not been heard. Check that it is awake and has internet." · "… have not been heard. Check that they are
+  awake and have internet."
+- Refused `busy`: "Lab-01 is in another session." · "… are in another session."
+- Refused `old_agent`: "Lab-01 needs a newer agent for live sessions. An admin can update it under Laptops." (… "need")
+- Refused `permissions`: "Lab-01 is missing a permission. See what under Laptops." (… "are")
+- Refused `no_access`: "You may not use Lab-01 now."
+- Anything else: the server's sentence, else "Couldn’t start the session."

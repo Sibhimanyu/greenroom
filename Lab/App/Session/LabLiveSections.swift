@@ -137,13 +137,3 @@ struct LabLiveFullScreenBar: View {
         .labBase()
     }
 }
-
-/// Add section as a word, or as a round picture in a narrow window.
-struct LabAddSectionLook: ViewModifier {
-    let compact: Bool
-    var size: LabPillStyle.Size = .large
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if compact { content.buttonStyle(.plain) } else { content.buttonStyle(.labPill(.quiet, size)) }
-    }
-}

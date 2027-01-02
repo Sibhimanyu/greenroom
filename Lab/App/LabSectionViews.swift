@@ -172,3 +172,34 @@ private struct LabSectionsSurface: ViewModifier {
         }
     }
 }
+
+/// One of the 52 pt controls under the screen.
+struct LabSessionControl: View {
+    enum Look { case quiet, main, on, stop }
+    var title: String?
+    var symbol: String?
+    var look: Look = .quiet
+    var round = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol { Image(systemName: symbol).labIcon(16) }
+            if let title { Text(title).font(.lab(.body, .semibold)).lineLimit(1).fixedSize() }
+        }
+        .foregroundStyle(look == .main || look == .stop ? LabColor.onAct : look == .on ? LabColor.liveText : LabColor.ink)
+        .padding(.horizontal, round ? 0 : look == .main ? 28 : 20)
+        .frame(width: round ? 52 : nil, height: 52)
+        .background(look == .main ? LabColor.act : look == .stop ? LabColor.red : look == .on ? LabColor.liveSoft : LabColor.quiet, in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// Add section as a word, or as a round picture in a narrow window.
+struct LabAddSectionLook: ViewModifier {
+    let compact: Bool
+    var size: LabPillStyle.Size = .large
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if compact { content.buttonStyle(.plain) } else { content.buttonStyle(.labPill(.quiet, size)) }
+    }
+}

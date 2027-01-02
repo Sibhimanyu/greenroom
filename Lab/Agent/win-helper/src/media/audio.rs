@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use ropus::{Application, Bitrate, Channels, DecodeMode, Decoder, Encoder};
 
-use super::rules::{AUDIO_RATE, BLOCK_FRAMES, TALK_MAX_QUEUED_SECONDS};
+use super::rules::{shortened, talk_plan, TalkPlay, AUDIO_RATE, BLOCK_FRAMES, TALK_HIGH_SECONDS};
 
 const REANCHOR_SECONDS: f64 = 0.05;
 
@@ -95,13 +95,17 @@ impl OpusIn {
 }
 
 /// Holds back the first 60 ms so network jitter does not become crackle; runs dry, holds back again. Never grows past
-/// `TALK_MAX_QUEUED_SECONDS`.
+/// `TALK_MAX_QUEUED_SECONDS`; `talk_plan` keeps what waits small.
 #[derive(Default)]
 pub struct JitterBuffer {
     queue: VecDeque<f32>,
     playing: bool,
     /// Pulls since the last push while not yet primed: a lone short word still plays.
     waited: usize,
+    /// For the log: the most that waited, quiet left out and samples taken out, in samples.
+    pub most_queued: usize,
+    pub left_out: usize,
+    pub cut: usize,
 }
 
 const PRIME_SAMPLES: usize = BLOCK_FRAMES * 3;
@@ -109,10 +113,15 @@ const MAX_WAIT_SAMPLES: usize = BLOCK_FRAMES * 6;
 
 impl JitterBuffer {
     pub fn push(&mut self, samples: &[f32]) {
-        if (self.queue.len() + samples.len()) as f64 / AUDIO_RATE as f64 > TALK_MAX_QUEUED_SECONDS {
-            return;
+        self.most_queued = self.most_queued.max(self.queue.len());
+        match talk_plan(self.queue.len(), samples) {
+            TalkPlay::All => self.queue.extend(samples),
+            TalkPlay::Skip => self.left_out += samples.len(),
+            TalkPlay::Shorter(n) => {
+                self.cut += n;
+                self.queue.extend(shortened(samples, n));
+            }
         }
-        self.queue.extend(samples);
         self.waited = 0;
     }
 
@@ -199,5 +208,26 @@ mod tests {
             j.push(&[0.0; 960]);
         }
         assert!(j.queue.len() <= 48_000 * 3);
+    }
+
+    #[test]
+    fn a_late_opening_is_caught_up_without_losing_the_first_word() {
+        let mut j = JitterBuffer::default();
+        let mut out = [0.0f32; 960];
+        // A second of voice at once, then 20 ms in for every 20 ms out.
+        for _ in 0..50 {
+            j.push(&[0.3; 960]);
+        }
+        assert!(j.queue.len() > 24_000, "kept, only faster");
+        for _ in 0..200 {
+            j.pull(&mut out);
+            j.push(&[0.3; 960]);
+        }
+        assert!(j.queue.len() <= (TALK_HIGH_SECONDS * 48_000.0) as usize + 960, "{}", j.queue.len());
+        assert_eq!(talk_plan(9_600, &[0.0; 960]), TalkPlay::Skip, "quiet goes first");
+        assert_eq!(talk_plan(0, &[0.0; 960]), TalkPlay::All);
+        let cut = shortened(&(0..960).map(|i| i as f32 / 960.0).collect::<Vec<_>>(), 192);
+        assert_eq!(cut.len(), 768);
+        assert!(cut.windows(2).all(|w| (w[1] - w[0]).abs() < 0.01));
     }
 }

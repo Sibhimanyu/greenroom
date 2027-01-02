@@ -227,7 +227,10 @@ tester's screen at the start or the end: the menu bar item says "Watched" or "Re
   five lines: with loopback addresses added that was 7,957 characters before the permit, and is 6,069 with one bundle. A machine with very many network
   interfaces could still pass the limit; the page then says so.
 * The page is not told when the laptop's helper refuses control (no Accessibility permission): there is no message for it.
-* The first second or so of talk can be cut: the laptop learns who the talker is from its one-second poll.
+* **Talk (CR50).** The speaker opens when Talk is pressed, and the server is asked four times a second whose turn it is. What is
+  said meanwhile is held for up to 1.5 seconds and played once the turn is theirs; without a turn it is dropped, never played
+  or recorded. The laptop keeps about 60 ms of voice waiting (120 ms on a bad network) and catches up by leaving out quiet,
+  then by playing a little faster. A page should keep sending from the press and not wait for its own request for the turn.
 
 **Asleep** (LA12). A laptop in a session is kept awake, display too. One that sleeps anyway (lid, Sleep, low battery)
 says so first with `POST /api/labs/agent/asleep` (`PROTOCOL.md` section 14), so the session page can say "<name> went

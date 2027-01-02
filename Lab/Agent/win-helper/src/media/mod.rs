@@ -294,7 +294,10 @@ impl Engine {
         self.close_speaker_at = None;
         if self.speaker.is_none() {
             self.decoder = OpusIn::new();
-            match self.backend.speaker() {
+            let asked = now_seconds();
+            let opened = self.backend.speaker();
+            eprintln!("talk: speaker ready in {} ms", ((now_seconds() - asked) * 1000.0) as u64);
+            match opened {
                 Ok(s) => self.speaker = Some(s),
                 Err(why) => return self.state("speaker", CaptureStatus::Unavailable, Some(format!("The speaker could not start. {why}")), None, false),
             }

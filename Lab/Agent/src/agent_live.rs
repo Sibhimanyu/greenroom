@@ -21,6 +21,7 @@ use crate::live::media::annexb;
 use crate::live::permit::{self, About, ServerKey};
 use crate::live::rules::{Act, Link, Standing};
 use crate::live::takes::{self, Takes};
+use crate::live::talk::Hold;
 use crate::live::rate;
 use crate::media::{parse_avcc, parse_header, AvcConfig, FrameKind};
 use crate::protocol::{CommandOutcome, CommandRequest, Point};
@@ -52,6 +53,8 @@ struct Conn {
     last_info: String,
     /// It asked for the live heatmap.
     heat: bool,
+    /// Its Talk, until the turn is theirs (CR50).
+    hold: Hold,
 }
 
 /// What a page may ask for by `command` (PROTOCOL-live.md), when this laptop can.
@@ -337,6 +340,11 @@ impl Live {
                 }
             }
         }
+        let now = self.ms();
+        let turn = self.session.as_ref().map(|s| s.talk.as_str());
+        if self.conns.values().any(|c| c.hold.waiting(now) && Some(c.person.as_str()) != turn) {
+            wait = wait.min(POLL_GAP);
+        }
         self.next_poll = self.last_poll + wait;
     }
 
@@ -572,7 +580,7 @@ impl Live {
             Refused::Full => "full",
             Refused::Offer => "offer",
         })?;
-        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false });
+        self.conns.insert(id, Conn { person: person.into(), role: permit.role, fingerprint: permit.fingerprint, expires_ms: permit.expires_ms, link: Link::default(), strokes: BTreeSet::new(), ready: false, last_state: String::new(), last_levels: String::new(), last_info: String::new(), heat: false, hold: Hold::default() });
         self.shared.live_capture();
         Ok(answer)
     }
@@ -830,12 +838,40 @@ impl Live {
         }
     }
 
-    /// The speaker is open while the talker holds "talk".
+    /// The speaker is open while somebody holds "talk": it is made ready while the server is still being asked whose
+    /// turn it is (CR50). Only the talker's voice is ever played.
     fn talk_state(&mut self) {
-        let on = self.session.as_ref().is_some_and(|s| self.conns.values().any(|c| c.person == s.talk && c.link.talk_wanted));
+        let now = self.ms();
+        for c in self.conns.values_mut() {
+            c.hold.pressed(c.link.talk_wanted, now);
+        }
+        let on = self.session.is_some() && self.conns.values().any(|c| c.link.talk_wanted);
         if on != self.talking {
             self.talking = on;
             self.shared.forward(if on { Message::TalkOn {} } else { Message::TalkOff {} });
+        }
+    }
+
+    /// A block of a page's voice: played and recorded when it is that person's turn.
+    fn talk(&mut self, id: u64, opus: Vec<u8>, time_us: u64) {
+        let now = self.ms();
+        let Some(s) = self.session.as_ref() else { return };
+        let Some(c) = self.conns.get_mut(&id) else { return };
+        if !c.link.talk_wanted || opus.is_empty() {
+            return;
+        }
+        let since = c.hold.since(now);
+        let blocks = c.hold.block(now, c.person == s.talk, time_us, opus);
+        if blocks.len() > 1 {
+            log(format!("live: talk: the turn came {since} ms after the press; {} ms of voice had waited", blocks[0].ago_ms));
+        }
+        if let Some(h) = self.shared.helper.lock().unwrap().as_ref() {
+            for b in blocks {
+                // CR48: what is played is what is recorded.
+                self.shared.recorder.talk_held(&c.person, b.at_us, b.ago_ms * 1_000, &b.opus);
+                let frame = crate::media::encode_frame(FrameKind::Opus, b.at_us, &b.opus);
+                let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &frame)));
+            }
         }
     }
 
@@ -876,19 +912,7 @@ impl Live {
                 let acts = c.link.message(channel, now, standing, &bytes);
                 self.act(id, acts);
             }
-            Happened::Talk(id, opus, time_us) => {
-                let talker = self.session.as_ref().map(|s| s.talk.as_str());
-                if self.conns.get(&id).is_some_and(|c| c.link.talk_wanted && Some(c.person.as_str()) == talker) && !opus.is_empty() {
-                    let frame = crate::media::encode_frame(FrameKind::Opus, time_us, &opus);
-                    if let Some(h) = self.shared.helper.lock().unwrap().as_ref() {
-                        // CR48: what is played is what is recorded.
-                        if let Some(c) = self.conns.get(&id) {
-                            self.shared.recorder.talk(&c.person, time_us, &opus);
-                        }
-                        let _ = h.tx.send(Frame::Binary(helper_ipc::encode_media(MediaStream::Talk, &frame)));
-                    }
-                }
-            }
+            Happened::Talk(id, opus, time_us) => self.talk(id, opus, time_us),
             Happened::Keyframe(screen) => self.keyframe(screen),
             Happened::Unsteady(id) => self.let_go(id),
             Happened::Closed(id) => {

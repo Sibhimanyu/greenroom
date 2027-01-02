@@ -578,12 +578,17 @@ impl Recorder {
     /// A block of a crew member's talk (CR48), accepted for playing. `person` is the server's id for them, or
     /// `finish::MAC`; `at` is the sender's clock in microseconds.
     pub fn talk(&self, person: &str, at: u64, opus: &[u8]) {
+        self.talk_held(person, at, 0, opus);
+    }
+
+    /// `talk` for a block that arrived `ago` microseconds back and waited for the turn (CR50).
+    pub fn talk_held(&self, person: &str, at: u64, ago: u64, opus: &[u8]) {
         let mut active = self.active.lock().unwrap();
         let Some(a) = active.as_mut() else { return };
         if a.pause.is_some() || opus.is_empty() || person.is_empty() || person.len() > 128 {
             return;
         }
-        let now = (self.options.now)();
+        let now = (self.options.now)().saturating_sub(ago);
         let i = match a.talkers.iter().position(|t| t.person == person) {
             Some(i) => i,
             None if a.talkers.len() < TALKERS => {

@@ -337,7 +337,7 @@ test('with the laptop’s key known, an answer it did not sign is refused', asyn
 
 test('a recording on its way to WorkDrive: what is said, and who gets the link or the button', () => {
   const take = (upload) => ({ owner: { email: 'host@example.com', name: 'Meera' }, upload });
-  assert.strictEqual(R.upload(take(), 'host@example.com').words, 'Waiting to upload');
+  assert.strictEqual(R.upload({ ...take(), laptopName: 'Lab-01' }, 'host@example.com').words, 'Getting ready on Lab-01. The upload starts by itself.');
   assert.strictEqual(R.upload(take({ state: 'uploading', percent: 40 }), 'host@example.com').words, 'Uploading 40%');
   assert.strictEqual(R.upload(take({ state: 'done', recording: '12' }), 'host@example.com').link, '/session/?id=12');
   assert.deepStrictEqual(R.upload(take({ state: 'done' }), 'other@example.com'), { words: 'Uploaded to Meera’s WorkDrive' });

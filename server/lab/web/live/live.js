@@ -336,30 +336,60 @@
       if (!ended.session) return message("The session has ended", "The crew no longer has access.", U.link("Done", "/", "primary"));
       const when = R.timeOfDay(ended.started) + " to " + R.timeOfDay(ended.ended);
       const day = new Date(ended.started).toDateString() === new Date().toDateString() ? "today" : new Date(ended.started).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-      const takes = ended.takes || [];
-      const list = el("ul", { class: "lv-takes" });
-      const drawTakes = (all) => P.patch(list, JSON.stringify(all.map((t) => t.upload)), () => all.map((t) => el("li", null, el("span", { class: "lv-thumb" }, Sh.icon("film")),
-        el("div", { class: "lv-take" }, U.named(t.tester + " · " + t.laptopName, [R.clock((t.ended - t.started) / 1000), t.owner.email === me.email ? "" : "goes to " + R.first(t.owner)].filter(Boolean).join(" · "))),
-        ...uploadWords(t))));
-      drawTakes(takes);
-      // Asked again while any is still on its way.
-      const unfinished = (all) => all.some((t) => !t.upload || t.upload.state !== "done");
-      const again = () => setTimeout(async () => {
-        if (!list.isConnected) return;
-        if (document.hidden) return again();
+      // A row for each recording, as in Recordings (LW12).
+      const W = window.LabUpload, rows = window.LabRows("Recordings of this session"), thumbs = new Map();
+      let takes = ended.takes || [], timer = 0, failures = 0;
+      const ownWords = (t) => t.owner.email === me.email;
+      const done = (t) => !!t.upload && t.upload.state === "done";
+      const item = (t, now) => {
+        const u = t.upload || { state: "waiting" }, mine = ownWords(t), href = u.recording ? "/session/?id=" + encodeURIComponent(u.recording) : null;
+        const words = W.words(u, { laptop: t.laptopName, mine, owner: mine ? "" : R.first(t.owner), now });
+        const action = mine && words.need === "permission" ? { label: "Allow uploads", run: (button) => askUploads(button) }
+          : mine && words.need === "workdrive" ? { label: "Connect", href: "/app/account/#connections" } : null;
+        return { key: t.laptop + "/" + t.take, title: t.tester || "Recording", href, sub: [t.laptopName, R.clock((t.ended - t.started) / 1000), mine ? "" : "goes to " + R.first(t.owner)].filter(Boolean).join(" · "),
+          thumb: thumbs.get(u.recording) || "", ready: done(t), words, watch: href, action };
+      };
+      const draw = () => {
+        const now = Date.now();
+        rows.draw(takes.map((t) => item(t, now)));
+        // The picture of a recording of mine that has arrived: asked for once.
+        for (const t of takes) {
+          const id = t.upload && t.upload.recording;
+          if (!id || thumbs.has(id)) continue;
+          thumbs.set(id, "");
+          S.api("/api/lab/sessions/" + encodeURIComponent(id)).then((r) => {
+            const url = r.status === 200 && r.body && r.body.session && r.body.session.cloud && r.body.session.cloud.thumb;
+            if (url && rows.node.isConnected) { thumbs.set(id, url); draw(); }
+          });
+        }
+      };
+      // Asked again while any is still on its way, and only while the page is looked at.
+      const unfinished = () => takes.some((t) => !done(t));
+      const again = () => {
+        clearTimeout(timer);
+        if (!rows.node.isConnected || !unfinished() || document.hidden) return;
+        const base = takes.some((t) => !done(t) && W.moving(t.upload)) ? 4000 : 15000;
+        timer = setTimeout(ask, Math.min(60000, base * 2 ** failures));
+      };
+      const ask = async () => {
+        if (!rows.node.isConnected || document.hidden) return;
         const r = await U.api(api, "GET");
         const all = r.status === 200 && r.body && r.body.ended && r.body.ended.takes;
-        if (all) drawTakes(all);
-        if (!all || unfinished(all)) again();
-      }, 5000);
-      page(el("div", { class: "lv-endhead" }, el("div", null, el("h1", null, "Session ended"),
-          el("p", { class: "lb-muted" }, ended.name + ", " + day + " " + when + ". The crew no longer has access.")), U.link("Done", "/", "primary")),
+        if (all) { takes = all; failures = 0; draw(); } else failures = Math.min(failures + 1, 4);
+        again();
+      };
+      document.addEventListener("visibilitychange", () => { if (!rows.node.isConnected) return; if (document.hidden) clearTimeout(timer); else if (unfinished()) ask(); });
+      const count = takes.length, left = takes.filter((t) => !done(t)).length, whose = takes.every(ownWords) ? "your " : "";
+      const going = !count ? "" : " " + count + (count === 1 ? " recording " : " recordings ") + (left ? (count === 1 ? "is" : "are") + " going to " : (count === 1 ? "is" : "are") + " in ") + whose + "WorkDrive.";
+      page(el("div", { class: "lv-endhead" }, el("div", null, el("h1", null, "Session ended"), el("p", { class: "lb-muted" }, ended.name + ", " + day + " " + when + "." + going)),
+          U.link("All recordings", "/recordings/", "soft")),
         R.endedWhy(ended.reason) ? el("p", { class: "lb-muted" }, R.endedWhy(ended.reason)) : null,
-        takes.length ? list : null,
-        takes.length ? el("p", { class: "lb-sub" }, "Each laptop keeps its recording until it is in WorkDrive. Leave the laptops on and connected.") : el("p", { class: "lb-muted" }, "Nothing was recorded."));
+        count ? rows.node : el("p", { class: "lb-muted" }, "Nothing was recorded."),
+        el("p", { class: "lb-sub" }, (left ? "You can leave this page. The laptops keep uploading, and Recordings shows how far they are. " : "") + "The crew no longer has access."));
       document.getElementById("content").classList.add("lv-ended");
       ctx.setTitle("Session ended");
-      if (takes.length && unfinished(takes)) again();
+      draw();
+      again();
     }
 
     // ---- someone with the link who is not crew (10c)

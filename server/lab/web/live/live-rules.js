@@ -39,18 +39,17 @@
     : l.finishing === "removed" ? l.name + " was removed from the lab." : "");
   R.leftWords = (x) => x.name + (x.access ? " left: access to it ended" : x.reason === "freed" ? " was freed up" + (x.by ? " by " + x.by : " by an admin") : x.reason === "time" ? " left: its time ran out" : " was removed from the lab");
 
-  // Where a finished recording is on its way to WorkDrive (CR40). take: {owner: {email, name}, upload: {state, percent?, why?, recording?}}.
+  // Where a finished recording is on its way to WorkDrive (CR40), in one line; the words are upload-words.js's, as on the ended page.
+  // take: {owner: {email, name}, laptopName, upload: {state, percent?, why?, offline?, seen?, removed?, recording?}}.
   // -> {words, bad?, link? (the recording page), allow? (offer the button)}
   R.upload = (take, email) => {
-    const u = take.upload || { state: "waiting" }, mine = take.owner.email === email, who = mine ? "you" : R.first(take.owner);
+    const u = take.upload || { state: "waiting" }, mine = take.owner.email === email;
     const whose = mine ? "your" : R.first(take.owner) + "’s";
     if (u.state === "done") return u.recording ? { words: "Uploaded", link: "/session/?id=" + encodeURIComponent(u.recording) } : { words: "Uploaded to " + whose + " WorkDrive" };
-    if (u.state === "uploading") return { words: "Uploading " + (u.percent || 0) + "%" };
-    if (u.state === "problem" && u.why === "workdrive") return { words: "Not uploaded: " + who + " must connect WorkDrive again. It stays on the laptop until then.", bad: true };
-    if (u.state === "problem" && u.why === "permission") return { words: "Not uploaded: " + who + " must allow uploads. It stays on the laptop until then.", bad: true, ...(mine ? { allow: true } : {}) };
-    if (u.state === "problem" && u.why === "stalled") return { words: "Upload paused. Keep the laptop switched on and connected.", bad: true };
-    if (u.state === "problem") return { words: "The upload did not finish. The laptop tries again by itself.", bad: true };
-    return { words: "Waiting to upload" };
+    const W = typeof require === "function" ? require("../upload-words") : root.LabUpload;
+    const o = { laptop: take.laptopName || "", mine, owner: mine ? "" : R.first(take.owner), now: Date.now() };
+    const w = W.words(u, o);
+    return { words: W.line(u, o), ...(w.warn ? { bad: true } : {}), ...(mine && w.need === "permission" ? { allow: true } : {}) };
   };
 
   // control: "mine" | "theirs" | "none"

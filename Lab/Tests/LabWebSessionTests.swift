@@ -62,7 +62,7 @@ final class LabWebSessionTests: XCTestCase {
     }
 
     func testWhyItCannot() {
-        XCTAssertEqual(web.open("ftp://x", on: ["d1"]), ["Only web addresses (http or https) can be opened."])
+        XCTAssertEqual(web.open("ftp://x", on: ["d1"]), [LabWebLink.refusal])
         old = ["d1"]
         XCTAssertEqual(web.openBlockReason("d1"), LabWebWords.tooOld("Mac 1"))
         XCTAssertNil(web.openBlockReason(["d1", "d2"]), "one of them can")

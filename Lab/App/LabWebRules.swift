@@ -28,27 +28,30 @@ enum LabWebLink {
         var reason: String? { if case .refused(let why) = self { return why }; return nil }
     }
 
+    /// Said in Open a website or app (docs/specs/lab-words.md, "Web addresses").
+    static let refusal = "That is not a web address. Use http or https, with no user name or password."
+    static let longest = 2000
+
     /// http or https only; https is added to a bare address.
     static func check(_ typed: String) -> Check {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .refused("Type a web address.") }
-        guard text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return .refused("A web address has no spaces in it.") }
-        let onlyWeb = "Only web addresses (http or https) can be opened."
-        if let split = text.range(of: "://") {
+        guard text.count <= longest, text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil, !text.contains("\\") else { return .refused(refusal) }
+        // A scheme is what stands before "://" at the start: one in the path or the query is not.
+        if let split = text.range(of: "://"), !text[..<split.lowerBound].contains(where: { "/?#".contains($0) }) {
             let scheme = text[..<split.lowerBound].lowercased()
-            guard scheme == "http" || scheme == "https" else { return .refused(onlyWeb) }
+            guard scheme == "http" || scheme == "https" else { return .refused(refusal) }
             text = scheme + text[split.lowerBound...]
         } else {
             // "mailto:someone", "javascript:...", "file:/..." are refused; "localhost:3000" has a port, not a scheme.
             if let colon = text.firstIndex(of: ":") {
                 let before = text[..<colon], after = text[text.index(after: colon)...]
-                if !before.contains("/"), !before.contains("."), after.first?.isNumber != true { return .refused(onlyWeb) }
+                if !before.contains("/"), !before.contains("."), after.first?.isNumber != true { return .refused(refusal) }
             }
             text = "https://" + text
         }
-        guard let parts = URLComponents(string: text), let host = parts.host, !host.isEmpty, URL(string: text) != nil
-        else { return .refused("That is not a web address.") }
-        if parts.user != nil || parts.password != nil { return .refused("Leave the user name and password out of the address.") }
+        guard let parts = URLComponents(string: text), let host = parts.host, !host.isEmpty, URL(string: text) != nil,
+              parts.user == nil, parts.password == nil else { return .refused(refusal) }
         return .ok(text)
     }
 

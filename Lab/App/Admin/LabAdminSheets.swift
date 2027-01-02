@@ -209,13 +209,13 @@ struct LabAdminScheduleSheet: View {
     @State private var touched = false
 
     init(model: LabAdminModel, booking: LabAdminBooking? = nil, email: String = "", chosen: Set<String> = [], from: LabMs? = nil,
-         to: LabMs? = nil, hours: (Int, Int) = (10 * 60, 13 * 60), about: String = "") {
+         to: LabMs? = nil, hours: (Int, Int)? = nil, about: String = "") {
         self.model = model
         self.booking = booking
         let tomorrow = LabAdminRules.addDays(LabAdminRules.dayStart(model.now()), 1)
         let was = booking?.whole?.days.sorted { $0.starts < $1.starts } ?? []
         let first = was.first.map { LabAdminRules.dayStart($0.starts) } ?? from ?? max(tomorrow, model.week)
-        var times = hours
+        var times = hours ?? LabAdminRules.firstHours(model.now())
         if let slot = was.first {
             let end = LabAdminRules.minutes(slot.ends)
             times = (LabAdminRules.minutes(slot.starts), end == 0 ? 24 * 60 : end)

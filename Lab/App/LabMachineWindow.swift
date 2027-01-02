@@ -50,13 +50,17 @@ private struct LabSessionRoot: View {
         .background(Color.clear.sheet(isPresented: $model.stopAsked) { stopQuestion })
         .background(Color.clear.sheet(isPresented: $ending) {
             let leaving = laptops.snapshot?.you.role.isHost == false
-            LabAskDialog(title: leaving ? "Leave the session?" : "End the session?",
-                         message: leaving ? "It goes on without you."
-                                : laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: " ") })
-                                    .flatMap({ laptops.isRecording ? $0 : nil })
-                                    ?? (fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
-                                                             : "The recording is stopped and saved first."),
-                         confirm: leaving ? "Leave" : "End session", destructive: true, cancel: { ending = false }) { ending = false; end() }
+            let takes = leaving ? [] : laptops.snapshot?.recordings ?? []
+            let words = laptops.snapshot.map({ LabLiveRecordRules.endWords($0).joined(separator: " ") })
+                .flatMap({ laptops.isRecording || !takes.isEmpty ? $0 : nil })
+                ?? (fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
+                                         : "The recording is stopped and saved first.")
+            if leaving {
+                LabAskDialog(title: "Leave the session?", message: "It goes on without you.", confirm: "Leave", destructive: true,
+                             cancel: { ending = false }) { ending = false; end() }
+            } else {
+                LabEndDialog(words: words, takes: takes, me: laptops.myEmail, cancel: { ending = false }) { ending = false; end() }
+            }
         })
         .onAppear { hold(shown) }
         .onChange(of: shown) { _, new in hold(new) }

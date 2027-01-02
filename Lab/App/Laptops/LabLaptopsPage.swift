@@ -15,6 +15,25 @@ struct LabTodayRow: Equatable, Identifiable {
     var line: String
 }
 
+struct LabNamedLab: Equatable, Identifiable {
+    var id: String
+    var name: String
+}
+
+/// Who has booked today in a lab I look after; nil rows: could not be read.
+struct LabBookedSection: Equatable, Identifiable {
+    var id: String
+    var title: String
+    var rows: [LabTodayRow]?
+}
+
+/// My bookings in one lab; nil: could not be read.
+struct LabBookingsSection: Equatable, Identifiable {
+    var id: String
+    var title: String
+    var bookings: [LabMyBooking]?
+}
+
 struct LabLaptopsValues {
     var screen: LabLaptopsScreen
     var labName = ""
@@ -22,15 +41,20 @@ struct LabLaptopsValues {
     var date = ""
     var cards: [LabTodayCard] = []
     var nothing = ""
+    /// For somebody without a role: what waits or was declined.
     var bookings: [LabMyBooking] = []
+    var lists: [LabBookingsSection] = []
     var recordings: [LabRecordingCard] = []
     /// The lab's laptops, for somebody who may ask for them.
     var laptops: [LabOrgLaptop] = []
     /// My running sessions, for the owner and admins.
     var running: [LabTodayRow] = []
-    /// nil: could not be read.
-    var bookedToday: [LabTodayRow]? = []
-    var canLeave = false
+    var booked: [LabBookedSection] = []
+    /// "Nothing booked today", when I book somewhere and have no laptop today.
+    var showLead = false
+    /// The labs I can book in now.
+    var askable: [LabNamedLab] = []
+    var leaves: [LabNamedLab] = []
     var offers: [LabOffer] = []
     var signingIn = false
     var signInProblem: String?
@@ -49,11 +73,12 @@ struct LabLaptopsActions {
     var openMachine: (String) -> Void = { _ in }
     var cancelCard: (LabTodayCard) -> Void = { _ in }
     var cancelBooking: (LabMyBooking) -> Void = { _ in }
-    var openLaptops: () -> Void = {}
+    var askIn: (String) -> Void = { _ in }
+    var openLaptops: (String) -> Void = { _ in }
     var openRecording: (String) -> Void = { _ in }
     var allRecordings: () -> Void = {}
     var appearRecording: (String) -> Void = { _ in }
-    var leave: () -> Void = {}
+    var leave: (String) -> Void = { _ in }
     var retry: () -> Void = {}
     var accept: (String) -> Void = { _ in }
     var refuse: (String) -> Void = { _ in }
@@ -128,8 +153,7 @@ struct LabLaptopsPage: View {
                 Text("There is no lab yet.").labHeading(.sheet)
             }
         case .noAccess: noAccess(compact: compact)
-        case .host: host(compact: compact)
-        case .admin: admin(compact: compact)
+        case .host, .admin: today(compact: compact)
         }
     }
 
@@ -208,38 +232,69 @@ struct LabLaptopsPage: View {
         }
     }
 
-    // MARK: Somebody who books
+    // MARK: Today, every lab on one page (the website's order)
 
-    @ViewBuilder private func host(compact: Bool) -> some View {
+    @ViewBuilder private func today(compact: Bool) -> some View {
         heading("Today", values.date, compact: compact)
         liveNow
-        if values.cards.isEmpty {
-            lead
-        } else {
+        if values.showLead { lead }
+        if !values.cards.isEmpty {
             VStack(spacing: 10) {
                 ForEach(values.cards) { card in
                     row(card.name, card.line, tag: (card.tag, card.dot)) { button(card) }
                 }
             }
+            if !values.askable.isEmpty {
+                HStack(spacing: 8) { askButtons(.white) }.padding(.top, 12)
+            }
         }
-        if !values.bookings.isEmpty {
-            section("My bookings")
-            VStack(spacing: 8) {
-                ForEach(values.bookings) { booking in
-                    row(booking.names, [booking.when, booking.scheduledBy].filter { !$0.isEmpty }.joined(separator: "\n"),
-                        tag: (booking.tag, booking.dot), boxed: false) {
-                        if booking.canCancel {
-                            Button("Cancel") { actions.cancelBooking(booking) }.buttonStyle(.labPill(.white, .small))
-                                .accessibilityLabel("Cancel \(booking.names), \(booking.when)")
+        ForEach(values.booked) { lab in
+            section(lab.title, link: "Open laptops", press: { actions.openLaptops(lab.id) })
+            if let booked = lab.rows {
+                if booked.isEmpty {
+                    Text("Nobody has booked a laptop today.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(booked) { booking in row(booking.name, booking.line) { EmptyView() } }
+                    }
+                }
+            } else {
+                Text("Couldn\u{2019}t read today\u{2019}s bookings.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
+            }
+        }
+        ForEach(values.lists) { list in
+            section(list.title)
+            if let bookings = list.bookings {
+                VStack(spacing: 8) {
+                    ForEach(bookings) { booking in
+                        row(booking.names, [booking.when, booking.scheduledBy].filter { !$0.isEmpty }.joined(separator: "\n"),
+                            tag: (booking.tag, booking.dot), boxed: false) {
+                            if booking.canCancel {
+                                Button("Cancel") { actions.cancelBooking(booking) }.buttonStyle(.labPill(.white, .small))
+                                    .accessibilityLabel("Cancel \(booking.names), \(booking.when)")
+                            }
                         }
                     }
                 }
+            } else {
+                Text("Couldn\u{2019}t read your bookings.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
             }
         }
         recordings(compact: compact)
-        if values.canLeave {
-            Button("Leave \(values.labName)", action: actions.leave).buttonStyle(.plain).labLink()
-                .frame(maxWidth: .infinity).padding(.top, 28)
+        if !values.leaves.isEmpty {
+            HStack(spacing: 16) {
+                ForEach(values.leaves) { lab in Button("Leave \(lab.name)") { actions.leave(lab.id) }.buttonStyle(.plain).labLink() }
+            }
+            .frame(maxWidth: .infinity).padding(.top, 28)
+        }
+    }
+
+    private func askButtons(_ kind: LabPillStyle.Kind) -> some View {
+        ForEach(values.askable) { lab in
+            Button { actions.askIn(lab.id) } label: {
+                LabIconLabel(title: values.askable.count > 1 ? "Book a laptop in \(lab.name)" : "Book a laptop", symbol: "calendar")
+            }
+            .buttonStyle(.labPill(kind))
         }
     }
 
@@ -262,40 +317,27 @@ struct LabLaptopsPage: View {
     }
 
     private var lead: some View {
-        let none = values.laptops.isEmpty
-        return HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Nothing booked today").font(.lab(size: 24, .semibold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
-                Text(none ? "\(values.labName) has no laptops yet." : values.nothing).foregroundStyle(LabColor.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+        let none = values.askable.isEmpty
+        let words = VStack(alignment: .leading, spacing: 6) {
+            Text("Nothing booked today").font(.lab(size: 24, .semibold)).tracking(-0.7).accessibilityAddTraits(.isHeader)
+            Text(none ? "There are no laptops to ask for yet." : values.nothing).foregroundStyle(LabColor.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        // Two labs' buttons with their names do not fit beside the words in a narrow window.
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                words
+                Spacer(minLength: 12)
+                HStack(spacing: 8) { askButtons(.main) }.fixedSize()
             }
-            Spacer(minLength: 12)
-            if !none {
-                Button { actions.ask(nil) } label: { LabIconLabel(title: "Book a laptop", symbol: "calendar") }.buttonStyle(.labPill(.main))
+            VStack(alignment: .leading, spacing: 16) {
+                words
+                HStack(spacing: 8) { askButtons(.main) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 32).padding(.vertical, 28)
         .labCard(corner: LabRadius.panel)
-    }
-
-    // MARK: The owner and admins
-
-    @ViewBuilder private func admin(compact: Bool) -> some View {
-        heading("Today", values.date, compact: compact)
-        liveNow
-        section("Booked today", link: "Open laptops", press: actions.openLaptops)
-        if let booked = values.bookedToday {
-            if booked.isEmpty {
-                Text("Nobody has booked a laptop today.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(booked) { booking in row(booking.name, booking.line) { EmptyView() } }
-                }
-            }
-        } else {
-            Text("Couldn\u{2019}t read today\u{2019}s bookings.").foregroundStyle(LabColor.muted).padding(.horizontal, 2)
-        }
-        recordings(compact: compact)
     }
 
     // MARK: Recordings

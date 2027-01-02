@@ -66,6 +66,8 @@ struct LabTodayCard: Equatable, Identifiable {
     var machine: String?
     var request: String
     var booking: String
+    /// The lab it is in.
+    var place: String = ""
 }
 
 /// A request of mine that is not over, as "My bookings" lists it.
@@ -78,6 +80,10 @@ struct LabMyBooking: Equatable, Identifiable {
     var scheduledBy: String = ""
     var held: Bool
     var asked: Bool
+    /// One held booking is cancelled alone; a request that waits is cancelled whole.
+    var booking: String? = nil
+    var request: String = ""
+    var place: String = ""
     var canCancel: Bool { held || asked }
 }
 
@@ -103,12 +109,14 @@ enum LabLaptopsRules {
 
     static func next(_ spans: [LabSpan], now: Double) -> LabSpan? { spans.first { $0.state == .held && $0.starts > now } }
 
-    static func screen(signedIn: Bool, loaded: Bool, failure: String?, org: LabOrg?, sessionRunning: Bool) -> LabLaptopsScreen {
+    /// `all`: every lab I see, shown on the one page.
+    static func screen(signedIn: Bool, loaded: Bool, failure: String?, org: LabOrg?, all: [LabOrg] = [], sessionRunning: Bool) -> LabLaptopsScreen {
         guard signedIn else { return .signedOut }
         if !loaded { return failure.map(LabLaptopsScreen.problem) ?? .loading }
         guard let org else { return .noLab }
-        if org.role.isAdmin { return .admin }
-        return org.role == .none && !sessionRunning ? .noAccess : .host
+        let labs = all.isEmpty ? [org] : all
+        if labs.allSatisfy(\.role.isAdmin) { return .admin }
+        return labs.count == 1 && org.role == .none && !sessionRunning ? .noAccess : .host
     }
 
     /// The laptops I may start on now: those of my booking of now first, then what the server says I may use (for the
@@ -216,6 +224,27 @@ enum LabLaptopsRules {
                                        dot: asked ? .warning : held ? .free : .busy, held: held, asked: asked)
             if let by { booking.scheduledBy = "Scheduled by \(by.scheduledByName.flatMap { $0.isEmpty ? nil : $0 } ?? by.scheduledBy ?? "")" }
             return booking
+        }
+    }
+
+    /// "My bookings" as the website lists it: a line for each booking held (but those a card above shows), and one for the
+    /// rest of a request, waiting or declined.
+    static func bookingLines(_ mine: [LabRequestOfMine], shown: Set<String> = [], place: String = "", calendar: Calendar = .current) -> [LabMyBooking] {
+        mine.flatMap { request -> [LabMyBooking] in
+            var lines: [LabMyBooking] = []
+            for row in request.rows where row.state == .held && !shown.contains(row.booking) {
+                var one = request
+                one.rows = [row]
+                lines += myBookings([one], calendar: calendar).map { line in
+                    var line = line
+                    line.id = row.booking; line.booking = row.booking
+                    return line
+                }
+            }
+            var rest = request
+            rest.rows = request.rows.filter { $0.state != .held }
+            lines += myBookings([rest], calendar: calendar)
+            return lines.map { line in var line = line; line.place = place; line.request = request.request; return line }
         }
     }
 
@@ -355,13 +384,25 @@ enum LabLaptopsRules {
     static let badWebsite = "The website must start with http:// or https:// and have no user name or password in it."
     static let mostLaptops = 10
 
+    /// Nothing, or an address a session may open (at most 500 characters).
+    static func websiteOK(_ typed: String) -> Bool {
+        let site = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return site.isEmpty || (site.count <= 500 && LabWebLink.check(site).url != nil)
+    }
+
+    /// Chosen when the start step opens: the one it was opened for, else every one that can be (at most ten).
+    static func initialChosen(usable: [String], asked: String?) -> [String] {
+        if let asked, usable.contains(asked) { return [asked] }
+        return Array(usable.prefix(mostLaptops))
+    }
+
     /// What stops Start, in the website's order and words. A bare address is given https:// rather than refused.
     static func startProblem(chosen: Int, name: String, website: String) -> String? {
         if chosen == 0 { return "Choose at least one laptop." }
         if chosen > mostLaptops { return "At most 10 laptops." }
         if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give the session a name." }
         let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !site.isEmpty, LabWebLink.check(site).url == nil { return badWebsite }
+        if !websiteOK(site) { return badWebsite }
         return nil
     }
 

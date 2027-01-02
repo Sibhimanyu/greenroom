@@ -55,26 +55,43 @@ struct LabLaptopsView: View {
     private func values(date: Date) -> LabLaptopsValues {
         let now = LabLaptopsRules.milliseconds(date)
         let org = labs.current
-        let spans = labs.spans
+        let all = labs.orgs
         let running = laptops.rows.filter { $0.lab != nil && $0.phase != .idle }
         let screen = LabLaptopsRules.screen(signedIn: labs.signedIn, loaded: labs.loaded, failure: labs.failure, org: org,
-                                            sessionRunning: !running.isEmpty)
+                                            all: all, sessionRunning: !running.isEmpty)
         var v = LabLaptopsValues(screen: screen)
         v.now = now
         v.date = LabAdminRules.longDay(now)
         v.labName = org?.name ?? ""
         v.laptops = org?.laptops ?? []
-        v.canLeave = org?.role == .host
         v.offers = labs.offers
         v.signingIn = account.starting || account.linking != nil
         v.signInProblem = account.problem
         v.notice = model.notice
-        v.cards = LabLaptopsRules.todayCards(spans, laptops: org?.laptops ?? [], rows: laptops.rows, now: now)
-        v.nothing = LabLaptopsRules.nothingLine(spans, now: now)
-        let mine = LabLaptopsRules.myBookings(labs.mine)
-        v.bookings = screen == .noAccess ? mine.filter { !$0.held } : mine
+        let books = all.filter { !$0.role.isAdmin }, runs = all.filter(\.role.isAdmin), several = all.count > 1
+        v.cards = books.flatMap { lab in
+            LabLaptopsRules.todayCards(LabLaptopsRules.spans(labs.mineByLab[lab.place] ?? []), laptops: lab.laptops, rows: laptops.rows, now: now).map { card in
+                var card = card
+                card.place = lab.place
+                if several { card.line = "\(lab.name). \(card.line)" }
+                return card
+            }
+        }
+        let booksSpans = LabLaptopsRules.spans(books.flatMap { labs.mineByLab[$0.place] ?? [] })
+        v.nothing = LabLaptopsRules.nothingLine(booksSpans, now: now)
+        v.showLead = v.cards.isEmpty && !books.isEmpty && books.allSatisfy { labs.mineByLab[$0.place] != nil }
+        v.askable = books.filter { !$0.laptops.isEmpty }.map { LabNamedLab(id: $0.place, name: $0.name) }
+        v.leaves = all.filter { $0.role == .host || $0.role == .admin }.map { LabNamedLab(id: $0.place, name: $0.name) }
+        v.bookings = LabLaptopsRules.myBookings(labs.mine).filter { !$0.held }.map { b in var b = b; b.place = org?.place ?? ""; return b }
+        let shown = Set(v.cards.map(\.booking))
+        v.lists = all.compactMap { lab in
+            let title = several ? "My bookings in \(lab.name)" : "My bookings"
+            guard let mine = labs.mineByLab[lab.place] else { return LabBookingsSection(id: lab.place, title: title, bookings: nil) }
+            let lines = LabLaptopsRules.bookingLines(mine, shown: shown, place: lab.place)
+            return lines.isEmpty ? nil : LabBookingsSection(id: lab.place, title: title, bookings: lines)
+        }
         if let first = running.first {
-            let line = [org?.name ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+            let line = [first.lab?.lab ?? "", running.map(\.name).joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
             v.running = [LabTodayRow(id: first.id, name: model.liveName, line: line)]
         }
         // Sessions I am crew of and not in: join from here.
@@ -82,12 +99,15 @@ struct LabLaptopsView: View {
             LabTodayRow(id: Self.join + s.session, name: s.name,
                         line: [s.lab, "hosted by \(s.host)", s.laptops.joined(separator: ", ")].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
         }
-        let names = Dictionary((org?.laptops ?? []).map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
-        v.bookedToday = labs.weekBookings.map { week in
-            LabLaptopsRules.bookedToday(week, now: now).map { booking in
-                LabTodayRow(id: booking.booking, name: booking.who,
-                            line: "\(names[booking.laptop] ?? "Laptop"), \(LabLaptopsRules.clock(booking.starts)) to \(LabLaptopsRules.until(booking.ends))")
+        v.booked = runs.map { lab in
+            let names = Dictionary(lab.laptops.map { ($0.laptop, $0.name) }, uniquingKeysWith: { a, _ in a })
+            let rows = labs.weekByLab[lab.place].map { week in
+                LabLaptopsRules.bookedToday(week, now: now).map { booking in
+                    LabTodayRow(id: booking.booking, name: booking.who,
+                                line: "\(names[booking.laptop] ?? "Laptop"), \(LabLaptopsRules.clock(booking.starts)) to \(LabLaptopsRules.until(booking.ends))")
+                }
             }
+            return LabBookedSection(id: lab.place, title: runs.count > 1 ? "Booked today in \(lab.name)" : "Booked today", rows: rows)
         }
         v.recordings = model.recordingRows().filter(\.mine).sorted { $0.started > $1.started }.prefix(4)
             .map { model.recordingCard($0, now: date) }
@@ -100,7 +120,12 @@ struct LabLaptopsView: View {
         var a = LabLaptopsActions()
         a.signIn = { account.signIn() }
         a.ask = { model.sheet = .book($0) }
+        a.askIn = { place in
+            labs.select(place)
+            model.sheet = .book(nil)
+        }
         a.start = { card in
+            labs.select(card.place)
             if let machine = card.machine { model.start(first: machine, open: openWindow) }
         }
         a.openMachine = { id in
@@ -113,9 +138,19 @@ struct LabLaptopsView: View {
         }
         a.lookAgain = { model.hub.lookAgain() }
         a.openSystemSettings = LabSystemSettings.openLocalNetwork
-        a.cancelCard = { model.sheet = .cancelBooking(request: $0.request, booking: $0.booking, what: "\($0.name), \($0.line)") }
-        a.cancelBooking = { model.sheet = .cancelRequest($0) }
-        a.openLaptops = { model.adminGoTo = .laptops; model.tab = .admin }
+        a.cancelCard = { card in
+            labs.select(card.place)
+            model.sheet = .cancelBooking(request: card.request, booking: card.booking, what: "\(card.name), \(card.line)")
+        }
+        a.cancelBooking = { line in
+            labs.select(line.place)
+            if let booking = line.booking {
+                model.sheet = .cancelBooking(request: line.request, booking: booking, what: "\(line.names), \(line.when)")
+            } else {
+                model.sheet = .cancelRequest(line)
+            }
+        }
+        a.openLaptops = { place in labs.select(place); model.adminGoTo = .laptops; model.tab = .admin }
         a.openRecording = { id in
             model.tab = .recordings
             model.recordingRows().first { $0.id == id }.map(model.open)
@@ -125,7 +160,7 @@ struct LabLaptopsView: View {
             let row = model.recordingRows().first { $0.id == id }
             if let copy = row?.cloud, row?.local == nil { Task { await recordings.loadPicture(copy) } }
         }
-        a.leave = { model.sheet = .leaveLab }
+        a.leave = { place in labs.select(place); model.sheet = .leaveLab }
         a.retry = { Task { await laptops.refresh(); await labs.refresh() } }
         a.accept = { place in model.labWrite { try await labs.accept(place) } }
         a.refuse = { place in model.sheet = .refuse(place) }
@@ -170,7 +205,7 @@ extension LabModel {
                 why = row.problem.map(LabLaptopsRules.words) ?? (row.nearby ? "It is not ready yet." : LabLaptopsRules.words(.notOnThisNetwork))
             }
             return LabStartLaptop(id: row.id, name: row.name, line: row.lab?.kind ?? "", why: why,
-                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) })
+                                  note: row.lab.flatMap { takenLater($0.laptop, now: now) }, asked: row.id == first)
         }
     }
 

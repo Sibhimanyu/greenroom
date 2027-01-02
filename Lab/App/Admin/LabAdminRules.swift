@@ -85,6 +85,12 @@ enum LabAdminRules {
 
     // MARK: Asked days
 
+    /// The hours a sheet opens with, as on the website: two hours from the next half hour, or 10 AM late in the day.
+    static func firstHours(_ now: LabMs) -> (Int, Int) {
+        let from = (minutes(now) / 30 + 1) * 30
+        return from > 21 * 60 ? (10 * 60, 12 * 60) : (from, from + 120)
+    }
+
     /// One {starts, ends} for each day from..to at the same hours, or what is wrong with them.
     static func days(from: LabMs, to: LabMs, startMinute: Int, endMinute: Int, now: LabMs) -> Result<[LabSlot], LabAdminProblem> {
         func fail(_ words: String) -> Result<[LabSlot], LabAdminProblem> { .failure(LabAdminProblem(words)) }
@@ -596,6 +602,10 @@ enum LabAdminRules {
     // MARK: Bookings
 
     /// Only one that is held and has not started. A running one is for Free up, a waiting one for Decline.
+    /// The calendar's card offers Change and Give only for a whole booking of somebody who is not the owner or an admin.
+    static func canMove(_ b: LabAdminBooking, people: [LabPerson], now: LabMs) -> Bool {
+        canCancel(b, now: now) && b.whole != nil && !people.contains { $0.email.lowercased() == b.email.lowercased() && $0.role.isAdmin }
+    }
     static func canCancel(_ b: LabAdminBooking, now: LabMs) -> Bool { b.state == "held" && b.starts > now }
     static func isRunning(_ b: LabAdminBooking, now: LabMs) -> Bool { b.state == "held" && b.starts <= now && b.ends > now }
     static func cancelWords(_ b: LabAdminBooking, laptop: String, me: String) -> String {

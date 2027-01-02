@@ -16,6 +16,8 @@ struct LabStartLaptop: Identifiable, Equatable {
     var why: String?
     /// Who has it later today (LA13).
     var note: String? = nil
+    /// The one Start was pressed for.
+    var asked = false
 }
 
 struct LabStartSheet: View {
@@ -43,11 +45,12 @@ struct LabStartSheet: View {
         self.laptops = laptops; self.start = start; self.cancel = cancel
         _name = State(initialValue: name)
         _website = State(initialValue: website)
-        _chosen = State(initialValue: Set(laptops.filter { $0.why == nil }.prefix(1).map(\.id)))
+        _chosen = State(initialValue: Set(LabLaptopsRules.initialChosen(usable: laptops.filter { $0.why == nil }.map(\.id),
+                                                                         asked: laptops.first(where: \.asked)?.id)))
     }
 
     private var site: String { website.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var siteProblem: String? { !site.isEmpty && LabWebLink.check(site).url == nil ? LabLaptopsRules.badWebsite : nil }
+    private var siteProblem: String? { LabLaptopsRules.websiteOK(site) ? nil : LabLaptopsRules.badWebsite }
     private var why: String? {
         LabLaptopsRules.startProblem(chosen: laptops.filter { chosen.contains($0.id) && $0.why == nil }.count, name: name, website: website)
     }

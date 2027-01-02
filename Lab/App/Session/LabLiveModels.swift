@@ -106,6 +106,8 @@ struct LabLiveSnapshot: Codable, Equatable {
     var knocks: [LabLiveKnock]?
     var laptops: [LabLiveLaptop]
     var left: [LabLiveLeft]?
+    /// The recordings that have finished, with where each is on its way to WorkDrive.
+    var recordings: [LabLiveTake]?
 }
 
 struct LabLiveMessage: Codable, Equatable, Identifiable {

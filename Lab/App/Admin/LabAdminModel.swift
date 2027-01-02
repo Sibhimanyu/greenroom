@@ -267,8 +267,10 @@ final class LabAdminModel: ObservableObject {
         let at = week
         async let c = client.calendar(place, from: at)
         async let l = client.adminLaptops(place)
-        let (bookingsRead, laptopsRead) = await (c, l)
+        async let p = client.adminPeople(place)   // who is an admin; without it the rest still shows
+        let (bookingsRead, laptopsRead, peopleRead) = await (c, l, p)
         guard at == week else { return }   // a later week was asked for meanwhile
+        if case .success(let r) = peopleRead { people = r.people }
         switch (bookingsRead, laptopsRead) {
         case (.success(let c), .success(let l)):
             bookings = c.bookings; laptops = l.laptops

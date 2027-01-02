@@ -177,6 +177,8 @@ struct LabAdminDateField: View {
     let label: String
     @Binding var day: LabMs
     var fill: Color = LabColor.quiet
+    /// Days before this one cannot be picked, as on the website.
+    var earliest: LabMs = LabAdminRules.ms(Date())
     @State private var open = false
 
     var body: some View {
@@ -196,7 +198,7 @@ struct LabAdminDateField: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(label): \(LabAdminRules.longDay(day))")
             .labCardPopover(isPresented: $open, name: label) {
-                LabAdminMonth(day: day) { day = $0; open = false }
+                LabAdminMonth(day: day, earliest: earliest) { day = $0; open = false }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,10 +208,12 @@ struct LabAdminDateField: View {
 struct LabAdminMonth: View {
     let day: LabMs
     let pick: (LabMs) -> Void
+    private let earliest: LabMs
     /// The first of the month shown.
     @State private var month: LabMs
 
-    init(day: LabMs, pick: @escaping (LabMs) -> Void) {
+    init(day: LabMs, earliest: LabMs = 0, pick: @escaping (LabMs) -> Void) {
+        self.earliest = LabAdminRules.dayStart(earliest)
         self.day = day
         self.pick = pick
         _month = State(initialValue: Self.first(day))
@@ -225,6 +229,7 @@ struct LabAdminMonth: View {
         VStack(spacing: 6) {
             HStack {
                 arrow("chevron.left", "Month before") { month = Self.first(LabAdminRules.addDays(month, -1)) }
+                    .disabled(month <= earliest)
                 Spacer()
                 Text(LabAdminRules.monthName(month)).font(.lab(.small, .semibold))
                 Spacer()
@@ -261,6 +266,8 @@ struct LabAdminMonth: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(t < earliest)
+            .opacity(t < earliest ? 0.35 : 1)
             .accessibilityLabel(LabAdminRules.longDay(t))
         }
     }

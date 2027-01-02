@@ -243,3 +243,31 @@ final class LabAdminRulesTests: XCTestCase {
         XCTAssertEqual(R.giveTold(from: "Priya", fromMine: true, to: "", toMine: false), "")
     }
 }
+
+final class LabAdminSheetRulesTests: XCTestCase {
+    override func setUp() { LabAdminRules.calendar = LabAdminSample.utc() }
+
+    func testTheHoursASheetOpensWith() {
+        let morning = LabAdminRules.firstHours(LabAdminSample.at(1, 4, 9, 10))
+        XCTAssertEqual(morning.0, 9 * 60 + 30)
+        XCTAssertEqual(morning.1, 11 * 60 + 30)
+        let late = LabAdminRules.firstHours(LabAdminSample.at(1, 4, 21, 5))
+        XCTAssertEqual(late.0, 10 * 60)
+        XCTAssertEqual(late.1, 12 * 60)
+    }
+
+    func testTheCalendarOffersChangeAndGiveOnlyForAHostsBooking() {
+        var booking = LabAdminBooking(booking: "b", request: "r", laptop: "l", starts: LabAdminSample.at(1, 5, 10),
+                                      ends: LabAdminSample.at(1, 5, 12), state: "held", name: "Lin", email: "Lin@example.com")
+        booking.whole = LabAdminWhole(laptops: ["l"], days: [LabSlot(starts: booking.starts, ends: booking.ends)])
+        func person(_ role: LabRole) -> LabPerson {
+            LabPerson(email: "lin@example.com", name: "Lin", role: role, offered: .none, laptops: [], until: 0, active: true, signedIn: true)
+        }
+        let now = LabAdminSample.at(1, 4, 9)
+        XCTAssertTrue(LabAdminRules.canMove(booking, people: [person(.host)], now: now))
+        XCTAssertTrue(LabAdminRules.canMove(booking, people: [], now: now))
+        XCTAssertFalse(LabAdminRules.canMove(booking, people: [person(.admin)], now: now))
+        XCTAssertFalse(LabAdminRules.canMove(booking, people: [person(.owner)], now: now))
+        XCTAssertFalse(LabAdminRules.canMove(booking, people: [], now: LabAdminSample.at(1, 5, 11)), "running")
+    }
+}

@@ -167,6 +167,13 @@ final class LabFullScreenView: NSView {
     private let sections: NSHostingView<AnyView>
     /// Nil for a laptop this Mac records; else whether it records itself now.
     private var labRecording: Bool?
+    /// The tester's camera, small on the picture (lab-same.md): the box itself, or the button that brings it back.
+    private let camera = NSHostingView(rootView: AnyView(EmptyView()))
+    /// "The booking of … ends in 10 minutes.", as on the website's full screen.
+    private let ending = NSHostingView(rootView: AnyView(EmptyView()))
+    private var endingClosed: Set<String> = []
+    private var endingKey = ""
+    private var endingTimer: Timer?
     /// The side panel's Laptop segment over the picture, opened from the bar (CR47).
     private let laptop = NSHostingView(rootView: AnyView(EmptyView()))
 
@@ -214,6 +221,11 @@ final class LabFullScreenView: NSView {
         addSubview(sections)     // over the capture view, so its buttons are pressed and nothing is sent
         addSubview(drawBar)
         addSubview(paused)
+        camera.safeAreaRegions = []
+        ending.safeAreaRegions = []
+        ending.isHidden = true
+        addSubview(camera)
+        addSubview(ending)
         addSubview(bar)
         addSubview(laptop)
         addSubview(aim)
@@ -224,12 +236,20 @@ final class LabFullScreenView: NSView {
         lab?.recording.sink { [weak self] on in
             MainActor.assumeIsolated { self?.labRecording = on; self?.needsLayout = true }
         }.store(in: &watches)
+        tile.$hasCamera.combineLatest(tile.$cameraHidden, tile.$cameraCorner).sink { [weak self] has, hidden, _ in
+            MainActor.assumeIsolated { self?.showCamera(has: has, hidden: hidden) }
+        }.store(in: &watches)
+        showEnding()
+        endingTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showEnding() }
+        }
         let id = tile.id
         // After the value is set, but at once for what is already running.
         LabNewbie.shared.$states.map { $0[id] ?? LabNewbieViewState() }.removeDuplicates()
             .sink { [weak self] state in MainActor.assumeIsolated { self?.show(state, on: id) } }.store(in: &watches)
         // The bar and the pill change width with what is on; measured after the value is set.
         let remeasure: () -> Void = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.needsLayout = true } } }
+        tile.$cameraAspect.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         model.$talkIDs.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         tile.$muted.removeDuplicates().sink { _ in remeasure() }.store(in: &watches)
         // The sections control comes with the recording, the picture makes room for it, and its width follows its words.
@@ -321,6 +341,54 @@ final class LabFullScreenView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    @MainActor private func showCamera(has: Bool, hidden: Bool) {
+        guard let tile, let model else { return }
+        camera.isHidden = !has
+        camera.rootView = !has ? AnyView(EmptyView()) : hidden
+            ? AnyView(Button("Camera") { [weak model, weak tile] in if let model, let tile { model.toggleCameraHidden(on: tile) } }
+                .buttonStyle(.labPill(.white, .small)).accessibilityLabel("Show the tester\u{2019}s camera").labBase())
+            : AnyView(LabFullScreenCamera(label: tile.label, port: tile.cameraPort,
+                                          drag: { [weak self] in self?.dropCamera($0) },
+                                          hide: { [weak model, weak tile] in if let model, let tile { model.toggleCameraHidden(on: tile) } }))
+        DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
+    }
+
+    @MainActor private func dropCamera(_ by: CGSize) {
+        guard let tile else { return }
+        let end = CGPoint(x: camera.frame.midX + by.width, y: camera.frame.midY + by.height)
+        tile.cameraCorner = LabCameraInsetRules.nearestCorner(to: end, in: pictureRect())
+    }
+
+    @MainActor private func showEnding() {
+        guard let tile, let ends = model?.bookingEnds?(tile.id),
+              let minutes = LabLaptopsRules.endingSoon(ends: ends, now: Date().timeIntervalSince1970 * 1000),
+              !endingClosed.contains("\(minutes):\(ends)") else { ending.isHidden = true; endingKey = ""; return }
+        let key = "\(minutes):\(ends)"
+        ending.isHidden = false
+        guard key != endingKey else { return }
+        endingKey = key
+        ending.rootView = AnyView(LabEndingNotice(laptop: tile.label, minutes: minutes, bookMore: nil, close: { [weak self] in
+            self?.endingClosed.insert(key)
+            self?.showEnding()
+        }).labBase())
+        needsLayout = true
+    }
+
+    private func layoutCamera() {
+        guard !camera.isHidden, let tile else { return }
+        let picture = pictureRect()
+        let box = MainActor.assumeIsolated { LabCameraInsetRules.rect(in: picture, cameraAspect: tile.cameraAspect, corner: tile.cameraCorner) }
+        let hidden = MainActor.assumeIsolated { tile.cameraHidden }
+        if hidden {
+            let size = camera.fittingSize
+            let corner = MainActor.assumeIsolated { tile.cameraCorner }
+            camera.frame = CGRect(x: corner.isRight ? picture.maxX - size.width - 12 : picture.minX + 12,
+                                  y: corner.isBottom ? picture.maxY - size.height - 12 : picture.minY + 12, width: size.width, height: size.height)
+        } else {
+            camera.frame = box
+        }
+    }
 
     private func show(_ state: LabNewbieViewState, on id: String) {
         newbie = state
@@ -468,6 +536,7 @@ final class LabFullScreenView: NSView {
 
     /// The pointer stays on for the machine window, except in control, where the window cannot point.
     func tearDown() {
+        endingTimer?.invalidate(); endingTimer = nil
         releaseSpaceTalk()
         if let resign { NotificationCenter.default.removeObserver(resign) }
         resign = nil
@@ -507,6 +576,9 @@ final class LabFullScreenView: NSView {
         sections.isHidden = !MainActor.assumeIsolated { showsSections }
         sections.frame = LabFullScreenRules.sectionsFrame(size: CGSize(width: sections.fittingSize.width, height: LabSectionsBar.floatingHeight), in: bounds.size)
         picture.frame = pictureRect()
+        layoutCamera()
+        let soon = ending.fittingSize
+        ending.frame = CGRect(x: (bounds.width - soon.width) / 2, y: bounds.height - soon.height - 60, width: soon.width, height: soon.height)
         pen.reference = LabMarkRules.referenceSize(aspect: tile?.screenAspect ?? 16.0 / 9)
         pen.frame = pictureRect()
         capture.frame = bounds
@@ -529,6 +601,30 @@ final class LabFullScreenView: NSView {
         notice.frame = CGRect(x: (bounds.width - size.width) / 2, y: below, width: size.width, height: size.height)
         let pill = marked.fittingSize
         marked.frame = CGRect(x: (bounds.width - pill.width) / 2, y: below + (notice.isHidden ? 0 : size.height + 6), width: pill.width, height: pill.height)
+    }
+}
+
+/// The camera's box over the full-screen picture: dragged to another corner, closed with its button.
+struct LabFullScreenCamera: View {
+    let label: String
+    let port: LabPicturePort
+    let drag: (CGSize) -> Void
+    let hide: () -> Void
+
+    var body: some View {
+        LabPictureView(port: port, gravity: .resizeAspectFill)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(LabColor.onAct.opacity(0.75), lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                Button(action: hide) { Image(systemName: "xmark").labIcon(10, .semibold) }
+                    .buttonStyle(.labPill(.white, .mini, round: true)).padding(4)
+                    .accessibilityLabel("Hide the tester\u{2019}s camera")
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture().onEnded { drag($0.translation) })
+            .help("Drag to a corner.")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(label)\u{2019}s camera")
     }
 }
 

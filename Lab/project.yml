@@ -401,6 +401,7 @@ targets:
       - path: App/LabHeatmapRender.swift
       - path: App/LabControlViews.swift
       - path: App/LabFullScreen.swift
+      - path: App/Session/LabEndingNotice.swift
       - path: App/LabGazeAnalyzer.swift
       - path: App/LabScreenRules.swift
       - path: App/LabClickRules.swift

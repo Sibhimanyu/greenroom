@@ -343,7 +343,7 @@ those in `server/questions/appsail` and `server/short-link/site`, never the copi
 
 Session page in a hidden browser (over pretend laptops, `test/helpers-browser.js`): `test/live-record-page.test.js` (the switches beside Record), `test/live-examples-page.test.js` (the laptop's messages from `Agent/protocol-examples/`), `test/buttons-page.test.js` (the side panel, the tester's camera, note tags, and in Admin and Today what wakes a laptop or gives a booking up).
 
-Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`).
+Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (freeing, cancelling, giving, ending access, removing a laptop, deleting a lab): the session first, then the permission, then the people; `labs.js` and `labs-agent.js` call it (`test/labs-leaving.test.js`). It also mails every cancelled booking (LA4, `test/labs-cancel-mail.test.js`).
 
 WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
 

@@ -65,6 +65,6 @@ Open, for the owner: may somebody use a laptop only during their booked hours (t
 - Messages between page and laptop checked by one shared set of examples; the web session's decisions in the agent tested without Chrome. Before CR43.
 - Upload consent and replay protection that work with more than one server: before Lab's server may run more than one instance.
 - One way for a laptop to leave, WorkDrive in one module, one answer to "where is this recording".
-- Unused code: pairing by code in the app, old menus, about a fifth of Lab/Shared. Mail for every cancellation (LA4).
+- Unused code: pairing by code in the app, old menus, about a fifth of Lab/Shared.
 
 **For the owner:** where the chat file goes (CR42); whether a laptop that is in a lab and also paired by code must always go through the lab.

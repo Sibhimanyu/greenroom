@@ -10,6 +10,8 @@
   S.api = async (path, method, data) => {
     const changes = !!method && method !== "GET";
     if (changes && navigator.onLine === false) return { status: 0, body: { sent: false } };
+    // LA4: a removal may cancel bookings, and the mail says their times in the zone of whoever removed.
+    if (method === "DELETE" && path.startsWith("/api/labs/")) data = Object.assign({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, data);
     const r = await api(path, method, data);
     return changes && r.status === 0 ? { status: 0, body: { sent: true } } : r;
   };

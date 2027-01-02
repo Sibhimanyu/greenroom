@@ -26,8 +26,8 @@ const WAKE_AHEAD_MS = 7 * 24 * 3600 * 1000;
 
 const { num } = L;
 
-function makeLabsAgent({ store, care, codes, live, status, uploads = null, env = process.env, clock = Date.now }) {
-  const leaving = makeLeaving({ live, care });
+function makeLabsAgent({ store, care, codes, live, status, uploads = null, env = process.env, clock = Date.now, deliver = null }) {
+  const leaving = makeLeaving({ live, care, deliver, link: () => String(env.LAB_ORIGIN || '').replace(/\/+$/, '') + '/' });
   // What a signature is for: this server and no other. From the setting only, never from the request's Host header.
   const host = L.hostOf(env.LAB_ORIGIN);
   const hits = new Map();          // name -> [ms]
@@ -217,7 +217,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         const known = await care.did(v, laptop, body, now);
         return known ? answer(200, { state: 'linked' }) : err(404, 'not found', 'not_found');
       }
-      await leaving.laptopLeaves(v, laptop, { what: 'laptop_left', now });
+      await leaving.laptopLeaves(v, laptop, { what: 'laptop_left', now, req });
       laptops.delete(laptop.laptop);
       return answer(200, { state: 'removed' });
     } catch (e) {
@@ -242,7 +242,7 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
     }
     // A laptop belongs to one lab: whatever it was before ends here.
     for (const old of await mine()) {
-      await leaving.laptopLeaves(v, old, { what: 'laptop_left', now });
+      await leaving.laptopLeaves(v, old, { what: 'laptop_left', now, req: v.req });
       laptops.delete(old.laptop);
     }
     await v.lib.insert('LabLaptop', {

@@ -260,8 +260,8 @@ test('an owner or admin cancels one approved booking that has not started; hosts
     w.data('LabBooking').find((x) => x.booking === two).state = 'declined';
     await same(cancel('ada', two));
 
-    // Their own: one row of it, the running one too, and no mail.
-    assert.deepEqual(must(await cancel('lin', running)), { ok: true });
+    // Their own: one row of it, the running one too, and they are mailed about it (LA4).
+    assert.deepEqual(must(await cancel('lin', running)), { ok: true, mail: 'sent' });
     assert.deepEqual([stateOf(running), stateOf(three)], ['cancelled', 'held']);
     assert.deepEqual(must(await cancel('ada', three)), { ok: true, mail: 'sent' }, 'the owner too');
     await same(cancel('lin', undefined));

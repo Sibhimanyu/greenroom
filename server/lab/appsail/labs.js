@@ -37,11 +37,11 @@ const slot = (b) => ({ starts: num(b.starts), ends: num(b.ends) });
 const bySoonest = (a, b) => num(a.starts) - num(b.starts);
 
 function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = process.env, clock = Date.now, deliver = null }) {
-  const leaving = makeLeaving({ live, care });
   const domains = () => labDomains(env.LAB_EMAIL_DOMAINS);
   const guard = makeLimits();      // wrong laptop codes, per person and per address, as Greenroom's code guard
   const writes = new Map();        // userId -> [ms]
   const link = (req) => (String(env.LAB_ORIGIN || '').replace(/\/+$/, '') || originOf(req)) + '/';
+  const leaving = makeLeaving({ live, care, deliver, link });
 
   function tooMany(userId, now) {
     const arr = (writes.get(userId) || []).filter((t) => now - t < L.MINUTE);
@@ -67,6 +67,8 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     return all ? 'sent' : 'not_sent';
   }
   const said = (body, sent) => ok(sent ? { ...body, mail: sent } : body);
+  // Who did it and where, for the mails of cancelled bookings (labs-leaving.js).
+  const atOf = (ctx) => ({ req: ctx.req, me: ctx.me, tz: ctx.body.tz, lab: { place: ctx.place.place, name: ctx.place.name } });
 
   const laptopsOf = (v, placeId) => v.lib.select('LabLaptop', { place: placeId, state: 'linked' });
   const namesOf = (laptops) => { const m = new Map(laptops.map((l) => [l.laptop, l.name])); return (id) => m.get(id) || ''; };
@@ -162,8 +164,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
   async function remove(ctx) {
     const { v, place, body } = ctx;
     if (L.clean(body.name, L.NAME_MAX) !== place.name) return err(409, 'Type the lab’s name to delete it.', 'name_mismatch');
-    await leaving.labLeaves(v, place, await laptopsOf(v, place.place), ctx.who);
-    return ok();
+    return said({ ok: true }, await leaving.labLeaves(v, place, await laptopsOf(v, place.place), ctx.who, atOf(ctx)));
   }
 
   // ---- asking, booking, approving
@@ -217,7 +218,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     return v.lock('request:' + request, () => leaving.leave(v, place.place, { take: async () => {
       const which = (b) => booking === undefined || b.booking === booking;
       const n = await v.cancel({ place: place.place, request }, (b) => L.isTheirs(b, me.userId, ctx.who) && which(b), ctx.who);
-      if (n) return async () => { await v.record(place.place, ctx.who, 'cancelled', { request }); return ok(); };
+      if (n.length) return async () => { await v.record(place.place, ctx.who, 'cancelled', { request }); return said({ ok: true }, await leaving.cancelled(v, atOf(ctx), n, 'self')); };
       return booking !== undefined && L.isAdmin(ctx.role) ? cancelTheirs(ctx, request, booking) : notFound();
     } }));
   }
@@ -231,7 +232,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     return async () => {
       const laptop = namesOf(await v.lib.select('LabLaptop', { place: place.place }))(b.laptop);
       await v.record(place.place, ctx.who, 'cancelled', { request, laptops: [laptop], person: b.email, name: b.name || '' });
-      return said({ ok: true }, await mail(ctx, [b.email], 'cancelled', { laptops: [laptop], rows: [slot(b)] }));
+      return said({ ok: true }, await leaving.cancelled(v, atOf(ctx), [b], 'admin'));
     };
   }
 
@@ -691,8 +692,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
     return ok({ laptop: laptop.laptop, name });
   }
   async function removeLaptop(ctx, laptop) {
-    await leaving.laptopLeaves(ctx.v, { ...laptop, place: ctx.place.place }, { what: 'laptop_removed', by: ctx.who, now: ctx.now });
-    return ok();
+    return said({ ok: true }, await leaving.laptopLeaves(ctx.v, { ...laptop, place: ctx.place.place }, { what: 'laptop_removed', by: ctx.who, now: ctx.now, ...atOf(ctx) }));
   }
   // CR25. The booking running now ends now, and a live session hands the laptop back once its recording is saved (live.js). The person who
   // had it is told: the booker, and the session's host when that is somebody else.
@@ -814,13 +814,16 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
   }
 
   // `rows`: their member rows. The session hears first, while what they hold still stands, so that it ends as taken away and not as run out.
+  // -> the cancelled rows.
   async function dropPerson(ctx, rows, bookings, email) {
     const { v, place } = ctx;
     const people = [...new Set([email, ...rows.map((r) => L.lower(r.email)), ...bookings.map((b) => b.email)])];
+    let gone = [];
     await leaving.leave(v, place.place, { session: { people }, take: async () => {
       for (const r of rows) await v.lib.remove('LabMember', r.id);
-      await v.cancel({ place: place.place }, bookingsOfPerson([...rows, { email }]), ctx.who);
+      gone = await v.cancel({ place: place.place }, bookingsOfPerson([...rows, { email }]), ctx.who);
     } });
+    return gone;
   }
   async function removePerson(ctx, email) {
     const { v, place } = ctx;
@@ -831,10 +834,10 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const bookings = await standing(v, place.place, rows, email);
       if (!real.length && !bookings.length) return notFound();
       if (ctx.role !== 'owner' && real.length) return ownerOnly();
-      await dropPerson(ctx, rows, bookings, email);
+      const gone = await dropPerson(ctx, rows, bookings, email);
       const first = real[0] || bookings[0];
       await v.record(place.place, ctx.who, 'person_removed', { person: email, name: first.name || '', role: real.length ? 'admin' : 'host' });
-      return ok();
+      return said({ ok: true }, await leaving.cancelled(v, atOf(ctx), gone, 'removed'));
     });
   }
 
@@ -853,9 +856,9 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
         const bookings = await standing(v, place.place, rows, ctx.who);
         const real = !!member && isReal(place, member);
         if (!real && !bookings.length) return notFound();
-        await dropPerson(ctx, rows, bookings, ctx.who);
+        const gone = await dropPerson(ctx, rows, bookings, ctx.who);
         await v.record(place.place, ctx.who, 'person_left', { person: ctx.who, name: (member && member.name) || L.clean(me.name, L.NAME_MAX), role: real && L.roleOf(place, member) ? 'admin' : 'host' });
-        return ok();
+        return said({ ok: true }, await leaving.cancelled(v, atOf(ctx), gone, 'left'));
       }
       const offered = L.offeredOf(member);
       if (!offered) return notFound();

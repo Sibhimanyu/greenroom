@@ -40,7 +40,10 @@ which were held and which were not. An end equal to the next start is not an ove
 | `GET /:place/history` | admin | newest first, in pages |
 
 Writes have the same-site checks and rate limits of the other Lab routes. Only emails in the allowed domain can be added. Mail (the existing invitation sender): to admins for a new request; to the person for
-approved, declined, cancelled by an admin, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
+approved, declined, cancelled, added, offered a role, freed up. A mail that fails never fails the action; the answer says it was not sent.
+
+Every cancellation is mailed to the person whose booking or request it was, with 12-hour times: their own, an admin’s, their removal from the
+lab or their leaving it, the laptop being removed or leaving, and the lab being deleted. One mail each, naming the laptops and times.
 
 ## LA5. A laptop joins (CR8), and says it is there
 The agent already has an ECDSA P-256 key and certificate; the server keeps its public key (SPKI DER, base64) and fingerprint (SHA-256 of that SPKI, lower-case hex). JSON over HTTPS, at most 8 KB, no redirects followed.

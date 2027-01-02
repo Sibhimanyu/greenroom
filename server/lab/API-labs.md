@@ -3,6 +3,13 @@
 Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times are milliseconds since 1970. Ids (`place`, `laptop`, `booking`,
 `request`, `join`) are 32 hex characters. A key marked `?` may be absent.
 
+## Mail for a cancelled booking (LA4)
+
+Every cancellation is mailed to the person whose booking or request it was: `DELETE …/requests/:id` (their own or an admin's),
+removing a person, leaving, removing a laptop, the laptop leaving by itself, deleting the lab. One mail each. Those answers carry
+`"mail": "sent" | "not_sent"` when there was somebody to tell. Times are written in `tz` from the body (the pages add it to every
+`DELETE`), else UTC, and always name the zone. A laptop that leaves by itself is mailed from `MAIL_FROM` only.
+
 ## Every page route
 
 - Signed in by the web cookie (or a linked Mac's token). A write (`POST`, `PATCH`, `DELETE`) from a page needs the header `x-greenroom: 1`.
@@ -540,8 +547,8 @@ answers every agent request 503 `not_ready`; it never takes the host from the re
 | 503 | `not_ready`, `unavailable` | try again later |
 
 A used nonce is remembered for 10 minutes. Every call but the polls (`live`, `signal`, `joined`) has it written to `LabLiveSlot` too,
-so it is refused by every server instance. The polls come every second and are remembered by the instance that took them: one played
-again writes nothing new, and what it is answered is of use only with the laptop's key.
+so it is refused by every server instance. The polls come every second, so writing theirs would be 3600 rows an hour for each laptop in a
+session: they are remembered by the instance that took them. One played again writes nothing new, and what it is answered is of use only with the laptop's key.
 
 ## `POST /api/labs/agent/join`
 

@@ -116,7 +116,7 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
   const unsent = (req, place) => list.unsent({ lib: makeLabLib(libFor(req)), req, place });
   const links = makeLinks({ permits });
   const labs = makeLabs({ auth, store: labsStore, care, codes, links, live, unsent, env, clock, deliver: (o) => sessions.deliver(o) });
-  const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock });
+  const agent = makeLabsAgent({ store: labsStore, care, codes, live, status, uploads, env, clock, deliver: (o) => sessions.deliver(o) });
 
   const trial = env.LAB_UPLOAD_TRIAL === '1' ? makeUploadTrial({ auth, libFor, workdrive, env, clock, permission, send: uploadSend, ...trialOptions }) : null;
 

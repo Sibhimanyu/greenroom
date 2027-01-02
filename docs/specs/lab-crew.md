@@ -191,3 +191,20 @@ Drawings: `.context/controls-look/1` to `6`. For the website and the Mac app at 
 - In full screen control, Laptop in the bar opens the same segment over the picture.
 - Shortcuts are listed in the Help menu (Mac) and under "?" (website).
 - **Newbie** (owner, 2027-01-02: "Don't do any major changes because of Newbie. We can build Newbie later"): Beta, Mac only. It keeps working as it is and is one row at the end of Test in the Mac app. Nothing else is designed, changed or held up for it.
+
+## CR48. The crew's voices are in the recording (owner, 2027-01-02: "on the website it won't record our voice. That is a problem")
+
+- While a laptop records, what a crew member says to the tester is saved too, from the website and the Mac app alike. Only while they hold to talk; never otherwise.
+- It is saved **on the tester's laptop**, from the voice that arrives there to be played: one clock, one set of files, one upload. Nothing on the speaker's own computer, nothing to line up or mix by hand.
+- One track per person, beside the tester's microphone and the laptop's sound, silent where they did not talk. The player plays all together and can turn each on or off. The laptop's own sound track does not hold them.
+- The laptop is never told a name (CR16): it files a track under the person's id, and the server puts the name in when the upload finishes.
+- Everybody in the crew is told once, by the Talk button: "Recorded while recording".
+- People the recording is shared with hear them. Recordings made on the host's Mac before keep their "Control room" track.
+
+## CR49. Private messages (owner, 2027-01-02)
+
+- In Chat, "To" is Everyone at first, or one person of the crew. Any crew member can write to any other. Only those two see it; the host does not see others' private messages.
+- **Private messages are never saved:** not in the recording, in `chat.jsonl`, in WorkDrive, an export or a log. They are on the server only so they can be delivered, and their words are deleted when the session ends, for both.
+- The field says so while one is being written: "Private. Not saved, gone when the session ends." For Everyone: "The crew sees this. Saved with the recording. The tester never sees it."
+- A private message looks different from the others and says to whom; a reply goes back to the same person. Changing session or closing Chat puts "To" back to Everyone.
+- The tester never sees any chat, and the laptop is never sent any (CR16).

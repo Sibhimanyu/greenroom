@@ -206,7 +206,7 @@ const APPLY = {
       if (!a.on && (a.unanswered || []).includes(id) && l.rec.state === 'starting') { APPLY.recOff(s, e, { laptop: id, take: l.rec.take, problem: '' }); continue; }
       if (a.on) {
         const take = ++s.takeN;
-        l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '', ...(a.camera === false ? { camera: false } : {}) };
+        l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '', ...(a.camera === false ? { camera: false } : {}), ...(a.microphone === false ? { microphone: false } : {}) };
         // Whose recording it is: the host when it started, whoever hosts later (the owner, 2026-12-31).
         s.takes.push({ take, laptop: id, laptopName: l.name, tester: l.tester, round: l.round, owner: a.owner, started: 0, ended: 0, sections: [], made: 0 });
       } else if (recording(l)) { l.rec.state = 'stopping'; l.rec.at = e.at; }

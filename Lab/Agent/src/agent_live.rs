@@ -90,6 +90,7 @@ struct Session {
     round: Option<u64>,
     site: String,
     camera: bool,
+    microphone: bool,
     /// Something here is shown to a browser or recorded: the capture is ours to start.
     capture: bool,
     handled: HashSet<String>,
@@ -376,6 +377,7 @@ impl Live {
                 round: None,
                 site: String::new(),
                 camera: true,
+                microphone: true,
                 capture: false,
                 handled: HashSet::new(),
                 got: VecDeque::new(),
@@ -424,6 +426,7 @@ impl Live {
                 s.newest_order_ms = o.issued_ms;
                 s.ordered_until = o.expires_ms;
                 s.camera = o.camera;
+                s.microphone = o.microphone;
                 s.site = o.site.clone();
             }
             Err(why) => {
@@ -472,7 +475,8 @@ impl Live {
                 s.capture = true;
                 // Before the recorder, which would otherwise start a capture without what it does not record.
                 shared.live_capture();
-                let want = Want { camera: s.camera, ..Want::default() };
+                // `mic: false` leaves it out of the take only: the session's capture keeps it, so the crew can still listen.
+                let want = Want { camera: s.camera, mic: s.microphone, ..Want::default() };
                 let name = Some(s.tester.clone()).filter(|t| !t.is_empty());
                 let request = StartRequest { session: session.clone(), take: u32::try_from(take).unwrap_or(0), name, want };
                 let calibration = s.calibration.clone();

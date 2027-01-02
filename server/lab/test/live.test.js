@@ -328,3 +328,25 @@ test('the laptop is never sent a name, an email, a title, chat or a note (CR16)'
     assert.deepEqual([a.session.control, a.session.talk], ['2', '3']);
   } finally { await w.close(); }
 });
+
+test('record without the microphone: said to the laptop, and never asked of an agent that cannot', async () => {
+  const s = await studio({ laptops: 2 });
+  const { w } = s;
+  try {
+    await s.begin();
+    const told = async (i) => { const a = (await s.agent(i)).session; return [a.record, a.microphone, opened(a.order).microphone, 'microphone' in a, 'microphone' in opened(a.order)]; };
+    assert.equal((await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: 'no' })).status, 400);
+    // Only the first laptop's agent says it can: with the other in the same press, nothing starts.
+    must(await here(s.laptops[0], { live: 1, microphone: 1 }));
+    const refused = await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: false });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.laptops], [409, 'old_agent', [s.ids[1]]]);
+    assert.deepEqual(await told(0), [false, undefined, undefined, false, false]);
+    must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: true, microphone: false }));
+    assert.deepEqual(await told(0), [true, false, false, true, true]);
+    must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: false }));
+    await s.agent(0, { rec: { session: s.id, take: 1, state: 'off' } });
+    // Left out, or true: with the microphone, on any agent.
+    must(await s.do('ada', 'record', { laptops: s.ids, on: true, microphone: true }));
+    assert.deepEqual(await told(1), [true, undefined, undefined, false, false]);
+  } finally { await w.close(); }
+});

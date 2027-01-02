@@ -107,6 +107,9 @@ final class LabRecorder {
         var pointer = LabPointerSampler()
     }
     private var states: [String: DeviceState] = [:]
+    /// Devices that left the take (M8): their layers are closed, or closing; nothing more of theirs is taken.
+    private var departed = Set<String>()
+    private var leaving: [String: Task<Bool, Never>] = [:]
     private var events: [LabEvent] = []
     private var voices: TakeVoices?
     /// Device id to its sound file; touched only on `writerQueue` (and by `stop` after it has drained).
@@ -211,14 +214,14 @@ final class LabRecorder {
 
     /// A tester's microphone block.
     func audio(_ block: LabAudioBlock, device id: String) {
-        guard let device = devices.first(where: { $0.id == id }) else { return }
+        guard let device = devices.first(where: { $0.id == id }), !hasLeft(id) else { return }
         send(block.samples, at: block.hostStart,
              as: .phoneMic(id: device.id, name: LabTakeFiles.micVoiceName(device: device.folderName)))
     }
 
     /// A block of what a tester's Mac played.
     func sound(_ block: LabSoundBlock, device id: String) {
-        guard let device = devices.first(where: { $0.id == id }), let start = clock.start,
+        guard let device = devices.first(where: { $0.id == id }), !hasLeft(id), let start = clock.start,
               let mapped = clock.mapped(block.hostStart) else { return }     // inside a pause, or before the take
         writerQueue.async { [weak self] in
             guard let self, !self.soundsClosed else { return }
@@ -364,6 +367,31 @@ final class LabRecorder {
         try? data.write(to: url, options: .atomic)
     }
 
+    // MARK: One device leaves
+
+    private func hasLeft(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return departed.contains(id)
+    }
+
+    /// Closes this device's files now, while the take goes on. Its voice and sound are closed with the take's.
+    func leave(_ id: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard running, let device = devices.first(where: { $0.id == id }), let s = states.removeValue(forKey: id) else { return }
+        departed.insert(id)
+        leaving[id] = Task { await self.close(s, of: device) }
+    }
+
+    /// True when the video was kept.
+    private func close(_ s: DeviceState, of d: LabRecordedDevice) async -> Bool {
+        let summary = await s.layers.finish()
+        if let why = summary.screen.failure { note("\(d.name): the screen layer stopped (\(why)).") }
+        if let why = summary.camera.failure { note("\(d.name): the camera layer stopped (\(why)).") }
+        Self.save(s.inputs, to: LabTakeFiles.eventsURL(device: d.folderName, for: takeURL))
+        LabPointerStore.finish(s.pointer.track, device: d.folderName, for: takeURL)
+        return summary.kept
+    }
+
     // MARK: Stop
 
     /// Closes every file. `at` is the host time Stop was pressed.
@@ -376,18 +404,17 @@ final class LabRecorder {
 
         lock.lock()
         let all = states
+        let gone = leaving
         let v = voices
         lock.unlock()
 
         var kept: [String] = []
         for d in devices {
-            guard let s = all[d.id] else { continue }
-            let summary = await s.layers.finish()
-            if summary.kept { kept.append(d.folderName) }
-            if let why = summary.screen.failure { note("\(d.name): the screen layer stopped (\(why)).") }
-            if let why = summary.camera.failure { note("\(d.name): the camera layer stopped (\(why)).") }
-            Self.save(s.inputs, to: LabTakeFiles.eventsURL(device: d.folderName, for: takeURL))
-            LabPointerStore.finish(s.pointer.track, device: d.folderName, for: takeURL)
+            let videoKept: Bool
+            if let s = all[d.id] { videoKept = await close(s, of: d) }
+            else if let task = gone[d.id] { videoKept = await task.value }
+            else { continue }
+            if videoKept { kept.append(d.folderName) }
         }
         var entries = await v?.finish(totalSeconds: seconds) ?? []
         var soundEntries: [VoiceEntry] = []

@@ -45,7 +45,9 @@ private struct LabSessionRoot: View {
             }
         }
         .navigationTitle(title)
+        .overlay(alignment: .top) { LabTakeEndedBanner(model: model, fleet: fleet).padding(.top, LabSpace.topBar) }
         .background(LabWindowReader(window: $window, willClose: { close() }))
+        .labStopQuestion(fleet, in: .session)
         .background(Color.clear.sheet(isPresented: $ending) {
             LabAskDialog(title: "End the session?",
                          message: fleet.state == .idle ? "\(LabLaptopsRules.names(ids.map(name))) can then be used by others."
@@ -96,7 +98,7 @@ private struct LabSessionRoot: View {
     }
 
     private func end() {
-        if fleet.state.canStop { fleet.stop() }
+        if fleet.state.canStop { fleet.stopWithoutAsking() }
         let lab = laptops.rows.filter { ids.contains($0.id) && $0.lab != nil && $0.phase != .idle }.map(\.id)
         window?.close()
         model.sessionEnded()
@@ -113,6 +115,8 @@ private struct LabSessionRoot: View {
         return VStack(spacing: 0) {
             LabSessionHeader(title: label, subtitle: model.sessionSubtitle(), laptops: switches, chosen: chosen, mode: { EmptyView() },
                              trailing: AnyView(HStack(spacing: 10) {
+                                 // Others may still be recording while this one is gone.
+                                 LabRecordingControls(model: model, fleet: fleet, place: .session)
                                  Button(connecting ? "Cancel" : "Close") {
                                      if connecting { Task { await laptops.end(id) } }
                                      window?.close()
@@ -169,7 +173,6 @@ private struct LabMachineContent: View {
     @State private var newbieSmall = false
     /// Close was pressed during a run.
     @State private var askingClose = false
-    @State private var askingStop = false
     @State private var quality = LabStreamQuality.auto
     @State private var window: NSWindow?
     @State private var showInspector = false
@@ -264,10 +267,6 @@ private struct LabMachineContent: View {
                 // Not `performClose`: the question has been answered.
                 DispatchQueue.main.async { window?.close() }
             }
-        })
-        .background(Color.clear.sheet(isPresented: $askingStop) {
-            LabAskDialog(title: "Stop the recording?", message: "It is saved, and you can record again.", confirm: "Stop recording",
-                         destructive: true, cancel: { askingStop = false }) { askingStop = false; fleet.stop() }
         })
         .sheet(item: $sheet) { which in
             switch which {
@@ -516,7 +515,7 @@ private struct LabMachineContent: View {
             point: { fleet.setPointing(!tile.pointing, on: tile) },
             more: moreRows,
             record: { model.record(recordable) },
-            stop: { askingStop = true })
+            stop: { fleet.askToStop(in: .session) })
     }
 
     /// Record takes every laptop of this session that can be recorded now.

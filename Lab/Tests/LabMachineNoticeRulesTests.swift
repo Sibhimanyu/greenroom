@@ -37,8 +37,8 @@ final class LabMachineNoticeRulesTests: XCTestCase {
     }
 
     func testControlledByAnotherHost() {
-        let n = resolve { $0.controlledByOtherHost = "Sibhi\u{2019}s Mac"; $0.secureInputActive = true; $0.localInputDuringControl = true }.notices
-        XCTAssertEqual(n.map(\.text), ["Controlled by Sibhi\u{2019}s Mac. You can watch."])
+        let n = resolve { $0.controlledByOtherHost = "Grace\u{2019}s Mac"; $0.secureInputActive = true; $0.localInputDuringControl = true }.notices
+        XCTAssertEqual(n.map(\.text), ["Controlled by Grace\u{2019}s Mac. You can watch."])
         XCTAssertEqual(n.first?.tone, .quiet)
         XCTAssertEqual(n.first?.actions, [])
         XCTAssertEqual(resolve { $0.screenLocked = true; $0.controlledByOtherHost = "A" }.notices.map(\.id), ["locked", "otherHost"])

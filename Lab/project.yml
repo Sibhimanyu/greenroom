@@ -281,6 +281,7 @@ targets:
       - path: App/LabNetworkRules.swift
       - path: App/LabEventStore.swift
       - path: App/LabSectionRules.swift
+      - path: App/LabTakeEndRules.swift
       - path: App/LabSectionViews.swift
       - path: App/LabTakeFiles.swift
       - path: App/LabMarkRules.swift

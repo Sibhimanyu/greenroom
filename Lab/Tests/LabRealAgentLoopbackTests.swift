@@ -300,7 +300,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         try await Task.sleep(nanoseconds: 2_000_000_000)
         fleet.web.close([id])
         try await Task.sleep(nanoseconds: 2_000_000_000)
-        fleet.stop()
+        fleet.stopWithoutAsking()
         await waitUntil(60, "the take to be saved") { fleet.state == .idle }
 
         let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)
@@ -946,7 +946,7 @@ final class LabRealAgentLoopbackTests: XCTestCase {
         fleet.mediaSink.labInput(LabInputEvent(kind: .move(x: 0.35, y: 0.4), hostTime: now + 0.15), device: id)
         try await Task.sleep(nanoseconds: 1_800_000_000)
         let waited = LabTakeClock.hostNow() - began
-        fleet.stop()
+        fleet.stopWithoutAsking()
         await waitUntil(60, "the take to be saved") { fleet.state == .idle }
 
         let take = LabTakeFiles.takeURL(name: "Take 1", in: folder)

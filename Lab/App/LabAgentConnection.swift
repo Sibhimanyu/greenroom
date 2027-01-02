@@ -94,11 +94,17 @@ extension LabMediaSink {
     func labWeb(_ message: LabWebMessage, device: String) {}
 }
 
+/// The capability of a device that takes `recording.state`.
+enum LabRecordingStateWords { static let capability = "recording.state" }
+
 enum LabHostCommand: Equatable {
     /// `preview`: a small, slow screen only (the Machines grid). Asked again with the other value, the session restarts.
     /// `fps` and `maxDimension` are what a full session asks for (the machine's Quality); asked again with others, it restarts.
     case sessionStart(name: String, preview: Bool = false, fps: Int = 30, maxDimension: Int = 1920)
     case sessionStop
+    /// What this Mac records of the device now (PROTOCOL.md `recording.state`), so its menu bar can say Recording (CR35).
+    /// Only sent to a device with the capability `recording.state`.
+    case recordingState(on: Bool, screen: Bool, camera: Bool, mic: Bool, sound: Bool)
     /// The strokes now on the device's overlay, in 0 to 1 device coordinates (the whole set: sending it again is harmless).
     case marks(LabMarkRules.State)
     /// The observer's laser pointer: `.pointerMove`, `.pointerClick` or `.pointerHide` (PROTOCOL.md 6.18).

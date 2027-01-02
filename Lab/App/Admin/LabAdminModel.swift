@@ -127,6 +127,7 @@ final class LabAdminModel: ObservableObject {
     @Published private(set) var thisWeek: [LabAdminBooking]?
     /// The laptop whose own page is open.
     @Published var openLaptop: String?
+    private var waitingOnLab: Int?
     @Published private(set) var laptopPage: LabAdminLaptopPageData?
 
     @Published private(set) var people: [LabPerson] = []
@@ -430,8 +431,11 @@ final class LabAdminModel: ObservableObject {
     }
 
     func askRemoveLaptop(_ id: String, name: String) {
+        let laptop = laptopPage?.laptop.laptop == id ? laptopPage?.laptop : laptops.first { $0.laptop == id }
+        let words = [LabAdminRules.waiting(laptop?.recordingsWaiting, lab: false),
+                     "It leaves \(lab.name) and its bookings are cancelled. To use it again you add it with a new code."]
         let ask = LabAdminRules.Ask(title: "Remove \(name) from the lab?",
-                                    words: "It leaves \(lab.name) and its bookings are cancelled. To use it again you add it with a new code.",
+                                    words: words.compactMap { $0 }.joined(separator: " "),
                                     yes: "Remove", destructive: true)
         sheet = .question(LabAdminQuestion(ask: ask) { [weak self] in
             guard let self else { return nil }
@@ -578,6 +582,18 @@ final class LabAdminModel: ObservableObject {
                 return (error as? LabLabsError)?.words("Couldn’t rename.") ?? "Couldn’t rename."
             }
         }
+    }
+
+    /// Reads the lab again first, for what is waiting on its laptops; a read that fails says nothing of it.
+    func askDeleteLab() async {
+        waitingOnLab = (try? await client.labs())?.labs.first { $0.place == place }?.recordingsWaiting
+        sheet = .deleteLab
+    }
+
+    var deleteLabWords: String {
+        [LabAdminRules.waiting(waitingOnLab, lab: true),
+         "Its laptops are unlinked and its bookings cancelled. Recordings stay with their hosts. Type \(lab.name) to delete it."]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     func deleteLab(typed: String) async -> String? {

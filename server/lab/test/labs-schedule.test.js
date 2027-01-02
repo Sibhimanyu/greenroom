@@ -66,13 +66,11 @@ test('they can cancel it like one they made', async () => {
 test('a booking a person made says nothing of who scheduled it', async () => {
   const { w, place, a } = await two();
   try {
-    must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 24)] }));
-    const row = (await mine(w, place, 'ada'))[0].rows[0];
+    const asked = must(await w.call('lin', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 24)] }));
+    must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${asked.request}/approve`, {}));
+    const row = (await mine(w, place, 'lin'))[0].rows[0];
     assert.ok(!('scheduledBy' in row) && !('scheduledByName' in row));
     assert.ok(w.data('LabBooking').every((b) => !('scheduled_by' in b)), 'the new column is written only by scheduling');
-    // For yourself: nobody to mail, nobody to name.
-    const own = must(await schedule(w, place, 'ada', [a], [slot(w, 48)]));
-    assert.deepEqual([own.scheduledBy, own.mail, w.mails.length], [undefined, undefined, 0]);
   } finally { await w.close(); }
 });
 
@@ -97,16 +95,17 @@ test('only owner and admins, only the allowed domain, and what was sent is check
 test('taken: nothing is held on any laptop, nobody gets access, and the answer says who has it', async () => {
   const { w, place, a, b } = await two();
   try {
-    await admin(w, place, 'grace');
     const t = slot(w, 24, 2);
-    must(await w.call('grace', 'POST', `/api/labs/${place}/requests`, { laptops: [b.id], days: [t] }));
+    must(await schedule(w, place, 'grace', [b], [t]));   // hers from before she was an admin
+    must(await w.call('grace', 'GET', `/api/labs/${place}/mine`));
+    await admin(w, place, 'grace');
     const r = await schedule(w, place, 'sam', [a, b], [slot(w, 24, 3)]);
     assert.deepEqual([r.status, r.body.code], [409, 'taken']);
     assert.equal(r.body.taken.length, 1);
     assert.deepEqual([r.body.taken[0].laptop, r.body.taken[0].held.name, r.body.taken[0].held.starts, r.body.taken[0].held.ends], [b.id, 'Grace', t.starts, t.ends]);
     assert.equal(held(w).length, 1);
     assert.ok(!(await people(w, place)).sam);
-    assert.ok(!what(w).includes('scheduled'));
+    assert.equal(what(w).filter((x) => x === 'scheduled').length, 1, 'only hers');
     // An end equal to the next start is not in the way.
     must(await schedule(w, place, 'sam', [b], [{ starts: t.ends, ends: t.ends + HOUR }]));
   } finally { await w.close(); }
@@ -247,9 +246,10 @@ test('changing moves the whole booking; its own old times are not in the way, an
 test('changing into somebody else’s time changes nothing at all', async () => {
   const { w, place, a, b } = await two();
   try {
-    await admin(w, place, 'grace');
     const t = slot(w, 48, 2);
-    must(await w.call('grace', 'POST', `/api/labs/${place}/requests`, { laptops: [b.id], days: [t] }));
+    must(await schedule(w, place, 'grace', [b], [t]));   // hers from before she was an admin
+    must(await w.call('grace', 'GET', `/api/labs/${place}/mine`));
+    await admin(w, place, 'grace');
     const r = must(await schedule(w, place, 'sam', [a], [slot(w, 24)]));
     const before = JSON.stringify([w.data('LabBooking'), w.data('LabMember')]);
     w.mails.length = 0;
@@ -278,19 +278,15 @@ test('a running or finished booking is not changed; only owner and admins; what 
   } finally { await w.close(); }
 });
 
-test('changing your own mails nobody, and a second booking still counts', async () => {
+test('a booking that was asked for is changed without the column, and a second booking still counts', async () => {
   const w = await world({ missingColumns: { LabBooking: ['scheduled_by'] } });
   try {
     const place = await lab(w), a = await joined(w, place, 'Window desk'), b = await joined(w, place, 'Corner laptop');
-    await admin(w, place, 'grace');
     const g = must(await w.call('grace', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 24)] }));
-    // A booking the person made themself: no scheduledBy after, and the column is not needed.
+    must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${g.request}/approve`, {}));
+    // A booking the person asked for: no scheduledBy after a change, and the column is not needed.
     const c = must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${g.request}/change`, { laptops: [b.id], days: [slot(w, 48)] }, { 'x-greenroom': '1', 'x-zc-environment': 'production' }));
     assert.equal(c.scheduledBy, undefined);
-    const own = must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [slot(w, 72)] }));
-    w.mails.length = 0;
-    assert.equal(must(await change(w, place, own.request, [a], [slot(w, 96)])).mail, undefined);
-    assert.equal(w.mails.length, 0);
   } finally { await w.close(); }
   const two2 = await two();
   try {

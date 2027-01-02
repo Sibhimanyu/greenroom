@@ -72,14 +72,17 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   async function rights(v, place, person) {
     const now = clock();
     const member = (await v.members(place.place)).find((m) => (m.user_id ? String(m.user_id) === String(person.user) : L.lower(m.email) === person.email)) || null;
-    const running = (await v.heldOf(place.place)).filter((b) => num(b.starts) <= now && num(b.ends) > now);
+    const held = await v.heldOf(place.place);
+    const running = held.filter((b) => num(b.starts) <= now && num(b.ends) > now);
     const may = mayUseLabs(person.email, domains());
     const admin = L.isAdmin(L.roleOf(place, member));
     return (laptop) => {
       const here = running.filter((b) => b.laptop === laptop);
       const mine = here.filter((b) => L.isTheirs(b, person.user, person.email));
       if (may && mine.length) return { may: true, until: Math.max(...mine.map((b) => num(b.ends))) };
-      return { may: may && admin && !here.length, until: 0 };
+      // LA13: on it with no booking, who has it next is said (within a day).
+      const next = held.filter((b) => b.laptop === laptop && num(b.starts) > now && num(b.starts) < now + L.DAY).sort((a, b) => num(a.starts) - num(b.starts))[0];
+      return { may: may && admin && !here.length, until: 0, ...(next ? { next: { starts: num(next.starts), name: next.name || next.email } } : {}) };
     };
   }
 
@@ -143,11 +146,14 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (!place) await system(v, id, (x) => (x.ended ? null : { event: 'end', about: { why: 'lab' } }));
       else {
         const linked = await linkedLaptops(v, s.place);
-        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version }]));
+        c.next ||= new Map();
+        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now) }]));
+        for (const x of linked) if ('asleep' in x) sleeps.delete(x.laptop);   // the row is newer than what this process was told
         const may = await rights(v, place, s.starter);
         for (const l of [...s.laptops.values()]) {
           if (!linked.some((x) => x.laptop === l.laptop)) { await outOf(v, id, l.laptop, 'removed'); continue; }
-          const allowed = may(l.laptop).may;
+          const right = may(l.laptop), allowed = right.may;
+          if (allowed && !right.until && right.next) c.next.set(l.laptop, right.next); else c.next.delete(l.laptop);
           if (!allowed && !l.finishing) await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && !y.finishing ? { event: 'finishing', about: { laptop: l.laptop, why: 'time' } } : null; });
           if (allowed && l.finishing === 'time') await system(v, id, (x) => { const y = x.laptops.get(l.laptop); return !x.ended && y && y.finishing === 'time' ? { event: 'stay', about: { laptop: l.laptop } } : null; });
         }
@@ -213,16 +219,26 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const askable = x.version && !C.behind(x.version, '0.1.15') ? x.missing.filter((k) => k === 'accessibility' || k === 'input') : [];
     return { missing: x.missing, ...(askable.length ? { askable } : {}) };
   }
-  function snapshot(id, s, seen, me, now, missing) {
+  // The bytes free on a laptop that is running out, from its last `here` (a laptop warns its own recorder at the same figure).
+  const DISK_LOW = 10e9;
+  const lowDisk = (laptop, now) => {
+    const h = L.online(laptop, now) ? C.readHealth(laptop.health) : null;
+    return h && h.disk_free !== undefined && h.disk_free <= DISK_LOW ? h.disk_free : undefined;
+  };
+  // A laptop that has just said it sleeps, or woken (labs-agent.js), before the session reads its row again.
+  const sleeps = new Map();
+  const laptopSleeps = (laptop, yes) => { sleeps.set(laptop, yes); };
+  const isAsleep = (missing, laptop) => (sleeps.has(laptop) ? sleeps.get(laptop) : !!(missing && missing.get(laptop) && missing.get(laptop).asleep));
+  function snapshot(id, s, seen, me, now, missing, next) {
     const role = F.roleOf(s, me);
     const rank = { host: 0, operator: 1, moderator: 2 };
     const crew = [...s.crew.values()].map((c) => ({ email: c.email, name: c.name, role: F.roleOf(s, c.email), here: hereAt(seen, c, now), ...(c.email === s.starter.email ? { starter: true } : {}) }))
       .sort((a, b) => rank[a.role] - rank[b.role] || a.email.localeCompare(b.email));
     const laptops = [...s.laptops.values()].map((l) => {
-      const last = seen.get(l.laptop) || 0, connected = now - last < F.LAPTOP_AWAY_MS;
+      const last = seen.get(l.laptop) || 0, asleep = isAsleep(missing, l.laptop), connected = !asleep && now - last < F.LAPTOP_AWAY_MS;
       const control = F.controlOf(l, now), ask = F.askOf(l, now), talk = F.talkOf(l, now);
       return {
-        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? permissionsOf(missing, l.laptop) : {}),
+        laptop: l.laptop, name: l.name, kind: l.kind || '', ...(l.key ? { key: l.key } : {}), connected, ...(asleep ? { asleep: true } : {}), ...(missing && missing.get(l.laptop) && missing.get(l.laptop).free !== undefined ? { freeBytes: missing.get(l.laptop).free } : {}), lostAt: connected ? 0 : last, tester: l.tester, round: l.round, ...(connected ? permissionsOf(missing, l.laptop) : {}), ...(next && next.get(l.laptop) ? { next: me === s.starter.email ? next.get(l.laptop) : { starts: next.get(l.laptop).starts } } : {}),
         rec: { state: l.rec.state, take: l.rec.take, since: l.rec.since, problem: l.rec.problem, ...(l.rec.state === 'starting' ? { asked: l.rec.at } : {}) },
         ...(F.recording(l) ? { sections: sectionsNow(s, l) } : {}),
         control: control ? { ...personOf(s, control.email), until: control.at + F.CONTROL_IDLE } : null,
@@ -275,7 +291,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
   async function answerFull({ v, me, who, now, req }, id, c, since, h) {
     const s = c.state;
-    const state = snapshot(id, s, await log.seen(v, id), who, now, log.entry(id, now).missing);
+    const state = snapshot(id, s, await log.seen(v, id), who, now, log.entry(id, now).missing, log.entry(id, now).next);
     const finished = takesOf(s).filter((t) => t.ended);
     if (finished.length) state.recordings = await withUploads(req, id, s, finished, who);
     const mine = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
@@ -340,6 +356,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
 
   // Why a laptop cannot be put in a session, or ''.
   const unready = (laptop, now) => {
+    if (L.asleep(laptop)) return 'asleep';
     if (!L.online(laptop, now)) return 'offline';
     const health = C.readHealth(laptop.health);
     if (!health || health.live !== 1) return 'old_agent';
@@ -353,7 +370,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
     const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
-      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...L.missingField(l, now), until: may(l.laptop).until };
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
     const workdrive = await hasWorkDrive(v, me.userId);
@@ -389,7 +406,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const denied = wanted.value.filter((id) => !may(id).may);
     if (denied.length) return err(409, 'You may not use every one of those laptops now.', 'no_access', { laptops: denied });
     await v.freshen(chosen.filter((l) => !L.online(l, now)));          // never refused as offline from what was held
-    const NOT_READY = { offline: 'A laptop is not connected.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
+    const NOT_READY = { asleep: 'A laptop went to sleep.', offline: 'A laptop is not connected.', old_agent: 'A laptop needs a newer agent for live sessions.', permissions: 'A laptop is missing a permission.' };
     for (const why of Object.keys(NOT_READY)) {
       const list = chosen.filter((l) => unready(l, now) === why).map((l) => l.laptop);
       if (list.length) return err(409, NOT_READY[why], why, { laptops: list });
@@ -579,7 +596,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (l.finishing) return { answer: finishing() };
           if (l.rec.state === 'stopping') return { answer: err(409, 'The last recording is still being saved.', 'stopping') };
           if (F.recording(l)) continue;
-          if (now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
+          if (isAsleep(log.entry(id, now).missing, laptop) || now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop is not connected.', 'offline', { laptops: [laptop] }) };
           change.push(laptop);
         }
         if (!change.length) return done();
@@ -819,7 +836,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const found = s.n ? F.takeOf(s, laptop, take) : null;
     if (!found || !found.started) return null;
     const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
-    return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
+    return { name: s.name, take: found, tasks, nameOf: (person) => s.names.get(person) || '', notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
   }
 
   // The scheduled and hourly sweep's share of CR42: ended sessions, a few at a time, going round. One that ended a day ago and has nothing left to
@@ -977,7 +994,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }
   }
 
-  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, watch, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
+  return { handle, agentLive, agentSignal, takeFor, filed, sweepWords, recordings, holds, freeUp, watch, laptopSleeps, laptopGone, personGone, labGone, API, publicKey: () => (permits.ready ? permits.publicKey : '') };
 }
 
 module.exports = { makeLive, API, SIGNAL_MAX };

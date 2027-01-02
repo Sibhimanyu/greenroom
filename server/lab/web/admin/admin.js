@@ -7,6 +7,7 @@
   const tab = TABS.some((t) => t[0] === q.get("tab")) ? q.get("tab") : "requests";
   const href = (t, p) => "/admin/?place=" + U.enc(p || place) + (t === "requests" ? "" : "&tab=" + t);
   const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const ICONS = { requests: "inbox", calendar: "calendar", laptops: "laptop", people: "people", history: "clock" };
 
   async function start() {
     const admins = (labs) => labs.filter((l) => l.role === "owner" || l.role === "admin");
@@ -23,10 +24,12 @@
 
     const count = el("span", { class: "lb-count", hidden: true });
     const setCount = (n) => { count.hidden = !(n > 0); count.textContent = String(n); };
-    const sub = el("nav", { class: "lb-seg small", "aria-label": "Admin" }, ...TABS.map(([id, label]) => el("a", { href: href(id), "aria-current": id === tab ? "page" : null }, label, id === "requests" ? count : null)));
+    const sub = el("nav", { class: "lb-seg small", "aria-label": "Admin" }, ...TABS.map(([id, label]) => el("a", { href: href(id), "aria-current": id === tab ? "page" : null }, U.icon(ICONS[id]), label, id === "requests" ? count : null)));
     const switcher = admins(ctx.labs).length > 1 ? Sh.choiceMenu({ label: "Lab: " + lab.name, items: admins(ctx.labs).map((l) => ({ value: l.place, label: l.name })), current: place, onPick: (it) => { location.href = href(tab, it.value); } }) : null;
     const out = el("div", { class: "lb-tabbody" });
-    c.append(el("div", { class: "lb-subnav" }, switcher ? switcher.host : null, sub), out);
+    const settings = el("button", { type: "button", class: "lb-settings" }, U.icon("pencil"), "Lab settings");
+    settings.addEventListener("click", () => labSettings(settings));
+    c.append(el("div", { class: "lb-frame" }, el("div", { class: "lb-subnav" }, switcher ? switcher.host : null, sub, settings), out));
     if (tab !== "requests") call("/requests").then((r) => { if (r.status === 200) setCount((r.body.requests || []).length); });
 
     let loaded = false;
@@ -42,6 +45,56 @@
       };
       run();
       return run;
+    }
+
+    // ---- Lab settings (LA14): the same three things as the Mac app's.
+    function labSettings(opener) {
+      U.dialog("Lab settings", (body, close) => {
+        const msg = el("p", { class: "msg", role: "status" });
+        const name = el("input", { class: "field", type: "text", maxlength: "80", value: lab.name, "aria-label": "Lab name", autocomplete: "off", spellcheck: "false" });
+        const rename = U.btn("Rename", "soft", async () => {
+          const t = name.value.trim();
+          if (!t) { msg.textContent = "Give the lab a name."; msg.className = "msg err"; return; }
+          if (t === lab.name) return;
+          rename.disabled = true;
+          const r = await call("", "PATCH", { name: t });
+          rename.disabled = false;
+          if (r.status !== 200) { msg.textContent = U.why(r, "Couldn’t rename."); msg.className = "msg err"; return; }
+          lab.name = r.body.name; ctx.bar.setLab(lab.name); msg.textContent = "Renamed."; msg.className = "msg";
+        });
+        name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); rename.click(); } });
+        const row = (title, words, button) => el("div", { class: "lb-setrow" }, el("div", null, el("b", null, title), el("span", { class: "lb-sub" }, words)), button);
+        const leave = owner ? null : U.btn("Leave", "white small", (b) => U.confirm({
+          title: "Leave " + lab.name + "?", words: "Your bookings there are cancelled. To come back you have to ask again.", yes: "Leave", opener: b,
+          run: async () => {
+            const r = await call("/leave", "POST", {});
+            if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t leave.");
+            location.href = "/"; return "";
+          },
+        }));
+        const del = owner ? U.btn("Delete lab", "white small danger", (b) => deleteLab(b)) : null;
+        body.append(el("div", null, el("span", { class: "label" }, "Name"), owner ? el("div", { class: "lb-setname" }, name, rename) : el("p", null, lab.name)), msg,
+          row("Leave this lab", owner ? "The owner hands over ownership first." : "You stop being one of its admins.", leave),
+          ...(owner ? [row("Delete this lab", "Removes its laptops and cancels every booking.", del)] : []),
+          el("div", { class: "lb-foot end" }, U.btn("Done", "primary", close)));
+      }, opener);
+    }
+    async function deleteLab(b) {
+      b.disabled = true;
+      const u = await call("/unsent");
+      b.disabled = false;
+      const waiting = u.status === 200 ? L.unsentWords(u.body.unsent) : "";
+      U.ask({
+        title: "Delete " + lab.name + "?", label: "Type the lab’s name to delete it", yes: "Delete lab", cls: "stop", opener: b,
+        hint: [waiting, "Its laptops are unlinked and its bookings cancelled. " + (waiting ? "Uploaded recordings" : "Recordings") + " stay with their hosts. Type " + lab.name + " to delete it."].filter(Boolean),
+        run: async (t) => {
+          if (t !== lab.name) return "That is not the lab’s name.";
+          const r = await call("", "DELETE", { name: t });
+          if (r.status === 409) return "The lab’s name changed. Reload and type the new name.";
+          if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t delete the lab.");
+          location.href = "/"; return "";
+        },
+      });
     }
 
     // ---- requests (screen 4)
@@ -194,17 +247,18 @@
         U.dialog(b.name || b.email, (body, close) => {
           const upcoming = L.canCancel(b, Date.now());
           const cancel = upcoming ? U.btn("Cancel booking", "soft danger", () => { close(); cancelBooking(b, lapName, opener, run); }) : null;
-          const move = upcoming && b.whole ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
-          const give = upcoming && b.whole ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
-          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.time(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
+          const admins = members.some((m) => m.email === b.email && (m.role === "owner" || m.role === "admin"));
+          const move = upcoming && b.whole && !admins ? U.btn("Change time or laptop", "soft", () => { close(); booking.change(b, opener); }) : null;
+          const give = upcoming && b.whole && !admins ? U.btn("Give to somebody else", "soft", () => { close(); booking.give(b, opener); }) : null;
+          body.append(el("dl", { class: "lb-facts plain" }, ...[["Laptop", lapName], ["When", L.day(b.starts) + ", " + L.time(b.starts) + " to " + L.end(b.ends)], ["State", b.state === "held" ? "Booked" : "Asked, not yet approved"], ["Email", b.email], ["Testing", b.about], ["Booked", L.scheduledBy(b)]]
             .filter((f) => f[1]).flatMap((f) => [el("dt", null, f[0]), el("dd", null, f[1])])),
             move || give || cancel ? el("div", { class: "lb-foot stack" }, move, give, cancel)
               : el("div", { class: "lb-foot end" }, b.state === "asked" ? U.link("Open requests", href("requests"), "primary") : null, U.btn("Close", "soft", close)));
         }, opener);
       }
       const block = (b, lapName) => {
-        const x = el("button", { type: "button", class: "lb-bk t-" + L.tone(b.email) + (b.state === "asked" ? " asked" : ""), "aria-label": (b.name || b.email) + ", " + L.time(b.starts) + " to " + L.time(b.ends) + ", " + lapName + ", " + L.longDay(b.starts) + (b.state === "asked" ? ", asked, not yet approved" : "") },
-          el("b", null, b.name || b.email), el("span", null, L.time(b.starts) + " – " + L.time(b.ends)));
+        const x = el("button", { type: "button", class: "lb-bk t-" + L.tone(b.email) + (b.state === "asked" ? " asked" : ""), "aria-label": (b.name || b.email) + ", " + L.time(b.starts) + " to " + L.end(b.ends) + ", " + lapName + ", " + L.longDay(b.starts) + (b.state === "asked" ? ", asked, not yet approved" : "") },
+          el("b", null, b.name || b.email), el("span", null, L.time(b.starts) + " – " + L.end(b.ends)));
         x.addEventListener("click", () => detail(b, lapName, x));
         return x;
       };
@@ -243,36 +297,28 @@
         });
         return out.replaceChildren(el("div", { class: "lb-narrow wide" }, join.node));
       }
-      let list = [], joining = [], newest = "", week = null;
+      let list = [], joining = [], newest = "";
       const keep = window.LabLaptop.keeper(out);
       const run = view(async () => {
-        const [a, b] = await Promise.all([call("/laptops"), call("/calendar?from=" + L.weekStart(Date.now()))]);
+        const a = await call("/laptops");
         if (a.status !== 200) return a;
-        list = a.body.laptops || []; joining = a.body.joining || []; newest = a.body.newest || ""; week = b.status === 200 ? b.body.bookings || [] : null;
-        keep.draw([a.body, week], draw);
+        list = a.body.laptops || []; joining = a.body.joining || []; newest = a.body.newest || "";
+        keep.draw([a.body], draw);
         keep.again(run, window.LabLaptop.pace(list.flatMap((p) => (p.requests || []).map((r) => ({ state: r.state, online: p.online }))), joining.some((j) => j.state === "claimed")));
         return true;
       });
       const path = (p) => "/laptops/" + U.enc(p.laptop);
       const open = (p) => href("laptops") + "&laptop=" + U.enc(p.laptop);
       function row(p) {
-        const s = L.adminLaptop(p, week, Date.now());
-        const free = p.state === "in_use" || (p.missing && (p.now || p.session)) ? U.btn("Free up", "white small", (b) => U.confirm({
-          title: "Free up " + p.name + "?", words: (p.now ? p.now.name || p.now.email : "The person using it") + " loses the laptop now. A recording that is running is finished first.", yes: "Free up", opener: b,
-          run: async () => {
-            const r = await call(path(p) + "/free", "POST", {});
-            if (r.status === 409) { Sh.toast(p.name + " is already free."); run(); return ""; }
-            if (r.status === 404) { Sh.toast("Someone removed " + p.name + "."); run(); return ""; }
-            if (r.status !== 200) return U.why(r, "Couldn’t free it up.");
-            Sh.toast(p.name + " is free." + (r.body.mail === "not_sent" ? " The email could not be sent." : ""), r.body.mail === "not_sent"); run(); return "";
-          },
-        }), { "aria-label": "Free up " + p.name, "data-k": "free-" + p.laptop }) : null;
-        // The whole row opens the laptop; its own buttons sit above that link.
-        return el("li", { class: "lb-row lb-lap" }, el("a", { class: "lb-open", href: open(p), "aria-label": "Open " + p.name, "data-k": "open-" + p.laptop }),
-          U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot), s.battery ? el("span", { class: "lb-batt" }, s.battery) : null),
+        const s = L.adminLaptop(p, Date.now());
+        const named = { "aria-label": "Open " + p.name, "data-k": "open-" + p.laptop };
+        const look = U.link("Open", open(p), "white small"), start = s.start ? U.link("Start session", "/live/?place=" + U.enc(place) + "&laptop=" + U.enc(p.laptop), "white small") : null;
+        for (const [k, v] of Object.entries(named)) look.setAttribute(k, v);
+        if (start) { start.setAttribute("aria-label", "Start session on " + p.name); start.setAttribute("data-k", "start-" + p.laptop); }
+        return el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(p.name, p.kind), el("div", { class: "st" }, U.tag(s.tag.word, s.tag.dot), s.battery ? el("span", { class: "lb-batt" }, s.battery) : null),
           el("p", { class: "lb-sub line" }, s.line, s.warn ? " " : null, s.warn ? el("span", { class: "lb-amber" }, s.warn) : null),
           el("div", { class: "ver" }, p.version ? el("p", { class: "lb-sub" }, "Agent " + p.version) : null, p.behind ? el("p", { class: "lb-amber lb-small" }, "Update available") : null),
-          el("div", { class: "acts" }, free, el("span", { class: "go", "aria-hidden": "true" }, U.icon("chev"))));
+          el("div", { class: "acts" }, start, look));
       }
       const pending = (j) => el("li", { class: "lb-row lb-lap" }, U.laptopBox(), U.named(j.name, j.kind), el("div", { class: "st" }, j.state === "refused" ? U.tag("Said no", "r", "bad") : U.tag("Joining", "a", "amber")),
         el("p", { class: "lb-sub line" }, j.state === "refused" ? "The laptop refused to join. Run the join command again for a new code." : "Waiting for the yes on the laptop."));
@@ -402,40 +448,11 @@
         const next = laps.length ? U.btn("Schedule for somebody", "primary", (b) => booking.schedule(b)) : U.link("Add a laptop", href("laptops") + "&add=1", "soft");
         return [head, U.empty("clock", "No hosts", laps.length ? "A booking makes somebody a host. Schedule a time for them, or they ask for one." : "A booking makes somebody a host. Add a laptop first, then schedule a time.", next)];
       }
-      function labSettings() {
-        const rename = U.btn("Rename lab", "soft small", (b) => U.ask({
-          title: "Rename lab", label: "Lab name", value: lab.name, yes: "Rename", opener: b,
-          run: async (t) => {
-            if (!t) return "Give the lab a name.";
-            const r = await call("", "PATCH", { name: t });
-            if (r.status !== 200) return U.why(r, "Couldn’t rename.");
-            lab.name = r.body.name; ctx.bar.setLab(lab.name); Sh.toast("Renamed."); return "";
-          },
-        }));
-        const del = U.btn("Delete lab", "soft small danger", async (b) => {
-          b.disabled = true;
-          const u = await call("/unsent");
-          b.disabled = false;
-          const waiting = u.status === 200 ? L.unsentWords(u.body.unsent) : "";
-          U.ask({
-          title: "Delete " + lab.name + "?", label: "Type the lab’s name to delete it", yes: "Delete lab", cls: "stop", opener: b,
-          hint: [waiting, "Its laptops are unlinked and its bookings cancelled. " + (waiting ? "Uploaded recordings" : "Recordings") + " stay with their hosts. Type " + lab.name + " to delete it."].filter(Boolean),
-          run: async (t) => {
-            if (t !== lab.name) return "That is not the lab’s name.";
-            const r = await call("", "DELETE", { name: t });
-            if (r.status === 409) return "The lab’s name changed. Reload and type the new name.";
-            if (r.status !== 200 && r.status !== 404) return U.why(r, "Couldn’t delete the lab.");
-            location.href = "/"; return "";
-          },
-          });
-        });
-        return el("section", { class: "lb-owner", "aria-label": "This lab" }, el("h3", null, "This lab"), el("div", { class: "lb-actions" }, rename, del));
-      }
       function draw() {
         const add = owner ? U.btn("", "primary", addAdmin) : null;
         if (add) add.append(U.icon("people"), "Add admin");
         out.replaceChildren(el("div", { class: "lb-wide std" }, el("div", { class: "lb-head" }, el("h1", null, "People"), el("span", { class: "lb-muted" }, list.length + " in this lab"), el("span", { class: "sp" }), add),
-          el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts(), owner ? labSettings() : null));
+          el("ul", { class: "lb-rows" }, ...list.filter((p) => p.role !== "host").map(memberRow)), ...hosts()));
       }
       U.onReturn(run);
     }

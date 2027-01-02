@@ -137,6 +137,8 @@ web (told apart by its version).
 
 ### A laptop that is not heard from (pages and the Mac app say the same)
 
+- A laptop with 10 GB or less free at its last `here` has `freeBytes`: "Lab-01 has 8 GB left".
+- A laptop that went to sleep (API-labs.md, `asleep`) is at once `asleep: true` and `connected: false`: "<name> went to sleep".
 - A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
   "Lab-01 has not been heard since 12:11" and "Check that it is awake and has internet." Record is not offered on it (`record` answers 409
   `offline`).
@@ -392,6 +394,11 @@ folders and share links if an id is known: **the only WorkDrive ids a laptop is 
 | 503 | `unavailable` | Zoho or the Data Store. Try later |
 
 The package is Greenroom's (`packages.js`), key `w-<session>-<laptop>-<take>`, mode `record`.
+
+**The crew's voices (CR48, PROTOCOL.md 6.29).** The entry's `voices` `[{person, name, path, offset}]` are kept in `lab-web.json` (those
+whose `path` is among the files, 17 at most) as `[{name, path, offset}]`: `name` is what that person was called in the session ("Crew"
+for one not known), `person` is dropped. An entry without `person` keeps its own `name` ("Control room"). The recording page is given
+each with a signed address, like `mic`, and turns each on or off under Sound.
 
 **The crew's notes.** At `finish` the server writes the recording's notes into the package as `notes.jsonl` and names it in `lab-web.json`
 (`"notes": "notes.jsonl"`). The laptop is never sent them (CR16) and may not upload a file of that name. Only notes written while that laptop

@@ -62,20 +62,24 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await ada.until('document.querySelectorAll(".lv-pick input:checked").length === 1', 30000);
     await ada.eval(`(() => { document.querySelector('#lv-name').value = 'Checkout test'; document.querySelector('#lv-site').value = 'https://shop.example.com'; })()`);
     await ada.click('Start session');
-    await ada.until('location.search.startsWith("?id=") && !!document.querySelector(".lv-card")');
+    await ada.until('location.search.startsWith("?id=") && !!document.querySelector(".lv-stage")');
     const id = await ada.eval('new URLSearchParams(location.search).get("id")');
+    const control = async () => {
+      await ada.click('Control');
+      await ada.until('!!document.querySelector(".lv-pic.control")');
+      await sleep(500);
+      if (await ada.has('Exit full screen')) await ada.click('Exit full screen');
+    };
     const state = async () => must(await w.call('ada', 'GET', `/api/labs/live/${id}/changes`)).state;
     const laptop = async () => (await state()).laptops[0];
     const until = async (what, f, ms = 20000) => { for (const end = Date.now() + ms; ;) { if (await f()) return; if (Date.now() > end) throw new Error('never: ' + what); await sleep(200); } };
 
     if (!(await laptop()).key) throw new Error('the page has no key to check the laptop with');
 
-    // The lobby: connected, checks said by the laptop, its pictures playing
-    await ada.until('document.querySelectorAll(".lv-card .lv-checks li.ok").length >= 4', 30000);
-    await ada.until(playing('.lv-card video'), 30000);
-    say('STEP lobby ' + (await ada.eval('JSON.stringify([...document.querySelectorAll(".lv-card .lv-checks li")].map((l) => l.className + ":" + l.innerText.replace(/\\s+/g, " ")))')));
+    // One layout, no lobby (CR44): connected, its picture playing, nothing said to be wrong
+    await ada.until(playing('.lv-stage .lv-screen'), 30000);
+    say('STEP connected ' + (await ada.eval('JSON.stringify(document.querySelector(".lv-stagehead").innerText.replace(/\\s+/g, " "))')));
     await ada.click('Record');
-    await ada.until('!!document.querySelector(".lv-rail .lv-tile")');
     await ada.until(playing('.lv-stage .lv-screen'), 30000);
     await until('recording on', async () => (await laptop()).rec.state === 'on');
     await ask('CHECK recording');
@@ -85,8 +89,7 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     const focus = () => ada.eval('document.querySelector(".lv-pic").focus()');
     const down = (key) => ada.key('keyDown', key, 'Key' + key.toUpperCase(), { text: key, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
     const up = (key) => ada.key('keyUp', key, 'Key' + key.toUpperCase(), { windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) });
-    await ada.click('Take control');
-    await ada.until('!!document.querySelector(".lv-pic.control")');
+    await control();
     await sleep(2500); // the laptop hears who has control within a second or so
     await focus();
     const at = await box();
@@ -134,8 +137,7 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await ask('CHECK talked-and-drew');
 
     // A bad network: loss and delay both ways, then a good one, then nothing at all while a key is held
-    if (!(await ada.eval('!!document.querySelector(".lv-pic.control")'))) await ada.click('Take control');
-    await ada.until('!!document.querySelector(".lv-pic.control")');
+    if (!(await ada.eval('!!document.querySelector(".lv-pic.control")'))) await control();
     await ask('FAULT lossy');
     await sleep(1500);
     await focus();
@@ -183,7 +185,8 @@ const KEY = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'd
     await ada.click('Stop recording', 'dialog');
     await until('recording off', async () => (await laptop()).rec.state === 'off');
     await ask('CHECK stopped');
-    await ada.click('Next tester');
+    await ada.click('More');   // "Next tester" is in the "…" menu
+    await ada.eval('[...document.querySelectorAll(".lv-more button")].find((x) => x.innerText.startsWith("Next tester")).click()');
     await ada.until('!!document.querySelector("dialog[open] input") && document.querySelector("dialog[open] input").value !== ""');
     await ada.click('Next tester', 'dialog');
     await ada.until('!document.querySelector("dialog[open]")');

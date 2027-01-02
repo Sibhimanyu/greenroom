@@ -2,7 +2,7 @@
 // The pages' routes of /api/labs (docs/specs/lab-admin.md LA2 to LA4): who may do what, asking and approving, roles, and history.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { world, laptop, lab, joined, slot, must, emailOf, HOUR, DAY } = require('./helpers-labs');
+const { world, laptop, lab, joined, slot, must, emailOf, HOUR, DAY, linkFor } = require('./helpers-labs');
 
 const status = async (p) => { const r = await p; return [r.status, r.body && r.body.code]; };
 const who = async (w, place, as = 'ada') => Object.fromEntries(must(await w.call(as, 'GET', `/api/labs/${place}/people`)).people.map((p) => [p.email.split('@')[0], p]));
@@ -18,10 +18,10 @@ test('who gets in: signed in, of the company, and by role', async () => {
     const refused = await w.call('out', 'GET', '/api/labs');
     assert.deepEqual([refused.status, refused.body.code, refused.body.domains], [403, 'labs_domain', ['example.com']]);
     assert.deepEqual(await status(w.call('out', 'POST', '/api/labs', { name: 'x' })), [403, 'labs_domain']);
-    assert.deepEqual(await status(w.call('ada', 'POST', '/api/labs', { name: 'x' }, {})), [403, 'forbidden']);
+    assert.deepEqual(await status(w.call('ada', 'POST', '/api/labs', { name: 'x', link: linkFor(w, 'ada') }, {})), [403, 'forbidden']);
     assert.equal(w.data('LabPlace').length, 0);
     assert.deepEqual(must(await w.call('ada', 'GET', '/api/labs')).labs, []);
-    assert.deepEqual(await status(w.call('ada', 'POST', '/api/labs', { name: '  ' })), [400, 'bad_request']);
+    assert.deepEqual(await status(w.call('ada', 'POST', '/api/labs', { name: '  ', link: linkFor(w, 'ada') })), [400, 'bad_request']);
 
     const place = await lab(w), l = await joined(w, place, 'Desk');
     const seen = must(await w.call('grace', 'GET', '/api/labs')).labs[0];
@@ -106,31 +106,26 @@ test('at most three open labs a person', async () => {
   try {
     const first = await lab(w, 'One');
     await lab(w, 'Two');
-    const both = await Promise.all(['Three', 'Four'].map((name) => w.call('ada', 'POST', '/api/labs', { name })));
+    const both = await Promise.all(['Three', 'Four'].map((name) => w.call('ada', 'POST', '/api/labs', { name, link: linkFor(w, 'ada') })));
     assert.deepEqual(both.map((r) => r.status).sort(), [200, 429]);
-    const full = await w.call('ada', 'POST', '/api/labs', { name: 'Five' });
+    const full = await w.call('ada', 'POST', '/api/labs', { name: 'Five', link: linkFor(w, 'ada') });
     assert.deepEqual([full.body.code, /already have 3 labs/.test(full.body.error)], ['too_many', true]);
-    must(await w.call('grace', 'POST', '/api/labs', { name: 'Hers' }));
+    must(await w.call('grace', 'POST', '/api/labs', { name: 'Hers', link: linkFor(w, 'grace') }));
     must(await w.call('ada', 'DELETE', `/api/labs/${first}`, { name: 'One' }));
-    must(await w.call('ada', 'POST', '/api/labs', { name: 'Five' }));
+    must(await w.call('ada', 'POST', '/api/labs', { name: 'Five', link: linkFor(w, 'ada') }));
   } finally { await w.close(); }
 });
 
-test('only the owner and admins book at once, all or nothing; everybody else asks', async () => {
+test('the owner and admins book nothing; everybody else asks', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
     await admin(w, place, 'lin');
-    await admin(w, place, 'sam');
     const ask = (name, ids, from) => w.call(name, 'POST', at + '/requests', { laptops: ids, days: [slot(w, from, 2)] });
-    assert.equal(must(await ask('lin', [a.id], 1)).state, 'held');
-    assert.equal(must(await ask('ada', [a.id, b.id], 10)).state, 'held');
+    for (const who of ['lin', 'ada']) assert.equal((await ask(who, [a.id], 1)).body.code, 'is_admin', who);
     assert.equal(must(await ask('grace', [b.id], 20)).state, 'asked');
     await schedule(w, place, 'grace', [a.id], [slot(w, 30)]);
     assert.equal(must(await ask('grace', [a.id], 40)).state, 'asked', 'a host asks too');
-    const clash = await ask('sam', [b.id, a.id], 2);
-    assert.deepEqual([clash.status, clash.body.code, clash.body.taken.map((t) => t.laptop)], [409, 'taken', [a.id]]);
-    assert.equal(w.data('LabBooking').filter((x) => x.email === 'sam@example.com').length, 0, 'nothing is left of it');
     assert.equal(must(await w.call('sam', 'GET', '/api/labs')).labs[0].laptops.find((l) => l.name === 'B').state, 'free');
   } finally { await w.close(); }
 });
@@ -247,7 +242,7 @@ test('an owner or admin cancels one approved booking that has not started; hosts
     await same(cancel('sam', one));                       // another host
     await same(cancel('ada', undefined));                 // somebody else's without saying which booking
     // The owner of another lab: under their own lab, and under this one.
-    const other = must(await w.call('sam', 'POST', '/api/labs', { name: 'Other' })).place;
+    const other = must(await w.call('sam', 'POST', '/api/labs', { name: 'Other', link: linkFor(w, 'sam') })).place;
     await same(cancel('sam', one, made.request, `/api/labs/${other}`));
     await same(cancel('sam', one));
     assert.equal(stateOf(one), 'held');
@@ -343,10 +338,10 @@ test('a table that is not made: memory in Development, 503 in Production', async
   const real = console.error; console.error = () => {};
   try {
     const place = await lab(w), l = await joined(w, place, 'A');
-    must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [l.id], days: [slot(w, 1)] }));
+    must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: 'sam@example.com', laptops: [l.id], days: [slot(w, 1)] }));
     assert.equal(must(await w.call('ada', 'GET', `/api/labs/${place}/history`)).items.length, 4);
     const prod = { 'x-greenroom': '1', 'x-zc-environment': 'Production' };
-    for (const [method, path, body] of [['GET', '/api/labs'], ['POST', '/api/labs', { name: 'x' }]]) {
+    for (const [method, path, body] of [['GET', '/api/labs'], ['POST', '/api/labs', { name: 'x', link: linkFor(w) }]]) {
       const r = await w.call('ada', method, path, body, prod);
       assert.deepEqual([r.status, r.body.code], [503, 'not_ready'], method);
     }

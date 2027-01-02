@@ -56,8 +56,11 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
     return true;
   }
 
+  // The signed times of this process's last `here` and `asleep` from each laptop: the two calls may arrive in either order.
+  const woken = new Map(), slept = new Map();
+
   async function handle({ method, path, req, headers = (req && req.headers) || {}, raw, ip = 'unknown', now = clock() }) {
-    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|did|leave|live|signal|upload)\/?$/.exec(path || '');
+    const m = /^\/api\/labs\/agent\/(join|joined|confirm|here|asleep|did|leave|live|signal|upload)\/?$/.exec(path || '');
     if (!m) return null;
     const answer = (status, body) => ({ status, body: { ...body, time: now } });
     const err = (status, error, code) => answer(status, { error, code });
@@ -154,7 +157,23 @@ function makeLabsAgent({ store, care, codes, live, status, uploads = null, env =
         const r = await uploads.agent(v, laptop, body, req);
         return answer(r.status, { state: 'linked', ...r.body });
       }
+      if (what === 'asleep') {
+        // One signed before a `here` that has already arrived is old news.
+        if ((woken.get(laptop.laptop) || 0) < Number(time)) {
+          slept.set(laptop.laptop, Number(time));
+          try { await v.lib.update('LabLaptop', laptop.id, { asleep: Number(time) }); } catch (_) { /* the column is not there yet */ }
+          live.laptopSleeps(laptop.laptop, true);
+        }
+        return answer(200, { state: 'linked' });
+      }
       if (what === 'here') {
+        woken.set(laptop.laptop, Math.max(woken.get(laptop.laptop) || 0, Number(time)));
+        const since = Math.max(num(laptop.asleep), slept.get(laptop.laptop) || 0);
+        if (since && Number(time) > since) {
+          slept.delete(laptop.laptop);
+          if (num(laptop.asleep)) await v.lib.update('LabLaptop', laptop.id, { asleep: 0 });
+          live.laptopSleeps(laptop.laptop, false);
+        }
         const version = L.clean(body.version, 40);
         const health = C.parseHealth(body);
         // CR42: into the cache; into the row only when it says something new or the row is old.

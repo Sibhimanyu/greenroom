@@ -21,7 +21,14 @@
     return b;
   };
   U.link = (label, href, cls) => el("a", { class: "btn " + (cls || "soft"), href }, label);
-  U.icon = (name) => Sh.icon(name);
+  // The shell's icons, and the two the admin side list adds.
+  const MORE = { inbox: "M4 13l2.5-7.5h11L20 13v6H4z|M4 13h5l1 2.5h4l1-2.5h5", pencil: "M4 20l1-4L16 5l3 3L8 19z|M14 7l3 3" };
+  U.icon = (name) => {
+    const s = Sh.icon(name);
+    if (!MORE[name]) return s;
+    s.replaceChildren(...MORE[name].split("|").map((d) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); return p; }));
+    return s;
+  };
   U.laptopBox = () => el("span", { class: "lb-box" }, Sh.icon("laptop"));
   U.tag = (word, dot, cls) => el("span", { class: "lb-tag " + (cls || "") }, dot ? el("span", { class: "lb-dot " + dot, "aria-hidden": "true" }) : null, word);
   U.named = (name, under, extra) => el("div", { class: "lb-named" }, el("p", { class: "lb-name" }, name, extra || null), under ? el("p", { class: "lb-sub" }, under) : null);
@@ -179,7 +186,7 @@
       return c.host;
     };
     const node = el("div", { class: "lb-hours" }, el("span", { class: "label" }, label),
-      el("div", { class: "lb-field" }, Sh.icon("clock"), one("Start time", items(0, 23 * 60 + 30), a, (v) => (a = v)), el("span", null, "to"), one("End time", items(30, 23 * 60 + 30).concat({ value: 24 * 60 - 1, label: "23:59" }), b, (v) => (b = v))));
+      el("div", { class: "lb-field" }, Sh.icon("clock"), one("Start time", items(0, 23 * 60 + 30), a, (v) => (a = v)), el("span", null, "to"), one("End time", items(30, 23 * 60 + 30).concat({ value: 24 * 60 - 1, label: L.clock(24 * 60 - 1) }), b, (v) => (b = v))));
     return { node, start: () => a, end: () => b };
   };
 

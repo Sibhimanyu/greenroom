@@ -28,29 +28,56 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await ada.eval(`(() => { document.querySelector('#lv-name').value = 'Checkout test'; document.querySelector('#lv-site').value = 'https://shop.example.com';
     const e = document.querySelector('.lv-add input'); e.value = ${JSON.stringify(emailOf('lin'))}; })()`);
   await ada.click('Start session');
-  await ada.until('location.search.startsWith("?id=") && !!document.querySelector(".lv-card")');
+  await ada.until('location.search.startsWith("?id=") && !!document.querySelector(".lv-rail")');
   s.id = await ada.eval('new URLSearchParams(location.search).get("id")');
 
-  // Lobby (9d): connected, checks from the laptop, pictures
-  await ada.until('document.querySelectorAll(".lv-card .lv-checks li.ok").length === 10', 30000);
-  await ada.until(playing('.lv-card video'));
-  assert.match(await ada.text(), /Waiting to record[\s\S]*Testers never see notes, chat or names/);
+  // Straight into the big picture of the first laptop (CR44): no checks, and nothing wrong said when nothing is.
+  await ada.until(playing('.lv-mini video'), 30000);
+  await ada.until(playing('.lv-stage .lv-screen'), 30000);
+  assert.equal(await ada.eval('document.querySelectorAll(".lv-tile").length'), 2);
+  assert.equal(await ada.eval('document.querySelectorAll(".lv-wrong").length'), 0);
+  assert.match(await ada.eval('document.querySelector(".lv-tile").title'), /^Lab-01, Not recording/);
   assert.equal(fakes.offers.length, 2);
   for (const o of fakes.offers) { assert.ok(o.length <= 8000, 'offer of ' + o.length); assert.ok(o.permit); assert.match(o.sdp, /a=fingerprint:sha-256/); }
   t.diagnostic('offer length: ' + fakes.offers[0].length);
+  // One row (CR45): talk, Listen, Draw, Point where the laptop takes it, "…", then the tester's name and Record.
+  const row = () => ada.eval('[...document.querySelectorAll(".lv-row button, .lv-row input")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())');
+  await ada.until('!!document.querySelector(".lv-row [data-k=\\"draw\\"]")');
+  assert.deepEqual(await row(), ['Hold to talk to Lab-01', 'Listen', 'Draw', 'More', 'Tester on Lab-01', 'Record']);
+  // Listen starts off: nothing is asked of the laptop and nothing is played, until it is pressed.
+  const sound = async () => (await fakes.got()).filter((x) => x.msg.type === 'streams').map((x) => x.msg.sound);
+  assert.equal((await sound()).includes(true), false);
+  assert.equal(await ada.eval('document.querySelector("audio").srcObject'), null);
+  await ada.click('Listen');
+  await sleep(300);
+  assert.equal(await ada.eval('document.querySelector(".lv-row [data-k=\\"listen\\"]").classList.contains("on")'), true);
+  assert.equal(await ada.eval('!!document.querySelector("audio").srcObject'), true);
+  assert.deepEqual((await sound()).filter(Boolean), [true], 'only the laptop on screen sends its sound');
+  await ada.eval('document.activeElement.blur()');
+  await ada.key('keyDown', 'm', 'KeyM', { windowsVirtualKeyCode: 77 });
+  assert.equal(await ada.eval('document.querySelector("audio").srcObject'), null, 'M turns it off');
   await ada.click('Record both');
 
   // Live (9a)
-  await ada.until('!!document.querySelector(".lv-rail .lv-tile")');
-  await ada.until(playing('.lv-stage .lv-screen'), 30000);
-  assert.equal(await ada.has('Volume'), false);
+  const menu = async () => { await ada.click('More'); const list = await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'); await ada.click('More'); return list; };
+  const choose = async (label) => { await ada.click('More'); await ada.eval(`[...document.querySelectorAll('.lv-more [role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)}).click()`); };
+  await ada.until('!!document.querySelector(".lv-rec [data-k=\\"rec\\"].stop")', 30000);
+  assert.deepEqual(await menu(), ['Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'no volume or brightness for a laptop that says none');
   await ada.eval('document.querySelectorAll(".lv-tile")[1].click()');
-  await ada.until('!!document.querySelector(".lv-controls [data-k=\\"levels\\"]")', 20000);
-  assert.equal(await ada.has('Volume'), true, 'only what this laptop has a control for');
+  await ada.until(playing('.lv-stage .lv-screen'), 30000);
+  await sleep(500);
+  assert.deepEqual(await menu(), ['Volume', 'Next tester', 'Calibrate eyes', 'Tester’s name', 'Connection details'], 'only what this laptop has a control for');
   await ada.eval('document.querySelectorAll(".lv-tile")[0].click()');
   await ada.until(playing('.lv-stage .lv-screen'), 30000);
-  await ada.click('Take control');
+  await ada.click('Control');
+  // Full screen at the press itself, with its own small bar.
+  await ada.until('!!document.fullscreenElement && !!document.querySelector(".lv-app.lv-full .lv-fullbar button")');
   await ada.until('!!document.querySelector(".lv-pic.control") && document.activeElement === document.querySelector(".lv-pic")');
+  assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-fullbar button")].map((b) => b.getAttribute("aria-label"))'), ['Draw', 'Listen', 'Exit full screen', 'End control']);
+  await ada.click('Exit full screen');
+  await ada.until('!document.fullscreenElement && !document.querySelector(".lv-app.lv-full")');
+  assert.equal(await ada.eval('!!document.querySelector(".lv-pic.control")'), true, 'control is kept in the window');
+  await ada.eval('document.querySelector(".lv-pic").focus()');
   await fakes.forget();
   const box = await ada.eval('(() => { const r = document.querySelector(".lv-stage .lv-screen").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
   await ada.mouse('mouseMoved', box.x, box.y, { buttons: 0 });
@@ -66,8 +93,33 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   let got = await fakes.got();
   const of = (type) => got.filter((x) => x.msg.type === type);
   assert.deepEqual(of('control.click').map((x) => [x.msg.action, x.channel]), [['down', 'keys'], ['up', 'keys']]);
+  // A drag that leaves the picture: its moves and its end go on the ordered channel before the release.
+  await fakes.forget();
+  await ada.eval('document.querySelector(".lv-pic").focus()');
+  await ada.mouse('mousePressed', box.x, box.y);
+  await ada.mouse('mouseMoved', box.x + 30, box.y + 10);
+  await sleep(100);
+  await ada.mouse('mouseMoved', 5000, box.y);
+  await ada.mouse('mouseReleased', 5000, box.y);
+  await sleep(400);
+  const drag0 = (await fakes.got()).filter((x) => ['control.click', 'control.move'].includes(x.msg.type));
+  assert.equal(drag0.every((x) => x.channel === 'keys' || x.msg.type === 'control.move'), true);
+  const down = drag0.findIndex((x) => x.msg.action === 'down'), up = drag0.findIndex((x) => x.msg.action === 'up');
+  assert.ok(up > down + 1, 'moves between press and release');
+  assert.deepEqual([...new Set(drag0.slice(down + 1, up).map((x) => x.channel))], ['keys']);
+  assert.deepEqual([drag0[up].msg.x, drag0[up - 1].msg.x], [1, 1], 'it ends where it was let go, at the edge');
+  await fakes.forget();
+  await ada.mouse('mousePressed', box.x, box.y);
+  await ada.mouse('mouseReleased', box.x, box.y);
+  await ada.key('keyDown', 'a', 'KeyA', { text: 'a', windowsVirtualKeyCode: 65 });
+  await ada.key('keyUp', 'a', 'KeyA', { windowsVirtualKeyCode: 65 });
+  await ada.key('keyDown', 'x', 'KeyX', { windowsVirtualKeyCode: 88 });
+  await sleep(600);
+  await ada.eval('document.querySelector(".lv-pic").blur()');
+  await sleep(400);
+  got = await fakes.got();
   assert.ok(Math.abs(of('control.click')[0].msg.x - 0.5) < 0.01);
-  assert.ok(of('control.move').every((x) => x.channel === 'pointer'));
+  assert.ok(of('control.move').every((x) => x.channel === 'keys'), 'the only move here goes with the release');
   assert.deepEqual(of('control.key').filter((x) => x.msg.key === 'a').map((x) => x.msg.down), [true, false]);
   assert.ok(of('control.hold').length > 0, 'held keys are repeated');
   assert.ok(of('control.release_all').length === 1);
@@ -81,7 +133,7 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   // Escape held gives control back.
   await ada.eval('document.querySelector(".lv-pic").focus()');
   await ada.key('keyDown', 'Escape', 'Escape', { windowsVirtualKeyCode: 27 });
-  await ada.until('!!document.querySelector(".lv-controls") && !document.querySelector(".lv-pic.control")', 8000);
+  await ada.until('!!document.querySelector(".lv-row") && !document.querySelector(".lv-pic.control")', 8000);
   assert.equal((await s.laptop(0)).control, null);
   await ada.key('keyUp', 'Escape', 'Escape', { windowsVirtualKeyCode: 27 });
 
@@ -160,11 +212,11 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.deepEqual((await marks()).map((m) => m.type), ['mark.clear']);
 
   // Volume and brightness: only once the laptop has said them
-  assert.equal(await ada.has('Volume and brightness'), false);
+  assert.equal((await menu()).includes('Volume and brightness'), false);
   await fakes.tab.eval(`(() => { for (const p of window.fake.peers.values()) p.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, muted: false, brightness: 0.8 })); })()`);
-  await ada.until('!!document.querySelector(".lv-controls [data-k=\\"levels\\"]")');
+  await sleep(500);
   await fakes.forget();
-  await ada.click('Volume and brightness');
+  await choose('Volume and brightness');
   assert.deepEqual(await ada.eval('[...document.querySelectorAll(".lv-level")].map((l) => l.innerText.replace(/\\s+/g, " "))'), ['Volume 50%', 'Brightness 80%']);
   await ada.eval(`(() => { const set = (k, v) => { const i = document.querySelector('.lv-level [data-k="' + k + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }; set('volume', 30); set('brightness', 60); })()`);
   await ada.click('Mute');
@@ -183,13 +235,17 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await ada.click('Let in');
   await sam.until('!!document.querySelector(".lv-rail")', 20000);
   assert.match(await sam.text(), /You are a moderator: watch, talk, write/);
-  assert.equal(await sam.has('Take control'), false);
+  assert.equal(await sam.has('Control'), false);
   assert.equal(await sam.has('End session'), false);
+  await sam.until('document.body.innerText.includes("Hold to talk")', 30000);
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-row button")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("aria-label") || x.innerText.trim())'), ['Hold to talk to Lab-01', 'Listen', 'More'], 'a moderator talks and listens');
   // A moderator draws nothing and sets nothing, whatever the laptop says.
   await fakes.tab.eval(`(() => { for (const x of window.fake.peers.values()) x.channels.keys.readyState === 'open' && x.channels.keys.send(JSON.stringify({ type: 'device.levels', volume: 0.5, brightness: 0.8 })); })()`);
   await sleep(300);
   assert.equal(await sam.has('Draw'), false);
-  assert.equal(await sam.has('Volume and brightness'), false);
+  await sam.click('More');
+  assert.deepEqual(await sam.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].map((b) => b.textContent)'), ['Connection details'], 'a moderator only reads the numbers');
+  await sam.click('More');
   await sam.click('Leave this session');
   await sam.click('Leave', 'dialog');
   await sam.until('document.body.innerText.includes("You left the session")');
@@ -199,7 +255,7 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   await ada.until('document.querySelector("dialog[open]") !== null');
   await ada.click('Cancel', 'dialog');
   assert.notEqual((await s.laptop(0)).rec.state, 'off');
-  await ada.click('Next tester');
+  await choose('Next tester');
   await ada.until('document.querySelector("dialog[open] input").value === "Tester 1" || document.querySelector("dialog[open] input").value !== ""');
   await ada.click('Next tester', 'dialog');
   await ada.until('!document.querySelector("dialog[open]")');
@@ -220,42 +276,60 @@ test('a session from start to end, with a pretend laptop', { skip: !CHROME && 'n
   assert.deepEqual(ada.errors.filter((e) => !/ERR_BLOCKED|heresay|status of (404|409)/i.test(e)), []);
 });
 
-test('the lobby without a camera, the crew dialog, the host taking over and back, giving control', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
+test('no camera, Point, the crew dialog, the host taking over and back, giving control', { skip: !CHROME && 'no Chrome here', timeout: 120000 }, async (t) => {
   const s = await studio({ laptops: 2, admins: ['sam'] });
   const b = await browser();
   let fakes = null;
   t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });
   await s.begin();
-  s.extras = [{ forged: true }, { state: { camera: 'denied' } }];
+  const caps = ['draw', 'undo', 'calibrate', 'ask', 'point'];
+  s.extras = [{ forged: true, caps }, { state: { camera: 'denied' }, caps }];
   fakes = await laptops(b, s);
 
   const ada = await b.page({ who: 'ada' });
   const open = () => ada.goto(s.w.base + '/live/?id=' + s.id);
   const of = async (type) => (await fakes.got()).filter((x) => x.msg.type === type).map((x) => x.msg);
-  const card = (i) => `document.querySelectorAll('.lv-card')[${i}]`;
+  const choose = async (label) => { await ada.click('More'); await ada.eval(`[...document.querySelectorAll('.lv-more [role="menuitem"]')].find((x) => x.querySelector('b').textContent === ${JSON.stringify(label)}).click()`); };
+  const tile = (i) => ada.eval(`document.querySelectorAll('.lv-tile')[${i}].click()`);
   // An answer the laptop did not sign is refused.
   await open();
-  await ada.until(`!!${card(0)} && ${card(0)}.innerText.includes('Couldn’t connect to Lab-01')`, 30000);
-  await ada.click('Open Lab-01');
+  await ada.until('document.body.innerText.includes("Couldn’t connect to Lab-01")', 30000);
   await ada.until('document.body.innerText.includes("The answer did not come from this laptop.")');
-  s.extras[0] = {};
+  s.extras[0] = { caps };
   await open();
 
-  // Lab-02 has no camera: ask on it, or record without (9d). Calibrate on Lab-01.
-  await ada.until(`!!${card(1)} && ${card(1)}.innerText.includes('The camera is not allowed. Allow it on the laptop.')`, 30000);
-  await ada.until(`!!${card(0)}.querySelector('[data-k="cal"]')`, 30000);
-  assert.equal(await ada.eval(`!!${card(1)}.querySelector('[data-k="rec"]')`), false);
-  assert.equal(await ada.eval(`!!${card(0)}.querySelector('[data-k="blind"]')`), false);
-  assert.equal(await ada.eval(`!!${card(1)}.querySelector('[data-k="cal"]')`), false, 'eyes need a camera');
+  // Lab-01: calibrate from "…". Lab-02 has no camera: said on the picture, with Ask, and Record without camera.
+  await ada.until(playing('.lv-stage .lv-screen'), 30000);
+  await ada.until('!!document.querySelector(".lv-row [data-k=\\"point\\"]")');
   await fakes.forget();
-  await ada.eval(`${card(0)}.querySelector('[data-k="cal"]').click()`);
-  await ada.click('Ask on Lab-02');
+  await choose('Calibrate eyes');
+  // Point: a dot and a ripple on the laptop, never input.
+  await ada.click('Point');
+  const box = await ada.eval('(() => { const r = document.querySelector(".lv-stage .lv-screen").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()');
+  await ada.mouse('mouseMoved', box.x, box.y, { buttons: 0 });
+  await ada.mouse('mousePressed', box.x, box.y);
+  await ada.mouse('mouseReleased', box.x, box.y);
+  await sleep(200);
+  await ada.eval('document.activeElement.blur()');
+  await ada.key('keyDown', 'l', 'KeyL', { windowsVirtualKeyCode: 76 });
+  await sleep(200);
+  assert.deepEqual((await fakes.got()).map((x) => x.msg.type).filter((x) => /^(pointer|control)\./.test(x)), ['pointer.move', 'pointer.click', 'pointer.hide']);
+  await tile(1);
+  await ada.until('document.body.innerText.includes("Camera is not allowed")', 30000);
+  assert.equal(await ada.eval('!!document.querySelector(".lv-row [data-k=\\"rec\\"]")'), false);
+  await ada.click('More');
+  assert.equal(await ada.eval('[...document.querySelectorAll(".lv-more [role=menuitem] b")].some((b) => b.textContent === "Calibrate eyes")'), false, 'eyes need a camera');
+  await ada.click('More');
+  await ada.click('Ask on Lab-02 for the camera');
   await sleep(300);
   assert.equal((await of('calibrate')).length, 1);
   assert.deepEqual((await of('permission.ask')).map((m) => m.permission), ['camera']);
   await ada.click('Record without camera');
-  await ada.until('!!document.querySelector(".lv-rail")');
+  await ada.until('!!document.querySelector(".lv-rec [data-k=\\"rec\\"].stop")', 30000);
   assert.equal((await s.agent(1)).session.camera, false);
+  await tile(0);
+  await ada.click('Record');
+  await sleep(500);
   assert.equal('camera' in (await s.agent(0)).session, false);
 
   // Crew: add, change, remove (9f). The one who started has no menu.
@@ -300,12 +374,16 @@ test('the lobby without a camera, the crew dialog, the host taking over and back
 
   // Give control: ada has it, grace asks, ada gives it.
   await grace.until('!document.body.innerText.includes("End session")');
-  await ada.click('Take control');
-  await ada.until('!!document.querySelector(".lv-pic.control")', 30000);
-  await grace.click('Ask for control');
+  await ada.click('Control');
+  await ada.until('!!document.querySelector(".lv-pic.control") && !!document.fullscreenElement', 30000);
+  await grace.until('document.body.innerText.includes("Ada has control")');
+  await grace.click('Control');
+  await grace.until('document.body.innerText.includes("You asked for it.")');
+  assert.equal(await grace.eval('!!document.fullscreenElement'), false, 'asking opens nothing');
   await ada.click('Give control');
-  await ada.until('!document.querySelector(".lv-pic.control")');
-  await grace.until('!!document.querySelector(".lv-controls .lv-segbtn")', 30000);
+  // Control that ends takes the full screen with it.
+  await ada.until('!document.querySelector(".lv-pic.control") && !document.fullscreenElement');
+  await grace.until('document.querySelector(".lv-mode [data-k=\\"control\\"]").classList.contains("on")', 30000);
   assert.equal((await s.laptop(0)).control.email, emailOf('grace'));
   for (const p of [ada, grace]) assert.deepEqual(p.errors.filter((e) => !/ERR_BLOCKED|heresay|status of (404|409)/i.test(e)), []);
 });

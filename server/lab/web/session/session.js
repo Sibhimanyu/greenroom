@@ -169,6 +169,7 @@
     const out = [];
     const add = (key, kind, m) => { if (m && m.url) out.push({ key, kind, url: m.url, offset: m.offset || 0 }); };
     add("screen", "video", dev.screen); add("camera", "video", dev.camera); add("mic", "audio", dev.mic); add("sound", "audio", dev.sound); add("room", "audio", t.controlRoom);
+    (t.voices || []).forEach((v, i) => add("voice" + i, "audio", v));
     return out;
   };
   const read = async (ref, again) => {
@@ -310,7 +311,8 @@
     const muted = new Set();
     const SOUNDS = [["mic", "Microphone"], ["sound", "Computer sound"], ["screen", "Computer sound"], ["room", "Control room"]];
     const hasOwnSound = () => !!screen && !player.find("sound") && (screen.webkitAudioDecodedByteCount > 0 || !!(screen.audioTracks && screen.audioTracks.length) || screen.mozHasAudio === true);
-    const soundKeys = () => SOUNDS.filter(([k]) => (k === "screen" ? hasOwnSound() : player.find(k) && !player.find(k).dead));
+    const VOICES = (t.voices || []).map((v, i) => ["voice" + i, v.name]);
+    const soundKeys = () => SOUNDS.concat(VOICES).filter(([k]) => (k === "screen" ? hasOwnSound() : player.find(k) && !player.find(k).dead));
     const soundBtn = btn("btn white rp-sound", null, { "aria-haspopup": "menu", "aria-expanded": "false" }, icon("mic"), "Sound");
     const soundHost = el("div", { class: "rowmenu" }, soundBtn);
     let soundMenu = null;

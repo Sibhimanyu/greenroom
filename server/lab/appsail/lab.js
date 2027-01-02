@@ -29,11 +29,12 @@ const { mayUseLabs, labDomains } = require('./lab-who');
 const API = '/api/lab';
 const PAGE = '/session/';   // on Lab's own address (LAB_ORIGIN)
 const KEY = 'lab-preview-hmac';
-// A Lab page plays up to five things at once (screen, camera, mic, computer sound, control room), so one person may hold six. The instance has
-// 512 MB (app-config.json) and a stream is a backpressured pipe holding a few hundred KB, so twelve, with the data files below, stay far inside
+// A Lab page plays up to five things at once (screen, camera, mic, computer sound, control room) and a track for each crew voice (CR48, up to
+// seventeen, though a test has a few), so one person may hold twelve. The instance has
+// 512 MB (app-config.json) and a stream is a backpressured pipe holding a few hundred KB, so twenty-four, with the data files below, stay far inside
 // it. Lab is its own app, so none of this is counted against Greenroom's streams.
-const STREAMS_PER_USER = 6;
-const STREAMS_TOTAL = 12;
+const STREAMS_PER_USER = 12;
+const STREAMS_TOTAL = 24;
 const FILES_PER_USER = 8;          // data files are fetched several at once, and are small
 const FILES_TOTAL = 16;
 const CLEANING_TOTAL = 2;          // a log being cleaned is held whole in memory (MAX_LOG_BYTES each)
@@ -277,6 +278,7 @@ function makeLab({ auth, libFor, workdrive, env = process.env, fetch = globalThi
       // JSON leaves out whatever is undefined: a missing thing is left out, never null.
       const takes = plan.takes.map((t) => ({
         no: t.no, name: t.name, seconds: t.seconds, log: data(t.log), transcript: data(t.transcript), controlRoom: soundOf(t.controlRoom),
+        voices: t.voices && t.voices.map((v) => { const m = soundOf(v); return m && { name: v.name, ...m }; }).filter(Boolean),
         devices: t.devices.map((d) => {
           const kept = Object.fromEntries(Object.entries(d.data || {}).map(([k, f]) => [k, data(f)]).filter(([, v]) => v));
           return { name: d.name, screen: media(d.screen, 'v'), camera: media(d.camera, 'v'), mic: soundOf(d.mic), sound: soundOf(d.sound), data: Object.keys(kept).length ? kept : undefined, tasks: d.tasks };

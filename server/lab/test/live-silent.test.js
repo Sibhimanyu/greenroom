@@ -63,7 +63,7 @@ test('cancelling an order nothing answered is done at once, and nothing of it st
 test('the words: since when, what to check, no answer, and nothing recorded', () => {
   const at = new Date(2027, 0, 2, 12, 11).getTime();
   const lap = (more) => ({ laptop: 'a', name: 'Lab-01', tester: 'Tester 1', connected: true, lostAt: 0, finishing: '', rec: { state: 'off', take: 0, since: 0 }, ...more });
-  assert.equal(R.lost(lap({ lostAt: at })), 'Lab-01 has not been heard since 12:11');
+  assert.equal(R.lost(lap({ lostAt: at })), 'Lab-01 has not been heard since 12:11\u00a0PM');
   const starting = lap({ rec: { state: 'starting', take: 1, since: 0, asked: at } });
   assert.equal(R.recordButton(starting, at + 19000).words, 'Starting…');
   assert.deepEqual([R.recordButton(starting, at + 20000).words, R.recordButton(starting, at + 20000).on], ['Cancel recording', false]);
@@ -71,7 +71,7 @@ test('the words: since when, what to check, no answer, and nothing recorded', ()
   const snap = { you: { email: 'a@example.com' }, crew: [], laptops: [starting] };
   assert.deepEqual(R.endWords(snap), ['Nothing was recorded on Lab-01: it has not begun to record.']);
   const away = lap({ connected: false, lostAt: at, rec: { state: 'on', take: 1, since: at - 60000 } });
-  assert.deepEqual(R.endWords({ ...snap, laptops: [away] }), ['Lab-01 has not been heard since 12:11. Its recording stops and is saved when it is back.']);
+  assert.deepEqual(R.endWords({ ...snap, laptops: [away] }), ['Lab-01 has not been heard since 12:11\u00a0PM. Its recording stops and is saved when it is back.']);
   assert.match(L.why({ status: 0, body: { sent: false } }), /Nothing was changed/);
   assert.match(L.why({ status: 0, body: { sent: true } }), /not known whether/);
 });

@@ -75,9 +75,11 @@ const missingOf = (laptop, now) => {
   if (!online(laptop, now)) return [];
   try { const p = JSON.parse(laptop.health).permissions; return PERMISSIONS.filter((k) => p[k] === false); } catch (_) { return []; }
 };
-const laptopState = (laptop, held, now) => (!online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
+// PROTOCOL.md 14: the signed time of its last `asleep`, cleared by a `here` signed later. Without the column a laptop is only ever silent.
+const asleep = (laptop) => num(laptop.asleep) > 0;
+const laptopState = (laptop, held, now) => (asleep(laptop) || !online(laptop, now) || missingOf(laptop, now).length ? 'not_ready' : freeAt(held, now) ? 'in_use' : 'free');
 // The field every laptop in an answer has when one is missing, and not otherwise.
-const missingField = (laptop, now) => { const missing = missingOf(laptop, now); return missing.length ? { missing } : {}; };
+const missingField = (laptop, now) => { const missing = missingOf(laptop, now); return { ...(missing.length ? { missing } : {}), ...(asleep(laptop) ? { asleep: true } : {}) }; };
 
 // ---- what was sent. Each answers {value} or {error: 'words'}.
 function parseDays(days, now) {
@@ -128,7 +130,7 @@ module.exports = {
   DAY, MINUTE, MAX_LAPTOPS, MAX_DAYS, NAME_MAX, ABOUT_MAX, KEEP_PAST, ONLINE_MS, SKEW_MS, CODE_MS, SIGN_TAG,
   num, clean, isId, lower, newId, memberEmail, EMAIL_RE,
   offeredOf, isOwnerRow, roleOf, isAdmin, mayUseNow,
-  isTheirs, overlaps, first, freeAt, online, laptopState, PERMISSIONS, missingOf, missingField,
+  isTheirs, overlaps, first, freeAt, online, asleep, laptopState, PERMISSIONS, missingOf, missingField,
   parseDays, parseLaptops,
   fingerprintOf, parseKey, hostOf, signedText, signatureOk,
 };

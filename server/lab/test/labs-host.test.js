@@ -70,8 +70,9 @@ test('the owner uses a laptop nobody else has booked now, without a booking; eve
     assert.deepEqual([await may(s, 'ada', a), await may(s, 'ada', b)], [true, true], 'not yet started');
     s.w.tick(2 * HOUR);
     assert.deepEqual([await may(s, 'ada', a), await may(s, 'ada', b)], [false, true]);
-    const ask = async (who) => must(await s.w.call(who, 'POST', `/api/labs/${s.place}/requests`, { laptops: [b], days: [slot(s.w, 48)] })).state;
-    assert.deepEqual([await ask('sam'), await ask('ada')], ['asked', 'asked'].map((x, i) => (i ? 'held' : x)));
+    const ask = (who) => s.w.call(who, 'POST', `/api/labs/${s.place}/requests`, { laptops: [b], days: [slot(s.w, 48)] });
+    assert.equal(must(await ask('sam')).state, 'asked');
+    assert.equal((await ask('ada')).body.code, 'is_admin', 'LA13: the owner books nothing');
   } finally { await s.w.close(); }
 });
 

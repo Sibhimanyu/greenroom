@@ -29,12 +29,14 @@ test('a section is added, named across polls, renamed and removed, and what is t
   assert.doesNotMatch(await ada.text(), /task/i);
 
   await ada.goto(s.w.base + '/live/?id=' + s.id);
-  await ada.until('document.querySelectorAll(".lv-card .lv-checks li.ok").length === 10', 30000);
+  await ada.until('!!document.querySelector(".lv-stage .lv-screen:not([hidden])")', 30000);
   await ada.click('Record both');
   await ada.until('!!document.querySelector(\'[data-k="secadd"]:not([hidden])\')', 30000);
   assert.equal(await ada.eval(`${BOX}.hidden && !${shown}`), true, 'one quiet button and no more');
-  await ada.click('Take control');
+  await ada.click('Control');
   await ada.until('!!document.querySelector(".lv-pic.control") && document.activeElement === document.querySelector(".lv-pic")', 30000);
+  await ada.click('Exit full screen');
+  await ada.until('!document.fullscreenElement');
   await fakes.forget();
 
   // Add, and type while the page is polling and somebody else changes things.

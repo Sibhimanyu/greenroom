@@ -201,7 +201,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
     const y = await open(x);
     const files = U.fileList(body.files, x.take.take);
     const words = wordsOf(x, body.entry && body.entry.seconds);
-    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds), words.some(([name]) => name === U.NOTES));
+    const web = files && U.labWeb(body.entry, x.take.take, files, x.tasks(x.take, body.entry && body.entry.seconds), words.some(([name]) => name === U.NOTES), x.nameOf);
     if (!web) no(400, 'bad_request');
     const d = await driveOf(x.me.userId, x.req);
     const root = y.pkg.folder_id, dirs = new Map();
@@ -255,7 +255,7 @@ function makeRecordingUpload({ libFor, workdrive, grant, packages, takeFor, file
         const lib = labLib(req);
         const { pkg, row } = await packageOf(lib, owner.user, key);
         if (row && LS.isTrashed(row)) no(409, 'deleted');
-        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, notes: found.notes, chat: found.chat, filed: (seconds) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds)), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
+        const x = { lib, req, key, session: found.name, take: found.take, tasks: found.tasks, nameOf: found.nameOf, notes: found.notes, chat: found.chat, filed: (seconds) => filed(v, body.session, found.take.laptop, found.take.take, found.upto, found.till(seconds)), me: { userId: owner.user, email: owner.email, name: owner.name, deviceId: 'lab-agent' } };
         if (pkg && S.isLive(pkg)) {
           // A disconnected host has nothing to be looked at: the words stay. Anything else that fails is tried again by the laptop.
           if (!found.filed) try { await recheck(x, pkg); } catch (e) { if (!(e instanceof Refused) || e.answer.body.code !== 'host_workdrive') throw e; }

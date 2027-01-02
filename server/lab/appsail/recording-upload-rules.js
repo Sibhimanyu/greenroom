@@ -6,6 +6,7 @@ const R = require('./packages-rules');
 const L = require('./labs-rules');
 
 const MAX_FILES = 40;
+const MAX_VOICES = 17;                     // 16 of the crew and the Control room (PROTOCOL.md 6.29)
 const MAX_FILE_BYTES = 50 * 1024 * 1024 * 1024;
 const BIG = 64 * 1024 * 1024;               // CR40: Zoho makes no upload session for less
 const MANIFEST = 'greenroom-share.json';
@@ -69,7 +70,7 @@ const folderName = (key, session, tester, take, started) =>
 
 // lab-web.json (docs/specs/lab-web.md LW4) of one recording: the laptop's entry, keeping only paths that are among its files, with the
 // server's own sections (LW9) on each device, and the notes file when the server writes one. null: the entry is not this take's.
-function labWeb(entry, take, files, tasks, notes = false) {
+function labWeb(entry, take, files, tasks, notes = false, nameOf = () => '') {
   if (!entry || typeof entry !== 'object' || entry.no !== take) return null;
   const have = new Set(files.map((f) => f.path));
   const path = (p) => (typeof p === 'string' && have.has(p) ? p : undefined);
@@ -83,8 +84,11 @@ function labWeb(entry, take, files, tasks, notes = false) {
       data: Object.keys(data).length ? data : undefined, tasks: tasks.length ? tasks : undefined,
     };
   });
+  // CR48: the laptop knows a speaker by id only (CR16): the name they had in the session goes in, and the id does not.
+  const voices = (Array.isArray(entry.voices) ? entry.voices : []).slice(0, MAX_VOICES).filter((v) => v && path(v.path))
+    .map((v) => ({ name: typeof v.person === 'string' ? clean(nameOf(v.person), 80) || 'Crew' : clean(v.name, 80) || 'Crew', path: v.path, offset: Number(v.offset) || 0 }));
   const seconds = typeof entry.seconds === 'number' && entry.seconds >= 0 && entry.seconds <= 7 * 24 * 3600 ? entry.seconds : 0;
-  return JSON.stringify({ v: 1, takes: [{ no: take, name: text(entry.name, 'Take ' + take), seconds, log: path(entry.log), devices }], notes: notes ? NOTES : undefined });
+  return JSON.stringify({ v: 1, takes: [{ no: take, name: text(entry.name, 'Take ' + take), seconds, log: path(entry.log), devices, voices: voices.length ? voices : undefined }], notes: notes ? NOTES : undefined });
 }
 
 // notes.jsonl (LW4) of one recording, as the Mac app writes it (Lab/Shared/Screenroom/ScreenroomNote.swift; `timedFrom` is the take its files are

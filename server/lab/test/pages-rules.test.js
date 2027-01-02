@@ -29,7 +29,7 @@ test('date ranges and hours read back in short words', () => {
   assert.strictEqual(L.dateRange([at(2026, 12, 31), at(2027, 1, 1)]), 'Thu 31 Dec to Fri 1 Jan');
   assert.strictEqual(L.dateRange([at(2027, 1, 4), at(2027, 1, 6)]), 'Mon 4, Wed 6 Jan');
   assert.strictEqual(L.dateRange([]), '');
-  assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 10), ends: at(2027, 1, 5, 13) }]), '10:00 to 13:00');
+  assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 10), ends: at(2027, 1, 5, 13) }]), '10:00\u00a0AM to 1:00\u00a0PM');
   assert.strictEqual(L.hoursLabel([{ starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }, { starts: at(2027, 1, 5, 11), ends: at(2027, 1, 5, 13) }]), 'different each day');
 });
 
@@ -41,20 +41,30 @@ test('a week starts on Monday', () => {
 
 test('a laptop line for somebody asking never has a name', () => {
   const lap = { state: 'in_use', freeAt: at(2026, 12, 31, 12), now: { name: 'Lin', email: 'lin@example.com' } };
-  assert.strictEqual(L.freeLine(lap, NOW), 'Free from 12:00 today.');
+  assert.strictEqual(L.freeLine(lap, NOW), 'Free from 12:00\u00a0PM today.');
   assert.strictEqual(L.state('something new').word, 'Not ready');
 });
 
-test('an admin row says who has it, or what comes next', () => {
-  const busy = L.adminLaptop({ laptop: 'a', state: 'in_use', online: true, now: { name: 'Lin', ends: at(2026, 12, 31, 12) } }, [], NOW);
-  assert.strictEqual(busy.line, 'Lin, until 12:00.');
-  const free = L.adminLaptop({ laptop: 'a', state: 'free', online: true }, [{ laptop: 'a', state: 'held', starts: at(2027, 1, 1, 10) }], NOW);
-  assert.strictEqual(free.line, 'Free. Next booking Fri 1 Jan, 10:00.');
-  assert.strictEqual(L.adminLaptop({ state: 'not_ready', online: false, seen: NOW - 2 * 3600e3 }, null, NOW).line, 'Last seen 2 hours ago.');
+test('an admin row says who has it, or what comes next, and offers Start session on a free, ready laptop (LA13)', () => {
+  const row = (more) => L.adminLaptop({ laptop: 'a', state: 'free', online: true, ...more }, NOW);
+  const busy = row({ state: 'in_use', now: { name: 'Lin', ends: at(2026, 12, 31, 12), mine: false } });
+  assert.deepStrictEqual([busy.tag.word, busy.line, busy.start], ['Booked', 'Lin, until 12:00\u00a0PM.', false]);
+  const free = row({ next: { name: 'Lin', starts: at(2027, 1, 4, 10) } });
+  assert.deepStrictEqual([free.tag.word, free.line, free.start], ['Free', 'Next: Lin, Mon 4 Jan, 10:00\u00a0AM.', true]);
+  assert.strictEqual(row({ next: { name: 'Lin', starts: at(2026, 12, 31, 16) } }).line, 'Lin has it from 4:00\u00a0PM.');
+  assert.strictEqual(row({}).line, 'No bookings coming up.');
+  const using = row({ state: 'in_use', using: { name: 'Ada', mine: false } });
+  assert.deepStrictEqual([using.tag.word, using.line, using.start], ['In use', 'In use by Ada.', false]);
+  const needs = row({ state: 'not_ready', missing: ['accessibility'] });
+  assert.deepStrictEqual([needs.tag.word, needs.line, needs.start], ['Not ready', 'Needs Accessibility on that laptop.', false]);
+  const off = row({ state: 'not_ready', online: false, seen: NOW - 2 * 3600e3 });
+  assert.deepStrictEqual([off.line, off.start], ['Last seen 2 hours ago.', false]);
+  // One they still hold from before they were an admin is theirs to start on.
+  assert.strictEqual(row({ state: 'in_use', now: { name: 'Ada', ends: at(2026, 12, 31, 12), mine: true } }).start, true);
 });
 
 test('an admin row says battery and charging while the laptop is online, and nothing old or missing', () => {
-  const row = (more) => L.adminLaptop({ laptop: 'a', state: 'free', online: true, ...more }, [], NOW);
+  const row = (more) => L.adminLaptop({ laptop: 'a', state: 'free', online: true, ...more }, NOW);
   assert.strictEqual(row({ battery: 82, charging: true }).battery, 'Battery 82%, charging');
   assert.strictEqual(row({ battery: 0, charging: false }).battery, 'Battery 0%');
   assert.strictEqual(row({}).battery, '');
@@ -112,7 +122,7 @@ test('only an approved booking that has not started can be cancelled', () => {
 
 test('the cancel confirmation names the person, the laptop and the time, and says one row for your own', () => {
   const b = { name: 'Lin', email: 'lin@example.com', starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) };
-  assert.strictEqual(L.cancelWords(b, 'Corner', 'ada@example.com'), 'Lin: Corner, Mon 4 Jan, 10:00 to 13:00. They get an email, and somebody else can then book the time.');
+  assert.strictEqual(L.cancelWords(b, 'Corner', 'ada@example.com'), 'Lin: Corner, Mon 4 Jan, 10:00\u00a0AM to 1:00\u00a0PM. They get an email, and somebody else can then book the time.');
   assert.match(L.cancelWords(b, 'Corner', 'Lin@example.com'), /^Your booking: Corner.*Only this one time/);
 });
 
@@ -181,8 +191,8 @@ test('health shows only what the laptop reports', () => {
 });
 
 test('a row of the list says what is wrong or going on, and Update all says who goes when', () => {
-  assert.deepStrictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, problem: 'screen' }, [], NOW).warn, 'Screen recording is off.');
-  assert.strictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, requests: [{ verb: 'update', state: 'started' }] }, [], NOW).line, 'Free. Updating now.');
+  assert.deepStrictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, problem: 'screen' }, NOW).warn, 'Screen recording is off.');
+  assert.strictEqual(L.adminLaptop({ laptop: 'a', state: 'free', online: true, requests: [{ verb: 'update', state: 'started' }] }, NOW).line, 'No bookings coming up. Updating now.');
   const rows = [lap({ name: 'A' }), lap({ name: 'B', online: false }), lap({ name: 'C', session: true }), lap({ name: 'D', care: false }), lap({ name: 'E', behind: false }), lap({ name: 'F', requests: [req('update', 'waiting')] })];
   assert.deepStrictEqual(L.updatable(rows).map((p) => p.name), ['A', 'B', 'C']);
   assert.strictEqual(L.updateAllWords(L.updatable(rows)), 'A updates now. C is in use, so it updates when it is free. B is offline, so it updates when it is back, within 7 days.');
@@ -206,17 +216,17 @@ test('scheduling for somebody (LA8): who did it, why nothing was booked, and His
   assert.strictEqual(L.scheduledBy(undefined), '');
   assert.strictEqual(L.scheduledBy({ scheduledBy: 'ada@example.com', scheduledByName: '' }), 'Scheduled by ada@example.com');
   const taken = [{ laptop: 'f', starts: day[0].starts, ends: day[0].ends, held: { name: 'Grace', starts: day[0].starts, ends: new Date(2027, 0, 5, 12).getTime() } }];
-  assert.strictEqual(L.scheduleTaken(taken, () => 'Front table'), 'Nothing was scheduled. Grace has Front table on Tue 5 Jan, 10:00 to 12:00. Change the laptops, days or hours.');
+  assert.strictEqual(L.scheduleTaken(taken, () => 'Front table'), 'Nothing was scheduled. Grace has Front table on Tue 5 Jan, 10:00\u00a0AM to 12:00\u00a0PM. Change the laptops, days or hours.');
   assert.match(L.scheduleTaken([...taken, ...taken], () => 'Front table'), /1 more time is taken too/);
   assert.match(L.scheduleTaken([], () => ''), /^Nothing was scheduled/);
-  assert.strictEqual(L.history({ what: 'scheduled', about: { name: 'Sam', laptops: ['Corner'], days: day } }), 'scheduled Corner for Sam, Tue 5 Jan, 10:00 to 13:00');
-  assert.strictEqual(L.history({ what: 'given', about: { from: 'sam@example.com', person: 'lin@example.com', laptops: ['Corner'], days: day } }), 'gave a booking on Corner from sam@example.com to lin@example.com, Tue 5 Jan, 10:00 to 13:00');
+  assert.strictEqual(L.history({ what: 'scheduled', about: { name: 'Sam', laptops: ['Corner'], days: day } }), 'scheduled Corner for Sam, Tue 5 Jan, 10:00\u00a0AM to 1:00\u00a0PM');
+  assert.strictEqual(L.history({ what: 'given', about: { from: 'sam@example.com', person: 'lin@example.com', laptops: ['Corner'], days: day } }), 'gave a booking on Corner from sam@example.com to lin@example.com, Tue 5 Jan, 10:00\u00a0AM to 1:00\u00a0PM');
 });
 
 test('a changed booking and a claimed laptop in History, and why a change was refused', () => {
   const at = (d, h) => new Date(2027, 0, d, h).getTime();
   assert.strictEqual(L.history({ what: 'changed', about: { name: 'Sam', laptops: ['Corner'], days: [{ starts: at(5, 10), ends: at(5, 13) }], wasLaptops: ['Window', 'Front'], wasDays: [{ starts: at(4, 9), ends: at(4, 11) }] } }),
-    'changed a booking of Sam: now Corner, Tue 5 Jan, 10:00 to 13:00 (was Window and Front, Mon 4 Jan, 9:00 to 11:00)');
+    'changed a booking of Sam: now Corner, Tue 5 Jan, 10:00\u00a0AM to 1:00\u00a0PM (was Window and Front, Mon 4 Jan, 9:00\u00a0AM to 11:00\u00a0AM)');
   assert.strictEqual(L.history({ what: 'laptop_claimed', about: { name: 'Window desk' } }), 'entered the code for Window desk');
   assert.match(L.scheduleTaken([], () => '', 'changed'), /^Nothing was changed/);
 });
@@ -224,7 +234,34 @@ test('a changed booking and a claimed laptop in History, and why a change was re
 test('a host’s line under People: the laptops, and the booking running or next with its end (LA9)', () => {
   const names = { a: 'Window desk', b: 'Corner laptop' };
   const line = (next) => L.hostLine({ laptops: ['a', 'b'], next }, names, NOW);
-  assert.strictEqual(line({ running: true, starts: NOW - 1000, ends: at(2026, 12, 31, 13) }), 'Window desk and Corner laptop. Booked now, until 13:00.');
-  assert.match(line({ running: true, starts: NOW - 1000, ends: at(2027, 1, 1, 1) }), /Booked now, until Fri 1 Jan, 1:00\.$/);
-  assert.match(line({ running: false, starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }), /Next: Mon 4 Jan, 10:00 to 13:00\.$/);
+  assert.strictEqual(line({ running: true, starts: NOW - 1000, ends: at(2026, 12, 31, 13) }), 'Window desk and Corner laptop. Booked now, until 1:00\u00a0PM.');
+  assert.match(line({ running: true, starts: NOW - 1000, ends: at(2027, 1, 1, 1) }), /Booked now, until Fri 1 Jan, 1:00\u00a0AM\.$/);
+  assert.match(line({ running: false, starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }), /Next: Mon 4 Jan, 10:00\u00a0AM to 1:00\u00a0PM\.$/);
+});
+
+// Today is the viewer's own day, whatever time zone this runs in: run around midnight, and in zones far from each other.
+test('Today: a booking later the same day is today, around midnight and in another time zone', () => {
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ['Asia/Kolkata', 'America/Los_Angeles', 'Pacific/Kiritimati', 'UTC']) {
+      process.env.TZ = tz;
+      const row = (d, h, m, mins, laptop = 'a') => ({ laptop, starts: at(2027, 1, d, h, m), ends: at(2027, 1, d, h, m) + mins * 60000 });
+      const late = row(2, 23, 30, 25), after = row(3, 0, 15, 45);
+      const soon = L.today([after, late], at(2027, 1, 2, 0, 5));
+      assert.deepStrictEqual([soon.cards.map((c) => [c.row, c.running]), soon.next], [[[late, false]], after], tz + ' just after midnight');
+      const now = L.today([late, after], at(2027, 1, 2, 23, 40));
+      assert.deepStrictEqual([now.cards[0].running, now.next], [true, after], tz + ' running, just before midnight');
+      const next = L.today([late, after], at(2027, 1, 3, 0, 0));
+      assert.deepStrictEqual([next.cards.map((c) => c.row), next.next], [[after], null], tz + ' at midnight');
+      // Two laptops have a card each; one laptop booked twice today has its earlier hours.
+      const two = L.today([row(2, 15, 0, 60), row(2, 11, 0, 60), row(2, 12, 0, 60, 'b')], at(2027, 1, 2, 9));
+      assert.deepStrictEqual(two.cards.map((c) => L.time(c.row.starts)), ['11:00\u00a0AM', '12:00\u00a0PM'], tz);
+      const booked = L.bookedToday([{ ...after, state: 'held' }, { ...late, state: 'held' }, { ...row(2, 10, 0, 60), state: 'asked' }], at(2027, 1, 2, 9));
+      assert.deepStrictEqual(booked.map((b) => L.time(b.starts)), ['11:30\u00a0PM'], tz);
+      assert.strictEqual(L.fromToday({ name: 'Lin', starts: at(2027, 1, 2, 16) }, at(2027, 1, 2, 9)), 'Lin has it from 4:00\u00a0PM.');
+      assert.strictEqual(L.fromToday({ name: 'Lin', starts: at(2027, 1, 3, 0, 15) }, at(2027, 1, 2, 23, 50)), '');
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
 });

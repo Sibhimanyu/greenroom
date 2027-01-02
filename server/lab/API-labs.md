@@ -15,10 +15,11 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 | 401 | `signed_out` | not signed in |
 | 403 | `labs_domain` | the account's email is not of the company's domain. Also `domains: ["example.com"]`, the allowed ones (`[]` when none is set). `/api/lab/` answers the same |
 | 403 | `forbidden` | a write without `x-greenroom: 1` |
+| 403 | `link` | creating a lab without a good create link (LA11) |
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
 | 405 | `method` | wrong method |
-| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running`, `old_agent`, `no_version`, `newest`, `care_running`, `care_waiting`, `in_use`, `session`, `started` | see the route |
+| 409 | `is_admin`, `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running`, `old_agent`, `no_version`, `newest`, `care_running`, `care_waiting`, `in_use`, `session`, `started` | see the route |
 | 429 | `slow_down`, `too_many` | rate limit (60 writes a minute a person; wrong laptop codes), or too many of something |
 | 503 | `not_ready`, `unavailable` | the server's tables are not there, or it could not check the sign-in |
 
@@ -43,6 +44,48 @@ Nothing makes a member row but being an admin; host rows written before give not
 | history | `person_added` is no longer written |
 | `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
 | `POST /api/labs/live/mac` | somebody with no booking now is 409 `no_access` (was 404 for somebody not in the lab) |
+
+## Hosts book, admins use directly (LA13)
+
+The owner and admins have **no bookings**. They start directly on a laptop that is free and ready (`POST /api/labs/live`, `…/live/mac`,
+the LA9 rule unchanged: a laptop nobody else has booked now). Everybody else starts only on a laptop they booked, in its hours.
+
+### 409 `is_admin`
+
+`{"error": "Ada is an admin and can use any free laptop.", "code": "is_admin"}` (the name, else the address). Nothing is written.
+
+| Route | When |
+|---|---|
+| `POST …/requests` | I am the owner or an admin |
+| `POST …/schedule` | `email` is the owner's or an admin's (mine too) |
+| `POST …/requests/:request/give` | the same, for who gets it |
+| `POST …/requests/:request/change` | the booking is an owner's or admin's (from before): it can only be cancelled |
+| `POST …/requests/:request/approve` | whoever asked is an admin by now (decline it instead) |
+
+Somebody asked to be an admin who has not accepted is not one yet. A booking an admin still holds from before, or from before they became
+one, stays until it is over: it is listed, used and cancelled as any other.
+
+### Who is using a laptop, and who has it next
+
+Laptop objects, for the **owner and admins**: in `GET /api/labs` (`labs[].laptops[]`), `GET …/laptops` (`laptops[]`) and
+`GET …/laptops/:laptop` (`laptop`).
+
+- `state` is `in_use` while a booking runs **or a session holds the laptop** (for everybody, as `GET /api/labs` already did).
+- `using`?: `{"name": "Ada", "email": "ada@example.com", "since": 1798718400000, "mine": true}`: a session holds it and no booking runs
+  now. Say "In use by Ada". Absent otherwise. Others never get it: to them it is "In use".
+- `next`?: `{"starts", "ends", "name", "email"}`: the next booking that has not started. "Lin has it from 16:00" when it starts today.
+  Others never get it. (`GET …/laptops/:laptop` has had `next` beside `laptop`; that stays.)
+
+### In a session
+
+A laptop of a snapshot (`GET /api/labs/live/:id`, `…/changes`) has `next`?: `{"starts", "name"?}` when the session's starter is on it with
+no booking and somebody's booking begins within 24 hours. `name` only for the starter. At `starts` CR14 holds as before.
+
+### Today
+
+- **Owner or admin**: the sessions of `GET /api/labs/live` that are mine; "Booked today" from `GET …/calendar?from=<ms of local midnight>`,
+  the `held` rows with `starts` before the next local midnight and `ends` after now (`name`, else `email`; laptop names from `GET /api/labs`).
+- **Everybody else**: `GET …/mine` as before. A booking that starts later today is today's.
 
 ## Bookings an admin made (LA8): `scheduledBy`
 
@@ -84,9 +127,36 @@ this order: `screen`, `camera`, `mic`, `accessibility`, `input`. Words: "Needs A
 Screen Recording, Camera, Microphone, Accessibility, Input Monitoring). "Switched off or offline" only when there is no `missing`. Booking
 another day stays possible. Nothing starts on it: 409 `permissions` (web: `laptops`; Mac: `missing`).
 
+### `asleep`: a laptop that went to sleep (PROTOCOL.md 14)
+
+Every laptop object (the same answers as `missing`) has `"asleep": true` from the laptop's `asleep` call until a `here` signed later
+arrives; otherwise no such field. Its `state` is then `not_ready`, and nothing starts on it: 409 `asleep` (web: `laptops`). In a session
+snapshot it is also `connected: false`. Words everywhere: "Lab-03 went to sleep". Without the column `LabLaptop.asleep_ms` the answers
+outside a session say nothing of it.
+
+## Create links (LA11)
+
+A lab is created only with a **create link**: `<LAB_ORIGIN>/new/#<link>`. It is made for one email address, works once and ends after
+7 days. `<link>` is two base64url parts joined by a dot, signed by the server; treat it as opaque. It is in the address's fragment so that it
+reaches no server log and no `Referer`: the page sends it only in a body. Never log it or the address.
+
+## `POST /api/labs/link` (anyone allowed): is this link good for me?
+
+`{"link": "<link>"}` → `{"good": true}` or `{"good": false}`. No reason is given. Changes nothing (a `POST`, so that the link is in no address;
+it needs `x-greenroom: 1` like any write).
+
 ## `POST /api/labs` (anyone allowed): create
 
-`{"name": "Design lab"}` (1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`. 429 `too_many` when I already own 3 open labs (`error` says so in words).
+`{"name": "Design lab", "link": "<link>"}` (name 1 to 80 characters) → `{"place": "0f…", "name": "Design lab"}`.
+403 `{"code": "link", "error": "This link does not work. Ask for a new one."}` without a good link: none, made for another address, already
+used (also when that lab was deleted since), ended or changed. The link is looked at before the name.
+429 `too_many` when I already own 3 open labs (`error` says so in words).
+
+## `POST /api/internal/lab-create-link` (whoever runs the server): make a link
+
+Header `x-create-secret: <CREATE_LINK_SECRET>`, body `{"email": "ada@example.com"}` → `{"link": "<LAB_ORIGIN>/new/#…", "ends": 1799305200000}`.
+404 for a wrong or unset secret and for any other method. 400 for an address that is not of `LAB_EMAIL_DOMAINS`. 503 when `LAB_ORIGIN` or
+`LAB_PERMIT_KEY` is not set. `server/lab/create-link.sh <email>` calls it.
 
 ## `PATCH /api/labs/:place` (owner): rename
 
@@ -103,16 +173,9 @@ another day stays possible. Nothing starts on it: 409 `permissions` (web: `lapto
 ```
 - 1 to 20 laptops, 1 to 31 days. Each day is at most 24 hours, ends in the future, starts within a year, and no two overlap.
 - `about` at most 1000 characters. `tz` is optional and only words the times in emails.
+- The owner and admins are refused: 409 `is_admin` (LA13, above).
 
-The owner and admins hold the time at once:
-```json
-{"request": "9c…", "state": "held", "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}]}
-```
-or nothing is held and the answer is 409:
-```json
-{"error": "Some of those times are taken.", "code": "taken", "taken": [{"laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}]}
-```
-Everyone else asks (`taken` times may still be asked for; holding is decided at approval):
+Everyone but the owner and admins asks (`taken` times may still be asked for; holding is decided at approval):
 ```json
 {"request": "9c…", "state": "asked", "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}], "mail": "sent"}
 ```
@@ -522,6 +585,11 @@ row update $0.00008). "Watched": the laptops list asked every 10 seconds. "Befor
 
 360 of a watched hour's row reads are the list's own, one select for all the lab's laptops: a lab with many shares that cost.
 
+## `POST /api/labs/agent/asleep`
+
+Signed like `here`. `{"laptop"}` -> `{"state": "linked"}` or `"removed"`. The signed `x-lab-time` is kept (`LabLaptop.asleep_ms`); one
+signed before a `here` that has already arrived changes nothing. It does not touch `seen` or health and never answers with `do`.
+
 ## `POST /api/labs/agent/upload`
 
 A finished recording of a live session going to its host's WorkDrive: [API-live.md](API-live.md), "Uploading".
@@ -544,3 +612,5 @@ id that is not this laptop's; 400 for a bad `id` or `state`.
 ## `POST /api/labs/agent/leave`
 
 `{"laptop": "1a…"}` → `{"state": "removed", "time": …}`
+
+`GET /api/labs/live/laptops` carries `next`: `{"starts","name"}` on a laptop an admin may start on with no booking, when somebody has it within a day.

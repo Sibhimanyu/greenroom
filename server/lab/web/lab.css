@@ -32,7 +32,7 @@
 .lb-page h1:focus, .lb-center h1:focus, #content:focus { outline: none; }
 .lb-page h2, .lb-lab h2 { font-size: 24px; font-weight: 600; letter-spacing: -.03em; line-height: 1.2; }
 .lb-page h3 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
-.lb-lab, .lb-today, .lb-block, .lb-page > .lb-head, .lb-page > .lb-offer, .lb-page > .empty, .lb-page > .lb-loading, .lb-tabbody > .empty, .lb-tabbody > .lb-loading, .lb-wide { max-width: 1120px; margin-left: auto; margin-right: auto; }
+.lb-lab, .lb-lead, .lb-more, .lb-block, .lb-page > .lb-head, .lb-page > .lb-offer, .lb-page > .empty, .lb-page > .lb-loading, .lb-tabbody > .empty, .lb-tabbody > .lb-loading, .lb-wide { max-width: 1120px; margin-left: auto; margin-right: auto; }
 .lb-wide:has(.lb-cal) { max-width: 1240px; }
 .lb-narrow { max-width: 440px; margin: 0 auto; } .lb-narrow.wide { max-width: 760px; } .lb-narrow.mid { max-width: 600px; } .lb-narrow.mid2 { max-width: 760px; }
 .lb-mid { max-width: 640px; margin: 0 auto; }
@@ -117,15 +117,12 @@ div.lb-field > .icon { flex: none; margin-right: 4px; }
 .lb-rows, .lb-two, .lb-recs { list-style: none; margin: 0; padding: 0; }
 .lb-rows { display: grid; gap: 10px; } .lb-rows.gap { gap: 14px; }
 .lb-row { display: grid; align-items: center; gap: 16px; background: var(--sand); border-radius: 24px; padding: 14px 18px 14px 20px; min-height: 76px; }
-.lb-lap { grid-template-columns: 48px minmax(0, 200px) 130px minmax(0, 1fr) 130px 128px; position: relative; }
+.lb-lap { grid-template-columns: 48px minmax(0, 200px) 130px minmax(0, 1fr) 130px auto; position: relative; }
 .lb-lap .line { grid-column: 4; }
 .lb-lap .acts { flex-wrap: nowrap; align-items: center; }
-.lb-lap .go { display: flex; color: var(--faint); }
-.lb-lap .acts .btn { position: relative; z-index: 1; }
-.lb-open { position: absolute; inset: 0; border-radius: inherit; }
 .lb-amber { color: var(--warn-text); font-weight: 600; }
 /* The admins' list: battery under the online tag. */
-.lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 200px) 150px minmax(0, 1fr) 130px 128px; }
+.lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 200px) 150px minmax(0, 1fr) 110px minmax(196px, auto); }
 .lb-admin .lb-lap .st { flex-direction: column; align-items: flex-start; }
 .lb-batt { font-size: 13px; color: var(--faint); white-space: nowrap; }
 .lb-small { font-size: 13px; }
@@ -148,21 +145,21 @@ div.lb-field > .icon { flex: none; margin-right: 4px; }
 .lb-first .lb-lab .lb-head { margin-top: 36px; }
 .lb-lab { margin-top: 30px; }
 .lb-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; margin-bottom: 10px; text-decoration: none; }
-.lb-create { text-align: center; font-size: 14px; color: var(--faint); margin-top: 36px; }
-.lb-create a, a.lb-plain { text-decoration: underline; text-underline-offset: 3px; }
+a.lb-plain { text-decoration: underline; text-underline-offset: 3px; }
 a.lb-plain { font-size: 14px; color: var(--faint); }
-.lb-leave { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.lb-leave { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 36px; }
 .lb-leave .btn { color: var(--faint); }
 .lb-offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; margin-top: 10px; }
-.lb-today { padding: 18px; margin-bottom: 14px; }
-.lb-today h3 { padding: 2px 6px 14px; }
-.lb-today .none { padding: 0 6px 6px; }
+.lb-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 22px; padding: 34px 36px; margin-bottom: 14px; }
+.lb-lead h2 { margin-bottom: 4px; }
+.lb-lead .w { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.lb-lead .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.lb-more { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: -6px; margin-bottom: 8px; }
 .lb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .lb-mine { grid-template-columns: 48px minmax(0, 1fr) auto; background: #fff; }
 .lb-mine .lb-box { background: var(--sand); }
 .lb-block { margin-top: 30px; }
 .lb-block > h3 { margin-bottom: 14px; }
-.lb-block + .lb-today { margin-top: 30px; }
 .lb-blockhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .lb-recs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .lb-recs a { display: block; text-decoration: none; border-radius: 12px; }
@@ -284,9 +281,38 @@ input:focus-visible + .lb-tick { outline: 3px solid var(--brand-green); outline-
 .lb-bk.asked { background: #fff; border: 1.5px dashed var(--control); }
 .lb-agenda { display: none; }
 .lb-wide .idle { font-size: 14px; margin: 14px 4px 0; }
-.lb-owner { margin-top: 36px; }
 .lb-wide .lb-head.lb-hosts { margin-top: 32px; margin-bottom: 14px; }
-.lb-owner h3 { margin-bottom: 10px; }
+
+/* ---- admin's side list (LA14): a sidebar on a wide window, tabs with Lab settings after them below that. Sizes as the Mac app's. */
+.lb-settings { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 99px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--faint); white-space: nowrap; cursor: pointer; }
+.lb-settings .icon { width: 16px; height: 16px; }
+.lb-subnav .lb-seg .icon { display: none; }
+.lb-setname { display: flex; gap: 10px; } .lb-setname .field { flex: 1; min-width: 0; }
+.lb-setrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 18px; background: var(--sand); }
+.lb-setrow b { display: block; font-size: 14px; } .lb-setrow .btn.danger { color: var(--danger); }
+@media (min-width: 1000px) {
+  .lb-frame { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 24px; align-items: start; max-width: 1440px; margin: 0 auto; }
+  .lb-frame > .lb-tabbody { min-width: 0; }
+  .lb-frame .lb-head:first-child { margin-top: 0; }
+  .lb-frame > .lb-subnav { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; position: sticky; top: 14px; min-height: calc(100vh - 110px); padding: 10px; border-radius: 32px; background: var(--sand); }
+  .lb-frame .lb-seg { flex-direction: column; background: none; padding: 0; gap: 4px; overflow: visible; }
+  .lb-frame .lb-seg > * { justify-content: flex-start; gap: 10px; min-height: 40px; padding: 0 14px; font-size: 15px; }
+  .lb-frame .lb-seg .icon { display: block; width: 18px; height: 18px; }
+  .lb-frame .lb-count { margin-left: auto; }
+  .lb-frame .lb-settings { margin-top: auto; }
+  .lb-frame > .lb-subnav .choicebtn { width: 100%; background: #fff; }
+}
+/* Beside the sidebar the rows have the room a window 232 narrower has. */
+@media (min-width: 1000px) and (max-width: 1340px) {
+  .lb-admin .lb-lap { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .lb-admin .lb-lap .st { grid-column: 3; grid-row: 1; justify-content: flex-end; align-items: flex-end; }
+  .lb-admin .lb-lap .line { grid-column: 2 / -1; }
+  .lb-admin .lb-lap .ver { grid-column: 2; }
+  .lb-admin .lb-lap .acts { grid-column: 2 / -1; justify-content: flex-start; flex-wrap: wrap; }
+  .lb-admin .lb-person:not(.short) { grid-template-columns: 38px minmax(0, 1fr) auto; }
+  .lb-admin .lb-person:not(.short) .st { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .lb-admin .lb-person:not(.short) .line, .lb-admin .lb-person:not(.short) .acts { grid-column: 2 / -1; justify-content: flex-start; }
+}
 
 /* ---- one laptop */
 .lb-one { flex-wrap: nowrap; align-items: flex-start; }
@@ -344,7 +370,7 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
   .lb-admin .lb-lap .st { align-items: flex-end; }
   .lb-lap .line { grid-column: 2 / -1; }
   .lb-lap .ver { grid-column: 2; }
-  .lb-lap .acts { grid-column: 3; }
+  .lb-lap .acts { grid-column: 2 / -1; justify-content: flex-start; flex-wrap: wrap; }
   .lb-person:not(.short) { grid-template-columns: 38px minmax(0, 1fr) auto; }
   .lb-person:not(.short) .st { grid-column: 3; grid-row: 1; justify-content: flex-end; }
   .lb-person:not(.short) .line { grid-column: 2 / -1; }
@@ -378,6 +404,7 @@ dialog.lb:has(.lb-adder) { overflow: visible; }
   .lb-two, .lb-choices, .lb-when, .lb-when.two { grid-template-columns: 1fr; }
   .lb-recs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .lb-row { gap: 10px 12px; padding: 14px; }
+  .lb-lead { padding: 22px 20px; }
   .lb-book { grid-template-columns: minmax(0, 1fr) auto; }
   .lb-book .acts { grid-column: 1 / -1; justify-content: flex-start; }
   .lb-book .acts:empty { display: none; }

@@ -38,7 +38,7 @@ test('control: the host takes, an operator asks, a moderator gets no button', ()
   assert.strictEqual(R.controlTag(held, 'host@example.com'), 'Arun has control');
 });
 
-test('record, talk and the lobby', () => {
+test('record and talk', () => {
   assert.strictEqual(R.recordButton(lap()).words, 'Record');
   assert.strictEqual(R.recordButton(lap({ connected: false })).disabled, true);
   assert.strictEqual(R.recordButton(lap({ rec: { state: 'on', take: 1, since: 5 } })).stop, true);
@@ -48,8 +48,55 @@ test('record, talk and the lobby', () => {
   assert.strictEqual(R.talkButton(lap(), you('moderator'), true).words, 'Hold to talk to Lab-01');
   assert.strictEqual(R.talkButton(lap(), you('moderator'), false).disabled, true);
   assert.deepStrictEqual(R.talkButton(lap({ talk: them }), you('host'), true), { words: 'Arun is talking', disabled: true });
-  assert.strictEqual(R.inLobby(snap('host')), true);
-  assert.strictEqual(R.inLobby(snap('host', [lap({ rec: { state: 'off', take: 1 } })])), false);
+});
+
+test('only what is wrong is said on the picture, with Ask where the laptop takes it (CR44)', () => {
+  const fine = { screen: 'ok', browser: 'ok', camera: 'ok', mic: 'ok' };
+  assert.deepStrictEqual(R.wrong(lap(), fine, 'https://shop.example.com'), []);
+  assert.deepStrictEqual(R.wrong(lap(), {}, ''), []);
+  assert.deepStrictEqual(R.wrong(lap(), { ...fine, camera: 'denied', browser: 'missing' }, '').map((w) => [w.text, w.ask]), [['Camera is not allowed', 'camera']]);
+  assert.deepStrictEqual(R.wrong(lap(), { ...fine, camera: 'missing', mic: false, browser: 'missing' }, 'https://shop.example.com').map((w) => [w.text, w.ask]),
+    [['Test website is not open', ''], ['No camera found', ''], ['Microphone is not ready', '']]);
+  assert.deepStrictEqual(R.wrong(lap({ missing: ['accessibility', 'input'], askable: ['input'] }), fine, '').map((w) => [w.text, w.ask]), [['Accessibility is not allowed', ''], ['Input Monitoring is not allowed', 'input']]);
+});
+
+test('a laptop in the narrow column: ready, recording, lost', () => {
+  assert.deepStrictEqual(R.tile(lap(), 0), { dot: 'g', since: 0, word: '', said: 'Not recording' });
+  assert.deepStrictEqual(R.tile(lap({ rec: { state: 'on', since: 5 } }), 10), { dot: 'r', since: 5, word: '', said: 'Recording' });
+  assert.strictEqual(R.tile(lap({ connected: false }), 0).word, 'Lost');
+  assert.strictEqual(R.tile(lap({ rec: { state: 'starting', asked: 0 } }), 30000).word, 'No answer');
+});
+
+test('Point: at most 30 moves a second, the newest kept, and it goes when hidden (CR45)', () => {
+  const I = require('../web/live/live-input.js'), sent = [];
+  let t = 1000, due = null;
+  const p = I.pointer((m, channel) => sent.push([m.type, m.x, channel]), { now: () => t, later: (fn, ms) => { due = { fn, at: t + ms }; return 1; }, cancel: () => { due = null; } });
+  p.hide();
+  assert.deepStrictEqual(sent, [], 'nothing to take away');
+  p.move({ x: 0.1, y: 0.1 });
+  t += 10; p.move({ x: 0.2, y: 0.1 });
+  t += 10; p.move({ x: 0.3, y: 0.1 });
+  assert.strictEqual(sent.length, 1);
+  t = due.at; due.fn(); due = null;
+  assert.deepStrictEqual(sent, [['pointer.move', 0.1, 'pointer'], ['pointer.move', 0.3, 'pointer']]);
+  t += 5; p.move({ x: 0.4, y: 0.1 });
+  p.click({ x: 0.5, y: 0.5 });
+  assert.strictEqual(due, null, 'an older move does not follow a click');
+  p.hide();
+  assert.deepStrictEqual(sent.slice(2).map((x) => x[0]), ['pointer.click', 'pointer.hide']);
+});
+
+test('a drag’s moves go on the ordered channel with the pointer channel’s numbers, before the release (CR45)', () => {
+  const I = require('../web/live/live-input.js'), sent = [];
+  const h = I.holder((m, channel, count) => sent.push([m.type, m.action || '', channel, count || channel]));
+  h.move({ x: 0.1, y: 0.1 });
+  h.button('left', true, { x: 0.1, y: 0.1 }, []);
+  h.move({ x: 0.5, y: 0.5 });
+  h.button('left', false, { x: 0.5, y: 0.5 }, []);
+  h.move({ x: 0.6, y: 0.6 });
+  assert.deepStrictEqual(sent, [
+    ['control.move', '', 'pointer', 'pointer'], ['control.click', 'down', 'keys', 'keys'], ['control.move', '', 'keys', 'pointer'],
+    ['control.click', 'up', 'keys', 'keys'], ['control.move', '', 'pointer', 'pointer']]);
 });
 
 test('one notice over the picture, the most pressing first', () => {
@@ -132,7 +179,7 @@ test('the pointer is measured on the picture, not on the box around it', () => {
   assert.deepStrictEqual(I.wheel({ x: 0, y: 0 }, 0, 100, 0), { dx: 0, dy: 2, left: { x: 0, y: 0.5 } });
 });
 
-test('everything held is let go, moves go on the pointer channel, and each message is stamped', () => {
+test('everything held is let go, and each message is stamped', () => {
   const sent = [];
   const h = I.holder((m, channel) => sent.push([m, channel]));
   h.key('a', true, ['shift']);
@@ -140,7 +187,7 @@ test('everything held is let go, moves go on the pointer channel, and each messa
   h.move({ x: 0.3, y: 0.4 });
   h.beat();
   assert.deepStrictEqual(sent.at(-1)[0], { type: 'control.hold', keys: ['a'], buttons: ['left'] });
-  assert.strictEqual(sent.find((x) => x[0].type === 'control.move')[1], 'pointer');
+  assert.strictEqual(sent.find((x) => x[0].type === 'control.move')[1], 'keys', 'a drag: on the ordered channel');
   sent.length = 0;
   h.releaseAll();
   assert.deepStrictEqual(sent.map((x) => x[0].type), ['control.key', 'control.click', 'control.release_all']);
@@ -230,12 +277,12 @@ function pretend(o = {}) {
   const made = [], timers = [], signals = [], changes = [];
   class PC {
     constructor(config) { made.push(this); this.config = config; this.channels = {}; this.connectionState = 'new'; this.iceGatheringState = 'complete'; }
-    addTransceiver(kind, more) { return { kind, ...more, sender: { replaceTrack: async (t) => { this.track = t; } }, receiver: {} }; }
+    addTransceiver(kind, more) { const t = { kind, ...more, sender: { replaceTrack: async (t) => { this.track = t; } }, receiver: {} }; (this.lines ||= []).push(t); return t; }
     createDataChannel(label, options) { return (this.channels[label] = { label, options, readyState: 'connecting', bufferedAmount: 0, sent: [], send(x) { this.sent.push(JSON.parse(x)); } }); }
     async createOffer() { return { type: 'offer', sdp: SDP }; }
     async setLocalDescription(d) { this.localDescription = d; }
     async setRemoteDescription(d) { this.remote = d; }
-    async getStats() { return new Map(); }
+    async getStats() { return new Map(Object.entries(this.stats || {})); }
     close() { this.closed = true; }
     up() { this.connectionState = 'connected'; for (const c of Object.values(this.channels)) { c.readyState = 'open'; c.onopen(); } this.onconnectionstatechange(); }
     say(m) { this.channels.keys.onmessage({ data: JSON.stringify(m) }); }
@@ -267,7 +314,10 @@ test('a connection: offer with a permit, two channels, renewed every minute, and
   await answer(p.link, { v: 1, sdp: SDP });
   pc.up();
   assert.strictEqual(p.link.state, 'on');
-  assert.deepStrictEqual(pc.channels.keys.sent[0], { type: 'streams', screen: true, camera: true, sound: true, max: 1920, n: 1, at: 0 });
+  // The sound only once it is listened to (CR45).
+  assert.deepStrictEqual(pc.channels.keys.sent[0], { type: 'streams', screen: true, camera: true, sound: false, max: 1920, n: 1, at: 0 });
+  p.link.setListen(true);
+  assert.strictEqual(pc.channels.keys.sent.at(-1).sound, true);
   p.link.setOpen(false);
   assert.strictEqual(pc.channels.keys.sent.at(-1).max, 640);
   await p.fire(K.RENEW_EVERY);
@@ -343,4 +393,43 @@ test('a recording on its way to WorkDrive: what is said, and who gets the link o
   assert.deepStrictEqual(R.upload(take({ state: 'done' }), 'other@example.com'), { words: 'Uploaded to Meera’s WorkDrive' });
   assert.strictEqual(R.upload(take({ state: 'problem', why: 'permission' }), 'host@example.com').allow, true);
   assert.match(R.upload(take({ state: 'problem', why: 'workdrive' }), 'other@example.com').words, /Meera must connect WorkDrive again/);
+});
+
+test('the sound keeps a small buffer of its own, more while packets are lost (CR50)', async () => {
+  const p = pretend();
+  await p.settle();
+  const pc = p.made[0];
+  await answer(p.link, { sdp: 'v=0' });
+  pc.up();
+  const [screen, camera, voice] = pc.lines.map((t) => t.receiver);
+  assert.deepStrictEqual([screen.jitterBufferTarget, camera.jitterBufferTarget, voice.jitterBufferTarget], [0, 0, 60]);
+  const heard = (lost, count, delay) => { pc.stats = { a: { type: 'inbound-rtp', kind: 'audio', packetsLost: lost, jitterBufferEmittedCount: count, jitterBufferDelay: delay }, p: { type: 'candidate-pair', nominated: true, currentRoundTripTime: 0.012 } }; };
+  heard(0, 1000, 60);
+  await p.fire(K.STATS_EVERY);
+  assert.deepStrictEqual(p.link.delay, { buffer: 60, trip: 12 });
+  heard(3, 2000, 160);
+  await p.fire(K.STATS_EVERY);
+  assert.deepStrictEqual([p.link.delay.buffer, voice.jitterBufferTarget], [100, 120], 'since the last look, not since the start');
+  for (let i = 0; i < 10; i++) await p.fire(K.STATS_EVERY);
+  assert.strictEqual(voice.jitterBufferTarget, 60);
+});
+
+test('the microphone is asked for once, kept a short while after a talk, then let go (CR50)', async () => {
+  const timers = [], made = [];
+  const mic = K.mic(async () => { const t = { readyState: 'live', stopped: false, stop() { this.stopped = true; this.readyState = 'ended'; } }; made.push(t); return t; },
+    { later: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, cancel: (t) => { timers.splice(timers.indexOf(t), 1); } });
+  const first = await mic.take();
+  mic.rest();
+  assert.strictEqual(timers[0].ms, K.MIC_KEEP);
+  assert.strictEqual(await mic.take(), first, 'the next press is quick');
+  assert.strictEqual(timers.length, 0);
+  mic.rest();
+  timers.shift().fn();
+  assert.strictEqual(first.stopped, true, 'its light does not stay on');
+  assert.notStrictEqual(await mic.take(), first);
+  mic.drop();
+  const late = mic.take();
+  mic.drop();
+  assert.strictEqual(await late, null);
+  assert.strictEqual(made.at(-1).stopped, true, 'one that arrives after it was dropped is stopped');
 });

@@ -167,7 +167,7 @@ The owner: creating a lab "should be hard to find. i dont want too many people c
 
 - From the start of a session to its end, and while it records, neither the laptop nor its display sleeps by itself, and no screen saver or idle lock comes. A display that is asleep when the session starts is woken.
 - It ends with the session, and also if the agent stops or crashes. Nothing in the laptop's own energy settings is changed.
-- A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 went to sleep" and not only that it is silent.
+- A closed lid, an empty battery or somebody choosing Sleep still put it to sleep. The agent says so to the server just before, and the crew reads "Lab-01 is asleep. Open its lid or press a key." (LA15's words). A laptop that only stopped answering "has not been heard".
 - Mac and Windows alike.
 
 ## LA13. Hosts book, admins use directly (owner, 2027-01-02)

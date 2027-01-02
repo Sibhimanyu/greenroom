@@ -30,7 +30,10 @@ the same network. Starting a session turns the screen on by itself.
 
 ## Lost, not heard, permissions, battery, disk, ending soon
 
-`lost` is a laptop in a session that stopped answering (`has not been heard`), and `not_heard` the line under it.
+A laptop that **said it is going to sleep** is asleep (`asleep` above); one that **just stopped answering** has not been
+heard: `lost`, with ` since 4:12 PM` after it when known, and `not_heard` the line under it. The short tags are `Asleep`
+and `Not heard`; the server's refusal is "The laptop has not been heard. Check that it is awake and has internet."
+Admin's list of laptops, outside a session, says `Offline` and `Last seen`.
 `permissions` is shown with the two missing ones of the example; the names are macOS's own: Screen Recording, Camera,
 Microphone, Accessibility, Input Monitoring.
 

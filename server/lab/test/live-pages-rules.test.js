@@ -63,7 +63,7 @@ test('only what is wrong is said on the picture, with Ask where the laptop takes
 test('a laptop in the narrow column: ready, recording, lost', () => {
   assert.deepStrictEqual(R.tile(lap(), 0), { dot: 'g', since: 0, word: '', said: 'Not recording' });
   assert.deepStrictEqual(R.tile(lap({ rec: { state: 'on', since: 5 } }), 10), { dot: 'r', since: 5, word: '', said: 'Recording' });
-  assert.strictEqual(R.tile(lap({ connected: false }), 0).word, 'Lost');
+  assert.strictEqual(R.tile(lap({ connected: false }), 0).word, 'Not heard');
   assert.strictEqual(R.tile(lap({ rec: { state: 'starting', asked: 0 } }), 30000).word, 'No answer');
 });
 

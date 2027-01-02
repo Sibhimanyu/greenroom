@@ -749,7 +749,7 @@
       ]);
     }
 
-    // ---- the laptops in a narrow column, when there are several: a small picture, the name, a dot and the recording's time or "Lost"
+    // ---- the laptops in a narrow column, when there are several: a small picture, the name, a dot and the recording's time or "Not heard"
     function drawRail() {
       const want = snap.laptops.map((l) => {
         if (!tiles.has(l.laptop)) {
@@ -800,7 +800,7 @@
       const askable = on && link.caps.includes("ask") && may("operate");
       P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, wrong, askable, waker, canFull() && on, l.ask && l.ask.email === you]), () => [
         el("span", { class: "lb-tag lv-lapname" }, l.name),
-        !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
+        !l.connected ? el("span", { class: "lb-tag amber" }, l.asleep ? "Asleep" : "Not heard") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you) + (l.ask && l.ask.email === you ? ". You asked for it." : "")),
         ...wrong.map((w) => el("span", { class: "lv-wrong" }, el("span", { class: "lb-tag amber" }, P.icon("warn"), w.text),
           askable && w.ask ? P.btn("Ask", "white small", "ask" + w.ask, () => link.send({ type: "permission.ask", permission: w.ask }), { "aria-label": "Ask on " + l.name + " for " + w.what }) : null,
           waker && w.wake ? P.btn("Wake screen", "white small", "wakescreen", (b) => press(b, "/screen-on", { laptop: l.laptop })) : null)),

@@ -123,7 +123,7 @@
   // A laptop in the narrow column: its dot (ready, recording, lost), what is said beside its name, and that in words.
   R.tile = (l, now) => {
     if (l.asleep) return { dot: "off", since: 0, word: "Asleep", said: R.lost(l) };
-    if (!l.connected) return { dot: "off", since: 0, word: "Lost", said: l.lostAt ? "Lost since " + R.timeOfDay(l.lostAt) : "Lost" };
+    if (!l.connected) return { dot: "off", since: 0, word: "Not heard", said: R.lost(l) };
     if (l.rec.state === "off") return { dot: "g", since: 0, word: "", said: "Not recording" };
     if (l.rec.state === "on") return { dot: "r", since: l.rec.since || 0, word: "", said: "Recording" };
     const word = R.unanswered(l, now) ? "No answer" : l.rec.state === "starting" ? "Starting…" : "Saving…";
@@ -210,7 +210,7 @@
   R.tagName = (tag) => (R.TAGS.find((t) => t[0] === tag) || ["", ""])[1];
 
   // ---- the start page
-  R.why = (why) => ({ asleep: "Went to sleep", busy: "In another session", offline: "Not connected", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
+  R.why = (why) => ({ asleep: "Asleep", busy: "In another session", offline: "Not heard", old_agent: "Needs a newer agent", permissions: "Missing a permission" })[why] || "";
   R.laptopLine = (l, now = Date.now()) => [l.kind, l.until ? "yours until " + (root.LabRules || require("../lab-rules.js")).end(l.until) : "",
     l.next && new Date(l.next.starts).toDateString() === new Date(now).toDateString() ? l.next.name + " has it from " + R.timeOfDay(l.next.starts) : ""].filter(Boolean).join(" · ");
   R.startProblem = (o) => {
@@ -227,7 +227,7 @@
     const who = R.list(names), one = names.length === 1;
     if (body.code === "busy") return who + (one ? " is" : " are") + " in another session.";
     if (body.code === "asleep") return (root.LabRules || require("../lab-rules.js")).asleep(who) + ".";
-    if (body.code === "offline") return who + (one ? " is" : " are") + " not connected.";
+    if (body.code === "offline") return who + (one ? " has" : " have") + " not been heard. " + R.CHECK;
     if (body.code === "old_agent") return who + (one ? " needs" : " need") + " a newer agent for live sessions. An admin can update it under Laptops.";
     if (body.code === "permissions") return who + (one ? " is" : " are") + " missing a permission. See what under Laptops.";
     if (body.code === "no_access") return "You may not use " + who + " now.";

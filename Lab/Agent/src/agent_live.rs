@@ -16,11 +16,11 @@ use tokio::net::UdpSocket;
 use super::mac_run::{MemberSays, Open, ToMember};
 use super::*;
 use crate::awake::AwakeGuard;
+use crate::live::decide;
 use crate::live::engine::{Engine, Happened, Refused};
 use crate::live::heat::Heat;
 use crate::live::media::annexb;
 use crate::live::permit::{self, About, ServerKey};
-use crate::live::{MAX_PEERS, MAX_PEERS_PER_PERSON};
 use crate::live::rules::{Act, Channel, Link, Standing};
 use crate::live::takes::{self, Takes};
 use crate::live::talk::Hold;
@@ -32,9 +32,6 @@ use crate::record::{Command as Record, StartRequest, Want};
 
 /// The capture a web session holds.
 const CAPTURE: &str = "live";
-const IDLE_POLL: Duration = Duration::from_secs(5);
-const SLOWEST_IDLE: Duration = Duration::from_secs(60);
-const SLOWEST_IN_SESSION: Duration = Duration::from_secs(15);
 /// A poll asked for early (control or talk just changed hands) still waits this long after the last.
 const POLL_GAP: Duration = Duration::from_millis(250);
 /// The calibration's dots, and how long each stays.
@@ -114,10 +111,6 @@ impl Session {
 
     fn about(&self) -> About<'_> {
         About { laptop: &self.laptop, session: &self.id, now_ms: self.now_ms() }
-    }
-
-    fn role(&self, person: &str) -> Option<&str> {
-        self.crew.iter().find(|(p, _)| p == person).map(|(_, r)| r.as_str())
     }
 }
 
@@ -288,7 +281,7 @@ impl Live {
                     self.bye(old, "replaced");
                 }
                 let theirs = self.conns.values().filter(|c| c.person == permit.person).count();
-                if self.session.is_none() || !self.shared.live_on() || self.conns.len() >= MAX_PEERS || theirs >= MAX_PEERS_PER_PERSON {
+                if self.session.is_none() || !self.shared.live_on() || !decide::has_room(self.conns.len(), theirs) {
                     let _ = tx.send(ToMember::Close);
                     return;
                 }
@@ -330,38 +323,24 @@ impl Live {
 
     fn answered(&mut self, sent: Vec<String>, answer: lab::Live) {
         self.polling = false;
-        let in_session = self.session.is_some();
-        let (mut wait, slowest) = if in_session { (Duration::from_secs(1), SLOWEST_IN_SESSION) } else { (IDLE_POLL, SLOWEST_IDLE) };
-        match answer {
-            lab::Live::Failed => {
-                if self.failures == 0 {
-                    log("live: the lab's server did not answer");
-                }
-                self.failures = self.failures.saturating_add(1);
-                wait = wait.saturating_mul(1 << self.failures.min(6)).min(slowest);
-            }
-            lab::Live::NotSent => {
-                if self.lab.membership().is_none_or(|m| self.session.as_ref().is_some_and(|s| s.laptop != m.laptop)) {
-                    self.end();
-                }
-                wait = IDLE_POLL;
-            }
-            lab::Live::Removed => {
-                self.failures = 0;
-                log("this computer was removed from its lab");
-                self.end();
-            }
-            lab::Live::Linked { time_ms, every_ms, session } => {
-                self.failures = 0;
-                wait = Duration::from_millis(every_ms.clamp(500, 10_000));
-                if let Some(s) = &mut self.session {
-                    s.got.retain(|id| !sent.contains(id));
-                }
-                match session {
-                    Some(v) => self.wanted(time_ms, &v),
-                    None => self.end(),
-                }
-            }
+        let membership = matches!(answer, lab::Live::NotSent).then(|| self.lab.membership());
+        let left = membership.is_some_and(|m| m.is_none_or(|m| self.session.as_ref().is_some_and(|s| s.laptop != m.laptop)));
+        let next = decide::after_poll(&answer, self.session.is_some(), self.failures, left);
+        if matches!(answer, lab::Live::Failed) && self.failures == 0 {
+            log("live: the lab's server did not answer");
+        }
+        if matches!(answer, lab::Live::Removed) {
+            log("this computer was removed from its lab");
+        }
+        self.failures = next.failures;
+        let mut wait = next.wait;
+        if let (lab::Live::Linked { .. }, Some(s)) = (&answer, &mut self.session) {
+            s.got.retain(|id| !sent.contains(id));
+        }
+        if next.over {
+            self.end();
+        } else if let lab::Live::Linked { time_ms, session: Some(v), .. } = answer {
+            self.wanted(time_ms, &v);
         }
         let now = self.ms();
         let turn = self.session.as_ref().map(|s| s.talk.as_str());
@@ -440,32 +419,29 @@ impl Live {
     fn order(&mut self, v: &Value) {
         let Some(s) = self.session.as_mut() else { return };
         let order = permit::order(&s.key, v["order"].as_str().unwrap_or(""), s.about(), s.newest_order_ms);
-        let (record, take) = match &order {
+        match &order {
             Ok(o) => {
                 s.newest_order_ms = o.issued_ms;
                 s.ordered_until = o.expires_ms;
                 s.camera = o.camera;
                 s.site = o.site.clone();
-                (o.record, o.take)
             }
             Err(why) => {
                 if self.said_refused != Some(*why) {
                     self.said_refused = Some(*why);
                     log(format!("live: an order was not obeyed ({why:?})"));
                 }
-                if v["record"] != false {
-                    return;
-                }
-                (false, v["take"].as_u64().unwrap_or(0))
             }
-        };
+        }
+        let Some((record, take)) = decide::heed(order.as_ref().ok(), v) else { return };
         if let Ok(o) = &order {
             if self.shared.live_on() {
                 let now = tokio::time::Instant::now();
-                match s.round {
-                    None => s.open_at = Some(now),
-                    Some(seen) if o.round > seen => {
-                        // Next tester: a clean browser, then a new calibration. No recording is touched.
+                let (round, seen) = decide::round(s.round, o.round);
+                s.round = Some(seen);
+                match round {
+                    decide::Round::Open => s.open_at = Some(now),
+                    decide::Round::NextTester => {
                         s.calibration = None;
                         s.heat = Heat::new(self.clock.elapsed().as_millis() as u64);
                         for (&id, c) in &self.conns {
@@ -477,19 +453,11 @@ impl Live {
                         s.open_at = Some(now + Duration::from_millis(1_500));
                         s.calibrate_at = Some(now + Duration::from_millis(3_000));
                     }
-                    Some(_) => {}
+                    decide::Round::Same => {}
                 }
-                s.round = Some(s.round.map_or(o.round, |seen| seen.max(o.round)));
             }
         }
-        if record && !self.shared.live_on() {
-            // Somebody else has the capture: said as a failure, not ignored.
-            if s.takes.want(true, take) == Some(takes::Act::Start(take)) {
-                s.takes.started(take, Err("other"));
-            }
-            return;
-        }
-        let act = if s.recorder_busy { None } else { s.takes.want(record, take) };
+        let act = s.takes.heed(record, take, self.shared.live_on(), s.recorder_busy);
         if let Some(act) = act {
             self.record(act);
         }
@@ -676,11 +644,8 @@ impl Live {
 
     /// What this connection may ask for now: the host's and the operators' only.
     fn commands_for(&self, id: u64) -> Vec<&'static str> {
-        if !self.conns.get(&id).is_some_and(|c| matches!(c.role.as_str(), "host" | "operator")) {
-            return Vec::new();
-        }
-        let can = self.shared.capabilities();
-        WEB_COMMANDS.iter().copied().filter(|n| can.iter().any(|c| c == n)).collect()
+        let role = self.conns.get(&id).map_or("", |c| c.role.as_str());
+        decide::commands(role, &WEB_COMMANDS, &self.shared.capabilities())
     }
 
     /// A `command`, run as a session Mac's would be. The agent's own request id goes on, and the page's comes back.
@@ -768,7 +733,7 @@ impl Live {
             }
         }
         let text = info.to_string();
-        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_info != text).map(|(&id, _)| id).collect();
+        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.ready && decide::operates(&c.role) && c.last_info != text).map(|(&id, _)| id).collect();
         for id in stale {
             self.say(id, info.clone());
             if let Some(c) = self.conns.get_mut(&id) {
@@ -837,22 +802,13 @@ impl Live {
 
     fn crew_changed(&mut self) {
         let Some(s) = &self.session else { return };
-        let gone: Vec<(u64, &str)> = self
-            .conns
-            .iter()
-            .filter_map(|(&id, c)| match s.role(&c.person) {
-                None => Some((id, "removed")),
-                Some(role) if role != c.role => Some((id, "role")),
-                Some(_) => None,
-            })
-            .collect();
-        for (id, reason) in gone {
+        let members: Vec<decide::Member> = self.conns.iter().map(|(&id, c)| decide::Member { id, person: &c.person, role: &c.role, holding: c.link.holds_anything() }).collect();
+        let change = decide::crew_changed(&s.crew, &s.control, &members);
+        for (id, reason) in change.bye {
             self.bye(id, reason);
         }
         // Control moved: what the last controller held is let go before anyone else types.
-        let control = self.session.as_ref().map(|s| s.control.clone()).unwrap_or_default();
-        let stale: Vec<u64> = self.conns.iter().filter(|(_, c)| c.person != control && c.link.holds_anything()).map(|(&id, _)| id).collect();
-        for id in stale {
+        for id in change.let_go {
             self.let_go(id);
         }
         self.control_state();
@@ -861,7 +817,7 @@ impl Live {
 
     /// The helper takes input only between `control.start` and `control.end`.
     fn control_state(&mut self) {
-        let on = self.session.as_ref().is_some_and(|s| self.conns.values().any(|c| c.person == s.control && matches!(c.role.as_str(), "host" | "operator")));
+        let on = self.session.as_ref().is_some_and(|s| decide::controlling(&s.control, self.conns.values().map(|c| (c.person.as_str(), c.role.as_str()))));
         if on == self.controlling {
             return;
         }
@@ -980,7 +936,7 @@ impl Live {
         let text = message.to_string();
         let none = say::levels(None, None, None, None).to_string();
         let stale: Vec<u64> = self.conns.iter()
-            .filter(|(_, c)| c.ready && matches!(c.role.as_str(), "host" | "operator") && c.last_levels != text && !(c.last_levels.is_empty() && text == none))
+            .filter(|(_, c)| c.ready && decide::operates(&c.role) && c.last_levels != text && !(c.last_levels.is_empty() && text == none))
             .map(|(&id, _)| id)
             .collect();
         for id in stale {
@@ -1080,7 +1036,7 @@ impl Live {
         if calibrate {
             self.calibrate();
         }
-        let expired: Vec<u64> = self.conns.iter().filter(|(_, c)| server_now > c.expires_ms.saturating_add(permit::ALLOWANCE_MS)).map(|(&id, _)| id).collect();
+        let expired: Vec<u64> = self.conns.iter().filter(|(_, c)| decide::expired(server_now, c.expires_ms)).map(|(&id, _)| id).collect();
         for id in expired {
             self.bye(id, "permit_expired");
         }

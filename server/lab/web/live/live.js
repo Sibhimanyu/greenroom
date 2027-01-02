@@ -15,7 +15,7 @@
     let snap = null, messages = [], since = 0, hash = "", offset = 0, offline = false;
     const CORNERS = ["br", "bl", "tl", "tr"];
     let corner = 0, camHidden = false;
-    let open = "", crewShown = true, seg = "crew", to = "", tab = "note", drawing = false, leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
+    let open = "", crewShown = true, seg = "crew", to = "", tab = "note", leaving = false, dialogRefresh = null, certificate = null, lastRole = "";
     const got = new Set(), hidden = new Set(), seenChat = { n: 0 };
     const links = new Map();               // laptop -> {link, holder}
     const tiles = new Map();
@@ -141,45 +141,27 @@
       if (open !== which) {
         letGo();
         stopTalk();
-        if (pointing) setPointing(false);
+        if (stage.pointing) setPointing(false);
         open = which;
-        drawing = false;
+        stage.drawing = false;
       }
       for (const [w, x] of links) x.link.setOpen(w === open);
       render();
     }
 
-    // ---- control: keys and the pointer go to the laptop only while it is mine and the picture has the focus
-    const input = { last: 0, sent: 0, wheel: { x: 0, y: 0 }, moveTo: null, frame: 0, down: false, esc: 0 };
-    // The draw bar: the chosen tool ("" while paused, and the pointer is the laptop's again) and ink.
-    let tool = "arrow", ink = I.COLORS[0].hex, camera = true, recSound = true;
-    // CR45: Listen starts off in every session; Point shows where I point; full screen is the whole page with only the picture on it.
-    let overPicture = false;
-    let listening = false, pointing = false, fullWhy = "", keysHeld = false, hadControl = false;
-    const holderNow = () => (links.get(open) || {}).holder || null;
-    const canSend = () => !narrow() && mine(openLap()) && document.activeElement === view.pic && linkOf(open) && linkOf(open).state === "on";
-    const canDraw = () => !narrow() && !!openLap() && openLap().finishing !== "freed" && may("operate") && linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("draw");
-    const inking = () => drawing && !!tool && canDraw();
-    const penNow = () => (links.get(open) || {}).pen || null;
+    // CR45: Listen starts off in every session. `camera` and `recSound`: what goes into the next recording. `overPicture`: the Laptop part in full screen.
+    let listening = false, overPicture = false, hadControl = false, camera = true, recSound = true;
     const panel = window.LivePanel({
       name: () => (openLap() || {}).name || "", lap: () => openLap(), conn: () => links.get(open), redraw: () => render(),
       next: (l, opener) => nextTester(l, opener), rename: (l) => testerDialog(l), delay: (opener) => detailsDialog(open, opener),
     });
-    const canPoint = () => !!openLap() && openLap().connected && openLap().finishing !== "freed" && may("operate") && !!linkOf(open) && linkOf(open).state === "on" && linkOf(open).caps.includes("point");
-    const pointingNow = () => pointing && canPoint();
-    const pointerNow = () => (links.get(open) || {}).pointer || null;
-    function setPointing(on) {
-      if (on && drawing) stopDrawing();
-      pointing = on;
-      if (!on && pointerNow()) pointerNow().hide();
-      render();
-    }
-    function setDrawing(on) {
-      letGo();
-      if (!on) return stopDrawing();
-      if (pointing) setPointing(false);
-      drawing = true; tool = "arrow"; render();
-    }
+    // The mouse and keys on the picture, drawing, pointing and full screen (live-stage.js).
+    const stage = window.LiveStage({
+      view, open: () => open, pen: () => (links.get(open) || {}).pen || null, holder: () => (links.get(open) || {}).holder || null,
+      pointer: () => (links.get(open) || {}).pointer || null, link: () => linkOf(open), lap: openLap, you: () => snap.you, narrow, mine, may,
+      render: () => render(), press: (...x) => press(...x),
+    });
+    const { input, letGo, release, listen, canPoint, pointingNow, pointerNow, setPointing, setDrawing, stopDrawing, canDraw, penNow, pickTool, undo, clearMarks, drawInk, canFull, isFull, enterFull, exitFull, fullChanged, takeControl } = stage;
     function toggleListen() {
       listening = !listening;
       view.blocked = false;
@@ -187,73 +169,6 @@
       render();
     }
 
-    // ---- full screen: the whole page goes full, so that dialogs, notices and toasts are still seen, and CSS leaves only the picture
-    const canFull = () => !narrow() && !!document.documentElement.requestFullscreen;
-    const isFull = () => !!fullWhy && !!document.fullscreenElement;
-    // Called inside the press itself: browsers give full screen to nothing else.
-    function enterFull(why) {
-      if (!canFull()) return;
-      fullWhy = why;
-      if (document.fullscreenElement) return render();
-      document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => {
-        // Chrome and Edge let a page hold the keys, so that Escape and the system's shortcuts reach the laptop.
-        if (fullWhy === "control" && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().then(() => { keysHeld = true; render(); }, () => {});
-      }, () => { fullWhy = ""; render(); });
-    }
-    function exitFull() {
-      fullWhy = "";
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    }
-    function fullChanged() {
-      if (!document.fullscreenElement) {
-        fullWhy = ""; keysHeld = false;
-        if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
-      }
-      render();
-    }
-    // The Control half of the switch: take it (full screen at once), ask for it, or go full again when it is mine already.
-    function takeControl() {
-      const l = openLap();
-      if (!l) return;
-      if (mine(l)) { enterFull("control"); view.pic.focus(); return; }
-      const bar = R.controlBar(l, snap.you), laptop = l.laptop, what = bar.takeDo;
-      if (!what || bar.disabled) return;
-      letGo();
-      if (pointing) setPointing(false);
-      if (what === "take") enterFull("control");
-      press(null, "/control", { laptop, do: what }).then((ok) => { if (what !== "take") return; if (ok) view.wantFocus = laptop; else exitFull(); });
-    }
-    const at = (e, clamp) => I.point(e.clientX, e.clientY, view.screen.getBoundingClientRect(), view.screen.videoWidth, view.screen.videoHeight, clamp);
-    function letGo() {
-      clearTimeout(input.esc); input.esc = 0; input.down = false; input.moveTo = null;
-      const h = holderNow();
-      if (h) h.releaseAll();
-      if (penNow()) penNow().end();
-    }
-    function release() { letGo(); exitFull(); if (mine(openLap())) press(null, "/control", { laptop: open, do: "release" }); if (view.pic) view.pic.blur(); }
-    const used = () => { input.last = Date.now(); };
-
-    // What this page has drawn on the open laptop, over its picture.
-    function drawInk() {
-      const pen = penNow(), w = view.screen.videoWidth || 16, h = view.screen.videoHeight || 10;
-      const shape = (name, attrs) => { const n = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
-      const line = (points) => points.map((p) => p.x + "," + p.y).join(" ");
-      view.ink.setAttribute("viewBox", "0 0 " + w + " " + h);
-      view.ink.replaceChildren(...(pen ? I.picture(pen.strokes(), w, h) : []).flatMap((m) => {
-        const stroke = { fill: "none", stroke: m.color, "stroke-width": m.width, "stroke-linecap": m.tool === "highlighter" ? "square" : "round", "stroke-linejoin": "round" };
-        if (m.tool === "highlighter") stroke.opacity = 0.35;
-        if (m.tool !== "arrow") return [shape("polyline", Object.assign(stroke, { points: line(m.points.length > 1 ? m.points : [m.points[0], m.points[0]]) }))];
-        const from = m.points[0], to = m.points[m.points.length - 1], length = Math.hypot(to.x - from.x, to.y - from.y);
-        if (length < 1) return [];
-        const angle = Math.atan2(to.y - from.y, to.x - from.x), head = Math.min(m.width * 22 / 5, length), side = (turn) => ({ x: to.x - head * Math.cos(angle + turn), y: to.y - head * Math.sin(angle + turn) });
-        const base = { x: to.x - head * 0.8 * Math.cos(angle), y: to.y - head * 0.8 * Math.sin(angle) };
-        return [shape("polyline", Object.assign(stroke, { points: line([from, base]) })), shape("polygon", { fill: m.color, points: line([to, side(-Math.PI / 7), side(Math.PI / 7)]) })];
-      }));
-    }
-    function pickTool(next) { if (penNow()) penNow().end(); input.down = false; tool = next; render(); }
-    function undo() { input.down = false; if (penNow() && penNow().strokes().length && linkOf(open).caps.includes("undo")) penNow().undo(); render(); }
-    function clearMarks() { input.down = false; if (penNow() && canDraw()) penNow().clear(); render(); }
-    function stopDrawing() { clearMarks(); drawing = false; render(); }
     // The Mac's keys (CR45), while they are not going to the laptop: M Listen, L Point, Space talks while it is held, F or Ctrl Cmd F
     // full screen, and the draw bar's own.
     const typing = (a) => !!a && a.matches("textarea, select, [contenteditable], input:not([type=range])");
@@ -264,94 +179,16 @@
       if (typing(a) || (a === view.pic && mine(openLap()))) return;
       const plain = !e.metaKey && !e.ctrlKey;
       if (key === "f" && (plain || (e.metaKey && e.ctrlKey))) { if (e.repeat || !canFull()) return; if (isFull()) exitFull(); else enterFull(mine(openLap()) ? "control" : "view"); }
-      else if (key === "escape") { if (drawing) stopDrawing(); else return; }
-      else if (drawing && canDraw() && (e.metaKey || e.ctrlKey) && key === "z") undo();
+      else if (key === "escape") { if (stage.drawing) stopDrawing(); else return; }
+      else if (stage.drawing && canDraw() && (e.metaKey || e.ctrlKey) && key === "z") undo();
       else if (!plain) return;
-      else if (drawing && canDraw() && I.TOOLS.some((t) => t.key === key)) pickTool(I.TOOLS.find((t) => t.key === key).tool);
+      else if (stage.drawing && canDraw() && I.TOOLS.some((t) => t.key === key)) pickTool(I.TOOLS.find((t) => t.key === key).tool);
       else if (/^[1-4]$/.test(key)) { if (!e.repeat) mark(R.TAGS[Number(key) - 1][0]); }
       else if (key === "m") { if (!e.repeat) toggleListen(); }
-      else if (key === "l") { if (!e.repeat && canPoint()) setPointing(!pointing); }
+      else if (key === "l") { if (!e.repeat && canPoint()) setPointing(!stage.pointing); }
       else if (key === " " && !onButton(a) && !mine(openLap())) { if (!e.repeat) startTalk(); }
       else return;
       e.preventDefault();
-    }
-
-    function listen(pic) {
-      pic.addEventListener("pointerdown", (e) => {
-        if (pointingNow()) {
-          const p = at(e);
-          e.preventDefault();
-          if (p && e.button === 0) { used(); pointerNow().click(p); }
-          return;
-        }
-        if (inking()) {
-          const p = at(e);
-          if (!p || e.button !== 0) return;
-          e.preventDefault(); pic.setPointerCapture(e.pointerId); used();
-          penNow().begin(p, tool, ink); input.down = true; render(); drawInk();
-          return;
-        }
-        if (narrow() || !mine(openLap())) return;
-        e.preventDefault();
-        pic.focus();
-        const p = at(e), h = holderNow();
-        if (!p || !h || !canSend()) return;
-        pic.setPointerCapture(e.pointerId); used();
-        h.button(["left", "middle", "right"][e.button] || "left", true, p, I.modifiers(e));
-      });
-      pic.addEventListener("pointerleave", () => { if (pointing && pointerNow()) pointerNow().hide(); });
-      pic.addEventListener("pointermove", (e) => {
-        if (pointingNow()) { const q = at(e); if (q) pointerNow().move(q); else pointerNow().hide(); return; }
-        const p = at(e, input.down || (holderNow() && holderNow().held()));
-        if (!p) return;
-        if (input.down) { penNow().add(p); drawInk(); } else if (canSend() && !inking()) input.moveTo = p; else return;
-        used();
-        if (!input.frame) input.frame = requestAnimationFrame(() => {
-          input.frame = 0;
-          if (input.down && penNow()) penNow().flush();
-          if (input.moveTo && canSend()) holderNow().move(input.moveTo);
-          input.moveTo = null;
-        });
-      });
-      const up = (e) => {
-        if (input.down) { input.down = false; if (penNow()) penNow().end(); return; }
-        const h = holderNow();
-        if (!h) return;
-        // Where the drag ends goes first, on the same channel as the release.
-        const end = at(e, true);
-        input.moveTo = null;
-        if (end && h.held() && canSend()) h.move(end);
-        if (h.button(["left", "middle", "right"][e.button] || "left", false, end, I.modifiers(e))) used();
-      };
-      pic.addEventListener("pointerup", up);
-      pic.addEventListener("pointercancel", letGo);
-      pic.addEventListener("lostpointercapture", () => { if (holderNow() && holderNow().held() && !input.down) letGo(); });
-      pic.addEventListener("contextmenu", (e) => { if (mine(openLap())) e.preventDefault(); });
-      pic.addEventListener("wheel", (e) => {
-        if (!canSend() || inking()) return;
-        e.preventDefault();
-        const w = I.wheel(input.wheel, e.deltaX, e.deltaY, e.deltaMode), p = at(e);
-        input.wheel = w.left;
-        if (p) { used(); holderNow().scroll(p, w.dx, w.dy); }
-      }, { passive: false });
-      pic.addEventListener("keydown", (e) => {
-        if (!canSend()) return;
-        e.preventDefault(); e.stopPropagation();
-        if (I.isExitChord(e)) return release();
-        if (e.key === "Escape" && !e.repeat) input.esc = setTimeout(release, I.ESC_HOLD);
-        used();
-        holderNow().key(I.keyName(e.code), true, I.modifiers(e));
-      });
-      pic.addEventListener("keyup", (e) => {
-        if (e.key === "Escape") { clearTimeout(input.esc); input.esc = 0; }
-        const h = holderNow();
-        if (!h) return;
-        e.preventDefault();
-        h.key(I.keyName(e.code), false, I.modifiers(e));
-        // A Mac browser says nothing about the keys let go while Command was down.
-        if (e.key === "Meta") h.releaseAll();
-      });
-      pic.addEventListener("blur", letGo);
     }
 
     // ---- talk: held down, one laptop. talk.on and the voice go to the laptop from the press, while the server is asked (CR50): the
@@ -732,7 +569,7 @@
       if (!lap(open)) { letGo(); open = (snap.laptops[0] || {}).laptop || ""; }
       // Control that ends takes the full screen it opened with it.
       const held = mine(openLap());
-      if (fullWhy === "control" && hadControl && !held) exitFull();
+      if (stage.fullWhy === "control" && hadControl && !held) exitFull();
       hadControl = held;
       app.classList.toggle("lv-full", isFull());
       header();
@@ -852,7 +689,7 @@
       view.cambox.className = "lv-camwrap " + CORNERS[corner];
       view.camshow.hidden = !cam || !camHidden;
       view.pic.classList.toggle("control", controlling && on);
-      view.pic.classList.toggle("draw", drawing && !!tool && on);
+      view.pic.classList.toggle("draw", stage.drawing && !!stage.tool && on);
       view.pic.classList.toggle("point", pointingNow());
       view.pic.setAttribute("tabindex", controlling && on ? "0" : "-1");
       view.pic.setAttribute("aria-label", controlling ? "Screen of " + l.name + ". Keys and pointer go to the laptop while this has the focus. Hold Escape to give control back." : "Screen of " + l.name);
@@ -916,12 +753,12 @@
       view.tools.hidden = !show;
       if (show) drawInk(); else view.ink.replaceChildren();
       const round = (icon, name, k, run, attrs, on) => P.btn(P.icon(icon), "soft lv-tool" + (on ? " on" : ""), k, run, Object.assign({ "aria-label": name, title: name }, attrs));
-      P.patch(view.tools, JSON.stringify([!!show, tool, ink, any, undoes]), () => (!show ? null : [
-        el("div", { class: "lv-group", role: "group", "aria-label": "Tools" }, ...I.TOOLS.map((t) => round(t.tool, t.name + " (" + t.key.toUpperCase() + ")", t.tool, () => pickTool(tool === t.tool ? "" : t.tool), { "aria-pressed": String(tool === t.tool) }, tool === t.tool))),
+      P.patch(view.tools, JSON.stringify([!!show, stage.tool, stage.ink, any, undoes]), () => (!show ? null : [
+        el("div", { class: "lv-group", role: "group", "aria-label": "Tools" }, ...I.TOOLS.map((t) => round(t.tool, t.name + " (" + t.key.toUpperCase() + ")", t.tool, () => pickTool(stage.tool === t.tool ? "" : t.tool), { "aria-pressed": String(stage.tool === t.tool) }, stage.tool === t.tool))),
         el("div", { class: "lv-group", role: "group", "aria-label": "Ink colour" }, ...I.COLORS.map((c) => {
           const dot = el("span", { "aria-hidden": "true" });
           dot.style.background = c.hex;
-          return P.btn(dot, "lv-ink-dot" + (ink === c.hex ? " on" : ""), "ink" + c.name, () => { ink = c.hex; pickTool(tool || "pen"); }, { "aria-label": c.name + " ink", title: c.name, "aria-pressed": String(ink === c.hex) });
+          return P.btn(dot, "lv-ink-dot" + (stage.ink === c.hex ? " on" : ""), "ink" + c.name, () => { stage.ink = c.hex; pickTool(stage.tool || "pen"); }, { "aria-label": c.name + " ink", title: c.name, "aria-pressed": String(stage.ink === c.hex) });
         })),
         el("div", { class: "lv-group" }, undoes ? round("undo", "Undo (Ctrl or \u2318 Z)", "undo", undo, { disabled: !any }) : null,
           // Not only this page's marks: somebody else in the crew may have drawn.
@@ -944,15 +781,15 @@
 
     function bars(l, link, on, controlling) {
       const drawable = on && may("operate") && l.finishing !== "freed" && !narrow() && link.caps.includes("draw");
-      if (!drawable) drawing = false;
-      if (pointing && !canPoint()) pointing = false;
-      drawTools(drawable && drawing, link);
+      if (!drawable) stage.drawing = false;
+      if (stage.pointing && !canPoint()) stage.pointing = false;
+      drawTools(drawable && stage.drawing, link);
       // Listen, Draw and Point, as the Mac app has them; pressed is soft lime.
       const pointable = canPoint();
-      P.patch(view.controls, JSON.stringify([l.connected, listening, drawable, drawing, pointable, pointing]), () => (!l.connected ? [] : [
+      P.patch(view.controls, JSON.stringify([l.connected, listening, drawable, stage.drawing, pointable, stage.pointing]), () => (!l.connected ? [] : [
         control("headphones", listening ? "Listening" : "Listen", "listen", listening, toggleListen, listening ? "Stop listening. It is still recorded. (M)" : "Listen to the tester (M)"),
-        drawable ? control("pen", "Draw", "draw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
-        pointable ? control("point", "Point", "point", pointing, () => setPointing(!pointing), "Show it where you point (L)") : null,
+        drawable ? control("pen", "Draw", "draw", stage.drawing, () => setDrawing(!stage.drawing), "Draw on its screen") : null,
+        pointable ? control("point", "Point", "point", stage.pointing, () => setPointing(!stage.pointing), "Show it where you point (L)") : null,
       ]));
       drawTalk(view.talk, l, on);
       view.hint.textContent = controlling && on ? (document.activeElement === view.pic ? "Hold Esc, or press Ctrl and Option, to give control back." : "Click the picture to type.") : "";
@@ -1000,17 +837,17 @@
         held ? el("span", { class: "lv-fullsays" }, "You control " + l.name) : null,
         recTag(l),
       ]));
-      P.patch(view.fullacts, JSON.stringify([full, held, pointable, pointing, drawable, drawing, listening, keysHeld, may("operate")]), () => (!full ? [] : [
+      P.patch(view.fullacts, JSON.stringify([full, held, pointable, stage.pointing, drawable, stage.drawing, listening, stage.keysHeld, may("operate")]), () => (!full ? [] : [
         view.fulltalk,
         control("headphones", listening ? "Listening" : "Listen", "flisten", listening, toggleListen, "Listen to the tester"),
-        drawable ? control("pen", "Draw", "fdraw", drawing, () => setDrawing(!drawing), "Draw on its screen") : null,
-        pointable ? control("point", "Point", "fpoint", pointing, () => setPointing(!pointing), "Show it where you point") : null,
+        drawable ? control("pen", "Draw", "fdraw", stage.drawing, () => setDrawing(!stage.drawing), "Draw on its screen") : null,
+        pointable ? control("point", "Point", "fpoint", stage.pointing, () => setPointing(!stage.pointing), "Show it where you point") : null,
         may("operate") ? control("laptop", "Laptop", "flaptop", overPicture, () => { overPicture = !overPicture; render(); }, "What the laptop can do") : null,
         control("unfull", "Exit full screen", "fexit", false, () => { exitFull(); render(); }, "Back to the window"),
         held ? control("x", "End control", "fend", false, release, "Give control back") : null,
       ]));
       if (full) drawTalk(view.fulltalk, l, on);
-      view.fullhint.textContent = full && held ? (keysHeld ? "Hold Esc, or Ctrl and Option, to end control." : "Esc leaves full screen.") : "";
+      view.fullhint.textContent = full && held ? (stage.keysHeld ? "Hold Esc, or Ctrl and Option, to end control." : "Esc leaves full screen.") : "";
       view.fullhint.hidden = !view.fullhint.textContent;
       if (!full) overPicture = false;
     }
@@ -1119,7 +956,7 @@
     // Held keys are repeated, and control is kept while it is used.
     const beat = setInterval(() => {
       if (mode === "over") return clearInterval(beat);
-      const h = holderNow(), now = Date.now();
+      const h = (links.get(open) || {}).holder, now = Date.now();
       if (h) h.beat();
       if (snap && mine(openLap()) && R.useDue(now, input.last, input.sent)) { input.sent = now; U.api(api + "/control", "POST", { laptop: open, do: "use" }); }
     }, 250);

@@ -410,7 +410,8 @@ Drawings 9 to 9k and 10 to 10d. `/live/?place=<place>` starts a session, `/live/
 
 | File (`server/lab/web/live/`) | Role |
 |---|---|
-| `live.js` | the session's screen: polling, one connection per laptop, control and its escape hatch, hold to talk, dialogs, lobby, live, outside, ended |
+| `live.js` | the session's screen: polling, one connection per laptop, hold to talk, the bars, dialogs, lobby, live, outside, ended |
+| `live-stage.js` | the picture as something to act on: mouse and keys while controlling, drawing, pointing, full screen |
 | `live-sections.js` | sections of a recording (LW9): Add section (⌘↩), the name typed in place, the menu; one node kept across redraws so typing survives a poll |
 | `live-start.js` | the start page (9c) |
 | `live-rules.js` | pure: what each role sees, the words, the notice over the picture, polling |

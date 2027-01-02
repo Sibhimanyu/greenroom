@@ -836,7 +836,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const found = s.n ? F.takeOf(s, laptop, take) : null;
     if (!found || !found.started) return null;
     const tasks = (t, seconds) => F.sectionTasks(t.sections, t.started, t.ended || t.started + (Number(seconds) || 0) * 1000);
-    return { name: s.name, take: found, tasks, notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
+    return { name: s.name, take: found, tasks, nameOf: (person) => s.names.get(person) || '', notes: (t, seconds) => F.takeNotes(s, t, seconds), chat: (t, seconds) => F.takeChat(s, t, seconds), upto: s.n, till: (seconds) => F.endOf(found, seconds), filed: s.filed.has(laptop + ':' + take) };
   }
 
   // The scheduled and hourly sweep's share of CR42: ended sessions, a few at a time, going round. One that ended a day ago and has nothing left to

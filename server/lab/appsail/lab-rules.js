@@ -14,7 +14,7 @@ const R = require('./packages-rules');
 const MANIFEST = 'lab-web.json';
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_TAKES = 50;
-const MAX_DEVICES = 16;
+const MAX_VOICES = 17, MAX_DEVICES = 16;
 const MAX_TASKS = 100;
 const MAX_TASK_NAME = 200;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;   // LW5: the most one data file may weigh
@@ -70,6 +70,8 @@ function parse(json, files) {
     put(take, 'log', file(t.log, 'data'));
     put(take, 'transcript', file(t.transcript, 'data'));
     put(take, 'controlRoom', sound(t.controlRoom));
+    const voices = list(t.voices).slice(0, MAX_VOICES).map((v) => { const s = sound(v); return s && { ...s, name: name(v.name) || 'Crew' }; }).filter(Boolean);
+    if (voices.length) take.voices = voices;
     take.devices = [];
     for (const d of list(t.devices).slice(0, MAX_DEVICES)) {
       if (!isObject(d)) continue;

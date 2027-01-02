@@ -395,6 +395,11 @@ folders and share links if an id is known: **the only WorkDrive ids a laptop is 
 
 The package is Greenroom's (`packages.js`), key `w-<session>-<laptop>-<take>`, mode `record`.
 
+**The crew's voices (CR48, PROTOCOL.md 6.29).** The entry's `voices` `[{person, name, path, offset}]` are kept in `lab-web.json` (those
+whose `path` is among the files, 17 at most) as `[{name, path, offset}]`: `name` is what that person was called in the session ("Crew"
+for one not known), `person` is dropped. An entry without `person` keeps its own `name` ("Control room"). The recording page is given
+each with a signed address, like `mic`, and turns each on or off under Sound.
+
 **The crew's notes.** At `finish` the server writes the recording's notes into the package as `notes.jsonl` and names it in `lab-web.json`
 (`"notes": "notes.jsonl"`). The laptop is never sent them (CR16) and may not upload a file of that name. Only notes written while that laptop
 was recording that take, oldest first; no chat. One line each:

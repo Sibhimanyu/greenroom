@@ -8,8 +8,8 @@ const HEALTH = { permissions: { screen: true, camera: true }, session: false };
 
 const here = (l, more = {}) => l.call('here', { laptop: l.id, version: '0.2.0', care: 1, live: 1, health: HEALTH, ...more });
 
-// laptops: how many. hosts: who besides Ada is a host of the lab.
-async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordered = true, app = {} } = {}) {
+// laptops: how many. hosts: who holds a booking of them all, running now (so Ada cannot use them). admins: who else is an admin.
+async function studio({ laptops = 1, hosts = [], admins = [], env = {}, unique = true, ordered = true, app = {} } = {}) {
   const w = await world({ env: { ...ENV, LAB_PERMIT_KEY: KEY, ...env }, unique, ordered, app });
   const place = await lab(w, 'Northside Lab');
   const list = [];
@@ -18,7 +18,12 @@ async function studio({ laptops = 1, hosts = [], env = {}, unique = true, ordere
     must(await here(l));
     list.push(l);
   }
-  for (const name of hosts) must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'host' }));
+  // A host is somebody with a booking (LA9): theirs is every laptop, from now, for most of a day.
+  for (const name of hosts) must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf(name), laptops: list.map((l) => l.id), days: [{ starts: w.clock.now, ends: w.clock.now + 23 * HOUR }] }));
+  for (const name of admins) {
+    must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: emailOf(name), role: 'admin' }));
+    must(await w.call(name, 'POST', `/api/labs/${place}/accept`, {}));
+  }
   // Everybody has connected WorkDrive, so that any of them can be a host who records. connect(name, false) takes it away.
   const rows = () => (w.fake.data.WorkDriveLink ||= []);
   const connect = (who, on = true) => {

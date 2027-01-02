@@ -13,7 +13,11 @@ const noOverlap = (rows) => rows.forEach((a, i) => rows.slice(i + 1).forEach((b)
 async function twoHosts(skew) {
   const w = await world();
   const place = await lab(w), a = await joined(w, place, 'A');
-  for (const name of ['lin', 'sam']) must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: name + '@example.com', role: 'host' }));
+  // Only the owner and admins book at once (LA9).
+  for (const name of ['lin', 'sam']) {
+    must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: name + '@example.com', role: 'admin' }));
+    must(await w.call(name, 'POST', `/api/labs/${place}/accept`, {}));
+  }
   const other = await w.server({ skew });
   const book = (server, who, starts, ends) => server.call(who, 'POST', `/api/labs/${place}/requests`, { laptops: [a.id], days: [{ starts, ends }] });
   return { w, other, book, place };
@@ -91,10 +95,10 @@ test('finished bookings are marked ended after two weeks, and no list reads them
 
 test('rules: roles, times and addresses', () => {
   const place = { owner_id: '1', owner_email: 'ada@example.com' }, now = 1000;
-  assert.equal(L.roleOf(place, { user_id: '1', role: 'host', until: 1 }, now), 'owner');
-  assert.equal(L.roleOf(place, { user_id: '2', role: 'owner', until: 0 }, now), 'admin', 'the lab says who owns it');
-  assert.equal(L.roleOf(place, { user_id: '2', role: 'admin', until: 999 }, now), '');
-  assert.equal(L.roleOf(place, { user_id: '2', role: 'host', until: 1001 }, now), 'host');
+  assert.equal(L.roleOf(place, { user_id: '1', role: 'host' }), 'owner');
+  assert.equal(L.roleOf(place, { user_id: '2', role: 'owner' }), 'admin', 'the lab says who owns it');
+  assert.equal(L.roleOf(place, { user_id: '2', role: 'admin', until: 1 }), 'admin', 'no end date counts any more');
+  assert.equal(L.roleOf(place, { user_id: '2', role: 'host' }), '', 'a host row is not there');
   assert.equal(L.freeAt([{ starts: 0, ends: 2000 }, { starts: 2000, ends: 3000 }, { starts: 3001, ends: 4000 }], now), 3000);
   assert.equal(L.freeAt([{ starts: 1001, ends: 2000 }], now), 0);
   assert.equal(L.memberEmail(' Lin@Example.com ', ['example.com']), 'lin@example.com');

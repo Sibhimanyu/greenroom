@@ -81,10 +81,11 @@ test('each refusal of start', async (t) => {
   assert.deepStrictEqual(await code(m.w.mac('out')('GET', M + '/laptops')), [403, 'labs_domain']);
   assert.deepStrictEqual(await code(m.start(m.ada, { fingerprint: 'nope' })), [400, 'bad_request']);
   assert.deepStrictEqual(await code(m.start(m.ada, { laptop: '999999' })), [404, 'not_found']);
-  assert.deepStrictEqual(await code(m.start(m.w.mac('grace'))), [404, 'not_found'], 'not in the lab');
-  must(await m.w.call('ada', 'POST', `/api/labs/${m.place}/people`, { email: emailOf('grace'), role: 'host' }));
+  assert.deepStrictEqual(await code(m.start(m.w.mac('grace'))), [409, 'no_access'], 'nothing booked');
+  must(await m.w.call('ada', 'POST', `/api/labs/${m.place}/people`, { email: emailOf('grace'), role: 'admin' }));
+  must(await m.w.call('grace', 'POST', `/api/labs/${m.place}/accept`, {}));
   await book(m, 'sam', m.w.clock.now, m.w.clock.now + HOUR);
-  assert.deepStrictEqual(await code(m.start(m.w.mac('grace'))), [409, 'no_access'], "a role gives way to somebody's booking");
+  assert.deepStrictEqual(await code(m.start(m.w.mac('grace'))), [409, 'no_access'], "an admin gives way to somebody's booking");
   m.w.tick(HOUR);
   m.w.tick(5 * 60000);
   assert.deepStrictEqual(await code(m.start()), [409, 'offline']);
@@ -93,7 +94,7 @@ test('each refusal of start', async (t) => {
 });
 
 test('one use at a time: a web session and a Mac session exclude each other', async (t) => {
-  const m = await macStudio(t, { hosts: ['grace'] });
+  const m = await macStudio(t, { admins: ['grace'] });
   const grace = m.w.mac('grace');
   const mine = must(await m.start()).session;
   assert.strictEqual((await m.w.call('grace', 'POST', m.L, { place: m.place, name: 'Web', laptops: m.ids })).body.code, 'busy');
@@ -119,7 +120,6 @@ test('one use at a time: a web session and a Mac session exclude each other', as
 test('the booking runs out: no more permits, and the laptop is told nothing', async (t) => {
   const m = await macStudio(t);
   await book(m, 'sam', m.w.clock.now, m.w.clock.now + HOUR);
-  m.w.data('LabMember').find((r) => r.email === emailOf('sam')).until_ms = m.w.clock.now + 1;   // the booking alone holds it
   m.w.tick(2);
   const grace = m.w.mac('sam');
   const id = must(await m.start(grace)).session;
@@ -134,13 +134,14 @@ test('the booking runs out: no more permits, and the laptop is told nothing', as
 
 test('access taken away: removed from the lab, an admin takes the laptop back', async (t) => {
   const m = await macStudio(t);
-  must(await m.w.call('ada', 'POST', `/api/labs/${m.place}/people`, { email: emailOf('grace'), role: 'host' }));
+  await book(m, 'grace', m.w.clock.now, m.w.clock.now + HOUR);
   const grace = m.w.mac('grace');
   let id = must(await m.start(grace)).session;
   must(await m.w.call('ada', 'POST', `/api/labs/${m.place}/laptops/${m.ids[0]}/free`, {}));
   assert.deepStrictEqual((await m.renew(id, grace)).body.reason, 'freed');
   assert.strictEqual((await m.poll()).mac, undefined);
 
+  await book(m, 'grace', m.w.clock.now, m.w.clock.now + HOUR);
   id = must(await m.start(grace)).session;
   must(await m.w.call('ada', 'DELETE', `/api/labs/${m.place}/people/${encodeURIComponent(emailOf('grace'))}`));
   assert.deepStrictEqual((await m.renew(id, grace)).body.reason, 'freed');

@@ -23,7 +23,8 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
   const unready = (laptop, now) => {
     if (!L.online(laptop, now)) return 'offline';
     const h = C.readHealth(laptop.health);
-    return h && h.live === 1 && h.mac === 1 && HEX64.test(laptop.tls_fp || '') && laptop.bonjour_id ? '' : 'old_agent';
+    if (!h || h.live !== 1 || h.mac !== 1 || !HEX64.test(laptop.tls_fp || '') || !laptop.bonjour_id) return 'old_agent';
+    return L.missingOf(laptop, now).length ? 'permissions' : '';
   };
   // The Mac session on a laptop that belongs to this person, if that is what holds it.
   async function ownOn(v, place, laptop, me) {
@@ -36,8 +37,10 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
   // The laptops this person may use now, over every lab of theirs.
   async function list({ v, me, who, now }) {
     const laptops = [];
-    for (const m of await v.memberships(me)) {
-      const place = await v.place(m.place);
+    // Labs I am a member of, and labs where a booking of mine is held (LA9: a host has no member row).
+    const places = [...await v.memberships(me), ...await v.bookingsOf(me, { state: 'held' })].map((x) => x.place);
+    for (const id of new Set(places)) {
+      const place = await v.place(id);
       if (!place) continue;
       const may = await rights(v, place, { user: me.userId, email: who });
       const linked = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may);
@@ -48,7 +51,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
         const s = id ? (await settle(v, id)).state : null;
         const busy = !!s && !!s.n && !s.ended && s.laptops.has(l.laptop) && !(s.mac && s.mac.user === me.userId);
         const why = busy ? 'busy' : unready(l, now);
-        laptops.push({ place: place.place, lab: place.name, laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, until: may(l.laptop).until, bonjour: l.bonjour_id || '' });
+        laptops.push({ place: place.place, lab: place.name, laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...L.missingField(l, now), until: may(l.laptop).until, bonjour: l.bonjour_id || '' });
       }
     }
     return out(200, { laptops: laptops.sort((a, b) => a.lab.localeCompare(b.lab) || a.name.localeCompare(b.name)) });
@@ -64,7 +67,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     const fp = fingerprintOf(body.fingerprint);
     if (!fp) return err(400, 'Which Mac?', 'bad_request');
     const place = await v.place(body.place);
-    if (!place || !L.isId(body.laptop) || !await v.memberOf(place.place, me)) return notFound();
+    if (!place || !L.isId(body.laptop)) return notFound();
     if (!permits.ready) return notReady();
     const laptop = (await linkedLaptops(v, place.place)).find((l) => l.laptop === body.laptop);
     if (!laptop) return notFound();
@@ -72,7 +75,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     if (!may(laptop.laptop).may) return err(409, 'You may not use that laptop now.', 'no_access');
     if (!L.online(laptop, now)) await v.freshen([laptop]);             // never refused as offline from what was held
     const why = unready(laptop, now);
-    if (why) return err(409, why === 'offline' ? 'The laptop is not connected.' : 'The laptop needs a newer agent.', why);
+    if (why) return err(409, { offline: 'The laptop is not connected.', old_agent: 'The laptop needs a newer agent.', permissions: 'The laptop is missing a permission.' }[why], why, L.missingField(laptop, now));
 
     // A Mac app that was quit or crashed starts again: its own earlier session on this laptop gives way.
     const before = await ownOn(v, place.place, laptop.laptop, me);
@@ -111,11 +114,10 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
     const s = (await settle(ctx.v, id, { sweep })).state;
     return s.n && s.mac && s.mac.user === ctx.me.userId ? s : null;
   }
-  // Why it is over, as the log says: 'time' the booking or role ran out, 'freed' or 'removed' or 'lab' access was taken away.
+  // Why it is over, as the log says: 'time' the booking ran out, 'freed' or 'removed' or 'lab' access was taken away.
   // The upkeep may find a person who was just removed to be out of time: no longer a member is taken away.
   async function reasonOf(ctx, s) {
-    const why = (s.left.length ? s.left[0].reason : s.reason) || 'host';
-    return why === 'time' && !await ctx.v.memberOf(s.place, ctx.me) ? 'freed' : why;
+    return (s.left.length ? s.left[0].reason : s.reason) || 'host';
   }
   const over = (s) => s.ended || !s.laptops.size || [...s.laptops.values()].some((l) => l.finishing);
 

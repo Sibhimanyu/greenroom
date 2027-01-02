@@ -80,10 +80,6 @@ test('a booking that runs out: the recording finishes first, and nothing new sta
   try {
     const asked = must(await w.call('sam', 'POST', `/api/labs/${place}/requests`, { laptops: s.ids, days: [{ starts: w.clock.now, ends: w.clock.now + HOUR }] }));
     must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${asked.request}/approve`, {}));
-    // Without the lab role the approval also gives: the booking alone holds it.
-    const row = w.data('LabMember').find((m) => m.email === emailOf('sam'));
-    row.until_ms = w.clock.now + 1;
-    w.tick(2);
     s.id = must(await s.start('sam')).session;
     await s.beat();
     await s.record(0, 'sam');
@@ -195,7 +191,7 @@ test('the lab takes something away: a person, a laptop, the lab itself', async (
     s.id = must(await s.start('sam', { crew: [{ email: emailOf('grace'), role: 'operator' }] })).session;
     must(await s.get('grace'));
     await s.beat();
-    must(await w.call('ada', 'POST', `/api/labs/${place}/people`, { email: emailOf('grace'), role: 'host' }));
+    must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf('grace'), laptops: s.ids, days: [{ starts: w.clock.now + 48 * HOUR, ends: w.clock.now + 49 * HOUR }] }));
     must(await w.call('ada', 'DELETE', `/api/labs/${place}/people/${encodeURIComponent(emailOf('grace'))}`));
     assert.equal((await s.get('grace')).body.you, undefined, 'out at once');
     assert.equal((await s.poll('grace')).status, 404);

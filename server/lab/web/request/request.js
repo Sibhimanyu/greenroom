@@ -1,4 +1,4 @@
-// /request/?place=&laptop= asks for laptops (or books them, for a host with no end date); &request= shows what became of one (screens 3a, 3b).
+// /request/?place=&laptop= asks for laptops (or books them, for the owner and admins); &request= shows what became of one (screens 3a, 3b).
 "use strict";
 (function () {
   const S = window.GreenroomSignin, Sh = window.GreenroomShell, L = window.LabRules, U = window.LabUI, el = S.el;
@@ -57,7 +57,7 @@
       const now = Date.now();
       const choices = lab.laptops.map((p, i) => {
         const wanted = q.get("laptop") ? q.get("laptop") === p.laptop : lab.laptops.length === 1 && i === 0;
-        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, p.kind));
+        const x = U.check("lb-choice", wanted, p.name + ", " + p.kind, U.laptopBox(), U.named(p.name, [p.kind, L.needs(p.missing)].filter(Boolean).join(". ")));
         x.input.addEventListener("change", words);
         return { p, ...x };
       });
@@ -70,8 +70,8 @@
       const send = el("button", { class: "btn primary", type: "submit" }, "Send request");
       const h = el("h1", null), sub = el("p", { class: "lb-muted" });
       const picked = () => choices.filter((x) => x.input.checked).map((x) => x.p);
-      // A host with no end date books free time at once on the laptops their role covers (CR23); everyone else asks.
-      const direct = () => !!lab.role && !lab.until && picked().length > 0 && picked().every((p) => p.allowed);
+      // Only the owner and admins book free time at once (LA9); everyone else asks.
+      const direct = () => (lab.role === "owner" || lab.role === "admin") && picked().length > 0;
       function words() {
         const d = direct();
         h.textContent = (d ? "Book laptops in " : "Ask to use ") + lab.name;

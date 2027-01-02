@@ -220,3 +220,11 @@ test('a changed booking and a claimed laptop in History, and why a change was re
   assert.strictEqual(L.history({ what: 'laptop_claimed', about: { name: 'Window desk' } }), 'entered the code for Window desk');
   assert.match(L.scheduleTaken([], () => '', 'changed'), /^Nothing was changed/);
 });
+
+test('a host’s line under People: the laptops, and the booking running or next with its end (LA9)', () => {
+  const names = { a: 'Window desk', b: 'Corner laptop' };
+  const line = (next) => L.hostLine({ laptops: ['a', 'b'], next }, names, NOW);
+  assert.strictEqual(line({ running: true, starts: NOW - 1000, ends: at(2026, 12, 31, 13) }), 'Window desk and Corner laptop. Booked now, until 13:00.');
+  assert.match(line({ running: true, starts: NOW - 1000, ends: at(2027, 1, 1, 1) }), /Booked now, until Fri 1 Jan, 1:00\.$/);
+  assert.match(line({ running: false, starts: at(2027, 1, 4, 10), ends: at(2027, 1, 4, 13) }), /Next: Mon 4 Jan, 10:00 to 13:00\.$/);
+});

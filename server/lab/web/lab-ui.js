@@ -51,7 +51,8 @@
     const cancel = U.btn(/^Cancel /.test(o.yes || "") ? o.yes.replace("Cancel", "Keep") : "Cancel", "soft", close);
     const go = U.btn(o.yes, o.cls || "stop", async () => {
       go.disabled = true;
-      const said = await o.run();
+      let said;
+      try { said = await o.run(); } catch (_) { said = "That didn’t work. Try again."; }
       if (!said) return close();
       go.disabled = false; msg.textContent = said; msg.className = "msg err";
     });
@@ -68,7 +69,8 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       go.disabled = true;
-      const said = await o.run(input.value.trim());
+      let said;
+      try { said = await o.run(input.value.trim()); } catch (_) { said = "That didn’t work. Try again."; }
       if (!said) return close();
       go.disabled = false; msg.textContent = said; msg.className = "msg err";
     });

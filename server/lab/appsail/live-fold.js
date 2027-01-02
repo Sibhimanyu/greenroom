@@ -7,6 +7,9 @@ const CONTROL_IDLE = 2 * MINUTE;   // CR12: control is free after this long unus
 const ASK_LIFE = 2 * MINUTE;       // an unanswered "may I have control"
 const TALK_LEASE = 10000;          // hold to talk lapses unless repeated
 const AWAY_MS = 40000;             // not seen for this long: not connected
+const LAPTOP_AWAY_MS = 30000;      // a laptop of a web session, which asks every second: sooner
+const ORDER_MS = 60000;            // an order to record the laptop has not confirmed in this long is withdrawn, so it never starts by surprise
+const UNANSWERED_MS = 20000;       // and after this long, cancelling it does not wait for the laptop
 const IDLE_END = 30 * MINUTE;      // CR14: nobody connected
 const SILENT_MS = 30 * MINUTE;     // a laptop not heard from this long no longer holds a session open with its recording
 const NIGHT_HOUR = 3;
@@ -195,6 +198,8 @@ const APPLY = {
     for (const id of a.laptops) {
       const l = s.laptops.get(id);
       if (!l) continue;
+      // Cancelled before the laptop ever said it was recording: there is nothing to save, and nothing to wait for.
+      if (!a.on && (a.unanswered || []).includes(id) && l.rec.state === 'starting') { APPLY.recOff(s, e, { laptop: id, take: l.rec.take, problem: '' }); continue; }
       if (a.on) {
         const take = ++s.takeN;
         l.rec = { state: 'starting', take, at: e.at, since: 0, problem: '', ...(a.camera === false ? { camera: false } : {}) };
@@ -347,7 +352,7 @@ function website(v) {
 }
 
 module.exports = {
-  CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
+  CONTROL_IDLE, ASK_LIFE, TALK_LEASE, AWAY_MS, LAPTOP_AWAY_MS, ORDER_MS, UNANSWERED_MS, IDLE_END, SILENT_MS, MAX_LAPTOPS, MAX_CREW, MAX_SECTIONS, SECTION_NAME_MAX, SECTIONS_EVER, DOUBLE_MS, MAX_AGO, SITE_MAX, LABEL_MAX, TEXT_MAX,
   MAX_KNOCKS, KNOCKS_EACH, MAX_MESSAGES, PROBLEMS, ROLES,
   empty, apply, controlOf, askOf, talkOf, roleOf, mayOperate, recording, takeOf, sectionName, sectionTasks, takeNotes, takeChat, endOf, removable, wordsLeft, WORDS_WAIT, nightAfter, website,
 };

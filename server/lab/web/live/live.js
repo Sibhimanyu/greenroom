@@ -480,8 +480,8 @@
 
     // ---- recording, next tester, ending
     function record(l, button) {
-      const r = R.recordButton(l);
-      if (!r.stop) return press(button, "/record", { laptops: [l.laptop], on: true });
+      const r = R.recordButton(l, serverNow());
+      if (!r.stop) return press(button, "/record", { laptops: [l.laptop], on: r.on });
       U.confirm({ title: "Stop recording " + l.name + "?", words: l.tester + "’s recording is saved on the laptop.", yes: "Stop recording", opener: button, run: () => send("/record", { laptops: [l.laptop], on: false }) });
     }
     function nextTester(l, opener) {
@@ -595,7 +595,7 @@
         const c = cards.get(l.laptop), link = linkOf(l.laptop), st = (link && link.state === "on" && link.laptopState) || {};
         P.attach(c.video, link && link.state === "on" ? link.screen : null);
         c.video.hidden = !(link && link.state === "on");
-        const words = !l.connected ? { title: "Not connected" } : link && link.state !== "on" ? K.words(link, l.name) : null;
+        const words = !l.connected ? { title: R.lost(l) } : link && link.state !== "on" ? K.words(link, l.name) : null;
         P.patch(c.words, words ? words.title : "", () => (words ? el("span", null, words.title) : null));
         c.open.setAttribute("aria-label", "Open " + l.name);
         P.patch(c.title, JSON.stringify([l.name, l.kind, l.connected]), () => [el("h2", null, l.name), el("span", { class: "lb-sub" }, l.kind || "")]);
@@ -603,15 +603,17 @@
         P.patch(c.checks, JSON.stringify(checks), () => checks.map(([ok, text, ask]) => el("li", { class: ok ? "ok" : "no" }, el("span", { class: "mark" }, ok ? P.icon("check") : P.icon("x")), el("span", null, text),
           ask ? P.btn("Ask on " + l.name, "soft small", "ask" + ask, () => link.send({ type: "permission.ask", permission: ask })) : null)));
         setTester(c.tester, l);
-        const rec = R.recordButton(l), calibrate = link && link.state === "on" && link.caps.includes("calibrate");
-        const note = R.finishing(l) || R.problem(l);
+        const rec = R.recordButton(l, serverNow()), calibrate = link && link.state === "on" && link.caps.includes("calibrate");
+        const note = R.unanswered(l, serverNow()) ? R.notRecording(l) : R.finishing(l) || R.problem(l) || (l.connected ? "" : R.CHECK);
+        // Nothing to record with on a laptop that is not there; an order already given can still be cancelled or stopped.
+        const offered = may("operate") && (l.connected || l.rec.state !== "off");
         // No camera to be had (9d): record without it, or ask for it on the laptop.
         const blind = R.noCamera(l, st), askCamera = blind && st.camera === "denied" && link.caps.includes("ask");
         P.patch(c.acts, JSON.stringify([may("operate"), rec, calibrate, note, blind, askCamera]), () => [
           note ? el("p", { class: "lb-warn" }, note) : null,
           may("operate") && calibrate && !blind ? P.btn(["Calibrate eyes", el("span", { class: "lb-tag sand" }, "Experimental")], "white small", "cal", () => link.send({ type: "calibrate" })) : null,
-          may("operate") && !blind ? P.btn(rec.words, "primary small", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words + " " + l.name }) : null,
-          may("operate") && blind ? P.btn("Record without camera", askCamera ? "white small" : "primary small", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled }) : null,
+          offered && (!blind || rec.cancel) ? P.btn(rec.words, "primary small", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled, "aria-label": rec.words + " " + l.name }) : null,
+          offered && blind && !rec.cancel ? P.btn("Record without camera", askCamera ? "white small" : "primary small", "blind", (b) => press(b, "/record", { laptops: [l.laptop], on: true, camera: false }), { disabled: rec.disabled }) : null,
           may("operate") && askCamera ? P.btn("Ask on " + l.name, "primary small", "askcamera", () => link.send({ type: "permission.ask", permission: "camera" })) : null,
         ]);
         return c.node;
@@ -630,9 +632,12 @@
     }
     // Only what the laptop itself reports: a row per thing it says something about.
     function checksOf(l, link, st) {
-      if (!l.connected) return [[false, "Not connected"]];
+      if (!l.connected) return [[false, "Not heard" + (l.lostAt ? " since " + R.timeOfDay(l.lostAt) : "")]];
       if (!link || link.state !== "on") return [[false, "Connecting"]];
       const rows = [[true, "Connected"]], ask = link.caps.includes("ask") && may("operate");
+      // LA10: the laptop’s `state` says nothing of these two, so the server’s word (from what the laptop reports each minute) is shown. `askable`
+      // is empty for an agent before 0.1.15, which does not take them from the web.
+      for (const key of ["accessibility", "input"]) if ((l.missing || []).includes(key)) rows.push([false, window.LabRules.permission(key) + " is not allowed", ask && (l.askable || []).includes(key) ? key : ""]);
       const one = (key, good, bad, permission) => { if (st[key] === undefined) return; const ok = st[key] === "ok" || st[key] === true; rows.push([ok, ok ? good : bad, !ok && st[key] === "denied" && ask ? permission : ""]); };
       one("screen", "Screen ready", "Screen recording is not allowed", "screen");
       one("browser", "Test website open", "Test website is not open");
@@ -658,9 +663,9 @@
         t.node.setAttribute("aria-current", l.laptop === open ? "true" : "false");
         const speaking = !!(on && link.laptopState && link.laptopState.speaking);
         const talking = l.talk && l.talk.email !== snap.you.email ? R.first(l.talk) + " is talking" : speaking ? l.tester + " is talking" : "";
-        P.patch(t.meta, JSON.stringify([l.name, l.connected, l.rec.state, l.rec.since, l.tester, l.lostAt, R.controlWords(l, snap.you.email), talking]), () => [
+        P.patch(t.meta, JSON.stringify([R.unanswered(l, serverNow()), l.name, l.connected, l.rec.state, l.rec.since, l.tester, l.lostAt, R.controlWords(l, snap.you.email), talking]), () => [
           el("span", { class: "lv-line" }, el("span", { class: "lb-name" }, l.name), !l.connected ? U.tag("Not connected", "a", "amber")
-            : l.rec.state === "on" ? el("span", { class: "lv-time" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), el("span", { class: "sr" }, "Recording "), el("span", { "data-since": String(l.rec.since || "") })) : el("span", { class: "lb-sub" }, l.rec.state === "off" ? "Not recording" : l.rec.state === "starting" ? "Starting…" : "Saving…")),
+            : l.rec.state === "on" ? el("span", { class: "lv-time" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), el("span", { class: "sr" }, "Recording "), el("span", { "data-since": String(l.rec.since || "") })) : el("span", { class: "lb-sub" }, l.rec.state === "off" ? "Not recording" : R.unanswered(l, serverNow()) ? "No answer" : l.rec.state === "starting" ? "Starting…" : "Saving…")),
           el("span", { class: "lv-line lb-sub" }, el("span", null, l.tester), el("span", null, l.connected ? R.controlWords(l, snap.you.email) : l.lostAt ? "Since " + R.timeOfDay(l.lostAt) : "")),
           talking ? el("span", { class: "lv-talking" }, P.icon("sound"), talking) : null,
         ]);
@@ -679,13 +684,13 @@
       if (!l) return;
       const link = linkOf(l.laptop), on = !!link && link.state === "on", you = snap.you.email;
       const controlling = mine(l) && !narrow();
-      const rec = l.rec.state === "on";
-      P.patch(view.stagehead, JSON.stringify([l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, R.inLobby(snap)]), () => [
+      const rec = l.rec.state === "on", silent = R.unanswered(l, serverNow());
+      P.patch(view.stagehead, JSON.stringify([silent, l.name, l.connected, controlling, R.controlTag(l, you), l.rec.state, l.rec.since, R.inLobby(snap)]), () => [
         R.inLobby(snap) ? P.btn(P.icon("back"), "white small", "tolobby", () => show(""), { "aria-label": "Back to the lobby" }) : null,
         el("span", { class: "lb-tag lv-lapname" }, l.name),
         !l.connected ? el("span", { class: "lb-tag amber" }, "Not connected") : el("span", { class: "lb-tag" }, controlling ? el("span", { class: "lb-dot g", "aria-hidden": "true" }) : null, R.controlTag(l, you)),
         el("span", { class: "sp" }),
-        l.rec.state === "off" ? null : el("span", { class: "lb-tag bad" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), rec ? "Recording " : l.rec.state === "starting" ? "Starting…" : "Saving…", rec ? el("span", { "data-since": String(l.rec.since || "") }) : null),
+        l.rec.state === "off" ? null : el("span", { class: "lb-tag bad" }, el("span", { class: "lb-dot", "aria-hidden": "true" }), rec ? "Recording " : silent ? R.notRecording(l) : l.rec.state === "starting" ? "Starting…" : "Saving…", rec ? el("span", { "data-since": String(l.rec.since || "") }) : null),
       ]);
 
       P.attach(view.screen, on ? link.screen : null);
@@ -703,7 +708,7 @@
       let over = null;
       if (!l.connected) {
         const others = snap.laptops.filter((x) => x.laptop !== l.laptop && x.connected);
-        over = { big: true, title: l.name + " is not connected", text: (l.lostAt ? "Lost at " + R.timeOfDay(l.lostAt) + ". " : "") + "The page keeps trying." + (l.rec.state !== "off" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
+        over = { big: true, title: R.lost(l), text: R.CHECK + " The page keeps trying." + (l.rec.state === "on" ? " The recording goes on, on the laptop." : "") + (others.length === 1 ? " " + others[0].name + " is not affected." : "") };
       } else if (!window.RTCPeerConnection) over = { big: true, title: "This browser cannot show the screen", text: "Use a current Chrome, Edge, Safari or Firefox." };
       else if (!on) over = Object.assign({ big: true, retry: !!(link && link.trouble) }, K.words(link, l.name));
       else if (link.stalled) over = { title: "No picture from " + l.name + " for a moment", text: "" };
@@ -824,11 +829,13 @@
       const operate = may("operate") && l.finishing !== "freed" && l.connected;
       view.testerBox.hidden = !operate;
       if (operate) setTester(view.tester, l);
-      const rec = R.recordButton(l);
+      const rec = R.recordButton(l, serverNow());
+      // Also for a laptop that is not there: its order to record can be cancelled.
+      const recorder = operate || (!!rec.cancel && may("operate"));
       P.patch(view.after, JSON.stringify([operate, !!l.finishing]), () => (operate ? P.btn("Next tester", "soft", "next", (b) => nextTester(lap(l.laptop), b), { disabled: !!l.finishing }) : null));
-      P.patch(view.recbox, JSON.stringify([operate, rec]), () => (operate ? P.btn(rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled }) : null));
+      P.patch(view.recbox, JSON.stringify([recorder, rec]), () => (recorder ? P.btn(rec.words, rec.stop ? "stop" : "primary", "rec", (b) => record(lap(l.laptop), b), { disabled: rec.disabled }) : null));
       const section = sections.draw(l);
-      view.bar2.hidden = !operate && !section;
+      view.bar2.hidden = !recorder && !section;
 
       // Control just taken: the keys go there without another click (unless a name is being typed).
       if (view.wantFocus === l.laptop && controlling && on) { view.wantFocus = ""; if (!sections.node.contains(document.activeElement)) view.pic.focus(); }

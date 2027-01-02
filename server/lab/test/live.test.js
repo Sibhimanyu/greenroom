@@ -8,19 +8,20 @@ const { studio, here, opened, must, emailOf, HEALTH } = require('./helpers-live'
 const codes = (r) => [r.status, r.body.code];
 
 test('starting: laptops I may use now, connected and able; all or none', async () => {
-  const s = await studio({ laptops: 2, hosts: ['sam'] });
+  const s = await studio({ laptops: 2 });
   const { w, place } = s;
   try {
     const startable = async (who) => must(await w.call(who, 'GET', `${s.L}/laptops?place=${place}`)).laptops;
     assert.deepEqual((await startable('ada')).map((l) => [l.name, l.ready, l.why]), [['Lab-01', true, ''], ['Lab-02', true, '']]);
     assert.deepEqual(await startable('lin'), [], 'no role and no booking');
     assert.deepEqual(codes(await s.start('lin')), [409, 'no_access']);
-    // Lin's booking makes one theirs, and takes it from a role for as long as it runs.
-    const booked = { laptops: [s.ids[0]], days: [{ starts: w.clock.now, ends: w.clock.now + 3600000 }] };
-    const asked = must(await w.call('lin', 'POST', `/api/labs/${place}/requests`, booked));
-    must(await w.call('ada', 'POST', `/api/labs/${place}/requests/${asked.request}/approve`, {}));
+    // A booking makes one theirs, and takes it from the owner for as long as it runs.
+    for (const [who, laptop] of [['lin', s.ids[0]], ['sam', s.ids[1]]]) {
+      must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: emailOf(who), laptops: [laptop], days: [{ starts: w.clock.now, ends: w.clock.now + 3600000 }] }));
+    }
     assert.deepEqual((await startable('lin')).map((l) => [l.name, l.until]), [['Lab-01', w.clock.now + 3600000]]);
     assert.deepEqual((await startable('sam')).map((l) => l.name), ['Lab-02']);
+    assert.deepEqual(codes(await s.start('ada')), [409, 'no_access']);
     const no = await s.start('sam');
     assert.deepEqual([no.status, no.body.laptops], [409, [s.ids[0]]]);
     assert.equal(w.data('LabLiveSlot').filter((r) => r.slot.startsWith('l:')).length, 0, 'nothing is held after a refusal');
@@ -36,7 +37,7 @@ test('starting: laptops I may use now, connected and able; all or none', async (
 });
 
 test('a start too long for the log is refused, and leaves no session and no held laptop', async () => {
-  const s = await studio({ laptops: 4, hosts: ['sam'] });
+  const s = await studio({ laptops: 4 });
   const { w } = s;
   try {
     // Nothing a page can send is that long now: a laptop's own record stands in for it.
@@ -52,7 +53,7 @@ test('a start too long for the log is refused, and leaves no session and no held
 });
 
 test('a started session: the view by role, the invitation mail, and one session a laptop', async () => {
-  const s = await studio({ hosts: ['sam'] });
+  const s = await studio({ admins: ['sam'] });
   const { w } = s;
   try {
     const id = await s.begin();

@@ -24,14 +24,15 @@
         const person0 = b ? fixed(b) : who("Who");
         const was = b ? b.whole.days : null;
         const tiles = o.laptops().map((p) => {
-          const under = el("p", { class: "lb-sub" }, p.kind);
+          const said = [p.kind, L.needs(p.missing)].filter(Boolean).join(". ");
+          const under = el("p", { class: "lb-sub" }, said);
           const x = U.check("lb-choice", b ? b.whole.laptops.includes(p.laptop) : o.laptops().length === 1, p.name + (p.kind ? ", " + p.kind : ""), U.laptopBox(), el("div", { class: "lb-named" }, el("p", { class: "lb-name" }, p.name), under));
           x.input.addEventListener("change", clear);
-          return { p, under, ...x };
+          return { p, under, said, ...x };
         });
         // "Taken by" belongs to what was sent; any change takes it back.
         function clear() {
-          for (const t of tiles) { t.node.classList.remove("busy"); t.under.textContent = t.p.kind; t.input.setAttribute("aria-label", t.p.name + (t.p.kind ? ", " + t.p.kind : "")); }
+          for (const t of tiles) { t.node.classList.remove("busy"); t.under.textContent = t.said; t.input.setAttribute("aria-label", t.p.name + (t.p.kind ? ", " + t.p.kind : "")); }
           msg.textContent = "";
         }
         const tomorrow = L.addDays(L.dayStart(Date.now()), 1);

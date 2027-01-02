@@ -86,7 +86,7 @@
       const items = [...byLaptop].map(([id, list]) => {
         const p = lab.laptops.find((x) => x.laptop === id) || { name: list[0].laptopName, kind: "", state: "not_ready" };
         const online = p.state !== "not_ready";
-        return el("li", { class: "lb-row lb-mine" }, U.laptopBox(), U.named(p.name, list.map((r) => L.time(r.starts) + " to " + L.time(r.ends)).join(", "), p.kind ? el("span", { class: "kind" }, " · " + p.kind) : null),
+        return el("li", { class: "lb-row lb-mine" }, U.laptopBox(), U.named(p.name, [list.map((r) => L.time(r.starts) + " to " + L.time(r.ends)).join(", "), L.needs(p.missing)].filter(Boolean).join(". "), p.kind ? el("span", { class: "kind" }, " · " + p.kind) : null),
           U.tag(online ? "Online" : "Not ready", online ? "g" : "off", "sand"));
       });
       const next = rows.filter((r) => r.starts >= end).sort((a, b) => a.starts - b.starts)[0];
@@ -170,7 +170,8 @@
         parts.push(...others.map((l) => labSection(l, others.length === 1, now)), createLink());
       } else {
         parts.push(U.head("Today", L.longDay(now), U.link("Ask for more time", askHref(current[0].place), "soft"),
-          U.link("Start a session", "/live/" + (current.length === 1 ? "?place=" + U.enc(current[0].place) : ""), "primary")), running);
+          // Only with a laptop that may be used now: a host's is theirs in the booked hours only.
+          current.some((l) => l.laptops.some((p) => p.allowed)) ? U.link("Start a session", "/live/" + (current.length === 1 ? "?place=" + U.enc(current[0].place) : ""), "primary") : null), running);
         for (const l of current) parts.push(todayCard(l, current.length > 1, now));
         for (const l of current) parts.push(bookings(l, current.length > 1));
         parts.push(recordings(now));

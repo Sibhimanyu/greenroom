@@ -25,7 +25,7 @@ and it decides again.
 
 ## Who is who
 
-`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking or role, The host is the starter until an operator takes over (CR30).
+`role` is `host`, `operator` or `moderator`. **Starter**: who started the session; the laptops are held by their booking (LA9), or by being owner or admin, The host is the starter until an operator takes over (CR30).
 **A recording belongs to whoever is the host when it starts** (when Record is pressed), and a later take-over or take-back does not move it. The
 server stores that person with the take; a page cannot choose them. Crew are invited by email and need not be members of the lab.
 
@@ -49,7 +49,7 @@ As API-labs.md, plus:
 | 409 | `ended` | the session is over |
 | 409 | `busy` | start: a laptop is in another session (`laptops`: ids) |
 | 409 | `no_access` | start: you may not use a laptop now (`laptops`) |
-| 409 | `offline`, `old_agent` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
+| 409 | `offline`, `old_agent`, `permissions` | start: a laptop is not connected, or its agent cannot run sessions (`laptops`); record: not connected |
 | 409 | `gone` | that laptop is not (or no longer) in this session |
 | 409 | `host_workdrive` | record: the host has not connected WorkDrive (whoever pressed). Stopping is never refused |
 | 409 | `host_upload` | record: the host has not allowed uploads ("Uploading"). Stopping is never refused |
@@ -80,8 +80,8 @@ As API-labs.md, plus:
 ```
 `uploads` false: I have not allowed uploads ("Uploading"), so the same applies.
 `workdrive` false: I have not connected WorkDrive, so as host I could start a session but not a recording.
-Only laptops I may use now (a booking of mine running now, or my role and nobody else's booking). `ready` false, `why`: `busy`, `offline`,
-`old_agent`. `until`: when my booking runs out, 0 when my role gives it.
+Only laptops I may use now (a booking of mine running now, or I am owner or admin and nobody else's is; `API-labs.md` "Who is a host"). `ready` false, `why`: `busy`, `offline`,
+`old_agent`. `until`: when my booking runs out, 0 when it is as owner or admin.
 
 ### `POST /api/labs/live`: start
 
@@ -107,7 +107,7 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 - `every`: how many milliseconds to wait before the next one: 1000 while something records, somebody talks or something changed in the last
   minute, else 3000.
 - `signals=1` while a connection is being set up: the laptops' messages for you. Send their ids back in `got` once handled.
-- Polling is also how the server knows you are here (away after 40 seconds). A hidden tab must still poll at least every 20 seconds.
+- Polling is also how the server knows you are here (a person is away after 40 seconds, a laptop after 30). A hidden tab must still poll at least every 20 seconds.
 - Ended or removed: the answers of the route above (`ended`), or 404.
 
 **Snapshot**
@@ -127,7 +127,28 @@ When ended: the starter, the last host and whoever owns a recording get `{"ended
 ```
 `crew[].starter` is there for who started the session only; they cannot be changed or removed. `laptops[].key` is the laptop's enrolled public key (SPKI DER, base64): the page refuses an answer it did not sign.
 `knocks` is for the host only, and so is `left[].by`. `rec.state`: `off`, `starting` (the laptop has not said yet), `on`, `stopping`.
-`rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`.
+`rec.asked` (ms, the server's clock) is there while `starting`: when Record was pressed.
+`rec.problem` after a recording that did not start or stopped by itself: `disk`, `camera`, `mic`, `screen`, `permission`, `other`, or
+`no_answer` (the server's: see below).
+
+A connected laptop in a snapshot has `missing` (API-labs.md) as the last sweep read it (every 15 seconds; the laptop reports each minute),
+and `askable`: those of `accessibility` and `input` the page may send `permission.ask` for, which only an agent from 0.1.15 takes from the
+web (told apart by its version).
+
+### A laptop that is not heard from (pages and the Mac app say the same)
+
+- A laptop of a web session is `connected: false` after **30 seconds** without a question from it (`lostAt`: when it was last heard). Words:
+  "Lab-01 has not been heard since 12:11" and "Check that it is awake and has internet." Record is not offered on it (`record` answers 409
+  `offline`).
+- `starting` for 20 seconds (`now - rec.asked`): "Not recording: Lab-01 has not answered" in the place of "Starting…", with **Cancel
+  recording**: `/record` with `on: false`. An order that old, or to a laptop that is not connected, is withdrawn at once (`off`, no take).
+- The rule that keeps a laptop from starting by surprise: **an order to record lives 60 seconds.** Not confirmed by then, the server withdraws
+  it (`off`, `problem: "no_answer"`, no take) and every later answer to the laptop says `record: false`. Press Record again when it is back.
+  A laptop that did begin, and could not say so for those 60 seconds, stops and saves when it is heard again; the server has no take for
+  that file, so it stays on the laptop.
+- Ending: what never began is not a recording ("Nothing was recorded on Lab-01: it has not begun to record."). One that was recording and is
+  not connected: "Its recording stops and is saved when it is back."
+- Every call from Lab's pages is given 15 seconds. A change with no answer is said as not sent (offline: nothing changed) or not known.
 `sections` is there while a recording is being made or saved: the current take's, in order. `n` is its number (not used again when one is
 removed), `name` is "Section `n`" when nobody gave one, `from` is seconds from the take's start as far as the server knows it (`rec.since`);
 each runs until the next.
@@ -182,20 +203,20 @@ seconds while they are really using it. **Talk.** One at a time per laptop; talk
 
 ## The Lab Mac app (`/api/labs/live/mac`, CR39)
 
-A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, roles, removal, freeing up, CR14 and
+A Mac session is one person, one laptop, in the same log and with the same claim as a web session, so bookings, admin rights, removal, freeing up, CR14 and
 "one use at a time" are the same code. No page takes part: every web route answers 404 for it and it is not in `GET /api/labs/live`. It writes no rows of
 its own in the lab's history (web sessions write none either). Nothing records on the laptop. **Only a linked Mac** (device token) may call these; a web
 sign-in is 403 `forbidden`.
 
 | Route | Body → answer |
 |---|---|
-| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour"}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `busy`. `until`: your booking's end, else 0 |
-| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `busy`. Your own earlier Mac session on that laptop ends first |
+| `GET mac/laptops` | → `{"laptops": [{"place", "lab", "laptop", "name", "kind", "online", "ready", "why", "until", "bonjour", "missing"?}]}`: what you may use now, over all your labs. `why`: `""`, `offline`, `old_agent`, `permissions` (`missing` names them, API-labs.md), `busy`. `until`: your booking's end, else 0 |
+| `POST mac` | `{"place", "laptop", "fingerprint", "tz"?}` → `{"session", "permit", "expires", "laptop": {"laptop", "name", "fingerprint", "bonjour"}}`. 409 `no_access`, `offline`, `old_agent`, `permissions` (with `missing`), `busy`. Your own earlier Mac session on that laptop ends first |
 | `GET mac/:session` | → `{"state": "on", "ready", "connected"}` (`ready`: the laptop has the order, connect now) or `{"state": "ended", "reason"}` |
 | `POST mac/:session/renew` | `{"fingerprint"}` → `{"permit", "expires"}`, about every minute. 409 `ended` with `reason`; `other_mac` |
 | `POST mac/:session/end` | `{}` (twice is fine) |
 
-`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking or role over), `freed`, `removed`,
+`fingerprint` is SHA-256 of the Mac's TLS certificate (hex, colons and capitals allowed). `reason`: `time` (booking over), `freed`, `removed`,
 `lab` (taken away), `host` (ended), `idle`, `night`.
 
 **To the laptop**, the `live` answer is `{"state": "linked", "time", "every": 1000, "session": null, "mac": {"id", "order"}}` (an older agent sees no
@@ -299,7 +320,7 @@ There are no timers: these are settled when somebody (a page or a laptop) next l
 - The host ends it: at once. Laptops get `"session": null`, stop and save. Crew lose access; the starter keeps the `ended` view and the log.
 - Nobody connected (no crew page seen) for 30 minutes, or 3 o'clock in the starter's time zone: ends, but **never while a recording runs**. A laptop
   not heard from for 30 minutes no longer holds it open.
-- A booking runs out, or somebody else's begins on a laptop held by role: that laptop finishes its recording (nobody new may start one), then leaves.
+- A booking runs out, or somebody else's begins on a laptop an admin holds without one: that laptop finishes its recording (nobody new may start one), then leaves.
 - An admin frees a laptop up: nobody may control it from that moment; its recording is stopped and saved, then it leaves. The host sees who, and
   is mailed.
 - The laptop leaves the lab, or the lab is deleted: at once.

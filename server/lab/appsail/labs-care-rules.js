@@ -4,7 +4,7 @@
 const L = require('./labs-rules');
 
 const VERBS = ['update', 'restart_agent', 'restart', 'lock', 'sleep', 'reset'];   // the whole list: nothing else is ever sent to a laptop
-const PERMISSIONS = ['screen', 'camera', 'mic', 'accessibility', 'input'];
+const { PERMISSIONS } = L;
 const REASONS = ['download', 'checksum', 'start', 'newest', 'not_installed', 'no_helper', 'unknown', 'other'];   // what a laptop may say
 const ANSWERS = ['started', 'done', 'failed', 'busy'];
 const UPDATE_WAITS = 7 * L.DAY;

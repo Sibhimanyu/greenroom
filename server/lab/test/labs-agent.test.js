@@ -124,7 +124,7 @@ test('a laptop belongs to one lab; a removed one and a deleted lab tell the agen
   try {
     const one = await lab(w, 'One'), two = must(await w.call('grace', 'POST', '/api/labs', { name: 'Two', link: linkFor(w, 'grace') })).place;
     const l = await joined(w, one, 'Desk');
-    must(await w.call('ada', 'POST', `/api/labs/${one}/requests`, { laptops: [l.id], days: [slot(w, 1)] }));
+    must(await w.call('ada', 'POST', `/api/labs/${one}/schedule`, { email: 'sam@example.com', laptops: [l.id], days: [slot(w, 1)] }));
     const code = must(await l.join()).code;
     must(await w.call('grace', 'POST', `/api/labs/${two}/laptops/claim`, { code }));
     const next = must(await l.call('confirm', { fingerprint: l.fingerprint, yes: true })).laptop;

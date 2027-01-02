@@ -116,21 +116,16 @@ test('at most three open labs a person', async () => {
   } finally { await w.close(); }
 });
 
-test('only the owner and admins book at once, all or nothing; everybody else asks', async () => {
+test('the owner and admins book nothing; everybody else asks', async () => {
   const w = await world();
   try {
     const place = await lab(w), a = await joined(w, place, 'A'), b = await joined(w, place, 'B'), at = `/api/labs/${place}`;
     await admin(w, place, 'lin');
-    await admin(w, place, 'sam');
     const ask = (name, ids, from) => w.call(name, 'POST', at + '/requests', { laptops: ids, days: [slot(w, from, 2)] });
-    assert.equal(must(await ask('lin', [a.id], 1)).state, 'held');
-    assert.equal(must(await ask('ada', [a.id, b.id], 10)).state, 'held');
+    for (const who of ['lin', 'ada']) assert.equal((await ask(who, [a.id], 1)).body.code, 'is_admin', who);
     assert.equal(must(await ask('grace', [b.id], 20)).state, 'asked');
     await schedule(w, place, 'grace', [a.id], [slot(w, 30)]);
     assert.equal(must(await ask('grace', [a.id], 40)).state, 'asked', 'a host asks too');
-    const clash = await ask('sam', [b.id, a.id], 2);
-    assert.deepEqual([clash.status, clash.body.code, clash.body.taken.map((t) => t.laptop)], [409, 'taken', [a.id]]);
-    assert.equal(w.data('LabBooking').filter((x) => x.email === 'sam@example.com').length, 0, 'nothing is left of it');
     assert.equal(must(await w.call('sam', 'GET', '/api/labs')).labs[0].laptops.find((l) => l.name === 'B').state, 'free');
   } finally { await w.close(); }
 });
@@ -343,7 +338,7 @@ test('a table that is not made: memory in Development, 503 in Production', async
   const real = console.error; console.error = () => {};
   try {
     const place = await lab(w), l = await joined(w, place, 'A');
-    must(await w.call('ada', 'POST', `/api/labs/${place}/requests`, { laptops: [l.id], days: [slot(w, 1)] }));
+    must(await w.call('ada', 'POST', `/api/labs/${place}/schedule`, { email: 'sam@example.com', laptops: [l.id], days: [slot(w, 1)] }));
     assert.equal(must(await w.call('ada', 'GET', `/api/labs/${place}/history`)).items.length, 4);
     const prod = { 'x-greenroom': '1', 'x-zc-environment': 'Production' };
     for (const [method, path, body] of [['GET', '/api/labs'], ['POST', '/api/labs', { name: 'x', link: linkFor(w) }]]) {

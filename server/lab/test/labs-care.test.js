@@ -178,13 +178,14 @@ test('a session on the laptop or somebody else’s booking: an update waits, the
 test('the admin’s own booking does not stop their request; another admin’s does', async () => {
   const { w, at, here, ask } = await set();
   try {
+    // LA13: an admin books nothing any more; one they hold from before becoming one still counts.
+    must(await w.call('ada', 'POST', at + '/schedule', { email: emailOf('ada').replace('ada', 'grace'), laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 0.01)] }));
     must(await w.call('ada', 'POST', at + '/people', { email: emailOf('grace'), role: 'admin' }));
     must(await w.call('grace', 'POST', at + '/accept', {}));
-    must(await w.call('ada', 'POST', at + '/requests', { laptops: [w.data('LabLaptop')[0].laptop], days: [slot(w, 0.01)] }));
     w.tick(MIN);
     await here();
-    assert.deepEqual(await status(ask('lock', 'grace')), [409, 'in_use']);
-    const id = must(await ask('lock')).id;
+    assert.deepEqual(await status(ask('lock')), [409, 'in_use']);
+    const id = must(await ask('lock', 'grace')).id;
     assert.deepEqual((await here()).do, { id, name: 'lock' });
   } finally { await w.close(); }
 });

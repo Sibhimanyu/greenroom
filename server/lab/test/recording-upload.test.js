@@ -166,10 +166,10 @@ test('a file of the wrong size is not a recording: trashed, said, and not finish
 });
 
 test('the permission: allowed once, kept encrypted, gone with the connection', async () => {
-  const h = await app({ env: { ...ENV, LAB_UPLOAD_TRIAL: '' } });
+  const h = await app();
   try {
     const rows = () => h.fake.data.LabUploadPermission || [];
-    assert.equal((await h.call('POST', '/api/labs/upload-permission/start', { body: {} })).status, 404, 'the trial’s form, with the trial off');
+    assert.equal((await h.call('POST', '/api/labs/upload-permission/start', { body: {} })).status, 404, 'only the lasting permission can be asked for');
     const r = await h.allow('ada@example.com', {}, { lasting: true, next: '/live/?place=abc' });
     assert.equal(r.status, 200);
     assert.equal(r.back.headers.get('location'), '/live/?place=abc&allow=finish');

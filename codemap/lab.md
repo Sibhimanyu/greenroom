@@ -347,7 +347,7 @@ Leaving: `appsail/labs-leaving.js` is the one way somebody or a laptop leaves (f
 
 WorkDrive in Lab's own files goes through `appsail/lab-drive.js` (connected, token, folder listing and calls); where a recording is on its way there is `appsail/recording-where.js` (one answer, sent as `ended.takes[].upload` and as the list's `upload`), said on the pages by `web/upload-words.js`.
 
-The upload trial (lab-crew.md CR40; only with `LAB_UPLOAD_TRIAL=1`, else 404): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (the trial's is kept in memory; a consent under way rides with the browser, encrypted), `upload-http.js` its transport; `upload-trial.js` (routes), `upload-trial-run.js` (the steps), `upload-trial-rules.js` (what may go into results, the verdict), page `web/upload-trial/`. Tests `test/upload-*.test.js` over a pretend Zoho (`helpers-upload.js`); how to run it live: `server/lab/README.md`.
+The upload permission (lab-crew.md CR40): `upload-permission.js` + `upload-permission-rules.js` are the second, create-files-only WorkDrive consent (a consent under way rides with the browser, encrypted; `test/upload-permission.test.js`), `upload-grant.js` keeps it and mints passes, `upload-http.js` is the transport (`test/upload-http.test.js`). Tests run over a pretend Zoho (`helpers-upload.js`).
 
 What the Recordings list says beyond the cloud copy (laptop, sections, upload state, recordings still on a laptop): `server/lab/appsail/recording-list.js`
 (`API-live.md` "The list of recordings"), read from package rows and the live session's log; it adds no column.

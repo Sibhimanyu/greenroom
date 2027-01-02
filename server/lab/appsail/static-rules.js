@@ -4,7 +4,7 @@
 const Base = require('./greenroom-static-rules');
 
 // A folder asked for without its slash is redirected to it.
-const DIRS = ['app', 'app/signin', 'app/link', 'session', 'deleted', 'recordings', 'request', 'new', 'admin', 'live', 'upload-trial'];
+const DIRS = ['app', 'app/signin', 'app/link', 'session', 'deleted', 'recordings', 'request', 'new', 'admin', 'live'];
 
 function resolve(pathname) {
   if (DIRS.includes(String(pathname).slice(1))) return { redirect: pathname + '/', status: 301 };

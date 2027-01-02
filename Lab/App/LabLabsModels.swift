@@ -36,6 +36,8 @@ struct LabOrgLaptop: Decodable, Equatable, Identifiable {
     var onBattery: Bool? = nil
     /// It said it is going to sleep and has not been back (API-labs.md, `asleep`). Nothing starts on it.
     var asleep: Bool? = nil
+    /// Its id on the network, said to the Mac app only (CR53).
+    var bonjour: String? = nil
     var id: String { laptop }
 }
 

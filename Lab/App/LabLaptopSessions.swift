@@ -235,7 +235,10 @@ final class LabLaptopSessions: ObservableObject {
             let orgs = try await client.labs()
             var found: [LabServerLaptop] = []
             var needs: [String: String] = [:]
+            var owned: [String: LabOwner] = [:], listed: [String: Set<String>] = [:]
             for org in orgs.labs {
+                listed[org.place] = Set(org.laptops.map(\.laptop))
+                for l in org.laptops where l.bonjour?.isEmpty == false { owned[l.bonjour ?? ""] = LabOwner(place: org.place, laptop: l.laptop) }
                 let choices: LabLiveChoices = try await client.get(Self.liveRoute + "/laptops?place=" + org.place)
                 found += LabLiveRules.laptops(choices.laptops, place: org.place, lab: org.name)
                 needs[org.place] = LabLiveRecordRules.needs(workdrive: choices.workdrive, uploads: choices.uploads)
@@ -243,6 +246,8 @@ final class LabLaptopSessions: ObservableObject {
             struct Open: Decodable { var sessions: [LabLiveSummary] }
             let open: Open = try await client.get(Self.liveRoute)
             others = open.sessions
+            for l in found where !l.bonjour.isEmpty { owned[l.bonjour] = LabOwner(place: l.place, laptop: l.laptop) }
+            hub.heldByLabs(owned, listed: listed)
             laptops = found
             recordingNeeds = needs
             // What a try failed on is the new list's to say.
@@ -415,7 +420,8 @@ final class LabLaptopSessions: ObservableObject {
         let member = LabMemberLink(session: session, permit: { box.permit },
                                    control: { [weak self] on in Task { @MainActor in await self?.control(laptop, on ? "take" : "release") } },
                                    talk: { [weak self] on in Task { @MainActor in self?.talk(laptop, on) } })
-        // A laptop that is also paired connects its own way.
+        // A pairing with it does not count (CR53), also for a laptop the list did not name.
+        hub.heldByLabs([id: LabOwner(place: snapshot?.place ?? "", laptop: laptop)])
         guard hub.addLab(id: id, name: p.laptop.name, fingerprint: p.laptop.fingerprint, member: member) else { return }
         links[laptop] = Link(row: id, role: p.role, permit: box, renewedAt: clock())
         phases[id] = .connecting

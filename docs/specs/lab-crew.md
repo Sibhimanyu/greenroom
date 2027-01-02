@@ -125,7 +125,7 @@ The screens 9 to 9k and 10 to 10d are approved. Sessions started from the web re
   - Exceptions, said before Record is pressed ("This one is saved on your Mac"): a laptop paired by code that is in no lab, This Mac, an agent too old for it, and Windows until it can record itself.
   - Recordings already on the host's Mac stay there and keep working.
   - The website shows the laptop's low disk warning at 10 GB, by name.
-  - Built in the Mac app, 2027-01-02. One case is left: a laptop paired by code that is also in a lab keeps the paired connection, so it is saved on the Mac, and the session window says so before Record.
+  - Built in the Mac app, 2027-01-02.
 - **CR43. Slowing the tester's internet (planned, not started; owner, 2027-01-02: "leave it in the plan for now").** Draw it for web and Mac and show it before building; after the real try on a laptop.
   - A Network control beside volume and brightness, for the host and operators: Normal, Slow 3G, Patchy Wi-Fi, Offline, Custom (speed, delay, loss). The crew always sees when it is on; the tester is not told. It is an event on the recording's timeline.
   - It covers every app on the laptop. Traffic to the crew's computers and to Lab's server is never slowed, so video, control and recording go on in Offline too, with no second wired link (the first version slowed the whole Wi-Fi and needed one).
@@ -250,3 +250,5 @@ To do:
 
 - A laptop that is in a lab is used through the lab only: its bookings count and it records on itself (CR46), also for a Mac that was paired with it by code before. That Mac's pairing is not deleted; it counts again if the laptop leaves the lab.
 - It follows from the owner's rules "hosts only through bookings" and "it should always record on the tester's laptop"; the owner was told.
+- How the Mac app knows: the id the laptop advertises on the network is the one a pairing is kept under, and the server says that id (`GET /api/labs` for every laptop of the person's labs; `mac-permit` for a session joined). The app saves the answer with the pairing, so it holds offline and signed out. It goes only when that lab is listed without the laptop; somebody who has left the lab, or been removed, cannot learn that, and pairs again.
+- Not covered: a Mac that has never been told (paired by code, and not signed in to that lab since), and a Mac of somebody outside the lab, connect by their pairing, because the laptop still accepts it. Refusing it needs the agent: while it is in a lab, answer a paired host's `open` with an error of its own (say `lab_only`) and keep the pairing.

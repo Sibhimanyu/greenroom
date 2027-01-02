@@ -89,7 +89,7 @@ function makeLabs({ auth, store, care, codes, links, live, unsent = null, env = 
       const linked = await laptopsOf(v, place.place), busy = await live.holders(v, place.place);
       const laptops = linked.map((l) => {
         const own = held.filter((b) => b.laptop === l.laptop);
-        return { laptop: l.laptop, name: l.name, kind: l.kind || '', state: L.laptopState(l, own, now, busy.get(l.laptop)), freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
+        return { laptop: l.laptop, name: l.name, kind: l.kind || '', ...(me.deviceId ? { bonjour: l.bonjour_id || '' } : {}), state: L.laptopState(l, own, now, busy.get(l.laptop)), freeAt: L.freeAt(own, now), ...L.missingField(l, now), allowed: L.mayUseNow(role, own.filter((b) => num(b.starts) <= now && num(b.ends) > now), isMine), ...(admin ? forAdmins(busy.get(l.laptop), own, ctxWho, now) : {}) };
       }).sort((a, b) => a.name.localeCompare(b.name));
       const offered = L.offeredOf(member);
       labs.push({ place: place.place, name: place.name, role, offered, until: role === 'host' ? Math.max(...booked.map((b) => num(b.ends))) : 0, laptops });

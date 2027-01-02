@@ -119,6 +119,7 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
                        {"laptop": "2b…", "name": "Corner", "kind": "ThinkPad", "state": "in_use", "freeAt": 1798725600000, "allowed": false}]}],
  "offers": [{"place": "0f…", "name": "Design lab", "role": "admin", "by": "grace@example.com"}]}
 ```
+- To the Mac app only, each laptop also has `"bonjour"` (the id in its TXT record, `""` until it has said one), whether or not I may use it: a laptop of a lab is the lab's also to a Mac paired with it (CR53).
 - Every open lab is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
   last one, else 0.
 - `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes, or, since LA10, a permission is not allowed). `freeAt`: when the bookings running now end, else 0.

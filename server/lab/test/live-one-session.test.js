@@ -57,6 +57,9 @@ test('a Mac starts a session like a page does, and the laptops list says which c
   const list = must(await ada('GET', `${L}/laptops?place=${s.place}`)).laptops;
   assert.deepStrictEqual(list.map((l) => [l.name, l.mac, l.bonjour]), [['Lab-01', true, 'bonjour-1'], ['Lab-02', false, 'bonjour-2']]);
   assert.strictEqual(must(await s.w.call('ada', 'GET', `${L}/laptops?place=${s.place}`)).laptops[0].bonjour, undefined);
+  // CR53: the app is also told the network id of every laptop of a lab, one it may not use now included.
+  assert.deepStrictEqual(must(await ada('GET', '/api/labs')).labs[0].laptops.map((l) => l.bonjour).sort(), ['bonjour-1', 'bonjour-2']);
+  assert.strictEqual(must(await s.w.call('ada', 'GET', '/api/labs')).labs[0].laptops[0].bonjour, undefined, 'not to a page');
   const { session } = must(await ada('POST', L, { place: s.place, name: 'From the Mac', website: '', laptops: [s.ids[0]], tz: 'Europe/London' }));
   assert.strictEqual(must(await s.w.call('ada', 'GET', L)).sessions[0].session, session, 'the web sees it as any other');
   assert.strictEqual(must(await ada('GET', `${L}/${session}/changes`)).state.you.role, 'host');

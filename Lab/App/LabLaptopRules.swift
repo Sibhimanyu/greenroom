@@ -50,7 +50,7 @@ struct LabLaptopRow: Equatable, Identifiable {
     /// The id its `LabDeviceHub` machine has (the Bonjour id); the server's laptop id when there is none.
     var id: String
     var name: String
-    /// Paired with a code on this Mac: it connects that way, with or without the lab.
+    /// Paired with a code on this Mac, and no lab's (CR53): it connects that way.
     var paired: Bool
     /// The lab's laptop this is, nil for one that is only paired.
     var lab: LabServerLaptop?

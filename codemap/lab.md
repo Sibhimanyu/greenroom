@@ -120,7 +120,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabModel.swift`, `LabDeviceHub.swift` | app state (tab, selection, arrangement, the fleet); every agent, paired machines, pairing |
 | `LabStores.swift` | `devices.json` and the session folders on disk |
 | `LabIdentity.swift` | names and folders (R4) |
-| `LabPairingRules.swift`, `LabDeviceRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/` |
+| `LabPairingRules.swift`, `LabDeviceRules.swift`, `LabSessionRules.swift` | pure decisions, tested in `Lab/Tests/`. `LabOwnerRules` (in `LabDeviceRules.swift`, CR53): a paired device that is a lab's laptop is set aside by `LabDeviceHub.heldByLabs` (called from `LabLaptopSessions.refresh`), kept in `devices.json`, not connected by pairing |
 | `Net/` | M4 real agents: see "Net" below |
 | `LabControlViews.swift` | take-control capture view (mouse, scroll, keys over a machine's screen; click captures, ⌃⌥ or a click outside releases); `paused` while drawing: no hit, nothing sent, Esc ends the drawing, ⇧⌘D toggles it |
 | `LabCursorRules.swift` | the local cursor per mode (hidden while control has the keyboard, dot for Pointer, arrow or hand over host controls; `labHandCursor`/`labArrowCursor`) and `LabPresentationState` (menu bar and Dock hidden while full screen is key) |

@@ -215,7 +215,7 @@ extension LabModel {
     }
 
     /// The laptops paired with this Mac by code that are not shown as the lab's.
-    var pairedLaptops: [LabLaptopRow] { laptops.rows.filter { $0.paired && ($0.lab == nil || labs.current == nil) } }
+    var pairedLaptops: [LabLaptopRow] { laptops.rows.filter { $0.paired && $0.lab == nil } }
 
     /// "Start session" on Admin's Laptops, by the lab's id of the laptop.
     func startLabLaptop(_ laptop: String, open: OpenWindowAction) {

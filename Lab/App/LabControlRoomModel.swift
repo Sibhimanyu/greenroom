@@ -682,6 +682,8 @@ final class LabControlRoomModel: ObservableObject {
     func answerStop(_ yes: Bool) { take.answerStop(yes) }
     func stopWithoutAsking() { take.stopWithoutAsking() }
     func laptopLeaving(_ id: String, _ why: LabDeparture) { take.laptopLeaving(id, why) }
+    /// A recording on this Mac holds this machine.
+    func isTaking(_ id: String) -> Bool { take.state != .idle && take.recordedIDs.contains(id) }
     func reloadTakes() { take.reloadTakes() }
     func nowMs() -> Int { take.nowMs() }
     func log(_ event: LabEvent) { take.log(event) }

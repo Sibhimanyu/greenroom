@@ -131,22 +131,33 @@ final class LabAdminRulesTests: XCTestCase {
     func testWhatMayBePressedOnAPerson() {
         XCTAssertEqual(R.personActions(person(.owner), iAmOwner: true, me: ""), [.handOver])
         XCTAssertEqual(R.personActions(person(.owner), iAmOwner: false, me: ""), [])
-        XCTAssertEqual(R.personActions(person(.host), iAmOwner: true, me: ""), [.makeAdmin, .changeAccess, .remove])
-        XCTAssertEqual(R.personActions(person(.host), iAmOwner: false, me: ""), [.changeAccess, .remove])
+        XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: ""), [.removeAdmin, .remove])
         XCTAssertEqual(R.personActions(person(.admin), iAmOwner: false, me: ""), [])
-        XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: ""), [.makeHost, .remove])
         XCTAssertEqual(R.personActions(person(.admin), iAmOwner: true, me: "LIN@example.com"), [])
-        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer, .changeAccess, .remove])
-        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: false, me: ""), [.changeAccess])
+        XCTAssertEqual(R.personActions(person(.none, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer, .remove])
+        XCTAssertEqual(R.personActions(person(.host), iAmOwner: true, me: ""), [], "a host has the booking's actions only")
+        XCTAssertEqual(R.personActions(person(.host, offered: .admin), iAmOwner: true, me: ""), [.takeBackOffer])
     }
 
-    func testAccessWords() {
-        XCTAssertEqual(R.access(person(.admin), names: [:], now: now), "No end date")
-        XCTAssertEqual(R.access(person(.host), names: [:], now: now), "All laptops, no end date")
-        XCTAssertEqual(R.access(person(.host, laptops: ["a", "b"], until: at(1, 15, 23)), names: ["a": "Lab-01", "b": "Lab-02"], now: now),
-                       "Lab-01 and Lab-02, until Fri 15 Jan")
-        XCTAssertEqual(R.access(person(.host, active: false), names: [:], now: now), "Access ended")
+    private func next(starts: Double, ends: Double, running: Bool = false, whole: Bool = true) -> LabHostNext {
+        LabHostNext(request: "r", booking: "b", laptop: "a", starts: starts, ends: ends, running: running, state: "held",
+                    whole: whole ? LabAdminWhole(laptops: ["a"], days: []) : nil)
     }
+
+    func testAHostsActionsAreTheBookings() {
+        XCTAssertEqual(R.bookingActions(next(starts: now + 1000, ends: now + 2000), now: now), [.change, .give, .cancel])
+        XCTAssertEqual(R.bookingActions(next(starts: now + 1000, ends: now + 2000, whole: false), now: now), [.cancel])
+        XCTAssertEqual(R.bookingActions(next(starts: now - 1000, ends: now + 2000, running: true), now: now), [.freeUp])
+        XCTAssertEqual(R.bookingActions(next(starts: now - 2000, ends: now - 1000), now: now), [])
+        XCTAssertEqual(R.bookingActions(nil, now: now), [])
+    }
+
+    func testWhenAHostsBookingIs() {
+        XCTAssertEqual(R.hostWhen(next(starts: at(1, 4, 10), ends: at(1, 4, 13)), now: now), "Next: \(R.day(at(1, 4, 10), now: now)), 10:00 to 13:00")
+        XCTAssertEqual(R.hostWhen(next(starts: at(1, 2, 10), ends: at(1, 2, 13), running: true), now: now), "Now, until 13:00")
+        XCTAssertEqual(R.hostLaptops(person(.host, laptops: ["a", "b"]), names: ["a": "Lab-01", "b": "Lab-02"]), "Lab-01 and Lab-02")
+    }
+
 
     func testHistoryWords() throws {
         let page: LabAdminHistoryPage = try decode(LabAdminSample.history)

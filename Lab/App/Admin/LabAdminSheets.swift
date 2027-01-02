@@ -23,8 +23,7 @@ struct LabAdminSheetView: View {
             case .schedule: LabAdminScheduleSheet(model: model)
             case .change(let booking): LabAdminScheduleSheet(model: model, booking: booking)
             case .give(let booking): LabAdminGiveSheet(model: model, booking: booking)
-            case .addPerson: LabAdminAddPersonSheet(model: model)
-            case .changeAccess(let p): LabAdminAccessSheet(model: model, person: p)
+            case .addAdmin: LabAdminAddAdminSheet(model: model)
             case .handOver: LabAdminHandOverSheet(model: model)
             case .settings: LabAdminSettingsSheet(model: model)
             case .deleteLab:
@@ -140,7 +139,6 @@ struct LabAdminChangeDatesSheet: View {
     @State private var to: LabMs
     @State private var start: Int
     @State private var end: Int
-    @State private var noEndDate = false
     @State private var said = ""
 
     init(model: LabAdminModel, request: LabAdminRequest) {
@@ -174,7 +172,6 @@ struct LabAdminChangeDatesSheet: View {
                 LabAdminHoursField(start: $start, end: $end)
             }
             .onChange(of: from) { _, new in if to < new { to = new } }
-            Toggle("No end date", isOn: $noEndDate).toggleStyle(.labSwitch)
             LabAdminSaid(words: said)
         } buttons: {
             LabAdminButtons(model: model, yes: "Approve these dates", run: approve, said: $said)
@@ -190,7 +187,7 @@ struct LabAdminChangeDatesSheet: View {
         if ids.isEmpty { return "Choose at least one laptop." }
         switch LabAdminRules.days(from: from, to: to, startMinute: start, endMinute: end, now: model.now()) {
         case .failure(let problem): return problem.words
-        case .success(let days): return await model.approve(request, laptops: ids, days: days, noEndDate: noEndDate)
+        case .success(let days): return await model.approve(request, laptops: ids, days: days)
         }
     }
 }
@@ -347,63 +344,17 @@ struct LabAdminGiveSheet: View {
     }
 }
 
-struct LabAdminAddPersonSheet: View {
+struct LabAdminAddAdminSheet: View {
     let model: LabAdminModel
     @State private var email = ""
-    @State private var role = "host"
     @State private var said = ""
 
     var body: some View {
-        LabDialog(title: "Add person") {
+        LabDialog(title: "Add admin", message: "Admins manage the lab. They are asked by email and have to accept.") {
             LabAdminField(label: "Email", text: $email, focus: true)
-            // Only the owner chooses admins (CR28).
-            if model.lab.isOwner {
-                LabSegmented("Role", selection: $role, options: ["admin", "host"]) { Text($0 == "admin" ? "Admin" : "Host") }
-            }
             LabAdminSaid(words: said)
         } buttons: {
-            LabAdminButtons(model: model, yes: "Add", run: { await model.add(email: email, role: role) }, said: $said)
-        }
-    }
-}
-
-struct LabAdminAccessSheet: View {
-    let model: LabAdminModel
-    let person: LabPerson
-    @State private var all: Bool
-    @State private var chosen: Set<String>
-    @State private var noEndDate: Bool
-    @State private var lastDay: LabMs
-    @State private var said = ""
-
-    init(model: LabAdminModel, person: LabPerson) {
-        self.model = model
-        self.person = person
-        _all = State(initialValue: person.laptops.isEmpty)
-        _chosen = State(initialValue: Set(person.laptops.isEmpty ? model.laptops.map(\.laptop) : person.laptops))
-        _noEndDate = State(initialValue: person.until == 0)
-        _lastDay = State(initialValue: LabAdminRules.dayStart(person.until > model.now() ? person.until : LabAdminRules.addDays(model.now(), 14)))
-    }
-
-    var body: some View {
-        LabDialog(title: "Change access", message: "\(LabAdminRules.person(person.name, person.email)). Bookings that no longer fit are cancelled.") {
-            Toggle("All laptops", isOn: $all).toggleStyle(.labCheck)
-            if !all {
-                LabAdminFlow(spacing: 8) {
-                    ForEach(model.laptops) { lap in
-                        LabAdminChip(title: lap.name, on: Binding(get: { chosen.contains(lap.laptop) },
-                                                                  set: { if $0 { chosen.insert(lap.laptop) } else { chosen.remove(lap.laptop) } }))
-                    }
-                }
-            }
-            Toggle("No end date", isOn: $noEndDate).toggleStyle(.labSwitch)
-            if !noEndDate { LabAdminDateField(label: "Last day", day: $lastDay) }
-            LabAdminSaid(words: said)
-        } buttons: {
-            LabAdminButtons(model: model, yes: "Save", run: {
-                await model.changeAccess(person, laptops: all ? nil : model.laptops.map(\.laptop).filter { chosen.contains($0) },
-                                         lastDay: noEndDate ? nil : lastDay)
-            }, said: $said)
+            LabAdminButtons(model: model, yes: "Add", run: { await model.addAdmin(email: email) }, said: $said)
         }
     }
 }

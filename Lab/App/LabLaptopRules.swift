@@ -17,7 +17,7 @@ struct LabServerLaptop: Equatable, Decodable {
     var ready: Bool
     /// "", `offline`, `old_agent` or `busy`.
     var why: String
-    /// The end of the person's booking, in ms; 0 for a role without one.
+    /// The end of the person's booking, in ms; 0 when the owner or an admin has none.
     var until: Double
     /// The laptop's Bonjour id: the same id a paired device is kept under. "" when its agent never said.
     var bonjour: String

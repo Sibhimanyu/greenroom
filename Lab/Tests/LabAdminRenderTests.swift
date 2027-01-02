@@ -108,7 +108,10 @@ final class LabAdminRenderTests: XCTestCase {
         await model.load(.people)
         try draw("31-admin-people", page, LabAdminFrame(model: model))
         try draw("31b-people-small", CGSize(width: 960, height: 640), LabAdminFrame(model: model))
-        try draw("31c-change-access", page, over(model, LabAdminSheetView(model: model, sheet: .changeAccess(model.people[3]))))
+        try draw("31c-add-admin", page, over(model, LabAdminSheetView(model: model, sheet: .addAdmin)))
+        stub.answer("GET /p1/people", 200, String(decoding: try JSONSerialization.data(withJSONObject: LabAdminSample.peopleWithoutHosts), as: UTF8.self))
+        await model.load(.people)
+        try draw("31d-people-no-hosts", page, LabAdminFrame(model: model))
         try draw("33-lab-settings", page, over(model, LabAdminSheetView(model: model, sheet: .settings)))
 
         model.tab = .history

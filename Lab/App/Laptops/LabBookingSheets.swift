@@ -15,7 +15,7 @@ struct LabBookingLaptop: Identifiable, Equatable {
 struct LabBookingSheet: View {
     let lab: String
     let laptops: [LabBookingLaptop]
-    /// A person with no role asks; anyone with access books.
+    /// The owner and admins book; everybody else asks (LA9).
     let asking: Bool
     var now = Date()
     var calendar = Calendar.current
@@ -67,7 +67,7 @@ struct LabBookingSheet: View {
     }
 
     var body: some View {
-        LabDialog(title: asking ? "Ask for access" : "Book a laptop", width: 760) {
+        LabDialog(title: asking ? "Ask for a laptop" : "Book a laptop", width: 760) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     label("Laptops in \(lab)")
@@ -166,6 +166,8 @@ struct LabMyBookingsSheet: View {
     var now = Date()
     var calendar = Calendar.current
     let book: () -> Void
+    /// Booking takes the time at once (owner, admins); otherwise it is asked for.
+    var atOnce = true
     /// nil, or why it could not be cancelled.
     let cancel: (LabSpan) async -> String?
     let done: () -> Void
@@ -178,7 +180,7 @@ struct LabMyBookingsSheet: View {
             HStack {
                 Text("My bookings").labHeading(.sheet).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: book) { LabIconLabel(title: "Book a laptop", symbol: "plus") }.buttonStyle(.labPill(.quiet, .medium))
+                Button(action: book) { LabIconLabel(title: atOnce ? "Book a laptop" : "Ask for a laptop", symbol: "plus") }.buttonStyle(.labPill(.quiet, .medium))
             }
             if spans.isEmpty {
                 Text("You have no bookings.").foregroundStyle(LabColor.muted)
@@ -225,7 +227,7 @@ struct LabMyBookingsSheet: View {
                 .background(LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.tag, style: .continuous))
             Group {
                 if current { Color.clear }
-                else if span.state == .declined { Button("Book again", action: book).buttonStyle(.labPill(.plain, .small, fullWidth: true)) }
+                else if span.state == .declined { Button(atOnce ? "Book again" : "Ask again", action: book).buttonStyle(.labPill(.plain, .small, fullWidth: true)) }
                 else { Button("Cancel") { asking = span }.buttonStyle(.labPill(.white, .small, fullWidth: true)) }
             }
             .frame(width: 124, height: 34)

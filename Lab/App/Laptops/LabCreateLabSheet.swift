@@ -2,7 +2,7 @@
 //  LabCreateLabSheet.swift
 //
 //  Create a lab, three steps in one sheet (drawings 34 to 36): name it, add the first laptop by the code it shows, add
-//  people. The lab exists from the first step; the other two can be left for Admin.
+//  admins. The lab exists from the first step; the other two can be left for Admin.
 //
 import SwiftUI
 
@@ -20,7 +20,7 @@ struct LabCreateLabSheet: View {
     let actions: LabCreateLabActions
     let close: () -> Void
 
-    struct Person: Identifiable, Equatable { var email: String; var role: String; var id: String { email } }
+    struct Person: Identifiable, Equatable { var email: String; var id: String { email } }
 
     @State private var step: Int
     @State private var name: String
@@ -62,7 +62,7 @@ struct LabCreateLabSheet: View {
 
     private var steps: some View {
         HStack(spacing: 12) {
-            ForEach(Array(["Name it", "Add a laptop", "Add people"].enumerated()), id: \.offset) { i, title in
+            ForEach(Array(["Name it", "Add a laptop", "Add admins"].enumerated()), id: \.offset) { i, title in
                 if i > 0 { Rectangle().fill(LabColor.line).frame(width: 36, height: 2) }
                 HStack(spacing: 8) {
                     Group {
@@ -145,9 +145,9 @@ struct LabCreateLabSheet: View {
     // MARK: 3
 
     @ViewBuilder private var adding: some View {
-        heading("Add people", "Admins run the lab. Hosts run tests on its laptops.")
+        heading("Add admins", "Admins manage the lab. Hosts are people with a booking.")
         if !people.isEmpty {
-            ScrollView { VStack(spacing: 8) { ForEach($people) { $person in row($person) } } }
+            ScrollView { VStack(spacing: 8) { ForEach(people) { row($0) } } }
                 .frame(height: min(4, CGFloat(people.count)) * 60 - 8)
         }
         HStack(spacing: 8) {
@@ -164,7 +164,7 @@ struct LabCreateLabSheet: View {
     private func queue() {
         let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard address.contains("@"), !people.contains(where: { $0.email == address }) else { return }
-        people.append(Person(email: address, role: "host"))
+        people.append(Person(email: address))
         email = ""
     }
 
@@ -174,22 +174,20 @@ struct LabCreateLabSheet: View {
         run {
             while let person = people.first {
                 // One that is refused stays in the list, with why.
-                _ = try await actions.add(place, LabLabsClient.NewPerson(email: person.email, role: person.role))
+                _ = try await actions.add(place, LabLabsClient.NewPerson(email: person.email))
                 people.removeFirst()
             }
             close()
         }
     }
 
-    private func row(_ person: Binding<Person>) -> some View {
+    private func row(_ person: Person) -> some View {
         HStack(spacing: 10) {
-            Text(person.wrappedValue.email.prefix(1).uppercased()).font(.lab(.small, .semibold))
+            Text(person.email.prefix(1).uppercased()).font(.lab(.small, .semibold))
                 .frame(width: 32, height: 32).background(LabColor.oat, in: Circle()).accessibilityHidden(true)
-            Text(person.wrappedValue.email).font(.lab(.small, .semibold)).lineLimit(1).truncationMode(.middle)
+            Text(person.email).font(.lab(.small, .semibold)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
-            LabSegmented("Role", selection: person.role, options: ["host", "admin"], size: .small, track: LabColor.surface) { Text($0 == "host" ? "Host" : "Admin") }
-                .fixedSize()
-            Button { people.removeAll { $0.email == person.wrappedValue.email } } label: { Image(systemName: "xmark").labIcon(11, .semibold) }
+            Button { people.removeAll { $0.email == person.email } } label: { Image(systemName: "xmark").labIcon(11, .semibold) }
                 .buttonStyle(.labPill(.white, .small, round: true)).accessibilityLabel("Remove")
         }
         .padding(.leading, 12).padding(.trailing, 8).frame(height: 52)

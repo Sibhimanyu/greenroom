@@ -513,29 +513,43 @@ enum LabAdminRules {
     // MARK: People
 
     static func person(_ name: String?, _ email: String) -> String { (name?.isEmpty == false) ? name! : email }
-    static func roleName(_ role: LabRole) -> String { [.owner: "Owner", .admin: "Admin", .host: "Host"][role] ?? "No access" }
-    /// `names`: laptop id to name.
-    static func access(_ p: LabPerson, names: [String: String], now: LabMs) -> String {
-        if p.role.isAdmin { return "No end date" }
-        if !p.active { return "Access ended" }
-        let ids = p.laptops
-        let laps = ids.compactMap { names[$0] }
-        let what = ids.isEmpty ? "All laptops" : laps.isEmpty ? "No laptops" : list(laps)
-        return what + (p.until > 0 ? ", until " + day(p.until, now: now) : ", no end date")
+    static func roleName(_ role: LabRole) -> String { [.owner: "Owner", .admin: "Admin", .host: "Host"][role] ?? "Invited" }
+    /// A host's laptops, by name. `names`: laptop id to name.
+    static func hostLaptops(_ p: LabPerson, names: [String: String]) -> String {
+        let laps = p.laptops.compactMap { names[$0] }
+        return laps.isEmpty ? "A laptop" : list(laps)
     }
-    /// What may be pressed on a person's row. The server decides; this only leaves out what it would refuse.
-    enum PersonAction: Equatable { case handOver, takeBackOffer, makeAdmin, makeHost, changeAccess, remove }
+    /// "Now, until 13:00", else "Next: Mon 4 Jan, 10:00 to 13:00".
+    static func hostWhen(_ next: LabHostNext, now: LabMs) -> String {
+        if next.running { return "Now, until \(time(next.ends))" }
+        return "Next: \(day(next.starts, now: now)), \(time(next.starts)) to \(time(next.ends))"
+    }
+    /// A host's booking as the calendar's dialogs take it.
+    static func booking(of p: LabPerson) -> LabAdminBooking? {
+        guard let n = p.next else { return nil }
+        return LabAdminBooking(booking: n.booking, request: n.request, laptop: n.laptop, starts: n.starts, ends: n.ends, state: n.state,
+                               name: p.name, email: p.email, about: n.about, scheduledBy: n.scheduledBy,
+                               scheduledByName: n.scheduledByName, whole: n.whole)
+    }
+    /// A host's actions are the booking's. A running one can only be freed.
+    enum BookingAction: Equatable { case freeUp, change, give, cancel }
+    static func bookingActions(_ next: LabHostNext?, now: LabMs) -> [BookingAction] {
+        guard let next, next.state == "held", next.ends > now else { return [] }
+        if next.running || next.starts <= now { return [.freeUp] }
+        return (next.whole != nil ? [.change, .give] : []) + [.cancel]
+    }
+    /// What may be pressed about somebody's membership: the owner's alone (LA9). The server decides; this only leaves out
+    /// what it would refuse.
+    enum PersonAction: Equatable { case handOver, takeBackOffer, removeAdmin, remove }
     static func personActions(_ p: LabPerson, iAmOwner: Bool, me: String) -> [PersonAction] {
-        if p.role == .owner { return iAmOwner ? [.handOver] : [] }
+        guard iAmOwner else { return [] }
+        if p.role == .owner { return [.handOver] }
         let isMe = p.email.lowercased() == me.lowercased()
-        let offered = p.offered != .none
-        let special = p.role == .admin || offered
-        var out: [PersonAction] = []
-        if offered { if iAmOwner { out.append(.takeBackOffer) } }
-        else if iAmOwner && p.role == .host { out.append(.makeAdmin) }
-        if iAmOwner && p.role == .admin && !isMe { out.append(.makeHost) }
-        if p.role == .host { out.append(.changeAccess) }
-        if !isMe && (iAmOwner || !special) { out.append(.remove) }
+        var out: [PersonAction] = p.offered != .none ? [.takeBackOffer] : []
+        // A host's row has its booking's actions.
+        if p.role == .host || isMe { return out }
+        if p.role == .admin { out.append(.removeAdmin) }
+        out.append(.remove)
         return out
     }
     static func isEmail(_ text: String) -> Bool {

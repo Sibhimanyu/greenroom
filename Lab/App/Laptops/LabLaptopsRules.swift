@@ -98,6 +98,13 @@ enum LabLaptopsRules {
         return org.laptops.isEmpty ? .emptyLab : .noBooking
     }
 
+    /// The laptops I may start on now: those of my booking of now first, then what the server says I may use at once.
+    static func startable(_ org: LabOrg?, spans: [LabSpan], now: Double) -> [String] {
+        let booked = current(spans, now: now).flatMap(\.laptops)
+        let free = (org?.laptops ?? []).filter { $0.allowed && !booked.contains($0.laptop) }.map(\.laptop)
+        return booked + free
+    }
+
     // MARK: Cards
 
     /// `row`: what this Mac knows of the laptop (only for those it may use). `mine`: my booking of it now.
@@ -118,6 +125,10 @@ enum LabLaptopsRules {
             if let until { card.line = "\(laptop.kind) \u{00B7} \(until)" }
         } else if laptop.state == .notReady {
             card.dot = .away; card.state = "Offline"; card.still = "Switched off or asleep"; card.symbol = "moon"
+        } else if laptop.allowed, let row, row.lab != nil {
+            // No booking of now, and the server says it is mine to use at once: the owner or an admin (LA9).
+            card.action = .start; card.machine = row.id
+            if let problem = row.problem { apply(problem, to: &card) }
         } else if row?.problem == .notOnThisNetwork {
             card.dot = .warning; card.state = "Not on this network"; card.symbol = "wifi.slash"
             card.still = "Join its network to use it from this Mac"; card.line = "\(laptop.kind) \u{00B7} free now"

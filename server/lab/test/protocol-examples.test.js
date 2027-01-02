@@ -150,3 +150,16 @@ test('the heatmap takes every heat example the laptop may send, and they draw', 
   assert.strictEqual(H.take(h, examples.at(-1), 0), true);
   assert.deepStrictEqual(H.layers(h, 'all', 0), { clicks: [], pointer: [] });
 });
+
+test('the server signs the record order as the examples show it', async (t) => {
+  const s = await studio();
+  t.after(() => s.w.close());
+  await s.begin();
+  const told = async () => opened((await s.agent(0)).session.order);
+  assert.deepStrictEqual(shape(await told()), shape({ ...signalling.order, record: false }));
+  for (const l of s.laptops) must(await here(l, { live: 1, microphone: 1 }));
+  must(await s.do('ada', 'record', { laptops: [s.ids[0]], on: true, camera: false, microphone: false }));
+  const signed = await told();
+  assert.deepStrictEqual(shape(signed), shape(signalling.orderWithout));
+  assert.deepStrictEqual([signed.camera, signed.microphone], [false, false]);
+});

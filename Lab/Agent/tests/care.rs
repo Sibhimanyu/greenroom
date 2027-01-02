@@ -365,7 +365,7 @@ async fn here_says_what_it_can_of_the_laptop() {
     for key in ["mac", "tls", "bonjour"] {
         assert_eq!(first.as_object_mut().unwrap().remove(key).is_some(), cfg!(target_os = "macos"), "{key}");
     }
-    assert_eq!(first, json!({ "laptop": "lp_1", "version": "0.1.0", "care": 1, "live": 1, "health": { "session": false } }), "no helper");
+    assert_eq!(first, json!({ "laptop": "lp_1", "version": "0.1.0", "care": 1, "live": 1, "microphone": 1, "health": { "session": false } }), "no helper");
 
     let mut helper = laptop.helper().await;
     let want = json!({ "session": false, "permissions": { "screen": true, "camera": false, "mic": true, "accessibility": false, "input": true }, "battery": 80, "charging": false, "disk_free": 1234 });

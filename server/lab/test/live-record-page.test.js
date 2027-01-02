@@ -2,12 +2,13 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { studio } = require('./helpers-live');
+const { studio, here } = require('./helpers-live');
 const { browser, laptops, sleep } = require('./helpers-browser');
 
 test('camera and microphone switches beside Record', { timeout: 90000 }, async (t) => {
   const s = await studio({ laptops: 2 });
   await s.begin();
+  assert.equal((await here(s.laptops[0], { live: 1, microphone: 1 })).status, 200);
   const b = await browser();
   let fakes;
   t.after(async () => { if (fakes) await fakes.stop(); await b.close(); await s.w.close(); });

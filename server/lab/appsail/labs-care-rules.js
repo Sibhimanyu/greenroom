@@ -43,6 +43,7 @@ function parseHealth(body) {
   const out = { care: 1 };
   if (body.live === 1) out.live = 1;               // this agent can run live sessions (API-live.md)
   if (body.mac === 1 || body.mac === 2) out.mac = body.mac;   // and let the Lab Mac app in by a permit (CR39); 2: into any session
+  if (body.microphone === 1) out.microphone = 1;   // this agent can record without the microphone (PROTOCOL-live.md)
   const given = h.permissions && typeof h.permissions === 'object' ? h.permissions : {};
   const permissions = {};
   for (const k of PERMISSIONS) if (typeof given[k] === 'boolean') permissions[k] = given[k];

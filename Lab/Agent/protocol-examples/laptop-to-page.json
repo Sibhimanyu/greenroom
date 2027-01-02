@@ -10,7 +10,8 @@
     "point",
     "ask",
     "identify",
-    "heat"
+    "heat",
+    "microphone"
    ],
    "commands": [
     "power.mode",

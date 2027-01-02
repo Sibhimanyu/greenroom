@@ -143,6 +143,7 @@ async function laptops(b, s) {
   await tab.goto(s.w.base + '/health');
   await tab.eval(LAPTOP);
   const silent = new Set(), got = s.ids.map(() => new Set()), offers = [], rec = [];
+  const can = (i) => (((s.extras && s.extras[i]) || s.extra || {}).caps) || [];
   let stopped = false, last = Date.now(), lastHere = 0;
   const clock = setInterval(() => { const now = Date.now(); s.w.clock.now += now - last; last = now; }, 100);
   const one = async (i) => {
@@ -170,7 +171,7 @@ async function laptops(b, s) {
   const loop = (async () => {
     while (!stopped) {
       try {
-        if (Date.now() - lastHere > 15000) { lastHere = Date.now(); for (let i = 0; i < s.ids.length; i++) if (!silent.has(i)) await here(s.laptops[i]); }
+        if (Date.now() - lastHere > 15000) { lastHere = Date.now(); for (let i = 0; i < s.ids.length; i++) if (!silent.has(i)) await here(s.laptops[i], can(i).includes('microphone') ? { microphone: 1 } : {}); }
         for (let i = 0; i < s.ids.length; i++) if (!silent.has(i)) await one(i);
       } catch (e) { if (!stopped) console.error('pretend laptop:', e.message); }
       await sleep(250);

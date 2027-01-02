@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn without_a_signed_order_only_stopping_is_obeyed() {
-        let order = Order { record: true, take: 2, round: 1, site: String::new(), camera: true, issued_ms: 0, expires_ms: 0 };
+        let order = Order { record: true, take: 2, round: 1, site: String::new(), camera: true, microphone: true, issued_ms: 0, expires_ms: 0 };
         assert_eq!(heed(Some(&order), &json!({"record": false, "take": 9})), Some((true, 2)), "the order, not the words beside it");
         assert_eq!(heed(None, &json!({"record": false, "take": 2})), Some((false, 2)));
         assert_eq!(heed(None, &json!({"record": true, "take": 3})), None);

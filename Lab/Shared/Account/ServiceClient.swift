@@ -106,6 +106,7 @@ final class ServiceClient: Sendable {
             let (data, http) = try await transport.send(r)
             if (200...299).contains(http.statusCode) { return .ok(data) }
             if http.statusCode == 401, case .account = auth { onSignedOut(); return .signedOut }
+            if LabService.refusesThisVersion(http.statusCode, data) { NotificationCenter.default.post(name: LabService.updateRequired, object: nil) }
             return .refused(http.statusCode, data)
         } catch {
             return .unreachable(error)

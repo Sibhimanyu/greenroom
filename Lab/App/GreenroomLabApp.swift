@@ -35,7 +35,7 @@ struct GreenroomLabApp: App {
         }
         .windowStyle(.hiddenTitleBar)   // the window draws its own bar (LabTopBar)
         .defaultSize(width: 1512, height: 884)
-        .commands { LabCommands(model: model, fleet: model.fleet) }
+        .commands { LabCommands(model: model, fleet: model.fleet); LabAppUpdateCommands(model: LabAppUpdater.shared.model) }
 
         // One session window: two laptops are switched at its top.
         Window("Session", id: LabModel.machineWindowID) { LabMachineWindow(model: model) }

@@ -72,6 +72,7 @@ Lab's own kit, `Lab/App/Style/`, in the Greenroom Rooms design system (copied an
 | `LabSound.swift` | the tester Mac's own sound (stream `sound`, stereo): Opus decode and alignment, the take's "<Device> sound" writer (TakeVoices' clock and padding rules), lane spans |
 | `LabAgentConnection.swift` | `LabAgent` and `LabAgentConnection` protocols, `LabAgentFeed`, `LabTalkEncoder`, `LabHostCommand`, `LabControlInput` |
 | `LabUpdateRules.swift` | agent updates (R45): versions, newest release, when Update can be pressed, progress states and words |
+| `AppUpdate/` | the Lab app updating ITSELF (LW13): `LabAppUpdateRules` (which copies look, when the card waits, its words), `LabAppUpdateModel` + `LabAppUpdateCard` (the card in the main window), `LabAppUpdater` (Sparkle's user driver and delegate; app target only; `.labAppUpdate` and `LabAppUpdateCommands`). Feed `docs/lab/appcast.xml` and key in `Info.plist` (empty key = never looks); release: `Lab/scripts/release-app.sh` (asks before each step). Server refusal of an old app: `server/lab/appsail/lab-version.js` (`MIN_LAB_APP_VERSION`). Tests `Tests/LabAppUpdateTests.swift` |
 | `LabMicCapture.swift` | the microphone for talk-back |
 | `LabAudioIO.swift`, `LabPictureView.swift` | monitor mix (per-device mute; live sound catches up, CR50), talk mic; picture port for frames |
 | `LabSoundDelayRules.swift`, `LabSoundOutput.swift` | CR50: the live queue (silence left out first, then shortened), the delay numbers logged, Bluetooth and output latency from CoreAudio |

@@ -46,6 +46,19 @@ enum LabService {
     /// Said when the service answers 426: it does not know this Lab yet.
     static let oldServerLine = "The server needs an update before Lab can sign in."
 
+    /// Posted when Lab's server refuses this version (LW13): the update card says so.
+    static let updateRequired = Notification.Name("greenroom.lab.updateRequired")
+
+    /// Lab's server's refusal of an old app: 426 `lab_update_required`.
+    static func refusesThisVersion(_ status: Int, _ body: Data) -> Bool {
+        status == 426 && (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String == "lab_update_required"
+    }
+
+    /// What a 426 says on the sign-in screen.
+    static func line426(_ body: Data) -> String {
+        refusesThisVersion(426, body) ? "Update Greenroom Lab to go on." : oldServerLine
+    }
+
     /// The page for one uploaded recording; nil while Lab's server has no address.
     static func sessionLink(_ sessionID: String, origin: String = LabService.labOrigin) -> URL? {
         guard hasLabServer(origin) else { return nil }

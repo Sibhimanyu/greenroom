@@ -43,6 +43,22 @@ async function app(env = ENV) {
   return h;
 }
 
+test('an app older than the server works with is told to update; with no minimum none is', async () => {
+  const h = await app({ ...ENV, MIN_LAB_APP_VERSION: '0.2.0' });
+  const mac = (v) => ({ authorization: 'Bearer ' + TOKEN, ...(v === undefined ? {} : { 'x-greenroom-lab': v }) });
+  try {
+    for (const old of ['0.1.9', '0', 'junk']) {
+      const r = await h.call('GET', '/api/lab/sessions', { as: '', headers: mac(old) });
+      assert.deepEqual([r.status, r.body.error, r.body.minVersion], [426, 'lab_update_required', '0.2.0'], old);
+    }
+    for (const fine of ['0.2', '0.2.0', '0.10.0', '1.0', undefined]) {
+      assert.notEqual((await h.call('GET', '/api/lab/sessions', { as: '', headers: mac(fine) })).status, 426, String(fine));
+    }
+  } finally { await h.close(); }
+  const open = await app();
+  try { assert.notEqual((await open.call('GET', '/api/lab/sessions', { as: '', headers: mac('0.0.1') })).status, 426); } finally { await open.close(); }
+});
+
 test('from upload to playing to the scheduled purge, in Lab’s own tables', async () => {
   const h = await app();
   try {

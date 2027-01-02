@@ -85,6 +85,8 @@ pub struct Order {
     pub site: String,
     /// `false` records no camera.
     pub camera: bool,
+    /// `false` records no microphone track.
+    pub microphone: bool,
     pub issued_ms: u64,
     pub expires_ms: u64,
 }
@@ -176,7 +178,8 @@ pub fn order(key: &ServerKey, signed: &str, about: About, newest_ms: u64) -> Res
     let round = value["round"].as_u64().ok_or(Refusal::Malformed)?;
     let site = value["site"].as_str().unwrap_or("").to_string();
     let camera = value["camera"].as_bool().unwrap_or(true);
-    Ok(Order { record, take, round, site, camera, issued_ms: c.iat, expires_ms: c.exp })
+    let microphone = value["microphone"].as_bool().unwrap_or(true);
+    Ok(Order { record, take, round, site, camera, microphone, issued_ms: c.iat, expires_ms: c.exp })
 }
 
 /// Every certificate the offer names is the permitted one (so a second one cannot slip past the one

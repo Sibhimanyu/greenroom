@@ -760,6 +760,8 @@ impl LabService {
         if CAN_LIVE {
             // With `care`, this is how the server learns this laptop can be put in a session.
             body["live"] = json!(1);
+            // It obeys an order with `"microphone": false`: the server asks no other agent to leave the microphone out.
+            body["microphone"] = json!(1);
         }
         if let Some((tls, bonjour)) = &self.mac_hosts {
             body["mac"] = json!(2);

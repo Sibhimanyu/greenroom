@@ -45,6 +45,7 @@ const { makeCodes } = require('./labs-codes');
 const { makeLinks } = require('./labs-links');
 const L = require('./labs-rules');
 const { labDomains, mayUseLabs } = require('./lab-who');
+const { refusal: oldApp } = require('./lab-version');
 const { makeLive } = require('./live');
 const { makeLiveLog } = require('./live-log');
 const { makePermits } = require('./live-permit');
@@ -225,6 +226,8 @@ function makeLabApp({ storeFor, tablesFor = null, libFor: libForIn = null, auth:
     const p = url.pathname;
     if (p === '/api/internal/lab-purge') return scheduledPurge(req, res);
     if (p === '/api/internal/lab-create-link') return createLink(req, res);
+    const tooOld = oldApp(req.headers, env.MIN_LAB_APP_VERSION);
+    if (tooOld) return json(res, 426, tooOld);
     lastReq = req;
     lab.sweep({ headers: req.headers }).catch(() => {});   // Recently deleted (hourly) and edit grants (ten minutes); throttled, and never this request's trouble
     if (p.startsWith('/api/lab/')) return labRoute(req, res, url);

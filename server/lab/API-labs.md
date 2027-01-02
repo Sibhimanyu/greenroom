@@ -19,7 +19,7 @@ Spec: `docs/specs/lab-admin.md` (LA4, LA5). All sample data is made up. Times ar
 | 403 | `owner_only` | an admin trying something only the owner may |
 | 404 | `not_found` | no such lab, request, laptop or person; or not yours to see (every admin route for a non-admin) |
 | 405 | `method` | wrong method |
-| 409 | `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running`, `old_agent`, `no_version`, `newest`, `care_running`, `care_waiting`, `in_use`, `session`, `started` | see the route |
+| 409 | `is_admin`, `taken`, `name_mismatch`, `owner`, `already`, `not_admin`, `not_in_use`, `not_waiting`, `running`, `old_agent`, `no_version`, `newest`, `care_running`, `care_waiting`, `in_use`, `session`, `started` | see the route |
 | 429 | `slow_down`, `too_many` | rate limit (60 writes a minute a person; wrong laptop codes), or too many of something |
 | 503 | `not_ready`, `unavailable` | the server's tables are not there, or it could not check the sign-in |
 
@@ -34,7 +34,7 @@ Nothing makes a member row but being an admin; host rows written before give not
 
 | Route | What changed |
 |---|---|
-| `GET /api/labs` | `role` is `host` while you hold a booking that has not ended. `until`: for a host the end of your last such booking, else 0. `allowed`: your booking runs now (LA13) |
+| `GET /api/labs` | `role` is `host` while you hold a booking that has not ended. `until`: for a host the end of your last such booking, else 0. `allowed`: your booking runs now, or you are owner or admin and nobody else's does |
 | `POST …/requests` | only the owner and admins get `state: "held"`; everybody else is answered `asked` |
 | `POST …/approve`, `schedule`, `give`, `change`; cancel; `free`; removing a laptop | same requests and answers. They write bookings only: access follows the booking |
 | `GET …/people` | hosts are listed from bookings, with a new `next`. Member entries have `laptops: []`, `until: 0` |
@@ -42,35 +42,50 @@ Nothing makes a member row but being an admin; host rows written before give not
 | `PATCH …/people/:email` | owner only. `laptops` and `until` are not read (alone: 400). `role: "host"` takes admin, or the offer, away |
 | `DELETE …/people/:email`, `leave` | also for somebody who only has bookings |
 | history | `person_added` is no longer written |
-| `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now (LA13). `until` is the booking's end |
+| `GET /api/labs/live/laptops`, `GET …/live/mac/laptops` | only laptops of a booking running now, or (owner, admin) free of others. `until` is the booking's end, else 0 |
 | `POST /api/labs/live/mac` | somebody with no booking now is 409 `no_access` (was 404 for somebody not in the lab) |
 
-## No booking, no session (LA13)
+## Hosts book, admins use directly (LA13)
 
-One rule for everybody, owner and admins included: a session starts only on a laptop you have booked, in the booked time. Being owner or
-admin only means that your booking is held at once. Takes the place of what LA9 says about admins using a free laptop.
+The owner and admins have **no bookings**. They start directly on a laptop that is free and ready (`POST /api/labs/live`, `…/live/mac`,
+the LA9 rule unchanged: a laptop nobody else has booked now). Everybody else starts only on a laptop they booked, in its hours.
 
-- `GET /api/labs`: `allowed` is true only while a booking of mine on that laptop is running.
-- `GET /api/labs/live/laptops`, `mac/laptops`: only laptops of a booking of mine that runs now. `until` is its end, never 0.
-- `POST /api/labs/live`, `POST /api/labs/live/mac` without one: 409 `no_access` (`POST /api/labs/live` with `laptops`, those refused).
-- A session somebody runs with no booking (an admin's, from before this) ends as one whose time ran out (`time`); what was recorded stays.
+### 409 `is_admin`
 
-### Use now
+`{"error": "Ada is an admin and can use any free laptop.", "code": "is_admin"}` (the name, else the address). Nothing is written.
 
-`POST /api/labs/:place/requests` with `now`, for the owner and admins (anyone else: 404):
+| Route | When |
+|---|---|
+| `POST …/requests` | I am the owner or an admin |
+| `POST …/schedule` | `email` is the owner's or an admin's (mine too) |
+| `POST …/requests/:request/give` | the same, for who gets it |
+| `POST …/requests/:request/change` | the booking is an owner's or admin's (from before): it can only be cancelled |
+| `POST …/requests/:request/approve` | whoever asked is an admin by now (decline it instead) |
 
-```json
-{"laptops": ["1a…"], "now": true, "ends": 1798729200000}
-```
-- The booking starts **now by the server's clock** (the start of this minute), so the laptop may be used at once. Send no `days`.
-- `ends`: when you want it to end: after now, at most 24 hours from now. Offer 30 minutes, 1 hour, 2 hours, and until 18:00 today or
-  the next booking, whichever is first.
-- **The next booking limits it**: when somebody's booking (yours too) on that laptop starts before `ends`, yours ends when that one starts.
-  Read `rows[].ends` of the answer for the real end. To say the hours beforehand, the next start is in `GET …/calendar`.
-- The answer is the one for a booking held at once: `{"request", "state": "held", "rows": [...]}`.
-- **Somebody was faster** (the laptop is booked at this minute): 409 `{"code": "taken", "error": "Some of those times are taken.",
-  "taken": [{"laptop", "starts", "ends"}]}` and nothing is booked. Read the laptops again.
-- It is an ordinary booking: in `mine`, the calendar and History (`booked`); it can be cancelled or freed.
+Somebody asked to be an admin who has not accepted is not one yet. A booking an admin still holds from before, or from before they became
+one, stays until it is over: it is listed, used and cancelled as any other.
+
+### Who is using a laptop, and who has it next
+
+Laptop objects, for the **owner and admins**: in `GET /api/labs` (`labs[].laptops[]`), `GET …/laptops` (`laptops[]`) and
+`GET …/laptops/:laptop` (`laptop`).
+
+- `state` is `in_use` while a booking runs **or a session holds the laptop** (for everybody, as `GET /api/labs` already did).
+- `using`?: `{"name": "Ada", "email": "ada@example.com", "since": 1798718400000, "mine": true}`: a session holds it and no booking runs
+  now. Say "In use by Ada". Absent otherwise. Others never get it: to them it is "In use".
+- `next`?: `{"starts", "ends", "name", "email"}`: the next booking that has not started. "Lin has it from 16:00" when it starts today.
+  Others never get it. (`GET …/laptops/:laptop` has had `next` beside `laptop`; that stays.)
+
+### In a session
+
+A laptop of a snapshot (`GET /api/labs/live/:id`, `…/changes`) has `next`?: `{"starts", "name"?}` when the session's starter is on it with
+no booking and somebody's booking begins within 24 hours. `name` only for the starter. At `starts` CR14 holds as before.
+
+### Today
+
+- **Owner or admin**: the sessions of `GET /api/labs/live` that are mine; "Booked today" from `GET …/calendar?from=<ms of local midnight>`,
+  the `held` rows with `starts` before the next local midnight and `ends` after now (`name`, else `email`; laptop names from `GET /api/labs`).
+- **Everybody else**: `GET …/mine` as before. A booking that starts later today is today's.
 
 ## Bookings an admin made (LA8): `scheduledBy`
 
@@ -101,7 +116,7 @@ Waiting requests (`GET …/requests`) and the answers to asking and approving ne
 - Every open lab is listed, whatever my role. `role` is `host` while I hold a booking that has not ended (LA9). `until`: then the end of the
   last one, else 0.
 - `state`: `free`, `in_use` (booked now) or `not_ready` (not seen for 3 minutes, or, since LA10, a permission is not allowed). `freeAt`: when the bookings running now end, else 0.
-- `allowed`: I may use this laptop now: a booking of mine on it is running (LA13, whatever my role). No names of people and
+- `allowed`: I may use this laptop now: a booking of mine on it is running, or I am owner or admin and nobody else's is. No names of people and
   nothing about what is tested.
 
 ### `missing`: a laptop without a permission (LA10)
@@ -151,17 +166,9 @@ Header `x-create-secret: <CREATE_LINK_SECRET>`, body `{"email": "ada@example.com
 ```
 - 1 to 20 laptops, 1 to 31 days. Each day is at most 24 hours, ends in the future, starts within a year, and no two overlap.
 - `about` at most 1000 characters. `tz` is optional and only words the times in emails.
-- `now` and `ends` instead of `days`: "Use now", above (owner and admins).
+- The owner and admins are refused: 409 `is_admin` (LA13, above).
 
-The owner and admins hold the time at once:
-```json
-{"request": "9c…", "state": "held", "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}]}
-```
-or nothing is held and the answer is 409:
-```json
-{"error": "Some of those times are taken.", "code": "taken", "taken": [{"laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}]}
-```
-Everyone else asks (`taken` times may still be asked for; holding is decided at approval):
+Everyone but the owner and admins asks (`taken` times may still be asked for; holding is decided at approval):
 ```json
 {"request": "9c…", "state": "asked", "rows": [{"booking": "3d…", "laptop": "1a…", "starts": 1798714800000, "ends": 1798725600000}], "mail": "sent"}
 ```

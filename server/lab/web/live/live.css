@@ -392,3 +392,36 @@ dialog.lb.lv-crewdialog { width: min(520px, calc(100vw - 24px)); overflow: visib
 .lv-endtakes li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 4px 0; }
 /* A crew role that can be changed: its name and a small arrow (lab-same.md). */
 .lv-crew .choicebtn { min-height: 32px; border: 0; background: none; padding: 0 0 0 6px; font-size: 14.5px; font-weight: 450; color: var(--faint); }
+/* The Laptop part as the Mac draws it: short rows, bold labels, thin sliders with a round white knob, pills that look pressable. */
+.lv-app .lv-card { padding: 12px; border-radius: 16px; }
+.lv-card .lv-switchname, .lv-card .lv-level > span, .lv-card .lb-split > span:first-child, .lv-card .lb-line.lv-switch { font-size: 14px; font-weight: 600; }
+.lv-card .lv-level > span { width: 88px; }
+.lv-card .lv-level, .lv-card .lb-split { min-height: 26px; }
+.lv-card .lv-level output { font-size: 13px; }
+.lv-level input[type="range"] { -webkit-appearance: none; appearance: none; height: 26px; min-height: 26px; margin: 0; background: transparent; cursor: pointer; }
+.lv-level input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--brand-deep) var(--p, 0%), var(--sand-deep) var(--p, 0%)); }
+.lv-level input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border: 1px solid var(--line-strong); border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(10, 24, 15, .2); }
+.lv-level input[type="range"]::-moz-range-track { height: 4px; border-radius: 4px; background: var(--sand-deep); }
+.lv-level input[type="range"]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--brand-deep); }
+.lv-level input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: 50%; background: #fff; }
+@media (hover: none) { .lv-level input[type="range"] { height: 36px; } }
+.lv-card .lv-pair .btn { min-height: 28px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--sand); font-size: 13px; font-weight: 600; }
+.lv-power { align-items: center; }
+.lv-powermore .choicebtn { width: 36px; min-height: 36px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: #fff; }
+.lv-powermore .choicebtn > span { display: none; }
+.lb-page .lv-apps .btn.lv-key, dialog.lb .lv-apps .btn.lv-key { display: flex; width: 100%; justify-content: space-between; gap: 12px; }
+/* The camera's own close is always there, as on the Mac; Move still comes with the pointer. */
+.lv-camacts { opacity: 1; }
+.lv-camacts [data-k="cammove"] { opacity: 0; }
+.lv-camwrap:hover .lv-camacts [data-k="cammove"], .lv-camwrap:focus-within .lv-camacts [data-k="cammove"] { opacity: 1; }
+@media (hover: none) { .lv-camacts [data-k="cammove"] { opacity: 1; } }
+/* The Mac's row pitch, so the whole panel fits with Lock, Sleep and Restart in sight. */
+@media (min-width: 1101px) {
+  .lv-app .lv-side { gap: 8px; padding: 10px; }
+  .lv-app .lv-segbody { gap: 8px; }
+  .lv-app .lv-card { gap: 6px; padding: 10px 12px; }
+  .lv-app .lv-card .lv-switch, .lv-app .lv-card .lv-level, .lv-app .lv-card .lb-split, .lv-app .lv-card .lb-line { min-height: 26px; padding-top: 0; padding-bottom: 0; }
+  .lv-app .lv-card .lb-line.switch .lb-tick { height: 23px; }
+  .lv-app .lv-power .btn { min-height: 34px; }
+}
+@media (min-width: 1101px) { .lv-app .lv-card .btn.lv-line.btn { min-height: 30px; font-size: 14px; font-weight: 600; } }

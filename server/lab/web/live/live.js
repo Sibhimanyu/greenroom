@@ -153,6 +153,7 @@
     let listening = false, overPicture = false, hadControl = false, camera = true, recSound = true;
     const panel = window.LivePanel({
       name: () => (openLap() || {}).name || "", lap: () => openLap(), conn: () => links.get(open), redraw: () => render(),
+      keys: () => (openLap() && mine(openLap()) ? (links.get(open) || {}).holder || null : null),
       next: (l, opener) => nextTester(l, opener), rename: (l) => testerDialog(l), delay: (opener) => detailsDialog(open, opener),
     });
     // The mouse and keys on the picture, drawing, pointing and full screen (live-stage.js).

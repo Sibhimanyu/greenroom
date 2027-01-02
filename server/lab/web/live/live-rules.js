@@ -300,6 +300,27 @@
   R.USE_EVERY = 30000;
   R.useDue = (now, lastInput, lastSent) => lastInput > 0 && now - lastInput < R.USE_EVERY && now - lastSent >= R.USE_EVERY;
 
+  // The Mac's "Send keys" (LabControlModeRules.swift LabSendKey), in its order and words. `other`: a Windows or Linux laptop.
+  const MAC_KEYS = [["App switcher", "\u2318Tab", "Tab", ["command"]], ["Spotlight", "\u2318Space", "Space", ["command"]], ["Force Quit", "\u2325\u2318Esc", "Escape", ["alt", "command"]],
+    ["Mission Control", "\u2303\u2191", "ArrowUp", ["control"]], ["Lock screen", "\u2303\u2318Q", "q", ["control", "command"]], ["Screenshot", "\u2318\u21e73", "3", ["command", "shift"]], ["Screenshot a selection", "\u2318\u21e74", "4", ["command", "shift"]]];
+  const PC_KEYS = [["Switch windows", "Alt+Tab", "Tab", ["alt"]], ["Start menu", "Ctrl+Esc", "Escape", ["control"]], ["Task Manager", "Ctrl+Shift+Esc", "Escape", ["control", "shift"]], ["Close window", "Alt+F4", "F4", ["alt"]]];
+  R.keys = (other) => (other ? PC_KEYS : MAC_KEYS).map(([title, symbols, key, modifiers]) => ({ title, symbols, key, modifiers }));
+  // The Mac's "Type text" as key presses of a US keyboard (LabTypeRules), for a laptop that takes keys and not characters.
+  // -> {strokes: [{key, modifiers}], why: "" or what stops it}. The text is never kept or logged.
+  const PLAIN = "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`";
+  const SHIFTED = { "!": "1", "@": "2", "#": "3", $: "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0", _: "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", '"': "'", "<": ",", ">": ".", "?": "/", "~": "`" };
+  R.typed = (text) => {
+    const strokes = [], cannot = [], chars = Array.from(String(text || "").replace(/\r\n?/g, "\n"));
+    for (const c of chars) {
+      const named = c === " " ? "Space" : c === "\n" ? "Return" : c === "\t" ? "Tab" : PLAIN.includes(c) ? c : "";
+      if (named) strokes.push({ key: named, modifiers: [] });
+      else if (/^[A-Z]$/.test(c)) strokes.push({ key: c.toLowerCase(), modifiers: ["shift"] });
+      else if (Object.prototype.hasOwnProperty.call(SHIFTED, c)) strokes.push({ key: SHIFTED[c], modifiers: ["shift"] });
+      else if (!cannot.includes(c)) cannot.push(c);
+    }
+    const why = !chars.length ? "Type something first." : chars.length > 2000 ? "Use 2000 characters or fewer." : cannot.length ? "These cannot be typed as keys: " + cannot.join(" ") : "";
+    return { strokes, why };
+  };
   root.LiveRules = R;
   if (typeof module !== "undefined") module.exports = R;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -452,3 +452,13 @@ test('a web address: https:// added, other schemes, user names and passwords ref
   assert.strictEqual(R.address('example.com/' + 'a'.repeat(500), 500), null);
   assert.strictEqual(F.website('example.com/' + 'a'.repeat(500)), null);
 });
+
+test('Send keys and Type text, as the Mac presses them', () => {
+  assert.deepStrictEqual(R.keys(false)[0], { title: 'App switcher', symbols: '\u2318Tab', key: 'Tab', modifiers: ['command'] });
+  assert.strictEqual(R.keys(true).map((k) => k.title).join(), 'Switch windows,Start menu,Task Manager,Close window');
+  assert.deepStrictEqual(R.typed('Hi !\r\n'), { why: '', strokes: [
+    { key: 'h', modifiers: ['shift'] }, { key: 'i', modifiers: [] }, { key: 'Space', modifiers: [] }, { key: '1', modifiers: ['shift'] }, { key: 'Return', modifiers: [] }] });
+  assert.strictEqual(R.typed('').why, 'Type something first.');
+  assert.strictEqual(R.typed('caf\u00e9').why, 'These cannot be typed as keys: \u00e9');
+  assert.strictEqual(R.typed('a'.repeat(2001)).why, 'Use 2000 characters or fewer.');
+});

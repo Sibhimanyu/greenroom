@@ -247,6 +247,8 @@ struct LabLaptopsPage: View {
         switch card.action {
         case .none: EmptyView()
         case .start:
+            // A booking running now can be cancelled too.
+            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
             if card.fix == .lookAgain {
                 Button("Try again", action: actions.lookAgain).buttonStyle(.labPill(.white))
             } else if card.fix == .systemSettings {

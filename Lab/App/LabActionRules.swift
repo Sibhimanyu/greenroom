@@ -41,6 +41,8 @@ enum LabToastRules {
         case .lock: return "Locked"
         case .displaySleep: return "Put the display to sleep on"
         case .sleep: return "Sent sleep to"
+        case .powerMode: return "Changed the power mode on"
+        case .displayWake: return "Woke the screen of"
         case .restart: return "Restarting"
         case .shutDown: return "Shutting down"
         case .logOut: return "Logging out"

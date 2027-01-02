@@ -42,4 +42,9 @@ final class LabPanelRulesTests: XCTestCase {
         XCTAssertFalse(old.recordCamera)
         XCTAssertTrue(old.recordMic)
     }
+
+    func testOnlyTheLaptopsOwnPowerModesAreShown() {
+        XCTAssertEqual(LabPowerMode.offered(["auto", "low"]).map(\.title), ["Low power", "Automatic"])
+        XCTAssertEqual(LabPowerMode.offered(nil), [])
+    }
 }

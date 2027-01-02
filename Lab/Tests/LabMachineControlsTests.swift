@@ -90,7 +90,8 @@ final class LabMachineControlsTests: XCTestCase {
                                       .openApp(bundleID: "a"), .openURL("u"), .quitApp(bundleID: "a"), .forceQuitApp(bundleID: "a"),
                                       .hideOtherApps(), .nightShift(true), .appearance(.light), .selectDisplay(id: 1), .listAudioOutputs,
                                       .setAudioOutput(id: "x"), .setInputVolume(1), .doNotDisturb(true), .typeText("t"),
-                                      .setClipboard("t"), .getClipboard, .prepare(LabPreset()), .finish(LabAfterTest()), .askPermission(.camera)]
+                                      .setClipboard("t"), .getClipboard, .prepare(LabPreset()), .finish(LabAfterTest()), .askPermission(.camera),
+                                      .powerMode("low"), .displayWake]
         XCTAssertEqual(Set(commands.map(\.capability)).count, commands.count)
         XCTAssertEqual(commands.count, LabCapability.allCases.count - 4, "everything but preview, system_audio, pointer and bluetooth")
     }

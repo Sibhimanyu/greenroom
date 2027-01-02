@@ -87,3 +87,11 @@ struct LabSessionNote: Equatable, Identifiable {
     var tagName: String
     var text: String
 }
+
+/// The laptop's power modes (PROTOCOL.md 6.28), as drawn.
+enum LabPowerMode: String, CaseIterable {
+    case low, auto, high
+    var title: String { self == .low ? "Low power" : self == .auto ? "Automatic" : "High power" }
+    /// Only those the laptop has, in the order drawn.
+    static func offered(_ has: [String]?) -> [LabPowerMode] { allCases.filter { has?.contains($0.rawValue) == true } }
+}

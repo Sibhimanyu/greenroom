@@ -47,9 +47,13 @@ struct LabAdminLaptopPageView: View {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 16) {
                             health(m)
+                            if let on = m.stayOnline { stays(p, on) }
+                            if !m.windows.isEmpty { muted(m.windows).frame(maxWidth: .infinity, alignment: .leading) }
                             recent(data)
                         }
                         VStack(spacing: 16) {
+                            now(p, m)
+                            wake(p, m)
                             booking(p, m)
                             agent(p, m)
                             ForEach(m.queued) { queued($0, laptop: p.laptop) }
@@ -87,6 +91,37 @@ struct LabAdminLaptopPageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(n.bad ? LabColor.redSoft : LabColor.surface, in: RoundedRectangle(cornerRadius: LabRadius.note))
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func now(_ p: LabAdminLaptopInfo, _ m: LabAdminRules.LaptopPage) -> some View {
+        if !m.states.isEmpty {
+            card("Now") {
+                ForEach(m.states, id: \.self) { Text($0).font(.lab(.small, .semibold)).fixedSize(horizontal: false, vertical: true) }
+                if m.wakeScreen {
+                    Button("Wake screen") { care("screen_on", p) }.buttonStyle(.labPill(.white, .small)).disabled(model.busy)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func wake(_ p: LabAdminLaptopInfo, _ m: LabAdminRules.LaptopPage) -> some View {
+        if p.asleep == true || m.tryWake || !m.waking.isEmpty {
+            card(p.asleep == true ? "Asleep" : "Offline") {
+                if p.asleep == true { muted(LabWords.asleep(p.name) + ".") }
+                if !m.waking.isEmpty { muted(m.waking) }
+                if m.tryWake {
+                    Button("Try to wake it") { care("wake", p) }.buttonStyle(.labPill(.white, .small)).disabled(model.busy)
+                }
+            }
+        }
+    }
+
+    private func stays(_ p: LabAdminLaptopInfo, _ on: Bool) -> some View {
+        card("Stays online") {
+            Toggle("Stay online when plugged in", isOn: Binding(get: { on }, set: { new in Task { await model.setStayOnline(new, laptop: p.laptop) } }))
+                .toggleStyle(.labSwitch).font(.lab(.small, .semibold)).disabled(model.busy)
+            muted(on ? "Its screen still turns off and locks as its own settings say." : "It may go to sleep when nothing is running.")
+        }
     }
 
     private func health(_ m: LabAdminRules.LaptopPage) -> some View {

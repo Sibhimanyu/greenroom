@@ -30,6 +30,9 @@ enum LabCapability: String, CaseIterable {
     case powerShutdown = "power.shutdown"
     case powerLogOut = "power.log_out"
     case powerKeepAwake = "power.keep_awake"
+    /// Low power, Automatic, High power (PROTOCOL.md 6.28).
+    case powerMode = "power.mode"
+    case powerDisplayWake = "power.display_wake"
     case appsList = "apps.list"
     case appsOpen = "apps.open"
     case appsOpenURL = "apps.open_url"
@@ -72,6 +75,9 @@ enum LabAppearance: String, Equatable { case dark, light }
 enum LabCommand: Equatable {
     case lock, displaySleep, sleep, restart, shutDown, logOut
     case keepAwake(Bool)
+    /// `low`, `auto` or `high`, one of `LabDeviceInfo.powerModes`.
+    case powerMode(String)
+    case displayWake
     case listApps
     case openApp(bundleID: String)
     case openURL(String)
@@ -105,6 +111,8 @@ enum LabCommand: Equatable {
         case .shutDown: return .powerShutdown
         case .logOut: return .powerLogOut
         case .keepAwake: return .powerKeepAwake
+        case .powerMode: return .powerMode
+        case .displayWake: return .powerDisplayWake
         case .listApps: return .appsList
         case .openApp: return .appsOpen
         case .openURL: return .appsOpenURL
@@ -148,7 +156,8 @@ enum LabCommand: Equatable {
     func request(id: String, confirm: () -> String = LabConfirmToken.make) -> CommandRequest {
         var r = CommandRequest(requestID: id, name: name)
         switch self {
-        case .lock, .displaySleep, .sleep, .listApps, .listAudioOutputs, .getClipboard: break
+        case .lock, .displaySleep, .displayWake, .sleep, .listApps, .listAudioOutputs, .getClipboard: break
+        case .powerMode(let mode): r.mode = mode
         case .restart, .shutDown, .logOut: r.confirm = confirm()
         case .keepAwake(let on), .nightShift(let on), .doNotDisturb(let on): r.on = on
         case .openApp(let b), .quitApp(let b), .forceQuitApp(let b): r.bundleID = b
@@ -191,11 +200,15 @@ struct LabDeviceInfo: Equatable, Decodable {
     var controller: String? = nil
     /// Take control is on.
     var controlActive: Bool? = nil
+    /// `low`, `auto` or `high`, and which of them the laptop has; nil where it has no power modes.
+    var powerMode: String? = nil
+    var powerModes: [String]? = nil
 
     subscript<T>(dynamicMember path: KeyPath<SystemDetails, T>) -> T { system[keyPath: path] }
 
     enum CodingKeys: String, CodingKey {
         case mac, interface, atLoginWindow = "at_login_window", controller, controlActive = "control_active"
+        case powerMode = "power_mode", powerModes = "power_modes"
     }
 
     init(system: SystemDetails = SystemDetails(), mac: String? = nil, interface: String? = nil, atLoginWindow: Bool? = nil,
@@ -212,5 +225,7 @@ struct LabDeviceInfo: Equatable, Decodable {
         atLoginWindow = try c.decodeIfPresent(Bool.self, forKey: .atLoginWindow)
         controller = try c.decodeIfPresent(String.self, forKey: .controller)
         controlActive = try c.decodeIfPresent(Bool.self, forKey: .controlActive)
+        powerMode = try c.decodeIfPresent(String.self, forKey: .powerMode)
+        powerModes = try c.decodeIfPresent([String].self, forKey: .powerModes)
     }
 }

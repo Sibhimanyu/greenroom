@@ -55,7 +55,7 @@ enum LabActionLog {
         }
         func onOff(_ on: Bool) -> String { on ? "on" : "off" }
         switch command {
-        case .lock, .displaySleep, .sleep, .restart, .shutDown, .logOut: return made(.power)
+        case .lock, .displaySleep, .displayWake, .powerMode, .sleep, .restart, .shutDown, .logOut: return made(.power)
         case .keepAwake(let on): return made(.power, onOff(on))
         case .listApps: return made(.apps, automatic: true)
         case .openApp(let b), .quitApp(let b), .forceQuitApp(let b): return made(.apps, b)
@@ -76,7 +76,7 @@ enum LabActionLog {
 
     static func category(_ capability: LabCapability) -> LabEventCategory {
         switch capability {
-        case .powerLock, .powerDisplaySleep, .powerSleep, .powerRestart, .powerShutdown, .powerLogOut, .powerKeepAwake: return .power
+        case .powerLock, .powerDisplaySleep, .powerSleep, .powerRestart, .powerShutdown, .powerLogOut, .powerKeepAwake, .powerMode, .powerDisplayWake: return .power
         case .appsList, .appsOpen, .appsOpenURL, .appsQuit, .appsForceQuit, .appsHideOthers: return .apps
         case .displayNightShift, .displayAppearance, .displaySelect, .audioListOutputs, .audioSetOutput, .audioSetInputVolume,
              .focusDND, .systemAudio, .preview, .bluetooth: return .display
@@ -147,6 +147,8 @@ enum LabActionLog {
         case .powerRestart: text = "Restarted \(who)"
         case .powerShutdown: text = "Shut down \(who)"
         case .powerLogOut: text = "Logged out \(who)"
+        case .powerMode: text = "Changed the power mode of \(who)"
+        case .powerDisplayWake: text = "Woke the screen of \(who)"
         case .powerKeepAwake: text = "Keep awake \(p.detail ?? "on") for \(who)"
         case .appsOpen: text = "Opened \(appName(p.detail)) on \(who)"
         case .appsOpenURL: text = "Opened \(p.detail ?? "an address") on \(who)"

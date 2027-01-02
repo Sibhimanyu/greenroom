@@ -844,6 +844,22 @@ fn one_talker_gets_a_track_on_the_recordings_clock() {
 }
 
 #[test]
+fn a_take_without_the_microphone_has_the_crew_and_no_track_of_the_tester() {
+    let (r, heard) = listening();
+    r.start(1, Want { mic: false, ..Want::default() });
+    let mut frame = vec![3u8]; // the capture still sends the microphone, for Listen
+    frame.extend([0u8; 16]);
+    r.recorder.frame(MediaStream::Mic, &Arc::new(frame));
+    r.talk("p-1", 1_000, 3, 1);
+    let state = r.end(3_000);
+    assert_eq!(state["last"]["problems"], json!([]), "{state}");
+    let (crew, _) = r.voices();
+    assert_eq!(crew[0]["name"], "Crew");
+    assert!(r.json("lab-web.json")["takes"][0]["devices"][0].get("mic").is_none_or(|m| m.is_null()));
+    assert_eq!(heard.lock().unwrap().len(), 1, "only the crew's voice was converted");
+}
+
+#[test]
 fn two_people_one_after_the_other_get_two_tracks() {
     let (r, heard) = listening();
     r.start(1, Want::default());

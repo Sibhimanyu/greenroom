@@ -188,3 +188,14 @@ fn what_a_macs_own_connection_carries() {
         assert_eq!(serde_json::from_str::<Value>(&read.to_json()).unwrap(), *told);
     }
 }
+
+#[test]
+fn orders_with_and_without_the_camera_and_microphone() {
+    let (key, sign) = signer();
+    let about = About { laptop: "lp_1", session: "s1", now_ms: 1_100_000 };
+    let examples = file("signalling.json");
+    let plain = permit::order(&key, &sign(&examples["order"]), about, 0).unwrap();
+    assert!(plain.record && plain.camera && plain.microphone);
+    let without = permit::order(&key, &sign(&examples["orderWithout"]), about, 0).unwrap();
+    assert!(without.record && !without.camera && !without.microphone);
+}

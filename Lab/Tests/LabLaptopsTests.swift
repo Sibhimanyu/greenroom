@@ -65,7 +65,7 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertTrue(LabLaptopsRules.today(span, now: now, calendar: kolkata).isEmpty)
         XCTAssertEqual(LabLaptopsRules.today(span, now: now, calendar: utc).count, 1)
         XCTAssertEqual(LabLaptopsRules.nothingLine(span, now: now, calendar: kolkata), "Next: L0, Fri 8 Jan, 12:30\u{00A0}AM to 1:30\u{00A0}AM.")
-        XCTAssertEqual(LabLaptopsRules.nothingLine([], now: now), "Ask for a laptop to run a test.")
+        XCTAssertEqual(LabLaptopsRules.nothingLine([], now: now), "Book a laptop to run a test.")
     }
 
     private func server(_ id: String = "l0", ready: Bool = true) -> LabLaptopRow {
@@ -118,14 +118,16 @@ final class LabLaptopsPlaceTests: XCTestCase {
         XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Free from 12:00\u{00A0}PM today.")
         laptop.asleep = true
         laptop.name = "Lab-01"
-        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Lab-01 went to sleep. You can still ask for a later day.")
+        XCTAssertEqual(LabLaptopsRules.freeLine(laptop, now: now, calendar: utc), "Lab-01 is asleep. Open its lid or press a key. You can still ask for a later day.")
     }
 
     func testTimeLeftAndTheFiveMinutes() {
         XCTAssertEqual(LabLaptopsRules.left(until: now + 80 * 60_000, now: now), "1 h 20 min")
         XCTAssertEqual(LabLaptopsRules.left(until: now + 30_000, now: now), "1 min")
-        XCTAssertNil(LabLaptopsRules.endingSoon(ends: now + 6 * 60_000, now: now))
-        XCTAssertEqual(LabLaptopsRules.endingSoon(ends: now + 5 * 60_000, now: now), 5)
+        XCTAssertNil(LabLaptopsRules.endingSoon(ends: now + 11 * 60_000, now: now))
+        XCTAssertEqual(LabLaptopsRules.endingSoon(ends: now + 10 * 60_000, now: now), 10)
+        XCTAssertEqual(LabLaptopsRules.endingSoon(ends: now + 3 * 60_000, now: now), 10)
+        XCTAssertEqual(LabLaptopsRules.endingSoon(ends: now + 2 * 60_000, now: now), 2)
         XCTAssertNil(LabLaptopsRules.endingSoon(ends: now, now: now))
         XCTAssertNil(LabLaptopsRules.endingSoon(ends: nil, now: now))
     }
@@ -142,8 +144,8 @@ final class LabLaptopsPlaceTests: XCTestCase {
     }
 
     func testAPermitCannotDoWhatTheAgentRefuses() {
-        for command in [LabCommand.sleep, .restart, .shutDown, .logOut] { XCTAssertTrue(LabPermitRules.refuses(command)) }
-        XCTAssertFalse(LabPermitRules.refuses(.lock))
+        for command in [LabCommand.shutDown, .logOut] { XCTAssertTrue(LabPermitRules.refuses(command)) }
+        for command in [LabCommand.lock, .sleep, .restart] { XCTAssertFalse(LabPermitRules.refuses(command)) }
     }
 
     func testTheClientSaysTheServersWords() {

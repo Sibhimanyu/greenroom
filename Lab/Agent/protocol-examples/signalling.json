@@ -54,5 +54,7 @@
   "fp": "abababababababababababababababababababababababababababababababab",
   "iat": 1000000,
   "exp": 1120000
- }
+ },
+ "order": {"kind": "order", "kid": "0123456789abcdef", "laptop": "lp_1", "session": "s1", "person": "1", "role": "host", "record": true, "take": 1, "round": 1, "site": "", "iat": 1000000, "exp": 1120000},
+ "orderWithout": {"kind": "order", "kid": "0123456789abcdef", "laptop": "lp_1", "session": "s1", "person": "1", "role": "host", "record": true, "take": 1, "round": 1, "site": "", "camera": false, "microphone": false, "iat": 1000000, "exp": 1120000}
 }

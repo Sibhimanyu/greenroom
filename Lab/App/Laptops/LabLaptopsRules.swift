@@ -147,7 +147,7 @@ enum LabLaptopsRules {
                 let row = rows.first { $0.lab?.laptop == id }
                 let name = i < span.names.count && !span.names[i].isEmpty ? span.names[i] : org?.name ?? "Laptop"
                 let asleep = org?.asleep == true
-                let needs = asleep ? "\(name) went to sleep" : LabPlatformCopy.needs(missing: org?.missing)
+                let needs = asleep ? LabWords.asleep(name) : LabPlatformCopy.needs(missing: org?.missing)
                 var card = LabTodayCard(id: "\(span.bookings[i])", laptop: id, name: name, line: "", tag: "Booked", dot: .free,
                                         action: .cancel, machine: row?.id, request: span.request, booking: span.bookings[i])
                 guard span.starts <= now else {
@@ -199,7 +199,7 @@ enum LabLaptopsRules {
     /// Under "Nothing booked today": the next booking, else the way to one.
     static func nothingLine(_ spans: [LabSpan], now: Double, calendar: Calendar = .current) -> String {
         let end = tomorrow(now, calendar)
-        guard let next = spans.first(where: { $0.state == .held && $0.starts >= end }) else { return "Ask for a laptop to run a test." }
+        guard let next = spans.first(where: { $0.state == .held && $0.starts >= end }) else { return "Book a laptop to run a test." }
         return "Next: \(names(next.names)), \(day(next.starts, calendar)), \(clock(next.starts, calendar)) to \(until(next.ends, calendar))."
     }
 
@@ -248,7 +248,7 @@ enum LabLaptopsRules {
 
     /// Under a laptop of a lab one has no role in (the website's words).
     static func freeLine(_ laptop: LabOrgLaptop, now: Double, calendar: Calendar = .current) -> String {
-        if laptop.asleep == true { return "\(laptop.name) went to sleep. You can still ask for a later day." }
+        if laptop.asleep == true { return LabWords.asleep(laptop.name) + ". You can still ask for a later day." }
         if laptop.state == .inUse {
             guard laptop.freeAt > now else { return "Being used now." }
             let today = isToday(laptop.freeAt - 1, now: now, calendar) ? " today" : ""
@@ -288,12 +288,12 @@ enum LabLaptopsRules {
 
     static func words(_ problem: LabLaptopProblem) -> String {
         switch problem {
-        case .offline: return "Switched off or asleep"
+        case .offline: return "Not heard"
         case .notOnThisNetwork: return "This Mac can\u{2019}t find it on this network. Check both are on the same Wi-Fi and the laptop is awake."
         case .looking: return "Looking for it on this network\u{2026}"
         case .localNetworkOff: return "Local Network is off for Greenroom Lab in System Settings."
-        case .busy: return "Somebody else is using it"
-        case .oldAgent: return "Its Lab agent needs an update"
+        case .busy: return "In another session"
+        case .oldAgent: return "Needs a newer agent"
         case .bookingOver: return "Your booking is over"
         case .accessTaken: return "Your access to it was taken away"
         case .serverUnreachable: return "The server could not be reached"
@@ -344,11 +344,25 @@ enum LabLaptopsRules {
         return min(1, max(0, (now - span.starts) / (span.ends - span.starts)))
     }
 
-    static let warnBefore: Double = 5 * 60_000
-    /// Whole minutes left, while there are five or fewer.
+    /// The notice shows once at ten minutes or fewer and again at two or fewer, as on the website: 10, 2 or nil.
     static func endingSoon(ends: Double?, now: Double) -> Int? {
-        guard let ends, ends > now, ends - now <= warnBefore else { return nil }
-        return Int(((ends - now) / 60_000).rounded(.up))
+        guard let ends, ends > now, ends - now <= 10 * 60_000 else { return nil }
+        return ends - now <= 2 * 60_000 ? 2 : 10
+    }
+
+    // MARK: Starting a session
+
+    static let badWebsite = "The website must start with http:// or https:// and have no user name or password in it."
+    static let mostLaptops = 10
+
+    /// What stops Start, in the website's order and words. A bare address is given https:// rather than refused.
+    static func startProblem(chosen: Int, name: String, website: String) -> String? {
+        if chosen == 0 { return "Choose at least one laptop." }
+        if chosen > mostLaptops { return "At most 10 laptops." }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give the session a name." }
+        let site = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !site.isEmpty, LabWebLink.check(site).url == nil { return badWebsite }
+        return nil
     }
 
     // MARK: The booking form

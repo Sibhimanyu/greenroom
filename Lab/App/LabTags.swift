@@ -62,6 +62,8 @@ final class LabMarkKeys {
         let captured: () -> Bool
         let scope: () -> LabMarkScope?
         let fleet: () -> LabControlRoomModel?
+        /// In a lab's session a tag is a note on the server. False: this window is not in one.
+        let lab: ((LabTag, _ check: Bool) -> Bool)?
     }
     private var entries: [ObjectIdentifier: Entry] = [:]
     private var monitor: Any?
@@ -69,9 +71,9 @@ final class LabMarkKeys {
     /// `captured`: the tester has this window's keyboard, so the bare digit keys are theirs. The menu bar still means this
     /// window's machines. `scope` nil: there is nothing to mark here.
     func register(_ window: NSWindow, fleet: LabControlRoomModel, captured: @escaping () -> Bool = { false },
-                  scope: @escaping () -> LabMarkScope?) {
+                  lab: ((LabTag, Bool) -> Bool)? = nil, scope: @escaping () -> LabMarkScope?) {
         entries = entries.filter { $0.value.window != nil }
-        entries[ObjectIdentifier(window)] = Entry(window: window, captured: captured, scope: scope, fleet: { [weak fleet] in fleet })
+        entries[ObjectIdentifier(window)] = Entry(window: window, captured: captured, scope: scope, fleet: { [weak fleet] in fleet }, lab: lab)
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.take(event) == true ? nil : event }
@@ -91,10 +93,12 @@ final class LabMarkKeys {
               window.attachedSheet == nil, !LabMenus.shared.isOpen(in: window), let fleet = entry.fleet() else { return false }
         if entry.captured() || (window.firstResponder as? LabControlCaptureView)?.isCaptured == true { return false }
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let inLab = entry.lab?(.moment, true) == true
         guard let tag = LabTagRules.key(characters: event.charactersIgnoringModifiers ?? "", command: flags.contains(.command),
                                         otherModifiers: !flags.subtracting(.command).isEmpty,
-                                        recording: fleet.state.isRunning, typing: window.firstResponder is NSText),
+                                        recording: inLab || fleet.state.isRunning, typing: window.firstResponder is NSText),
               let scope = entry.scope() else { return false }
+        if inLab { if !event.isARepeat { _ = entry.lab?(tag, false) }; return true }
         if !event.isARepeat { fleet.mark(tag, scope: scope) }
         return true
     }

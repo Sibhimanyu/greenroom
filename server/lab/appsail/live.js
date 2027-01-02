@@ -150,7 +150,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
         const linked = await linkedLaptops(v, s.place);
         c.next ||= new Map();
         c.until ||= new Map();
-        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now), reach: L.reachField(x, now) }]));
+        c.missing = new Map(linked.map((x) => [x.laptop, { missing: L.missingOf(x, now), version: x.version, asleep: L.asleep(x), free: lowDisk(x, now), reach: L.reachField(x, now), quiet: !!(C.readHealth(x.health) || {}).microphone }]));
         for (const x of linked) if ('asleep' in x) sleeps.delete(x.laptop);   // the row is newer than what this process was told
         const may = await rights(v, place, s.starter);
         for (const l of [...s.laptops.values()]) {
@@ -618,6 +618,9 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
           if (l.rec.state === 'stopping') return { answer: err(409, 'The last recording is still being saved.', 'stopping') };
           if (F.recording(l)) continue;
           if (isAsleep(log.entry(id, now).missing, laptop) || now - (seen.get(laptop) || 0) >= F.LAPTOP_AWAY_MS) return { answer: err(409, 'That laptop has not been heard. Check that it is awake and has internet.', 'offline', { laptops: [laptop] }) };
+          // An older agent would record the microphone all the same: nothing starts instead.
+          const known = log.entry(id, now).missing;
+          if (microphone === false && !(known && known.get(laptop) && known.get(laptop).quiet)) return { answer: err(409, 'That laptop needs a newer agent to record without the microphone.', 'old_agent', { laptops: [laptop] }) };
           change.push(laptop);
         }
         if (!change.length) return done();

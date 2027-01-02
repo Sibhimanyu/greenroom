@@ -221,9 +221,11 @@ connections (500 kbit/s or more; 85 % of it, less 150 kbit/s), the camera giving
 screen is never below **70 %** of its normal rate (2.45 Mbit/s at 1080p) and the camera never below normal: a browser that cannot take that loses
 frames. With no recording the floors are 800 and 400 kbit/s. `streams.max` is not acted on: the laptop never scales a picture for one viewer.
 
-**Channels.** `ready.caps` lists `draw`, `undo` and `calibrate` when the helper has an overlay, `ask` when it can ask for permissions. Messages from the page
+**Channels.** `ready.caps` lists `draw`, `undo` and `calibrate` when the helper has an overlay, `ask` when it can ask for permissions, `microphone` always (a take can be made without it). Messages from the page
 over 16 KB, or more than 16 keys or buttons held at once, are not obeyed. `state.speaking` comes from the Mac helper's microphone level; the Windows
 helper does not send it (always `false`). Modifiers on a click are pressed around it.
+
+**Recording without the microphone.** `"microphone": false` in the order (`server/lab/API-live.md`, `/record`; left out means `true`) records no microphone track. The capture keeps the microphone, so the crew can still listen, and the crew's voices are still saved on their own tracks (`PROTOCOL.md` 6.29). The laptop says it can do this with `microphone` in `ready.caps`, to browsers and to a Mac alike, and with `"microphone": 1` in `here`.
 
 **Orders.** `record: false` in a poll answer is obeyed without an order (stopping is always safe); starting a take, the site and a new round come only
 from a signed order for this laptop and session, newer than the last one. A session that is gone stops and saves its take. Nothing is put over the

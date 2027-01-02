@@ -247,6 +247,8 @@ struct LabLaptopsPage: View {
         switch card.action {
         case .none: EmptyView()
         case .start:
+            // A booking running now can be cancelled too.
+            Button("Cancel booking") { actions.cancelCard(card) }.buttonStyle(.labPill(.white))
             if card.fix == .lookAgain {
                 Button("Try again", action: actions.lookAgain).buttonStyle(.labPill(.white))
             } else if card.fix == .systemSettings {
@@ -269,7 +271,7 @@ struct LabLaptopsPage: View {
             }
             Spacer(minLength: 12)
             if !none {
-                Button { actions.ask(nil) } label: { LabIconLabel(title: "Ask for a laptop", symbol: "calendar") }.buttonStyle(.labPill(.main))
+                Button { actions.ask(nil) } label: { LabIconLabel(title: "Book a laptop", symbol: "calendar") }.buttonStyle(.labPill(.main))
             }
         }
         .padding(.horizontal, 32).padding(.vertical, 28)

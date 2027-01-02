@@ -8,7 +8,7 @@ options:
 # Greenroom Lab is a SEPARATE project from the root project.yml. It builds
 # from Lab/ alone: the recorder, editor and stage files it began with are Lab's
 # own copies in Shared/ (see Shared/README.md), so changes to Greenroom never
-# reach Lab and Lab never touches Greenroom. No ZoomSDK, WebRTC, Sparkle or Heresay
+# reach Lab and Lab never touches Greenroom. No ZoomSDK, WebRTC or Heresay
 # packages, and nothing from App/Zoom, App/Presentation, App/Questions,
 # App/Cues (but for the three speech files below) or CoordinatorController. Generated: Lab/GreenroomLab.xcodeproj
 # (gitignored, like Greenroom.xcodeproj). Run Lab/scripts/check.sh.
@@ -20,6 +20,12 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "R5H6Z6H9Y7"
+
+# Sparkle: the app's own updates (LW13), released by Lab/scripts/release-app.sh. The app target only.
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
 
 targets:
   GreenroomLab:
@@ -197,6 +203,8 @@ targets:
       - path: Agent/helper/Sources/Media/OpusEncoder.swift
       # The pairing exchange's Swift face; the library is linked below.
       - path: Agent/pairing-ffi/swift/LabPairingFFI.swift
+    dependencies:
+      - package: Sparkle
     settings:
       base:
         PRODUCT_NAME: Greenroom Lab
@@ -246,6 +254,8 @@ targets:
   GreenroomLabTests:
     type: bundle.unit-test
     platform: macOS
+    dependencies:
+      - package: Sparkle   # two tests import the app's module, which needs it to be read
     sources:
       - path: Tests
       # Pure Lab rules (the tests' subjects), compiled directly.
@@ -280,6 +290,7 @@ targets:
       - path: App/LabEventRules.swift
       - path: App/LabResumeRules.swift
       - path: App/LabNoticeRules.swift
+      - path: App/LabWords.swift
       - path: App/LabTime.swift
       - path: App/LabSoundDelayRules.swift
       - path: App/LabSoundOutput.swift
@@ -357,6 +368,9 @@ targets:
       - path: App/LabTake.swift
       - path: App/Session/LabLiveSession.swift
       - path: App/Session/LabPanelRules.swift
+      - path: App/Session/LabLiveModels.swift
+      - path: App/Session/LabLiveRecordRules.swift
+      - path: App/Net/LabMemberWire.swift
       - path: App/LabDeviceHub.swift
       - path: App/LabRecorder.swift
       - path: App/LabSound.swift
@@ -420,6 +434,9 @@ targets:
       - path: App/LabSessionBrowseRules.swift
       - path: App/LabTileStateRules.swift
       - path: App/LabUpdateRules.swift
+      - path: App/AppUpdate/LabAppUpdateRules.swift
+      - path: App/AppUpdate/LabAppUpdateModel.swift
+      - path: App/AppUpdate/LabAppUpdateCard.swift
       # M4: the real agent connection (rules, wire messages, TLS channel, pairing, identity, trust) and the files it shares with the helper
       - path: App/Net
       - path: App/LabAgentConnection.swift

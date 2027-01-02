@@ -36,7 +36,7 @@ const recording = (l) => l.rec.state !== 'off';
 
 const empty = () => ({
   n: 0, at: 0, changedAt: 0, started: 0, ended: 0, reason: '', place: '', lab: '', name: '', site: '', starter: null, host: '', hostAt: 0, nightAt: 0,
-  mac: null, macOn: false, names: new Map(), crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], talks: [], filed: new Map(),
+  mac: null, macOn: false, names: new Map(), crew: new Map(), knocks: new Map(), laptops: new Map(), left: [], takes: [], takeN: 0, testers: 0, messages: [], private: [], talks: [], filed: new Map(),
 });
 
 // ---- sections (LW9). A section belongs to one laptop's one recording; `at` is when it was pressed, by the server's clock.
@@ -86,7 +86,7 @@ function removable(s, now) {
   }).map((m) => m.n);
 }
 // Is anything left that could go later?
-const wordsLeft = (s) => s.messages.some((m) => m.kind === 'chat' || recordingsOf(s, m).length > 0);
+const wordsLeft = (s) => s.private.length > 0 || s.messages.some((m) => m.kind === 'chat' || recordingsOf(s, m).length > 0);
 
 // ---- the things that lapse with time, asked of the state as it is at `now`
 const controlOf = (l, now) => (l.control && now - l.control.at < CONTROL_IDLE ? l.control : null);
@@ -276,6 +276,11 @@ const APPLY = {
     const m = moment(s, s.laptops.get(a.laptop), e.at);
     s.messages.push({ n: e.n, kind: a.kind, text: a.text, email: a.email, name: c.name || '', laptop: a.laptop, laptopName: l ? l.name : '', ...m, at: e.at });
   },
+  psay(s, e, a) {                                   // CR49: a private message. Apart from `messages`, so no file, log or export ever holds it
+    if (!a.text) return;
+    const name = (email) => (s.crew.get(email) || {}).name || '';
+    s.private.push({ n: e.n, kind: 'chat', private: true, text: a.text, email: a.email, name: name(a.email), to: { email: a.to, name: name(a.to) }, laptop: '', laptopName: '', tester: '', take: 0, t: -1, at: e.at });
+  },
   finishing(s, e, a) {                              // CR14, CR25: leaves once its recording is saved
     const l = s.laptops.get(a.laptop);
     if (!l) return;
@@ -308,6 +313,7 @@ const APPLY = {
   blank(s, e, a) {                                  // CR42: these messages' words are no longer in the log
     const gone = new Set(a.ns);
     s.messages = s.messages.filter((m) => !gone.has(m.n));
+    s.private = s.private.filter((m) => !gone.has(m.n));
   },
   gone(s, e, a) {                                   // its owner deleted the recording for good: it is not offered or uploaded again
     const take = takeOf(s, a.laptop, a.take);

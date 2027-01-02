@@ -23,7 +23,7 @@ function makeLiveMac({ log, permits, domains, rights, linkedLaptops, settle, sys
   const unready = (laptop, now) => {
     if (!L.online(laptop, now)) return 'offline';
     const h = C.readHealth(laptop.health);
-    if (!h || h.live !== 1 || h.mac !== 1 || !HEX64.test(laptop.tls_fp || '') || !laptop.bonjour_id) return 'old_agent';
+    if (!h || h.live !== 1 || !h.mac || !HEX64.test(laptop.tls_fp || '') || !laptop.bonjour_id) return 'old_agent';
     return L.missingOf(laptop, now).length ? 'permissions' : '';
   };
   // The Mac session on a laptop that belongs to this person, if that is what holds it.

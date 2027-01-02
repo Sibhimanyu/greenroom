@@ -111,9 +111,10 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const s = (await log.refresh(v, id, { fresh: true })).state;
     const done = [];
     try {
-      for (const n of F.removable(s, clock()).slice(0, max)) {
+      // CR49: private messages go the moment the session has ended, all of them; the rest as CR42 says.
+      for (const n of [...(s.ended ? s.private.map((m) => m.n) : []), ...F.removable(s, clock()).slice(0, max)]) {
         for (const row of await v.lib.select('LabLiveEvent', { slot: id + ':' + n })) {
-          if (row.event !== 'say') continue;
+          if (row.event !== 'say' && row.event !== 'psay') continue;
           const about = JSON.parse(row.about);
           if (about.text) await v.lib.update('LabLiveEvent', row.id, { about: JSON.stringify({ ...about, text: '' }) });
         }
@@ -263,7 +264,8 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
   const takesOf = (s) => s.takes.filter((t) => t.started).map(({ round, owner, sections, made, ...t }) => ({ ...t, owner: { email: owner.email, name: owner.name } }));
   // Recordings go to the host's WorkDrive (CR15), so none starts for a host who has not connected it.
   const hasWorkDrive = async (v, user) => !!user && (await v.lib.select('WorkDriveLink', { user_id: String(user) })).length > 0;
-  const messagesSince = (s, n) => s.messages.filter((m) => m.n > n);
+  // What `who` has not seen yet: the crew's, and the private ones they sent or were sent (CR49).
+  const messagesSince = (s, n, who) => [...s.messages, ...s.private.filter((m) => m.email === who || m.to.email === who)].filter((m) => m.n > n).sort((a, b) => a.n - b.n);
   // After the end (CR15): the starter, the last host and whoever owns a recording, unless they were removed.
   const mayKeep = (s, who) => s.crew.has(who) && (who === s.starter.email || who === s.host || takesOf(s).some((t) => t.owner.email === who));
   // Where each finished recording is on its way to WorkDrive (CR40). The link to it is for its owner alone: nobody else may open it.
@@ -295,7 +297,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const finished = takesOf(s).filter((t) => t.ended);
     if (finished.length) state.recordings = await withUploads(req, id, s, finished, who);
     const mine = crypto.createHash('sha1').update(JSON.stringify(state)).digest('hex').slice(0, 16);
-    return { n: s.n, h: mine, every: everyOf(s, now), now, ...(mine === h ? {} : { state }), items: messagesSince(s, since) };
+    return { n: s.n, h: mine, every: everyOf(s, now), now, ...(mine === h ? {} : { state }), items: messagesSince(s, since, who) };
   }
 
   async function view(ctx, id) {
@@ -370,7 +372,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const open = new Set((await openSessions(v, place.place)).flatMap(({ s }) => [...s.laptops.keys()]));
     const laptops = (await linkedLaptops(v, place.place)).filter((l) => may(l.laptop).may).map((l) => {
       const why = busy.has(l.laptop) && open.has(l.laptop) ? 'busy' : unready(l, now);
-      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
+      return { laptop: l.laptop, name: l.name, kind: l.kind || '', online: L.online(l, now), ready: !why, why, ...(me.deviceId ? { bonjour: l.bonjour_id || '', mac: takesMac(l) } : {}), ...L.missingField(l, now), until: may(l.laptop).until, ...(may(l.laptop).next ? { next: may(l.laptop).next } : {}) };
     }).sort((a, b) => a.name.localeCompare(b.name));
     // So that the start page can say that nothing can be recorded yet.
     const workdrive = await hasWorkDrive(v, me.userId);
@@ -653,10 +655,13 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
       if (typeof ctx.body.text !== 'string' || ctx.body.text.length > F.TEXT_MAX) return bad(`At most ${F.TEXT_MAX} characters.`);
       const text = L.clean(ctx.body.text, F.TEXT_MAX);
       if (!text) return bad('Write something.');
+      const to = ctx.body.to === undefined ? '' : L.lower(ctx.body.to);
+      if (to && (kind !== 'chat' || to === ctx.who)) return bad(to === ctx.who ? 'Write to somebody else.' : 'Notes are for everyone.');
       return answerOf(act(ctx, id, (s) => {
-        if (!s.laptops.has(laptop) && !s.left.some((x) => x.laptop === laptop)) return { answer: gone() };
-        if (s.messages.length >= F.MAX_MESSAGES) return { answer: err(409, 'This session has as many messages as it can hold.', 'full') };
-        return { event: 'say', about: { kind, laptop, text, email: ctx.who } };
+        if (!to && !s.laptops.has(laptop) && !s.left.some((x) => x.laptop === laptop)) return { answer: gone() };
+        if (to && !s.crew.has(to)) return { answer: err(409, 'They are not in the session.', 'not_crew') };
+        if (s.messages.length + s.private.length >= F.MAX_MESSAGES) return { answer: err(409, 'This session has as many messages as it can hold.', 'full') };
+        return to ? { event: 'psay', about: { to, text, email: ctx.who } } : { event: 'say', about: { kind, laptop, text, email: ctx.who } };
       }));
     },
     end: async (ctx, id) => {
@@ -667,6 +672,7 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     },
     signal: (ctx, id) => signal(ctx, id),
     permit: (ctx, id) => permit(ctx, id),
+    'mac-permit': (ctx, id) => macPermit(ctx, id),
   };
 
   async function invite(ctx, id) {
@@ -731,9 +737,11 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     }));
   }
 
+  // A certificate's SHA-256, with or without colons and capitals; else ''.
+  const fingerprintOf = (v) => { const s = typeof v === 'string' && v.length <= 95 ? v.replace(/:/g, '').toLowerCase() : ''; return /^[0-9a-f]{64}$/.test(s) ? s : ''; };
   async function permit(ctx, id) {
-    const fp = typeof ctx.body.fingerprint === 'string' && ctx.body.fingerprint.length <= 95 ? ctx.body.fingerprint.replace(/:/g, '').toLowerCase() : '';
-    if (!/^[0-9a-f]{64}$/.test(fp)) return bad('Which connection?');
+    const fp = fingerprintOf(ctx.body.fingerprint);
+    if (!fp) return bad('Which connection?');
     if (!permits.ready) return notReady();
     let role = '';
     const r = await act(ctx, id, (s, mine) => onLaptop(s, ctx.body.laptop, () => { role = mine; return done(); }));
@@ -742,6 +750,24 @@ function makeLive({ auth, store, log, permits, env = process.env, clock = Date.n
     const signed = permits.sign('permit', { laptop: ctx.body.laptop, session: id, person: ctx.me.userId, role, fp }, now);
     return ok({ permit: signed, expires: now + 2 * L.MINUTE });
   }
+
+  // CR39 step 2: a linked Mac is one more page. Its permit to each laptop carries its role and its certificate, as a browser's does.
+  async function macPermit(ctx, id) {
+    if (!ctx.me.deviceId) return err(403, 'Only the Greenroom Lab app can do this.', 'forbidden');
+    const fp = fingerprintOf(ctx.body.fingerprint);
+    if (!fp) return bad('Which Mac?');
+    if (!permits.ready) return notReady();
+    let role = '', place = '';
+    const r = await act(ctx, id, (s, mine) => onLaptop(s, ctx.body.laptop, () => { role = mine; place = s.place; return done(); }));
+    if (!role) return r.answer;
+    const laptop = (await linkedLaptops(ctx.v, place)).find((l) => l.laptop === ctx.body.laptop);
+    if (!laptop) return gone();
+    if (!takesMac(laptop)) return err(409, 'The laptop needs a newer agent.', 'old_agent');
+    const now = clock();
+    const signed = permits.sign('mac', { laptop: laptop.laptop, session: id, person: ctx.me.userId, role, fp }, now);
+    return ok({ permit: signed, expires: now + 2 * L.MINUTE, person: ctx.me.userId, role, laptop: { laptop: laptop.laptop, name: laptop.name, fingerprint: laptop.tls_fp, bonjour: laptop.bonjour_id } });
+  }
+  const takesMac = (laptop) => { const h = C.readHealth(laptop.health); return !!h && h.mac === 2 && /^[0-9a-f]{64}$/.test(laptop.tls_fp || '') && !!laptop.bonjour_id; };
 
   const parseSignal = (body) => (L.isId(body.conn) && KINDS.includes(body.kind) && typeof body.data === 'string' && body.data.length > 0 && body.data.length <= SIGNAL_MAX
     ? { conn: body.conn, kind: body.kind, about: body.data } : null);
